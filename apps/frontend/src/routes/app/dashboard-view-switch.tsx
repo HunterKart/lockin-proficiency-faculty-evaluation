@@ -1,12 +1,21 @@
-import type { JSX } from 'react'
+import { Suspense, lazy, type JSX } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
-import { hasEvaluationView, renderEvaluationView } from '@/features/evaluations'
-import ManageProfile from '@/features/profile/ManageProfile'
-import ContactView from '@/features/shell/ContactView'
-import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
-import RegistrationManagementView from '@/features/university-admin/registration/access-codes/RegistrationManagementView'
+import {
+  canAccessEvaluationView,
+  hasEvaluationView,
+  renderEvaluationView,
+} from '@/features/evaluations'
+
+const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
+const ContactView = lazy(() => import('@/features/shell/ContactView'))
+const RequestsWorkbench = lazy(
+  () => import('@/features/super-admin/registration/requests-workbench'),
+)
+const RegistrationManagementView = lazy(
+  () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
+)
 
 type DashboardViewSwitchProps = {
   role: RoleName
@@ -22,6 +31,10 @@ function searchToObject(search: unknown): Record<string, unknown> {
     return Object.fromEntries(search.entries())
   }
   return search as Record<string, unknown>
+}
+
+function renderDashboardViewFallback(label: string): JSX.Element {
+  return <div className="px-4 py-10 text-sm text-muted-foreground">Loading {label}…</div>
 }
 
 export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps): JSX.Element {
@@ -41,7 +54,11 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   }
 
   if (view === 'profile') {
-    return <ManageProfile />
+    return (
+      <Suspense fallback={renderDashboardViewFallback('profile')}>
+        <ManageProfile />
+      </Suspense>
+    )
   }
 
   if (view === 'university_registration_requests') {
@@ -52,11 +69,19 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
         </div>
       )
     }
-    return <RequestsWorkbench />
+    return (
+      <Suspense fallback={renderDashboardViewFallback('registration workbench')}>
+        <RequestsWorkbench />
+      </Suspense>
+    )
   }
 
   if (view === 'contact') {
-    return <ContactView />
+    return (
+      <Suspense fallback={renderDashboardViewFallback('contact view')}>
+        <ContactView />
+      </Suspense>
+    )
   }
 
   if (view === 'registration_management' || view === 'access_codes') {
@@ -67,10 +92,21 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
         </div>
       )
     }
-    return <RegistrationManagementView />
+    return (
+      <Suspense fallback={renderDashboardViewFallback('registration management')}>
+        <RegistrationManagementView />
+      </Suspense>
+    )
   }
 
   if (hasEvaluationView(view)) {
+    if (!canAccessEvaluationView(view, role)) {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to Evaluation Assignments.
+        </div>
+      )
+    }
     return renderEvaluationView(view)
   }
 

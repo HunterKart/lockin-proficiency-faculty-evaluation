@@ -1,39 +1,50 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter, useRouterState } from '@tanstack/react-router'
 import { isAxiosError } from 'axios'
 import {
   AlertTriangle,
-  ArrowLeft,
+  Archive,
   CalendarDays,
-  Check,
   CheckCircle2,
-  CircleDot,
-  ChevronRight,
-  ClipboardList,
   Clock3,
-  Download,
+  Eye,
   FileText,
-  History,
-  Info,
+  GraduationCap,
   Loader2,
-  Lock,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
-  Users,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import type { SchoolYearRecord, SchoolYearTermSemester } from '@/api/academic'
+import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
 import type { TemplateSummary } from '@/api/evaluations/templates'
-import type { SchoolYearRecord } from '@/api/academic'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import {
+  KpiHiddenInlineNotice,
+  KpiVisibilityToggleButton,
+} from '@/components/common/KpiVisibilityControls'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
-import { Button } from '@/components/ui/button'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
+import { Button } from '@/components/ui/button'
+import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
@@ -44,8 +55,17 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -56,45 +76,195 @@ import {
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
-  useAcademicModalities,
-  useAcademicTerms,
-  useCreateSchoolYear,
-  useSchoolYears,
-} from '@/hooks/useAcademicReferences'
-import { useEvaluationTemplates } from '@/hooks/useEvaluationTemplates'
-import { useDebouncedValue } from '@/hooks/use-debounce'
-import { useDelayedFlag } from '@/hooks/use-delayed-flag'
-import { useNavigationGuard } from '@/hooks/use-navigation-guard'
-import { cn } from '@/lib/utils'
-import { logger } from '@/lib/logger'
-import {
-  ASSIGNMENT_BACKEND_DISABLED_MESSAGE,
+  type AssignmentTemplateDisplayRow,
+  buildAssignmentTermLabel,
+  getAssignmentStateLabel,
+  getAssignmentTemplateRows,
+  type AssignmentAssessmentPeriod,
+  type AssignmentTemplateSetupInput,
+  type AssignmentValidationInput,
+  useEvaluationAssignmentDetail,
   type EvaluatorRole,
+  type PeriodRead,
+  type PeriodListSummary,
   type PeriodSummary,
-  type PeriodTemplateAssignment,
-  type TemplateAssignmentInput,
+  type PeriodState,
   type TemplateUsage,
   useEvaluationAssignments,
   useTemplateUsage,
-} from '@/features/evaluations/admin/assignment-backend-disabled'
+} from '@/features/evaluations/admin/assignment-data'
+import {
+  formatTimeFor12HourDisplay,
+  formatTimeInputLabel,
+  getTimePickerParts,
+  normalizeTimeInputValue,
+  parseTimeInputValue,
+  toCanonicalTimeFrom12HourParts,
+  type TimePickerPeriod,
+} from '@/features/evaluations/admin/assignment-time-utils'
+import {
+  useAcademicModalities,
+  useAcademicTerms,
+  useSchoolYearCreateValidation,
+  useSchoolYearManager,
+  useSchoolYearTermsEditState,
+} from '@/hooks/useAcademicReferences'
+import { useAssignmentSchedulingTemplates } from '@/hooks/useEvaluationTemplates'
+import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useDelayedFlag } from '@/hooks/use-delayed-flag'
+import { useIsMobile } from '@/hooks/use-mobile'
+import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import { cn } from '@/lib/utils'
+import { logger } from '@/lib/logger'
 
-const ASSESSMENT_PERIOD_OPTIONS = [
-  { value: 'midterm', label: 'Midterms' },
-  { value: 'final', label: 'Finals' },
-  { value: 'summer', label: 'Summer' },
-] as const
-
-const MS_IN_DAY = 24 * 60 * 60 * 1000
-const PST_OFFSET_HOURS = 8
 const SUMMARY_CONFIRM_PHRASE = 'SCHEDULE'
-const EDIT_ASSIGNMENT_SAVE_DELAY_MS = 900
+const ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
 const PERIOD_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
+const SCHOOL_YEAR_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
+const DEFAULT_SCHOOL_YEAR_MANAGER_STATUS: SchoolYearManagerStatusFilter = 'all'
+const DEFAULT_SCHOOL_YEAR_MANAGER_PAGE = 1
+const DEFAULT_SCHOOL_YEAR_MANAGER_PAGE_SIZE = 5
 const ASSIGNMENT_TABLE_ROW_SKELETON_COUNT = 5
-const ASSIGNMENT_READ_ONLY_MODE = true
+const SCHOOL_YEAR_TABLE_ROW_SKELETON_COUNT = 4
+const ASSIGNMENT_KPI_PREF_SECTION_KEY = 'evaluation_assignment'
+const ASSIGNMENT_KPI_PREF_HIDDEN_KEY = 'kpis_hidden'
+const MANILA_TIME_ZONE = 'Asia/Manila'
+const PST_UTC_OFFSET_HOURS = 8
+const PST_UTC_OFFSET_MS = PST_UTC_OFFSET_HOURS * 60 * 60 * 1000
 
-type PeriodStatusFilter = 'all' | PeriodSummary['state']
+const MANILA_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: MANILA_TIME_ZONE,
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+})
+
+const MANILA_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: MANILA_TIME_ZONE,
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+const MANILA_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: MANILA_TIME_ZONE,
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+})
+
+const MANILA_YEAR_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  timeZone: MANILA_TIME_ZONE,
+  year: 'numeric',
+})
+
+const ASSESSMENT_PERIOD_OPTIONS: Array<{
+  value: AssignmentAssessmentPeriod
+  label: string
+}> = [
+  { value: 'midterm', label: 'Midterm' },
+  { value: 'final', label: 'Final' },
+]
+
+type TemplateMode = 'shared' | 'separate'
+type TemplateWizardMode = 'create' | 'import'
+type AssignmentMutationMode = 'create' | 'edit'
+type AssignmentDetailAction = 'archive' | 'restore'
+type PeriodStatusFilter = 'all' | PeriodState
 type PeriodRoleFilter = 'all' | EvaluatorRole
 type PeriodSchoolYearFilter = 'all' | `${number}`
+type SchoolYearManagerStatusFilter = 'active' | 'inactive' | 'all'
+type ComposerSection = 'academic' | 'schedule' | 'template'
+type ComposerPickerSurface = string | null
+
+type AssignmentRouteSearch = {
+  view?: string
+  templateMode?: 'create' | 'edit' | 'import'
+  templateId?: string
+  assignmentStatus?: PeriodStatusFilter
+  assignmentRole?: PeriodRoleFilter
+  assignmentSchoolYearId?: string
+  assignmentTemplateId?: string
+  assignmentSearch?: string
+  assignmentPage?: string
+  assignmentPageSize?: string
+  schoolYearStatus?: SchoolYearManagerStatusFilter
+  schoolYearSearch?: string
+  schoolYearPage?: string
+  schoolYearPageSize?: string
+}
+
+type ComposerAssessmentPeriod = AssignmentAssessmentPeriod | ''
+
+type AssignmentFormState = {
+  schoolYearId: string
+  termId: string
+  modalityId: string
+  assessmentPeriod: ComposerAssessmentPeriod
+  startAt: string
+  endAt: string
+  templateMode: TemplateMode | null
+  sharedTemplateId: string
+  studentTemplateId: string
+  departmentHeadTemplateId: string
+}
+
+type StructuralAssignmentField = 'schoolYearId' | 'termId' | 'modalityId' | 'assessmentPeriod'
+type ComposerDraftState = {
+  formState: AssignmentFormState
+  notificationEnabled: boolean
+  startTimeDraft: string
+  endTimeDraft: string
+}
+type EditingAssignmentContext = {
+  id: number
+  version: number
+}
+type PendingComposerExit =
+  | { type: 'close' }
+  | { type: 'assignmentFilter'; templateId: number }
+  | { type: 'templateWizard'; mode: TemplateWizardMode }
+
+type ReviewTemplateRow = AssignmentTemplateDisplayRow
+type AssignmentReviewSnapshot = {
+  schoolYearLabel: string
+  semesterLabel: string
+  modalityLabel: string
+  assessmentLabel: string
+  startAt: string
+  endAt: string
+  notificationEnabled: boolean
+  templateMode: TemplateMode
+  assignments: ReviewTemplateRow[]
+}
+type ReviewSnapshot = AssignmentReviewSnapshot
+type AnchoredScheduleAvailability = {
+  expectedYear: number | null
+  anchorMessage: string | null
+  isUnavailable: boolean
+  unavailableMessage: string | null
+  shortUnavailableReason: string | null
+}
+type OneOffSemesterAvailabilityState = Record<SchoolYearTermSemester, AnchoredScheduleAvailability>
+type PlannerWindowRange = {
+  periodId: number
+  semester: SchoolYearTermSemester
+  assessmentPeriod: AssignmentAssessmentPeriod
+  startAt: string
+  endAt: string
+  startDate: string
+  endDate: string
+}
+type CalendarDisabledRule = { before: Date } | { after: Date } | { from: Date; to: Date }
+type OneOffTermAvailability = {
+  isUnavailable: boolean
+  unavailableMessage: string | null
+  shortUnavailableReason: string | null
+  availableAssessmentPeriods: AssignmentAssessmentPeriod[]
+}
+
+type ComposerSectionErrors = Record<ComposerSection, string | null>
 
 const PERIOD_STATUS_OPTIONS: Array<{ value: PeriodStatusFilter; label: string }> = [
   { value: 'all', label: 'All' },
@@ -110,103 +280,355 @@ const PERIOD_ROLE_OPTIONS: Array<{ value: PeriodRoleFilter; label: string }> = [
   { value: 'department_head', label: 'Department Head' },
 ]
 
-type AssessmentOption = (typeof ASSESSMENT_PERIOD_OPTIONS)[number]['value']
-const ASSESSMENT_LABELS: Record<AssessmentOption, string> = ASSESSMENT_PERIOD_OPTIONS.reduce(
-  (acc, option) => ({ ...acc, [option.value]: option.label }),
-  {} as Record<AssessmentOption, string>,
+const SCHOOL_YEAR_STATUS_OPTIONS: Array<{
+  value: SchoolYearManagerStatusFilter
+  label: string
+}> = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'all', label: 'All' },
+]
+
+const SCHOOL_YEAR_TERM_OPTIONS: Array<{
+  value: SchoolYearTermSemester
+  label: string
+}> = [
+  { value: '1st Semester', label: '1st Semester' },
+  { value: '2nd Semester', label: '2nd Semester' },
+  { value: 'Summer', label: 'Summer' },
+]
+
+const DEFAULT_CREATE_SCHOOL_YEAR_TERMS = SCHOOL_YEAR_TERM_OPTIONS.map((option) => option.value)
+const SCHOOL_YEAR_TERM_ORDER = new Map(
+  DEFAULT_CREATE_SCHOOL_YEAR_TERMS.map((term, index) => [term, index]),
 )
 
-type AssignmentFormState = {
-  schoolYearId: string
-  termId: string
-  modalityId: string
-  assessmentPeriod: AssessmentOption
-  startAt: string
-  endAt: string
-  studentTemplateId: string
-  departmentTemplateId: string
+const TEMPLATE_MODE_OPTIONS: Array<{
+  value: TemplateMode
+  label: string
+  description: string
+}> = [
+  {
+    value: 'separate',
+    label: 'Separate templates',
+    description: 'Assign one student template and one department-head template.',
+  },
+  {
+    value: 'shared',
+    label: 'Shared template',
+    description: 'Use one shared template for both evaluator groups.',
+  },
+]
+
+const EMPTY_SECTION_ERRORS: ComposerSectionErrors = {
+  academic: null,
+  schedule: null,
+  template: null,
 }
 
-const INITIAL_FORM_STATE: AssignmentFormState = {
-  schoolYearId: '',
-  termId: '',
-  modalityId: '',
-  assessmentPeriod: 'midterm',
-  startAt: '',
-  endAt: '',
-  studentTemplateId: '',
-  departmentTemplateId: '',
-}
+const STRUCTURAL_ASSIGNMENT_FIELDS = new Set<StructuralAssignmentField>([
+  'schoolYearId',
+  'termId',
+  'modalityId',
+  'assessmentPeriod',
+])
 
-const ROLE_LABELS: Record<EvaluatorRole, string> = {
-  student: 'Student evaluators',
-  department_head: 'Department Head evaluators',
-}
+const ACADEMIC_ERROR_CODES = new Set([
+  'ASSIGNMENT_ACADEMIC_SLICE_INVALID',
+  'ASSIGNMENT_TERM_SCHOOL_YEAR_MISMATCH',
+  'ASSIGNMENT_ACADEMIC_SLICE_FORBIDDEN',
+  'ASSIGNMENT_MODALITY_INVALID',
+  'ASSIGNMENT_ASSESSMENT_PERIOD_INVALID',
+])
 
-function roleDisplayLabel(role: string): string {
-  if (role === 'student' || role === 'department_head') {
-    return ROLE_LABELS[role]
+const TEMPLATE_ERROR_CODES = new Set([
+  'ASSIGNMENT_SHARED_TEMPLATE_UNAVAILABLE',
+  'ASSIGNMENT_SEPARATE_TEMPLATES_UNAVAILABLE',
+  'ASSIGNMENT_TEMPLATE_NOT_FOUND',
+  'ASSIGNMENT_TEMPLATE_FORBIDDEN',
+  'ASSIGNMENT_TEMPLATE_INTENDED_EVALUATOR_MISMATCH',
+  'ASSIGNMENT_TEMPLATE_NOT_ELIGIBLE',
+])
+
+function defaultPeriodKpiSummary(): PeriodListSummary {
+  return {
+    total: 0,
+    scheduled: 0,
+    active: 0,
+    ended: 0,
+    archived: 0,
   }
-  return role.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
-function roleAssignedToLabel(role: string): string {
-  if (role === 'student') return 'Students'
-  if (role === 'department_head') return 'Department Heads'
-  return roleDisplayLabel(role)
+function readAssignmentKpisHidden(preferences: UserPreferences | undefined): boolean {
+  const adminGroupState = preferences?.admin_group_state
+  if (!adminGroupState || typeof adminGroupState !== 'object') return false
+  const section = adminGroupState[ASSIGNMENT_KPI_PREF_SECTION_KEY]
+  if (!section || typeof section !== 'object') return false
+  return (section as Record<string, unknown>)[ASSIGNMENT_KPI_PREF_HIDDEN_KEY] === true
 }
 
-const TEMPLATE_SELECTOR_LABELS: Record<EvaluatorRole, string> = {
-  student: 'Student Evaluation Template',
-  department_head: 'Department Head Evaluation Template',
+function buildAdminGroupStateWithAssignmentKpiVisibility(
+  adminGroupState: Record<string, unknown> | null | undefined,
+  hidden: boolean,
+): Record<string, unknown> {
+  const nextState =
+    adminGroupState && typeof adminGroupState === 'object' ? { ...adminGroupState } : {}
+  const existingSection = nextState[ASSIGNMENT_KPI_PREF_SECTION_KEY]
+  const nextSection =
+    existingSection && typeof existingSection === 'object'
+      ? { ...(existingSection as Record<string, unknown>) }
+      : {}
+  nextSection[ASSIGNMENT_KPI_PREF_HIDDEN_KEY] = hidden
+  nextState[ASSIGNMENT_KPI_PREF_SECTION_KEY] = nextSection
+  return nextState
 }
 
-function formatLocalDateTimeForInput(date: Date) {
-  const pad = (value: number) => value.toString().padStart(2, '0')
-  const year = date.getFullYear()
-  const month = pad(date.getMonth() + 1)
-  const day = pad(date.getDate())
-  const hours = pad(date.getHours())
-  const minutes = pad(date.getMinutes())
-  return `${year}-${month}-${day}T${hours}:${minutes}`
-}
+function AssignmentKpiCard({
+  label,
+  value,
+  icon,
+  accentClass,
+  iconClass,
+  onClick,
+  ariaLabel,
+}: {
+  label: string
+  value: number
+  icon: ReactNode
+  accentClass: string
+  iconClass: string
+  onClick?: () => void
+  ariaLabel?: string
+}) {
+  const cardContent = (
+    <>
+      <div className={cn('h-1 w-full', accentClass)} />
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
+          <span
+            className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
+          >
+            {icon}
+          </span>
+        </div>
+        <p className="mt-2 text-2xl font-semibold text-foreground">{value.toLocaleString()}</p>
+      </div>
+    </>
+  )
 
-function formatAssessmentLabel(value: string) {
-  if (value in ASSESSMENT_LABELS) {
-    return ASSESSMENT_LABELS[value as AssessmentOption]
+  if (onClick == null) {
+    return (
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        {cardContent}
+      </div>
+    )
   }
-  if (!value) return value
-  return value.charAt(0).toUpperCase() + value.slice(1)
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={ariaLabel ?? label}
+      className="w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-background text-left shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {cardContent}
+    </button>
+  )
 }
 
-function parseInputAsPst(dateInput: string): Date | null {
-  if (!dateInput) return null
-  const [datePart, timePart] = dateInput.split('T')
-  if (!datePart || !timePart) return null
-  const [year, month, day] = datePart.split('-').map((segment) => Number(segment))
-  const [hour, minute] = timePart.split(':').map((segment) => Number(segment))
-  if (
-    [year, month, day, hour, minute].some((value) => Number.isNaN(value)) ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31
-  ) {
+function resolvePeriodStatusFilter(value: unknown): PeriodStatusFilter {
+  return PERIOD_STATUS_OPTIONS.some((option) => option.value === value)
+    ? (value as PeriodStatusFilter)
+    : 'all'
+}
+
+function resolvePeriodRoleFilter(value: unknown): PeriodRoleFilter {
+  return PERIOD_ROLE_OPTIONS.some((option) => option.value === value)
+    ? (value as PeriodRoleFilter)
+    : 'all'
+}
+
+function resolveSchoolYearManagerStatusFilter(value: unknown): SchoolYearManagerStatusFilter {
+  return value === 'active' || value === 'inactive' || value === 'all' ? value : 'all'
+}
+
+function parsePositiveInt(value: unknown): number | undefined {
+  const parsed =
+    typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    return undefined
+  }
+  return parsed
+}
+
+function updateSchoolYearManagerSearchState(
+  search: AssignmentRouteSearch,
+  updates: Partial<
+    Pick<
+      AssignmentRouteSearch,
+      'schoolYearStatus' | 'schoolYearSearch' | 'schoolYearPage' | 'schoolYearPageSize'
+    >
+  >,
+): AssignmentRouteSearch {
+  const next = { ...search }
+
+  if ('schoolYearStatus' in updates) {
+    if (updates.schoolYearStatus === undefined) {
+      delete next.schoolYearStatus
+    } else {
+      next.schoolYearStatus = updates.schoolYearStatus
+    }
+  }
+
+  if ('schoolYearSearch' in updates) {
+    if (updates.schoolYearSearch === undefined) {
+      delete next.schoolYearSearch
+    } else {
+      next.schoolYearSearch = updates.schoolYearSearch
+    }
+  }
+
+  if ('schoolYearPage' in updates) {
+    if (updates.schoolYearPage === undefined) {
+      delete next.schoolYearPage
+    } else {
+      next.schoolYearPage = updates.schoolYearPage
+    }
+  }
+
+  if ('schoolYearPageSize' in updates) {
+    if (updates.schoolYearPageSize === undefined) {
+      delete next.schoolYearPageSize
+    } else {
+      next.schoolYearPageSize = updates.schoolYearPageSize
+    }
+  }
+
+  return next
+}
+
+function resetSchoolYearManagerSearchState(search: AssignmentRouteSearch): AssignmentRouteSearch {
+  return updateSchoolYearManagerSearchState(search, {
+    schoolYearStatus: undefined,
+    schoolYearSearch: undefined,
+    schoolYearPage: undefined,
+    schoolYearPageSize: undefined,
+  })
+}
+
+function getCurrentManilaYear(): number {
+  return Number(MANILA_YEAR_FORMATTER.format(new Date()))
+}
+
+function isPastSchoolYearRecord(
+  year: Pick<SchoolYearRecord, 'year_end'>,
+  currentYear: number,
+): boolean {
+  return year.year_end < currentYear
+}
+
+function validateSchoolYearStartInput(value: string): string | null {
+  const trimmed = value.trim()
+  if (!/^\d{4}$/.test(trimmed)) {
+    return 'Enter a valid four-digit starting year.'
+  }
+
+  if (Number(trimmed) < 1990) {
+    return 'Enter a valid four-digit starting year.'
+  }
+
+  return null
+}
+
+function formatSchoolYearPreview(value: string): string | null {
+  const trimmed = value.trim()
+  if (!/^\d{4}$/.test(trimmed)) {
     return null
   }
-  return new Date(Date.UTC(year, month - 1, day, hour - PST_OFFSET_HOURS, minute))
+  const startYear = Number(trimmed)
+  return `AY ${startYear} - ${startYear + 1}`
 }
 
-function toDateTimeInputValue(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  const timezoneOffsetMs = date.getTimezoneOffset() * 60 * 1000
-  return new Date(date.getTime() - timezoneOffsetMs).toISOString().slice(0, 16)
+function sortSchoolYearTerms(terms: SchoolYearTermSemester[]): SchoolYearTermSemester[] {
+  return [...terms].sort(
+    (left, right) =>
+      (SCHOOL_YEAR_TERM_ORDER.get(left) ?? 0) - (SCHOOL_YEAR_TERM_ORDER.get(right) ?? 0),
+  )
+}
+
+function validateSchoolYearTermsInput(terms: SchoolYearTermSemester[]): string | null {
+  return terms.length === 0 ? 'Select at least one available term.' : null
+}
+
+type SchoolYearTermSelectionOption = {
+  value: SchoolYearTermSemester
+  label: string
+  locked?: boolean
+  lockedReason?: string | null
+}
+
+function SchoolYearPreviewCard({ preview }: { preview: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-muted/20 px-4 py-3">
+      <p className="text-xs font-medium text-muted-foreground">Academic year</p>
+      <p className="mt-1 text-base font-semibold text-foreground">{preview}</p>
+    </div>
+  )
+}
+
+function SchoolYearTermsChecklist({
+  options,
+  selectedTerms,
+  onCheckedChange,
+}: {
+  options: SchoolYearTermSelectionOption[]
+  selectedTerms: SchoolYearTermSemester[]
+  onCheckedChange: (term: SchoolYearTermSemester, checked: boolean) => void
+}) {
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+      {options.map((option) => {
+        const isSelected = selectedTerms.includes(option.value)
+        const isLocked = Boolean(option.locked && isSelected)
+
+        return (
+          <label
+            key={option.value}
+            className={cn(
+              'flex cursor-pointer items-start gap-3 rounded-md px-1 py-1.5',
+              isLocked && 'cursor-not-allowed',
+            )}
+          >
+            <Checkbox
+              className="mt-0.5"
+              checked={isSelected}
+              disabled={isLocked}
+              onChange={(event) => onCheckedChange(option.value, event.target.checked)}
+              aria-label={`Enable ${option.label}`}
+            />
+            <span className="min-w-0">
+              <span className="text-sm font-medium text-foreground">{option.label}</span>
+              {isLocked && option.lockedReason ? (
+                <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                  {option.lockedReason}
+                </span>
+              ) : null}
+            </span>
+          </label>
+        )
+      })}
+    </div>
+  )
+}
+
+function formatAssessmentLabel(value: AssignmentAssessmentPeriod): string {
+  return value === 'midterm' ? 'Midterm' : 'Final'
 }
 
 function formatPeriodStateLabel(state: PeriodSummary['state']): string {
-  if (state === 'ended') return 'Closed'
-  return state.charAt(0).toUpperCase() + state.slice(1)
+  return getAssignmentStateLabel(state)
 }
 
 function periodStatePillClass(state: PeriodSummary['state']) {
@@ -224,112 +646,26 @@ function periodStatePillClass(state: PeriodSummary['state']) {
   }
 }
 
-function formatDateRange(startValue: string, endValue: string): string {
-  const startDate = new Date(startValue)
-  const endDate = new Date(endValue)
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-    return `${formatDate(startValue)} - ${formatDate(endValue)}`
-  }
-  const sameYear = startDate.getFullYear() === endDate.getFullYear()
-  const startFormatter = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  })
-  const endFormatter = new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-  return `${startFormatter.format(startDate)} - ${endFormatter.format(endDate)}`
-}
-
-function formatTemplateStatusLabel(status: TemplateSummary['status']): string {
-  if (!status) return 'Unknown'
-  return status.charAt(0).toUpperCase() + status.slice(1)
-}
-
-function extractAcademicYearLabel(termLabel: string): string {
-  const match = termLabel.match(/AY\s*\d{4}\s*-\s*\d{4}/i)
-  return match ? match[0].replace(/\s+/g, ' ') : termLabel
-}
-
-function normalizeEvaluatorTag(value: string | null | undefined): string {
-  return (value ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-}
-
-function templateSupportsRole(template: TemplateSummary, role: EvaluatorRole): boolean {
-  const evaluator = normalizeEvaluatorTag(template.intended_evaluator)
-  if (evaluator === 'shared') {
-    return true
-  }
-  if (role === 'student') {
-    return evaluator === 'student' || evaluator === 'students'
-  }
-  return (
-    evaluator === 'department_head' ||
-    evaluator === 'department_heads' ||
-    evaluator === 'dept_head' ||
-    evaluator === 'dept_heads'
-  )
-}
-
-function buildFallbackTemplateFromAssignment(
-  assignment: PeriodTemplateAssignment,
-  role: EvaluatorRole,
-): TemplateSummary | null {
-  if (!assignment.template_id) {
+function parseInputAsPst(dateInput: string): Date | null {
+  if (!dateInput) return null
+  const [datePart, timePart] = dateInput.split('T')
+  if (!datePart || !timePart) return null
+  const [year, month, day] = datePart.split('-').map((segment) => Number(segment))
+  const [hour, minute] = timePart.split(':').map((segment) => Number(segment))
+  if (
+    [year, month, day, hour, minute].some((value) => Number.isNaN(value)) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
     return null
   }
-  const now = new Date().toISOString()
-  return {
-    id: assignment.template_id,
-    code: `ASSIGNED-${assignment.template_id}`,
-    name: assignment.template_name ?? `Template #${assignment.template_id}`,
-    intended_evaluator:
-      assignment.intended_evaluator === 'student' ||
-      assignment.intended_evaluator === 'department_head'
-        ? assignment.intended_evaluator
-        : role,
-    status: 'assigned',
-    likert_scale: '5_point',
-    version: 1,
-    created_at: now,
-    updated_at: now,
-  }
+  return new Date(Date.UTC(year, month - 1, day, hour - PST_UTC_OFFSET_HOURS, minute))
 }
 
-function buildRoleTemplateOptions(
-  templates: TemplateSummary[],
-  period: PeriodSummary,
-  role: EvaluatorRole,
-): TemplateSummary[] {
-  const optionsById = new Map<number, TemplateSummary>()
-  templates
-    .filter((template) => templateSupportsRole(template, role))
-    .forEach((template) => {
-      optionsById.set(template.id, template)
-    })
-
-  const assignmentForRole = period.template_assignments.find(
-    (assignment) => assignment.role === role,
-  )
-  if (assignmentForRole?.template_id && !optionsById.has(assignmentForRole.template_id)) {
-    const matchedTemplate = templates.find(
-      (template) => template.id === assignmentForRole.template_id,
-    )
-    const fallbackTemplate = buildFallbackTemplateFromAssignment(assignmentForRole, role)
-    if (matchedTemplate) {
-      optionsById.set(assignmentForRole.template_id, matchedTemplate)
-    } else if (fallbackTemplate) {
-      optionsById.set(assignmentForRole.template_id, fallbackTemplate)
-    }
-  }
-
-  return Array.from(optionsById.values())
+function formatDateTimeForPstInput(date: Date) {
+  return new Date(date.getTime() + PST_UTC_OFFSET_MS).toISOString().slice(0, 16)
 }
 
 function splitDateTimeInput(value: string): { date: string; time: string } {
@@ -342,1348 +678,1142 @@ function splitDateTimeInput(value: string): { date: string; time: string } {
 
 function mergeDateTimeInput(date: string, time: string): string {
   if (!date) return ''
-  return `${date}T${time || '00:00'}`
+  return `${date}T${normalizeTimeInputValue(time || '00:00') || '00:00'}`
 }
 
-type AuditEventType = 'modified' | 'started' | 'created' | 'archived' | 'deleted'
-
-type AuditEvent = {
-  id: string
-  type: AuditEventType
-  timestamp: string
-  description: string
-  actorName: string
-  actorRole: string
+function parseCalendarDateValue(value: string): Date | undefined {
+  if (!value) return undefined
+  const [year, month, day] = value.split('-').map((segment) => Number(segment))
+  if (
+    [year, month, day].some((segment) => Number.isNaN(segment)) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return undefined
+  }
+  return new Date(year, month - 1, day)
 }
 
-const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
-  modified: 'Assignment Modified',
-  started: 'Assignment Started',
-  created: 'Created',
-  archived: 'Assignment Archived',
-  deleted: 'Assignment Deleted',
+function formatCalendarDateValue(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
-const AUDIT_EVENT_DOT_CLASS: Record<AuditEventType, string> = {
-  modified: 'bg-blue-500',
-  started: 'bg-emerald-500',
-  created: 'bg-blue-700',
-  archived: 'bg-slate-500',
-  deleted: 'bg-rose-500',
+function formatCalendarDateLabel(value: string): string {
+  const date = parseCalendarDateValue(value)
+  if (!date) return value
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function formatCalendarRangeLabel(startValue: string, endValue: string): string {
+  return `${formatCalendarDateLabel(startValue)} - ${formatCalendarDateLabel(endValue)}`
+}
+
+function resolveAnchorCalendarYear(
+  semester: SchoolYearTermSemester,
+  schoolYear: Pick<SchoolYearRecord, 'year_start' | 'year_end'> | null | undefined,
+): number | null {
+  if (!schoolYear) {
+    return null
+  }
+  return semester === '1st Semester' ? schoolYear.year_start : schoolYear.year_end
+}
+
+function buildAnchorRuleMessage(
+  semester: SchoolYearTermSemester,
+  _schoolYearLabel: string,
+  expectedYear: number,
+): string {
+  return `${semester} uses ${expectedYear} dates only.`
+}
+
+function validateAnchoredWindowYears({
+  semester,
+  schoolYear,
+  startAt,
+  endAt,
+}: {
+  semester: SchoolYearTermSemester
+  schoolYear: Pick<SchoolYearRecord, 'label' | 'year_start' | 'year_end'> | null | undefined
+  startAt: Date | null
+  endAt: Date | null
+}): string | null {
+  if (!schoolYear || !startAt || !endAt) {
+    return null
+  }
+  const expectedYear = resolveAnchorCalendarYear(semester, schoolYear)
+  if (expectedYear == null) {
+    return null
+  }
+  if (startAt.getFullYear() === expectedYear && endAt.getFullYear() === expectedYear) {
+    return null
+  }
+  return buildAnchorRuleMessage(semester, schoolYear.label, expectedYear)
+}
+
+function buildPastOnlyAnchoredSlotMessage(
+  semester: SchoolYearTermSemester,
+  schoolYearLabel: string,
+  expectedYear: number,
+): string {
+  return `${buildAnchorRuleMessage(semester, schoolYearLabel, expectedYear)} New schedules cannot start in the past, so this slot is unavailable for ${schoolYearLabel}.`
+}
+
+function buildAnchoredUnavailableSummary(expectedYear: number): string {
+  return `Year ${expectedYear} has passed.`
+}
+
+function buildUnavailableSemesterReason(
+  termLabel: string,
+  availability: OneOffTermAvailability | undefined,
+): string | null {
+  if (!availability?.isUnavailable) {
+    return null
+  }
+  if (availability.shortUnavailableReason === 'All slots already used.') {
+    return `${termLabel} is already full.`
+  }
+  if (availability.shortUnavailableReason?.startsWith('Year ')) {
+    return `${termLabel} can no longer be scheduled for this school year.`
+  }
+  return `${termLabel} is unavailable for this school year.`
+}
+
+function getPlannerSlotKey(
+  semester: SchoolYearTermSemester,
+  assessmentPeriod: AssignmentAssessmentPeriod,
+): string {
+  return `${semester}::${assessmentPeriod}`
+}
+
+function resolveComposerAssessmentPeriod(
+  current: ComposerAssessmentPeriod,
+  availableAssessmentPeriods: AssignmentAssessmentPeriod[],
+): ComposerAssessmentPeriod {
+  if (availableAssessmentPeriods.length === 0) {
+    return ''
+  }
+  if (current && availableAssessmentPeriods.includes(current as AssignmentAssessmentPeriod)) {
+    return current
+  }
+  return availableAssessmentPeriods[0]
+}
+
+function getAnchorSliceBounds(
+  semester: SchoolYearTermSemester,
+  schoolYear: Pick<SchoolYearRecord, 'year_start' | 'year_end'> | null | undefined,
+): { expectedYear: number; startDate: Date; endDate: Date } | null {
+  const expectedYear = resolveAnchorCalendarYear(semester, schoolYear)
+  if (expectedYear == null) {
+    return null
+  }
+  return {
+    expectedYear,
+    startDate: new Date(expectedYear, 0, 1),
+    endDate: new Date(expectedYear, 11, 31),
+  }
+}
+
+function clampCalendarDateToBounds(value: Date, minDate: Date, maxDate: Date): Date {
+  if (value.getTime() < minDate.getTime()) {
+    return minDate
+  }
+  if (value.getTime() > maxDate.getTime()) {
+    return maxDate
+  }
+  return value
+}
+
+function resolveCalendarDefaultMonth({
+  selectedDate,
+  preferredDate,
+  minDate,
+  maxDate,
+}: {
+  selectedDate?: Date
+  preferredDate?: Date
+  minDate?: Date
+  maxDate?: Date
+}): Date | undefined {
+  if (!minDate || !maxDate) {
+    return selectedDate ?? preferredDate ?? minDate ?? maxDate
+  }
+  if (selectedDate) {
+    return clampCalendarDateToBounds(selectedDate, minDate, maxDate)
+  }
+  if (preferredDate) {
+    return clampCalendarDateToBounds(preferredDate, minDate, maxDate)
+  }
+  return minDate
+}
+
+function isCalendarDateDisabled(date: Date, rules: CalendarDisabledRule[]): boolean {
+  const dateMs = date.getTime()
+  return rules.some((rule) => {
+    if ('before' in rule) {
+      return dateMs < rule.before.getTime()
+    }
+    if ('after' in rule) {
+      return dateMs > rule.after.getTime()
+    }
+    return dateMs >= rule.from.getTime() && dateMs <= rule.to.getTime()
+  })
+}
+
+function findFirstSelectableCalendarDate({
+  minDate,
+  maxDate,
+  disabledRules,
+}: {
+  minDate?: Date
+  maxDate?: Date
+  disabledRules: CalendarDisabledRule[]
+}): Date | undefined {
+  if (!minDate || !maxDate || minDate.getTime() > maxDate.getTime()) {
+    return undefined
+  }
+  const cursor = new Date(minDate)
+  while (cursor.getTime() <= maxDate.getTime()) {
+    if (!isCalendarDateDisabled(cursor, disabledRules)) {
+      return new Date(cursor)
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return undefined
+}
+
+function buildCalendarRangeMatcher(startDate: string, endDate: string) {
+  const from = parseCalendarDateValue(startDate)
+  const to = parseCalendarDateValue(endDate)
+  if (!from || !to || from.getTime() > to.getTime()) {
+    return null
+  }
+  return { from, to }
+}
+
+function buildStartDateDisabledMatcher(range: Pick<PlannerWindowRange, 'startDate' | 'endDate'>) {
+  return buildCalendarRangeMatcher(range.startDate, addDaysToCalendarDate(range.endDate, -1))
+}
+
+function buildEndDateDisabledMatcher(range: Pick<PlannerWindowRange, 'startDate' | 'endDate'>) {
+  return buildCalendarRangeMatcher(addDaysToCalendarDate(range.startDate, 1), range.endDate)
+}
+
+function plannerWindowOverlaps(
+  startAt: Date,
+  endAt: Date,
+  range: Pick<PlannerWindowRange, 'startAt' | 'endAt'>,
+): boolean {
+  const rangeStart = new Date(range.startAt)
+  const rangeEnd = new Date(range.endAt)
+  if (
+    Number.isNaN(startAt.getTime()) ||
+    Number.isNaN(endAt.getTime()) ||
+    Number.isNaN(rangeStart.getTime()) ||
+    Number.isNaN(rangeEnd.getTime())
+  ) {
+    return false
+  }
+  return startAt.getTime() < rangeEnd.getTime() && endAt.getTime() > rangeStart.getTime()
+}
+
+function toPstTimeValue(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return ''
+  }
+  return formatDateTimeForPstInput(parsed).slice(11, 16)
+}
+
+function resolveLaterTime(left?: string, right?: string): string | undefined {
+  if (left && right) {
+    const leftMinutes = toTotalMinutes(left)
+    const rightMinutes = toTotalMinutes(right)
+    if (leftMinutes == null) return right
+    if (rightMinutes == null) return left
+    return leftMinutes >= rightMinutes ? left : right
+  }
+  return left ?? right
+}
+
+function getBoundaryStartTimeForDate(
+  dateValue: string,
+  occupiedWindows: PlannerWindowRange[],
+): string | undefined {
+  let latestBoundaryTime: string | undefined
+  for (const window of occupiedWindows) {
+    if (window.endDate !== dateValue) {
+      continue
+    }
+    const windowEndTime = toPstTimeValue(window.endAt)
+    latestBoundaryTime = resolveLaterTime(latestBoundaryTime, windowEndTime)
+  }
+  return latestBoundaryTime
+}
+
+function getMinimumStartTimeForDate({
+  dateValue,
+  occupiedWindows,
+  minStartDate,
+  minStartTime,
+}: {
+  dateValue: string
+  occupiedWindows: PlannerWindowRange[]
+  minStartDate: string
+  minStartTime: string
+}): string | undefined {
+  const boundaryStartTime = getBoundaryStartTimeForDate(dateValue, occupiedWindows)
+  return dateValue === minStartDate
+    ? resolveLaterTime(minStartTime, boundaryStartTime)
+    : boundaryStartTime
+}
+
+function buildBoundaryStartTimeMessage(boundaryStartTime: string): string {
+  return `This date is only available starting at ${formatTimeInputLabel(boundaryStartTime)} because another assignment ends then.`
+}
+
+function toPstCalendarDateValue(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return ''
+  }
+  return formatDateTimeForPstInput(parsed).slice(0, 10)
+}
+
+function buildDefaultAnchoredScheduleAvailability(): AnchoredScheduleAvailability {
+  return {
+    expectedYear: null,
+    anchorMessage: null,
+    isUnavailable: false,
+    unavailableMessage: null,
+    shortUnavailableReason: null,
+  }
+}
+
+function resolveAnchoredScheduleAvailability({
+  semester,
+  schoolYear,
+  minimumStartAt,
+  minEndOffsetDays,
+}: {
+  semester: SchoolYearTermSemester
+  schoolYear: Pick<SchoolYearRecord, 'label' | 'year_start' | 'year_end'> | null | undefined
+  minimumStartAt: Date
+  minEndOffsetDays: number
+}): AnchoredScheduleAvailability {
+  const expectedYear = resolveAnchorCalendarYear(semester, schoolYear)
+  if (!schoolYear || expectedYear == null) {
+    return {
+      expectedYear: null,
+      anchorMessage: null,
+      isUnavailable: false,
+      unavailableMessage: null,
+      shortUnavailableReason: null,
+    }
+  }
+
+  const latestValidStartDate = new Date(expectedYear, 11, 31)
+  latestValidStartDate.setDate(latestValidStartDate.getDate() - minEndOffsetDays)
+  const latestValidStartAt = parseInputAsPst(
+    mergeDateTimeInput(formatCalendarDateValue(latestValidStartDate), '23:59'),
+  )
+  const isUnavailable =
+    latestValidStartAt == null || minimumStartAt.getTime() > latestValidStartAt.getTime()
+  const anchorMessage = buildAnchorRuleMessage(semester, schoolYear.label, expectedYear)
+
+  return {
+    expectedYear,
+    anchorMessage,
+    isUnavailable,
+    unavailableMessage: isUnavailable
+      ? buildPastOnlyAnchoredSlotMessage(semester, schoolYear.label, expectedYear)
+      : null,
+    shortUnavailableReason: isUnavailable ? buildAnchoredUnavailableSummary(expectedYear) : null,
+  }
+}
+
+function addDaysToCalendarDate(value: string, days: number): string {
+  const date = parseCalendarDateValue(value)
+  if (!date) return ''
+  const next = new Date(date)
+  next.setDate(next.getDate() + days)
+  return formatCalendarDateValue(next)
+}
+
+function toTotalMinutes(value: string): number | null {
+  const parsed = parseTimeInputValue(value)
+  if (!parsed) return null
+  return parsed.hour * 60 + parsed.minute
+}
+
+function isTimeValueAllowed(value: string, min?: string, max?: string): boolean {
+  const target = toTotalMinutes(value)
+  if (target == null) return false
+  const minimum = min ? toTotalMinutes(min) : null
+  const maximum = max ? toTotalMinutes(max) : null
+  if (minimum != null && target < minimum) return false
+  if (maximum != null && target > maximum) return false
+  return true
+}
+
+function clampTimeValue(value: string, min?: string, max?: string, fallback?: string): string {
+  const normalized = normalizeTimeInputValue(value)
+  if (isTimeValueAllowed(normalized, min, max)) {
+    return normalized
+  }
+  if (min && isTimeValueAllowed(min, min, max)) {
+    return min
+  }
+  if (max && isTimeValueAllowed(max, min, max)) {
+    return max
+  }
+  return fallback ?? normalized
 }
 
 function formatDateOnly(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  return MANILA_DATE_FORMATTER.format(date)
 }
 
 function formatTimeOnly(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return `${MANILA_TIME_FORMATTER.format(date)} PST`
 }
 
-function formatAuditTimestamp(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+function formatDateRange(startValue: string, endValue: string): string {
+  return `${formatDateOnly(startValue)} - ${formatDateOnly(endValue)}`
 }
 
-function getDurationInDays(startAt: string, endAt: string): number {
-  const start = new Date(startAt)
-  const end = new Date(endAt)
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0
-  const diffMs = Math.max(0, end.getTime() - start.getTime())
-  return Math.max(1, Math.ceil(diffMs / MS_IN_DAY))
-}
-
-function buildAuditEvents(period: PeriodSummary): AuditEvent[] {
-  const start = new Date(period.start_at)
-  const now = Date.now()
-  const safeStartMs = Number.isNaN(start.getTime()) ? now : start.getTime()
-  const createdAt = new Date(safeStartMs - 7 * MS_IN_DAY).toISOString()
-  const startedAt = new Date(safeStartMs).toISOString()
-  const modifiedAt = new Date(safeStartMs - 2 * MS_IN_DAY).toISOString()
-
-  const events: AuditEvent[] = [
-    {
-      id: `${period.id}-modified`,
-      type: 'modified',
-      timestamp: modifiedAt,
-      description: 'End date extended by 3 days.',
-      actorName: 'Helen Bautista',
-      actorRole: 'University Admin',
-    },
-    {
-      id: `${period.id}-started`,
-      type: 'started',
-      timestamp: startedAt,
-      description: 'Evaluation assignment automatically opened.',
-      actorName: 'System Scheduler',
-      actorRole: 'System',
-    },
-    {
-      id: `${period.id}-created`,
-      type: 'created',
-      timestamp: createdAt,
-      description: 'Initial assignment setup completed.',
-      actorName: 'Admin User',
-      actorRole: 'University Admin',
-    },
-  ]
-
-  if (period.state === 'archived') {
-    events.unshift({
-      id: `${period.id}-archived`,
-      type: 'archived',
-      timestamp: new Date(safeStartMs + 10 * MS_IN_DAY).toISOString(),
-      description: 'Assignment archived from active scheduling.',
-      actorName: 'Helen Bautista',
-      actorRole: 'University Admin',
-    })
+function formatUsageLabel(usage: TemplateUsage): string {
+  const total = usage.active_count + usage.scheduled_count
+  const parts: string[] = []
+  if (usage.active_count > 0) {
+    parts.push(`${usage.active_count} active`)
   }
-
-  return events
+  if (usage.scheduled_count > 0) {
+    parts.push(`${usage.scheduled_count} scheduled`)
+  }
+  return `${total} assignment${total === 1 ? '' : 's'}${parts.length > 0 ? ` • ${parts.join(' • ')}` : ''}`
 }
 
-function downloadAuditCsv(period: PeriodSummary, events: AuditEvent[]) {
-  const header = 'event_type,timestamp,description,actor_name,actor_role'
-  const rows = events.map((event) =>
-    [
-      AUDIT_EVENT_LABELS[event.type],
-      new Date(event.timestamp).toISOString(),
-      event.description,
-      event.actorName,
-      event.actorRole,
-    ]
-      .map((value) => `"${String(value).replace(/"/g, '""')}"`)
-      .join(','),
+function supportsTemplateRole(
+  template: TemplateSummary,
+  role: TemplateSummary['intended_evaluator'],
+): boolean {
+  return template.intended_evaluator === role
+}
+
+type SchedulingTemplateAvailability = {
+  eligibleTemplates: TemplateSummary[]
+  sharedTemplates: TemplateSummary[]
+  studentTemplates: TemplateSummary[]
+  departmentHeadTemplates: TemplateSummary[]
+  hasAnyEligibleTemplates: boolean
+  hasSharedTemplates: boolean
+  hasSeparateTemplates: boolean
+}
+
+type TemplateAvailabilityNoticeContent = {
+  title: string
+  description: string
+}
+
+type SchedulingDefaults = {
+  serverNow: string
+  minStartLeadHours: number
+  defaultStartTime: string
+  defaultEndTime: string
+  minEndOffsetDays: number
+}
+
+function deriveSchedulingTemplateAvailability(
+  templates: TemplateSummary[],
+): SchedulingTemplateAvailability {
+  const eligibleTemplates = templates.filter(
+    (template) => template.status === 'active' || template.status === 'assigned',
   )
-  const csv = [header, ...rows].join('\n')
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `assignment-audit-${period.id}.csv`
-  link.click()
-  URL.revokeObjectURL(url)
-}
+  const sharedTemplates = eligibleTemplates.filter((template) =>
+    supportsTemplateRole(template, 'shared'),
+  )
+  const studentTemplates = eligibleTemplates.filter((template) =>
+    supportsTemplateRole(template, 'student'),
+  )
+  const departmentHeadTemplates = eligibleTemplates.filter((template) =>
+    supportsTemplateRole(template, 'department_head'),
+  )
 
-function getStatusBadgeClass(state: PeriodSummary['state']): string {
-  switch (state) {
-    case 'scheduled':
-      return 'border-blue-200 bg-blue-100 text-blue-700'
-    case 'active':
-      return 'border-emerald-200 bg-emerald-100 text-emerald-700'
-    case 'archived':
-      return 'border-slate-300 bg-slate-200 text-slate-700'
-    default:
-      return 'border-border bg-muted text-muted-foreground'
+  return {
+    eligibleTemplates,
+    sharedTemplates,
+    studentTemplates,
+    departmentHeadTemplates,
+    hasAnyEligibleTemplates: eligibleTemplates.length > 0,
+    hasSharedTemplates: sharedTemplates.length > 0,
+    hasSeparateTemplates: studentTemplates.length > 0 && departmentHeadTemplates.length > 0,
   }
 }
 
-export default function AssignmentPage() {
-  const [formState, setFormState] = useState(INITIAL_FORM_STATE)
-  const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
-  const [showComposerCloseWarning, setShowComposerCloseWarning] = useState(false)
-  const [summaryOpen, setSummaryOpen] = useState(false)
-  const [summarySnapshot, setSummarySnapshot] = useState<PeriodTemplateAssignment[]>([])
-  const [summaryWindow, setSummaryWindow] = useState<{
-    termLabel: string
-    modalityLabel: string
-    startAt: string
-    endAt: string
-    assessment: string
-  } | null>(null)
-  const [summaryError, setSummaryError] = useState<string | null>(null)
-  const [formError, setFormError] = useState<string | null>(null)
-  const [pendingMismatches, setPendingMismatches] = useState<EvaluatorRole[] | null>(null)
-  const [forcedMismatchRoles, setForcedMismatchRoles] = useState<Set<EvaluatorRole>>(new Set())
-  const [allowCrossRoleTemplates, setAllowCrossRoleTemplates] = useState(false)
-  const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
-  const [notifyParticipants, setNotifyParticipants] = useState(true)
-  const [periodStatusFilter, setPeriodStatusFilter] = useState<PeriodStatusFilter>('all')
-  const [periodRoleFilter, setPeriodRoleFilter] = useState<PeriodRoleFilter>('all')
-  const [periodSchoolYearFilter, setPeriodSchoolYearFilter] =
-    useState<PeriodSchoolYearFilter>('all')
-  const [periodSearchInput, setPeriodSearchInput] = useState('')
-  const [periodSearchTerm, setPeriodSearchTerm] = useState('')
-  const [selectedPeriodIds, setSelectedPeriodIds] = useState<number[]>([])
-  const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
-  const [periodPage, setPeriodPage] = useState(1)
-  const [periodPageSize, setPeriodPageSize] = useState(5)
-  const [detailsPeriod, setDetailsPeriod] = useState<PeriodSummary | null>(null)
-  const [editingPeriod, setEditingPeriod] = useState<PeriodSummary | null>(null)
-  const startDateInputRef = useRef<HTMLInputElement | null>(null)
-  const startTimeInputRef = useRef<HTMLInputElement | null>(null)
-  const endDateInputRef = useRef<HTMLInputElement | null>(null)
-  const endTimeInputRef = useRef<HTMLInputElement | null>(null)
-  const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
-
-  const hasUnsavedChanges = useMemo(() => {
-    if (allowCrossRoleTemplates || forcedMismatchRoles.size > 0) {
-      return true
+function getTemplateAvailabilityNotice(
+  mode: TemplateMode,
+  availability: SchedulingTemplateAvailability,
+): TemplateAvailabilityNoticeContent | null {
+  if (mode === 'shared') {
+    if (availability.hasSharedTemplates) {
+      return null
     }
-    return (
-      formState.schoolYearId !== INITIAL_FORM_STATE.schoolYearId ||
-      formState.termId !== INITIAL_FORM_STATE.termId ||
-      formState.modalityId !== INITIAL_FORM_STATE.modalityId ||
-      formState.assessmentPeriod !== INITIAL_FORM_STATE.assessmentPeriod ||
-      formState.startAt !== INITIAL_FORM_STATE.startAt ||
-      formState.endAt !== INITIAL_FORM_STATE.endAt ||
-      formState.studentTemplateId !== INITIAL_FORM_STATE.studentTemplateId ||
-      formState.departmentTemplateId !== INITIAL_FORM_STATE.departmentTemplateId
-    )
-  }, [formState, allowCrossRoleTemplates, forcedMismatchRoles])
-
-  const navigationGuard = useNavigationGuard({
-    isDirty: hasUnsavedChanges,
-    enableBeforeUnload: true,
-    enableBlocker: true,
-  })
-
-  useEffect(() => {
-    setPeriodSearchTerm(debouncedPeriodSearchInput.trim())
-  }, [debouncedPeriodSearchInput])
-
-  const selectedPeriodSchoolYearId =
-    periodSchoolYearFilter === 'all' ? undefined : Number(periodSchoolYearFilter)
-
-  const { periodsQuery, periodMetaQuery, createPeriod, cancelPeriod, isSaving, isCancelling } =
-    useEvaluationAssignments({
-      state: periodStatusFilter === 'all' ? 'all' : periodStatusFilter,
-      role: periodRoleFilter,
-      schoolYearId: selectedPeriodSchoolYearId,
-      q: periodSearchTerm || undefined,
-      page: periodPage,
-      pageSize: periodPageSize,
-    })
-  const periodsPagination = periodsQuery.data?.pagination
-  const periodTotalItems = periodsPagination?.total_items ?? 0
-  const periodTotalPages = Math.max(periodsPagination?.total_pages ?? 0, 0)
-  const safePeriodPage =
-    periodTotalPages > 0 ? Math.min(Math.max(1, periodPage), periodTotalPages) : 1
-  const showPeriodsUpdating = useDelayedFlag(
-    periodsQuery.isFetching && Boolean(periodsQuery.data),
-    250,
-  )
-
-  useEffect(() => {
-    setPeriodPage(1)
-  }, [periodRoleFilter, periodSchoolYearFilter, periodStatusFilter, periodSearchTerm])
-
-  useEffect(() => {
-    setSelectedPeriodIds([])
-  }, [
-    periodRoleFilter,
-    periodSchoolYearFilter,
-    periodStatusFilter,
-    periodSearchTerm,
-    periodPageSize,
-  ])
-
-  useEffect(() => {
-    if (periodPage !== safePeriodPage) {
-      setPeriodPage(safePeriodPage)
-    }
-  }, [periodPage, safePeriodPage])
-  const limits = useMemo(() => {
-    const meta = periodMetaQuery.data
     return {
-      minWindowDays: meta?.min_window_days ?? 3,
-      maxWindowDays: meta?.max_window_days ?? 45,
-      maxStartLeadDays: meta?.max_start_lead_days ?? 365,
-    }
-  }, [periodMetaQuery.data])
-  const termsQuery = useAcademicTerms()
-  const modalitiesQuery = useAcademicModalities()
-  const { templatesQuery: activeTemplatesQuery } = useEvaluationTemplates({
-    status: 'active',
-    page: 1,
-    page_size: 100,
-  })
-  const { templatesQuery: allTemplatesQuery } = useEvaluationTemplates({
-    status: 'all',
-    page: 1,
-    page_size: 100,
-  })
-  const activeTemplates = useMemo(
-    () => activeTemplatesQuery.data?.data ?? [],
-    [activeTemplatesQuery.data],
-  )
-
-  const schoolYears = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
-  const periodSchoolYearFilterOptions = useMemo<
-    Array<{ value: PeriodSchoolYearFilter; label: string }>
-  >(
-    () => [
-      { value: 'all', label: 'All school years' },
-      ...schoolYears.map((year) => ({ value: String(year.id) as `${number}`, label: year.label })),
-    ],
-    [schoolYears],
-  )
-  const selectedYear = schoolYears.find((year) => String(year.id) === formState.schoolYearId)
-  const termOptions = selectedYear?.terms ?? []
-  const selectedTerm = termOptions.find((term) => String(term.id) === formState.termId)
-  const modalities = modalitiesQuery.data ?? []
-  const selectedModality = modalities.find(
-    (modality) => String(modality.id) === formState.modalityId,
-  )
-  const resolvedTermLabel =
-    selectedYear && selectedTerm
-      ? `${selectedYear.label} · ${selectedTerm.label}`
-      : formState.termId
-        ? `Term ${formState.termId}`
-        : 'Unspecified term'
-  const resolvedModalityLabel = selectedModality?.label ?? 'Face-to-Face'
-  const minStartInputValue = useMemo(() => formatLocalDateTimeForInput(new Date()), [])
-  const noAcademicTerms = !termsQuery.isLoading && schoolYears.length === 0
-  const modalitiesUnavailable = !modalitiesQuery.isLoading && modalities.length === 0
-  const academicCatalogError = termsQuery.isError || modalitiesQuery.isError
-  const disableReviewButton =
-    isSaving ||
-    (activeTemplatesQuery.isLoading && !activeTemplatesQuery.data) ||
-    termsQuery.isLoading ||
-    modalitiesQuery.isLoading ||
-    academicCatalogError ||
-    noAcademicTerms ||
-    modalitiesUnavailable
-
-  const handleSummaryOpenChange = (open: boolean) => {
-    setSummaryOpen(open)
-    if (!open) {
-      setSummaryError(null)
+      title: 'Shared mode needs one eligible shared template.',
+      description:
+        'Open Evaluation Form to import a shared template or create one manually, then return here to schedule with shared mode.',
     }
   }
 
-  const assignments = useMemo(() => {
-    const builder: Array<{
-      role: EvaluatorRole
-      templateId: string
-      template?: TemplateSummary
-    }> = [
-      { role: 'student', templateId: formState.studentTemplateId },
-      { role: 'department_head', templateId: formState.departmentTemplateId },
-    ]
-    return builder
-      .filter((entry) => entry.templateId)
-      .map((entry) => {
-        const template = activeTemplates.find((item) => item.id === Number(entry.templateId))
-        return {
-          role: entry.role,
-          templateId: Number(entry.templateId),
-          template,
-        }
-      })
-  }, [formState.departmentTemplateId, formState.studentTemplateId, activeTemplates])
-
-  const usageQuery = useTemplateUsage(usageTemplateId)
-  const periods = useMemo(() => periodsQuery.data?.data ?? [], [periodsQuery.data])
-  const visiblePeriodIds = useMemo(() => periods.map((period) => period.id), [periods])
-  const allVisibleSelected =
-    visiblePeriodIds.length > 0 && visiblePeriodIds.every((id) => selectedPeriodIds.includes(id))
-  const someVisibleSelected =
-    visiblePeriodIds.some((id) => selectedPeriodIds.includes(id)) && !allVisibleSelected
-  const currentPeriodPageSize = periodsPagination?.page_size ?? periodPageSize
-  const hasPeriodSelection = selectedPeriodIds.length > 0
-
-  function toggleSelectAllVisible(checked: boolean) {
-    if (checked) {
-      setSelectedPeriodIds((prev) => Array.from(new Set([...prev, ...visiblePeriodIds])))
-      return
-    }
-    setSelectedPeriodIds((prev) => prev.filter((periodId) => !visiblePeriodIds.includes(periodId)))
-  }
-
-  function toggleSelectPeriod(periodId: number, checked: boolean) {
-    if (checked) {
-      setSelectedPeriodIds((prev) => (prev.includes(periodId) ? prev : [...prev, periodId]))
-      return
-    }
-    setSelectedPeriodIds((prev) => prev.filter((selectedId) => selectedId !== periodId))
-  }
-
-  function clearPeriodFilters() {
-    setPeriodSearchInput('')
-    setPeriodSearchTerm('')
-    setPeriodStatusFilter('all')
-    setPeriodRoleFilter('all')
-    setPeriodSchoolYearFilter('all')
-    setPeriodPage(1)
-  }
-
-  function handlePeriodSearchSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPeriodSearchTerm(periodSearchInput.trim())
-  }
-
-  function handleDateTimePartChange(
-    field: 'startAt' | 'endAt',
-    part: 'date' | 'time',
-    value: string,
-  ) {
-    const current = splitDateTimeInput(formState[field])
-    const nextDate = part === 'date' ? value : current.date
-    const nextTime = part === 'time' ? value : current.time
-    updateForm(field, mergeDateTimeInput(nextDate, nextTime))
-  }
-
-  function updateForm<K extends keyof AssignmentFormState>(
-    field: K,
-    value: AssignmentFormState[K],
-  ) {
-    setFormError(null)
-    setFormState((prev) => ({
-      ...prev,
-      ...(field === 'schoolYearId'
-        ? { schoolYearId: value as string, termId: '' }
-        : { [field]: value }),
-    }))
-  }
-
-  function requestCloseComposer() {
-    if (hasUnsavedChanges) {
-      setShowComposerCloseWarning(true)
-      return
-    }
-    setShowAssignmentComposer(false)
-  }
-
-  function closeComposerAndDiscard() {
-    setShowComposerCloseWarning(false)
-    setShowAssignmentComposer(false)
-    resetForm()
-  }
-
-  function openNativePicker(input: HTMLInputElement | null) {
-    if (!input) return
-
-    const candidate = input as HTMLInputElement & { showPicker?: () => void }
-    try {
-      if (typeof candidate.showPicker === 'function') {
-        candidate.showPicker()
-        return
-      }
-      input.focus()
-      input.click()
-    } catch {
-      input.focus()
-      input.click()
-    }
-  }
-
-  function resetForm() {
-    setFormState(INITIAL_FORM_STATE)
-    setAllowCrossRoleTemplates(false)
-    setForcedMismatchRoles(new Set())
-    setUsageTemplateId(null)
-    setNotifyParticipants(true)
-    setFormError(null)
-  }
-
-  function validateForm(): string | null {
-    if (termsQuery.isLoading || modalitiesQuery.isLoading) {
-      return 'Academic references are still loading. Please try again shortly.'
-    }
-    if (academicCatalogError) {
-      return 'Academic references failed to load. Retry before scheduling.'
-    }
-    if (noAcademicTerms) {
-      return 'No academic terms are available. Please contact a system administrator.'
-    }
-    if (modalitiesUnavailable) {
-      return 'No modalities are available. Please contact a system administrator.'
-    }
-    if (!formState.schoolYearId) {
-      return 'Select a school year before scheduling.'
-    }
-    if (!formState.termId) {
-      return 'Select a semester for the evaluation window.'
-    }
-    if (!formState.modalityId) {
-      return 'Select a modality for this evaluation period.'
-    }
-    if (!formState.startAt || !formState.endAt)
-      return 'Please select both start and end date-times.'
-    const startDate = parseInputAsPst(formState.startAt)
-    const endDate = parseInputAsPst(formState.endAt)
-    if (!startDate || !endDate) {
-      return 'Invalid date values. Please re-enter.'
-    }
-    const start = startDate.getTime()
-    const end = endDate.getTime()
-    if (end <= start) {
-      return 'End date must be later than the start date.'
-    }
-    const nowMs = Date.now()
-    if (start <= nowMs) {
-      return 'Start date must be in the future.'
-    }
-    const durationDays = (end - start) / MS_IN_DAY
-    if (durationDays < limits.minWindowDays) {
-      return `Evaluation windows must run for at least ${limits.minWindowDays} days.`
-    }
-    if (durationDays > limits.maxWindowDays) {
-      return `Evaluation windows cannot exceed ${limits.maxWindowDays} days.`
-    }
-    const leadDays = (start - nowMs) / MS_IN_DAY
-    if (leadDays > limits.maxStartLeadDays) {
-      return `Evaluation windows cannot start more than ${limits.maxStartLeadDays} days in advance.`
-    }
-    if (assignments.length === 0) {
-      return 'Select at least one template for the evaluation period.'
-    }
+  if (availability.hasSeparateTemplates) {
     return null
   }
 
-  function buildSnapshot(assignmentsForSummary: typeof assignments) {
-    const termLabel = resolvedTermLabel
-    const modalityLabel = resolvedModalityLabel
-    setSummaryError(null)
-    setSummarySnapshot(
-      assignmentsForSummary.map((assignment) => ({
-        role: assignment.role,
-        template_id: assignment.templateId,
-        template_name: assignment.template?.name ?? 'Unknown template',
-        intended_evaluator:
-          assignment.template?.intended_evaluator === 'shared'
-            ? null
-            : (assignment.template?.intended_evaluator ?? null),
-        state: 'scheduled',
-        warnings:
-          assignment.template && assignment.template.intended_evaluator !== assignment.role
-            ? ['Intended evaluator differs from selected role.']
-            : [],
-      })),
-    )
-    setSummaryWindow({
-      termLabel,
-      modalityLabel,
-      assessment: formatAssessmentLabel(formState.assessmentPeriod),
-      startAt: formState.startAt,
-      endAt: formState.endAt,
-    })
-    setSummaryOpen(true)
-  }
+  const missingStudent = availability.studentTemplates.length === 0
+  const missingDepartmentHead = availability.departmentHeadTemplates.length === 0
 
-  function handleReviewAssignment() {
-    const validationMessage = validateForm()
-    if (validationMessage) {
-      setFormError(validationMessage)
-      toast.error(validationMessage)
-      return
-    }
-    setFormError(null)
-    const mismatches = assignments
-      .filter(
-        (assignment) =>
-          assignment.template &&
-          assignment.template.intended_evaluator !== assignment.role &&
-          !forcedMismatchRoles.has(assignment.role),
-      )
-      .map((assignment) => assignment.role)
-    if (mismatches.length > 0) {
-      setPendingMismatches(mismatches)
-      return
-    }
-    buildSnapshot(assignments)
-  }
-
-  async function submitPeriodSchedule() {
-    if (!summaryWindow) return
-    const payloadTemplates: TemplateAssignmentInput[] = assignments.map((assignment) => ({
-      role: assignment.role,
-      template_id: assignment.templateId,
-      force_mismatch: forcedMismatchRoles.has(assignment.role),
-      template_name: assignment.template?.name ?? undefined,
-      intended_evaluator: assignment.template?.intended_evaluator ?? null,
-    }))
-    const payload = {
-      term_id: Number(formState.termId),
-      term_label: resolvedTermLabel,
-      modality_id: Number(formState.modalityId),
-      modality_label: resolvedModalityLabel,
-      assessment_period: formState.assessmentPeriod,
-      start_at: parseInputAsPst(formState.startAt)?.toISOString() ?? new Date().toISOString(),
-      end_at: parseInputAsPst(formState.endAt)?.toISOString() ?? new Date().toISOString(),
-      template_assignments: payloadTemplates,
-      allow_cross_role_templates: allowCrossRoleTemplates,
-    }
-    try {
-      setSummaryError(null)
-      await createPeriod(payload)
-      toast.success('Evaluation period scheduled successfully.')
-      setSummaryOpen(false)
-      setShowAssignmentComposer(false)
-      setSummaryError(null)
-      resetForm()
-    } catch (error) {
-      const message =
-        isAxiosError(error) && error.response?.data?.error?.message
-          ? error.response.data.error.message
-          : 'Unable to create the evaluation period. Please try again.'
-      setSummaryError(message)
-      toast.error(message)
-      logger.error({
-        error,
-        context: 'AssignmentPage:createPeriod',
-      })
+  if (missingStudent && missingDepartmentHead) {
+    return {
+      title:
+        'Separate mode needs one eligible student template and one eligible department-head template.',
+      description:
+        'Open Evaluation Form to import or create the missing role-specific templates, then return here to schedule in separate mode.',
     }
   }
 
-  function openAssignmentDetails(period: PeriodSummary) {
-    setDetailsPeriod(period)
-  }
-
-  async function handleDeletePeriod(period: PeriodSummary) {
-    try {
-      await cancelPeriod(period.id)
-      toast.success('Assignment deleted.')
-      setDetailsPeriod(null)
-    } catch (error) {
-      toast.error('Unable to delete the assignment. Please try again.')
-      logger.error({
-        error,
-        context: 'AssignmentPage:deletePeriod',
-      })
-      throw error
+  if (missingStudent) {
+    return {
+      title: 'Separate mode needs one eligible student template.',
+      description:
+        'Open Evaluation Form to import a student template or create one manually, then return here to schedule in separate mode.',
     }
   }
 
-  const hasActiveTableFilters =
-    periodStatusFilter !== 'all' ||
-    periodRoleFilter !== 'all' ||
-    periodSchoolYearFilter !== 'all' ||
-    periodSearchInput.trim().length > 0
-  const showAssignmentResetButton =
-    [
-      PERIOD_STATUS_OPTIONS.length > 0,
-      PERIOD_ROLE_OPTIONS.length > 0,
-      periodSchoolYearFilterOptions.length > 0,
-    ].filter(Boolean).length > 1
-  const startInputParts = splitDateTimeInput(formState.startAt)
-  const endInputParts = splitDateTimeInput(formState.endAt)
-  const minStartDate = minStartInputValue.slice(0, 10)
-  const minStartTime = minStartInputValue.slice(11, 16)
-  const scheduleError =
-    formError && /(date|window|start|end|time)/i.test(formError) ? formError : null
-  const generalFormError = formError && !scheduleError ? formError : null
-  const hasRequiredComposerFields = Boolean(
-    formState.schoolYearId &&
-      formState.termId &&
-      formState.modalityId &&
-      formState.startAt &&
-      formState.endAt &&
-      assignments.length > 0,
+  return {
+    title: 'Separate mode needs one eligible department-head template.',
+    description:
+      'Open Evaluation Form to import a department-head template or create one manually, then return here to schedule in separate mode.',
+  }
+}
+
+function buildInitialFormState(
+  defaultNotificationEnabled: boolean,
+  defaults?: Pick<SchedulingDefaults, 'defaultStartTime' | 'defaultEndTime'>,
+): ComposerDraftState {
+  return {
+    formState: {
+      schoolYearId: '',
+      termId: '',
+      modalityId: '',
+      assessmentPeriod: 'midterm' as const,
+      startAt: '',
+      endAt: '',
+      templateMode: null,
+      sharedTemplateId: '',
+      studentTemplateId: '',
+      departmentHeadTemplateId: '',
+    },
+    notificationEnabled: defaultNotificationEnabled,
+    startTimeDraft: defaults?.defaultStartTime ?? '06:00',
+    endTimeDraft: defaults?.defaultEndTime ?? '23:59',
+  }
+}
+
+function buildEditFormState(period: PeriodRead) {
+  const startAt = formatDateTimeForPstInput(new Date(period.start_at))
+  const endAt = formatDateTimeForPstInput(new Date(period.end_at))
+  const startParts = splitDateTimeInput(startAt)
+  const endParts = splitDateTimeInput(endAt)
+
+  return {
+    formState: {
+      schoolYearId: String(period.school_year_id),
+      termId: String(period.term_id),
+      modalityId: String(period.modality_id),
+      assessmentPeriod: period.assessment_period,
+      startAt,
+      endAt,
+      templateMode: period.template_setup.mode,
+      sharedTemplateId:
+        period.template_setup.mode === 'shared'
+          ? String(period.template_setup.shared_template.template_id)
+          : '',
+      studentTemplateId:
+        period.template_setup.mode === 'separate'
+          ? String(period.template_setup.student_template.template_id)
+          : '',
+      departmentHeadTemplateId:
+        period.template_setup.mode === 'separate'
+          ? String(period.template_setup.department_head_template.template_id)
+          : '',
+    },
+    notificationEnabled: period.notification_enabled,
+    startTimeDraft: startParts.time || '06:00',
+    endTimeDraft: endParts.time || '23:59',
+  }
+}
+
+function buildComposerDraftState(
+  formState: AssignmentFormState,
+  notificationEnabled: boolean,
+  startTimeDraft: string,
+  endTimeDraft: string,
+): ComposerDraftState {
+  return {
+    formState: { ...formState },
+    notificationEnabled,
+    startTimeDraft,
+    endTimeDraft,
+  }
+}
+
+function serializeComposerDraftState(state: ComposerDraftState): string {
+  return JSON.stringify(state)
+}
+
+function TemplateAvailabilityNotice({
+  onOpenTemplates,
+  title = 'No eligible templates are available for scheduling.',
+  description = 'Open Evaluation Form to import a template or create one manually, then return here to schedule the assignment.',
+}: {
+  onOpenTemplates: () => void
+  title?: string
+  description?: string
+}) {
+  return (
+    <div className="rounded-2xl border border-dashed border-amber-400/60 bg-amber-50/70 p-5 text-sm text-amber-950">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <div className="space-y-2">
+          <p className="font-semibold">{title}</p>
+          <p>{description}</p>
+          <Button type="button" variant="secondary" onClick={onOpenTemplates}>
+            Open Evaluation Form
+          </Button>
+        </div>
+      </div>
+    </div>
   )
-  const disableScheduleAssignmentButton = disableReviewButton || !hasRequiredComposerFields
+}
+
+function TemplateRecoveryChoiceDialog({
+  open,
+  onOpenChange,
+  onImport,
+  onCreate,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onImport: () => void
+  onCreate: () => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(92vw,30rem)] rounded-xl">
+        <DialogHeader>
+          <DialogTitle>Open Evaluation Form</DialogTitle>
+          <DialogDescription>
+            Choose how you want to prepare the template you need before returning to assignment
+            scheduling.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Button type="button" onClick={onImport}>
+            Import form
+          </Button>
+          <Button type="button" variant="outline" onClick={onCreate}>
+            Create template
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function TemplateModeSelector({
+  value,
+  hasSeparateTemplates,
+  hasSharedTemplates,
+  onChange,
+}: {
+  value: TemplateMode | null
+  hasSeparateTemplates: boolean
+  hasSharedTemplates: boolean
+  onChange: (value: TemplateMode) => void
+}) {
+  return (
+    <RadioGroup
+      value={value ?? ''}
+      onValueChange={(nextValue) => onChange(nextValue as TemplateMode)}
+      className="grid gap-3 md:grid-cols-2"
+    >
+      {TEMPLATE_MODE_OPTIONS.map((option) => {
+        const unavailable =
+          option.value === 'separate' ? !hasSeparateTemplates : !hasSharedTemplates
+        const disabled = unavailable
+        const selected = value === option.value
+        return (
+          <label
+            key={option.value}
+            htmlFor={`template-mode-${option.value}`}
+            className={cn(
+              'flex cursor-pointer items-start justify-between gap-4 rounded-xl border px-4 py-4 transition-colors',
+              selected
+                ? 'border-primary bg-primary/5'
+                : 'border-border bg-background hover:bg-muted/30',
+              disabled && 'cursor-not-allowed opacity-50 hover:bg-background',
+            )}
+          >
+            <div className="min-w-0">
+              <p className="font-semibold text-foreground">{option.label}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{option.description}</p>
+            </div>
+            <div className="flex shrink-0 items-start pt-0.5">
+              <RadioGroupItem
+                id={`template-mode-${option.value}`}
+                value={option.value}
+                disabled={disabled}
+                aria-label={option.label}
+              />
+            </div>
+          </label>
+        )
+      })}
+    </RadioGroup>
+  )
+}
+
+function ComposerSelectField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+  disabled,
+  ariaInvalid,
+}: {
+  id: string
+  label: string
+  value: string
+  options: SelectFieldOption[]
+  onChange: (value: string) => void
+  placeholder: string
+  disabled?: boolean
+  ariaInvalid?: boolean
+}) {
+  return (
+    <SelectField
+      id={id}
+      label={label}
+      value={value}
+      options={options}
+      onValueChange={onChange}
+      placeholder={placeholder}
+      disabled={disabled}
+      ariaInvalid={ariaInvalid}
+    />
+  )
+}
+
+function TemplateSelect({
+  id,
+  label,
+  value,
+  templates,
+  onChange,
+  placeholder,
+}: {
+  id: string
+  label: string
+  value: string
+  templates: TemplateSummary[]
+  onChange: (value: string) => void
+  placeholder: string
+}) {
+  return (
+    <ComposerSelectField
+      id={id}
+      label={label}
+      value={value}
+      options={templates.map((template) => ({
+        value: String(template.id),
+        label: `${template.name} (${template.status})`,
+      }))}
+      onChange={onChange}
+      placeholder={placeholder}
+    />
+  )
+}
+
+function ScheduleDateField({
+  id,
+  label,
+  value,
+  placeholder,
+  open,
+  onOpenChange,
+  onChange,
+  error,
+  calendarDisabled,
+  fieldDisabled = false,
+  minDate,
+  maxDate,
+  defaultMonth,
+  calendarToday,
+  rangeStart,
+  rangeEnd,
+  closeOnSelect = true,
+}: {
+  id: string
+  label: string
+  value: string
+  placeholder: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (value: string) => void
+  error: boolean
+  calendarDisabled?: React.ComponentProps<typeof Calendar>['disabled']
+  fieldDisabled?: boolean
+  minDate?: Date
+  maxDate?: Date
+  defaultMonth?: Date
+  calendarToday?: Date
+  rangeStart: string
+  rangeEnd: string
+  closeOnSelect?: boolean
+}) {
+  const selectedDate = parseCalendarDateValue(value)
+  const rangeStartDate = parseCalendarDateValue(rangeStart)
+  const rangeEndDate = parseCalendarDateValue(rangeEnd)
+  const showRangeMiddle =
+    rangeStartDate && rangeEndDate && rangeStartDate.getTime() < rangeEndDate.getTime()
+  const dropdownStartMonth = minDate ?? new Date(new Date().getFullYear(), 0, 1)
+  const dropdownEndMonth = maxDate ?? new Date((minDate ?? new Date()).getFullYear() + 10, 11, 31)
 
   return (
-    <>
-      <section className="space-y-6">
-        <PageSectionIntro
-          eyebrow="Evaluations Management"
-          title="Evaluation Assignment"
-          description="Create reusable forms, keep assignments in sync, and archive templates safely."
-          actions={
-            <>
-              <Button
-                variant="outline"
-                onClick={() => setShowSchoolYearManager(true)}
-                disabled={showSchoolYearManager}
-              >
-                Manage School Year
-              </Button>
-              <Button
-                onClick={() => {
-                  if (ASSIGNMENT_READ_ONLY_MODE) return
-                  resetForm()
-                  setShowAssignmentComposer(true)
-                }}
-                disabled={ASSIGNMENT_READ_ONLY_MODE}
-              >
-                <Plus className="mr-2 size-4" aria-hidden="true" />
-                New Assignment
-              </Button>
-            </>
-          }
-        />
-
-        <div
-          role="status"
-          className="flex items-start gap-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100"
-        >
-          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-          <div className="space-y-1">
-            <p className="text-sm font-semibold">Evaluation Assignment read-only mode</p>
-            <p className="text-sm">{ASSIGNMENT_BACKEND_DISABLED_MESSAGE}</p>
-            <p className="text-xs text-blue-800/90 dark:text-blue-200/90">
-              List/search/pagination are now backend-driven. Create, edit, and delete actions are
-              temporarily disabled.
-            </p>
-          </div>
-        </div>
-
-        <FiltersToolbar
-          search={
-            <form onSubmit={handlePeriodSearchSubmit} className="relative w-full">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={periodSearchInput}
-                onChange={(event) => setPeriodSearchInput(event.target.value)}
-                placeholder="Search term, templates and etc..."
-                className="h-11 bg-background pl-10 pr-10"
-              />
-              {periodSearchInput ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
-                  aria-label="Clear assignment search"
-                  onClick={() => {
-                    setPeriodSearchInput('')
-                    setPeriodSearchTerm('')
-                  }}
-                >
-                  <X className="size-4 text-muted-foreground" aria-hidden="true" />
-                </Button>
-              ) : null}
-            </form>
-          }
-          filtersClassName="justify-start lg:justify-end"
-          filters={
-            <>
-              <div className="w-full sm:w-[200px]">
-                <StatusFilterDropdown
-                  value={periodStatusFilter}
-                  options={PERIOD_STATUS_OPTIONS}
-                  allValue="all"
-                  onValueChange={setPeriodStatusFilter}
-                  triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
-                  matchTriggerWidth
-                />
-              </div>
-              <div className="w-full sm:w-[200px]">
-                <StatusFilterDropdown
-                  value={periodRoleFilter}
-                  options={PERIOD_ROLE_OPTIONS}
-                  allValue="all"
-                  onValueChange={setPeriodRoleFilter}
-                  triggerPlaceholder="Filter by Role"
-                  allOptionLabel="All roles"
-                  ariaLabel="Filter by Role"
-                  triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
-                  matchTriggerWidth
-                />
-              </div>
-              <div className="w-full sm:w-[240px]">
-                <StatusFilterDropdown
-                  value={periodSchoolYearFilter}
-                  options={periodSchoolYearFilterOptions}
-                  allValue="all"
-                  onValueChange={setPeriodSchoolYearFilter}
-                  triggerPlaceholder="Filter by School Year"
-                  allOptionLabel="All school years"
-                  ariaLabel="Filter by School Year"
-                  triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
-                  matchTriggerWidth
-                />
-              </div>
-              {showAssignmentResetButton ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="h-11 w-11 shrink-0"
-                      onClick={clearPeriodFilters}
-                      disabled={!hasActiveTableFilters}
-                      aria-label="Reset filters"
-                    >
-                      <RotateCcw className="size-4" aria-hidden />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" sideOffset={6}>
-                    Reset filters
-                  </TooltipContent>
-                </Tooltip>
-              ) : null}
-            </>
-          }
-        />
-
-        {hasPeriodSelection ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
-            <div>
-              <p className="text-sm font-medium">
-                Selected {selectedPeriodIds.length} assignment
-                {selectedPeriodIds.length === 1 ? '' : 's'}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Selection is available for consistency; write actions remain disabled in read-only
-                mode.
-              </p>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setSelectedPeriodIds([])}>
-              Clear selection
-            </Button>
-          </div>
-        ) : null}
-
-        <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-          <AssignmentTable
-            periods={periods}
-            isLoading={periodsQuery.isLoading && !periodsQuery.data}
-            isError={periodsQuery.isError && !periodsQuery.data}
-            hasActiveFilters={hasActiveTableFilters}
-            allVisibleSelected={allVisibleSelected}
-            someVisibleSelected={someVisibleSelected}
-            selectedPeriodIds={selectedPeriodIds}
-            readOnly={ASSIGNMENT_READ_ONLY_MODE}
-            onToggleSelectAllVisible={toggleSelectAllVisible}
-            onToggleSelectPeriod={toggleSelectPeriod}
-            onOpenDetails={openAssignmentDetails}
-            onRetry={() => periodsQuery.refetch()}
-            onClearFilters={clearPeriodFilters}
-          />
-          {periodsPagination ? (
-            <div className="border-t border-border px-4 py-3">
-              <TablePagination
-                pagination={{
-                  page: safePeriodPage,
-                  pageSize: currentPeriodPageSize,
-                  totalItems: periodTotalItems,
-                  totalPages: periodTotalPages,
-                }}
-                onPageChange={setPeriodPage}
-                onPageSizeChange={(nextPageSize) => {
-                  setPeriodPageSize(nextPageSize)
-                  setPeriodPage(1)
-                }}
-                pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
-                isUpdating={showPeriodsUpdating}
-              />
-            </div>
-          ) : null}
-        </div>
-
-        <Dialog
-          open={showAssignmentComposer}
-          onOpenChange={(open) => {
-            if (open) {
-              setShowAssignmentComposer(true)
-              return
-            }
-            requestCloseComposer()
-          }}
-        >
-          <DialogContent
-            showCloseButton={false}
-            className="w-[min(92vw,900px)] !max-w-[900px] sm:!max-w-[900px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl"
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </Label>
+      <Popover open={open} onOpenChange={onOpenChange}>
+        <PopoverTrigger asChild>
+          <Button
+            id={id}
+            type="button"
+            variant="outline"
+            aria-label={label}
+            disabled={fieldDisabled}
+            className={cn(
+              'h-11 w-full justify-between rounded-md px-3 font-normal shadow-sm',
+              !value && 'text-muted-foreground',
+              error && 'border-destructive focus-visible:ring-destructive',
+            )}
           >
-            <div className="flex max-h-[90vh] flex-col">
-              <DialogHeader className="border-b border-border bg-background px-6 py-4 text-left">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <DialogTitle className="text-2xl font-semibold text-foreground">
-                      Create New Assignment
-                    </DialogTitle>
-                    <DialogDescription className="mt-1 text-sm text-muted-foreground">
-                      Configure the parameters for the upcoming evaluation period.
-                    </DialogDescription>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-9"
-                    onClick={requestCloseComposer}
-                    aria-label="Close assignment modal"
-                  >
-                    <X className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
-              </DialogHeader>
-
-              <div className="flex-1 overflow-y-auto px-6 py-6">
-                <div className="space-y-6">
-                  <section className="space-y-3">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-                        <CircleDot className="size-3" aria-hidden="true" />
-                      </span>
-                      <h3 className="text-lg font-semibold text-foreground">Term & Modality</h3>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="school-year" className="text-sm font-medium">
-                          Academic Year
-                        </Label>
-                        {termsQuery.isLoading ? (
-                          <p className="text-sm text-muted-foreground">Loading academic terms…</p>
-                        ) : termsQuery.isError ? (
-                          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                            Unable to load academic terms.
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="ml-1 h-auto p-0 align-baseline"
-                              onClick={() => termsQuery.refetch()}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        ) : noAcademicTerms ? (
-                          <div className="rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                            No academic terms are configured yet. Please contact support or a system
-                            admin.
-                          </div>
-                        ) : (
-                          <select
-                            id="school-year"
-                            className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            value={formState.schoolYearId}
-                            onChange={(event) => updateForm('schoolYearId', event.target.value)}
-                          >
-                            <option value="">Select a school year</option>
-                            {schoolYears.map((year) => (
-                              <option key={year.id} value={year.id}>
-                                {year.label}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="term-id" className="text-sm font-medium">
-                          Semester
-                        </Label>
-                        <select
-                          id="term-id"
-                          className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                          value={formState.termId}
-                          onChange={(event) => updateForm('termId', event.target.value)}
-                          disabled={!selectedYear || termOptions.length === 0}
-                        >
-                          <option value="">Select a semester</option>
-                          {termOptions.map((term) => (
-                            <option key={term.id} value={term.id}>
-                              {term.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label htmlFor="modality-id" className="text-sm font-medium">
-                          Modality
-                        </Label>
-                        {modalitiesQuery.isLoading ? (
-                          <p className="text-sm text-muted-foreground">Loading modalities…</p>
-                        ) : modalitiesQuery.isError ? (
-                          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                            Unable to load modalities.
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="ml-1 h-auto p-0 align-baseline"
-                              onClick={() => modalitiesQuery.refetch()}
-                            >
-                              Retry
-                            </Button>
-                          </div>
-                        ) : modalitiesUnavailable ? (
-                          <div className="rounded-lg border border-dashed border-muted-foreground/40 p-3 text-sm text-muted-foreground">
-                            No modalities are configured yet. Please contact support or a system
-                            admin.
-                          </div>
-                        ) : (
-                          <select
-                            id="modality-id"
-                            className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                            value={formState.modalityId}
-                            onChange={(event) => updateForm('modalityId', event.target.value)}
-                          >
-                            <option value="">Select a modality</option>
-                            {modalities.map((modality) => (
-                              <option key={modality.id} value={modality.id}>
-                                {modality.label}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-
-                      <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
-                        <Label htmlFor="assessment-period" className="text-sm font-medium">
-                          Assessment Period
-                        </Label>
-                        <select
-                          id="assessment-period"
-                          className="h-11 w-full rounded-md border border-input bg-background pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                          value={formState.assessmentPeriod}
-                          onChange={(event) =>
-                            updateForm('assessmentPeriod', event.target.value as AssessmentOption)
-                          }
-                        >
-                          {ASSESSMENT_PERIOD_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="space-y-3 border-t border-border pt-5">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-                        <CircleDot className="size-3" aria-hidden="true" />
-                      </span>
-                      <h3 className="text-lg font-semibold text-foreground">Schedule Window</h3>
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-3">
-                      <div className="space-y-1.5">
-                        <p className="text-sm font-semibold text-foreground/90">
-                          Start Date & Time
-                        </p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="relative">
-                            <Input
-                              id="start-date"
-                              ref={startDateInputRef}
-                              type="date"
-                              aria-label="Start date"
-                              aria-describedby="start-window-help"
-                              placeholder="dd/mm/yyyy"
-                              value={startInputParts.date}
-                              min={minStartDate}
-                              className={cn(
-                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError &&
-                                  'border-destructive focus-visible:ring-destructive',
-                              )}
-                              onChange={(event) =>
-                                handleDateTimePartChange('startAt', 'date', event.target.value)
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-label="Open calendar (start)"
-                              onClick={() => openNativePicker(startDateInputRef.current)}
-                            >
-                              <CalendarDays className="size-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                          <div className="relative">
-                            <Input
-                              id="start-time"
-                              ref={startTimeInputRef}
-                              type="time"
-                              aria-label="Start time"
-                              aria-describedby="start-window-help"
-                              placeholder="--:--"
-                              value={startInputParts.time}
-                              min={startInputParts.date === minStartDate ? minStartTime : undefined}
-                              className={cn(
-                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError &&
-                                  'border-destructive focus-visible:ring-destructive',
-                              )}
-                              onChange={(event) =>
-                                handleDateTimePartChange('startAt', 'time', event.target.value)
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-label="Open clock (start)"
-                              onClick={() => openNativePicker(startTimeInputRef.current)}
-                            >
-                              <Clock3 className="size-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                        <p
-                          id="start-window-help"
-                          className={cn(
-                            'min-h-5 text-xs',
-                            scheduleError ? 'text-destructive' : 'text-muted-foreground',
-                          )}
-                          role={scheduleError ? 'alert' : undefined}
-                        >
-                          {scheduleError ||
-                            'The evaluation forms will open automatically at this time.'}
-                        </p>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <p className="text-sm font-semibold text-foreground/90">End Date & Time</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="relative">
-                            <Input
-                              id="end-date"
-                              ref={endDateInputRef}
-                              type="date"
-                              aria-label="End date"
-                              aria-describedby="end-window-help"
-                              placeholder="dd/mm/yyyy"
-                              value={endInputParts.date}
-                              min={startInputParts.date || minStartDate}
-                              className={cn(
-                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError &&
-                                  'border-destructive focus-visible:ring-destructive',
-                              )}
-                              onChange={(event) =>
-                                handleDateTimePartChange('endAt', 'date', event.target.value)
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-label="Open calendar (end)"
-                              onClick={() => openNativePicker(endDateInputRef.current)}
-                            >
-                              <CalendarDays className="size-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                          <div className="relative">
-                            <Input
-                              id="end-time"
-                              ref={endTimeInputRef}
-                              type="time"
-                              aria-label="End time"
-                              aria-describedby="end-window-help"
-                              placeholder="--:--"
-                              value={endInputParts.time}
-                              min={
-                                endInputParts.date && endInputParts.date === startInputParts.date
-                                  ? startInputParts.time || undefined
-                                  : undefined
-                              }
-                              className={cn(
-                                'h-11 pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0',
-                                scheduleError &&
-                                  'border-destructive focus-visible:ring-destructive',
-                              )}
-                              onChange={(event) =>
-                                handleDateTimePartChange('endAt', 'time', event.target.value)
-                              }
-                            />
-                            <button
-                              type="button"
-                              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              aria-label="Open clock (end)"
-                              onClick={() => openNativePicker(endTimeInputRef.current)}
-                            >
-                              <Clock3 className="size-4" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                        <p
-                          id="end-window-help"
-                          className={cn(
-                            'min-h-5 text-xs',
-                            scheduleError ? 'text-destructive' : 'text-muted-foreground',
-                          )}
-                        >
-                          {scheduleError || 'Submissions will be locked after this deadline.'}
-                        </p>
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="space-y-3 border-t border-border pt-5">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
-                        <CircleDot className="size-3" aria-hidden="true" />
-                      </span>
-                      <h3 className="text-lg font-semibold text-foreground">Template Selection</h3>
-                    </div>
-                    <div className="space-y-4">
-                      <TemplateSelector
-                        label={TEMPLATE_SELECTOR_LABELS.student}
-                        ariaLabel={ROLE_LABELS.student}
-                        templates={activeTemplates}
-                        value={formState.studentTemplateId}
-                        onChange={(value) => {
-                          updateForm('studentTemplateId', value)
-                          setUsageTemplateId(value ? Number(value) : null)
-                        }}
-                        role="student"
-                      />
-                      <TemplateSelector
-                        label={TEMPLATE_SELECTOR_LABELS.department_head}
-                        ariaLabel={ROLE_LABELS.department_head}
-                        templates={activeTemplates}
-                        value={formState.departmentTemplateId}
-                        onChange={(value) => {
-                          updateForm('departmentTemplateId', value)
-                          setUsageTemplateId(value ? Number(value) : null)
-                        }}
-                        role="department_head"
-                      />
-                    </div>
-                  </section>
-
-                  <section className="rounded-xl border border-border bg-muted/30 p-4">
-                    <label className="flex items-start gap-3">
-                      <Checkbox
-                        className="mt-1"
-                        checked={notifyParticipants}
-                        onChange={(event) => setNotifyParticipants(event.target.checked)}
-                        aria-label="Notify Participants"
-                      />
-                      <span>
-                        <span className="block text-sm font-medium text-foreground">
-                          Notify Participants
-                        </span>
-                        <span className="mt-1 block text-sm text-muted-foreground">
-                          Send an automated email notification to all students and faculty members
-                          when the evaluation period begins.
-                        </span>
-                      </span>
-                    </label>
-                  </section>
-
-                  <UsageSummary usage={usageQuery.data} isLoading={usageQuery.isLoading} />
-                  {generalFormError ? (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-                    >
-                      {generalFormError}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="border-t border-border bg-background px-6 py-4">
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <Button
-                    variant="secondary"
-                    className="w-full sm:w-auto"
-                    onClick={requestCloseComposer}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    className="w-full sm:w-auto"
-                    onClick={handleReviewAssignment}
-                    disabled={disableScheduleAssignmentButton}
-                  >
-                    {isSaving ? (
-                      <span className="inline-flex items-center">
-                        <span
-                          aria-hidden="true"
-                          className="mr-2 size-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
-                        />
-                        Scheduling...
-                      </span>
-                    ) : (
-                      'Schedule Assignment'
-                    )}
-                  </Button>
-                </div>
-              </div>
+            <span>{value ? formatCalendarDateLabel(value) : placeholder}</span>
+            <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-auto p-0">
+          <div className="rounded-md bg-popover">
+            <Calendar
+              mode="single"
+              selected={selectedDate}
+              onSelect={(date) => {
+                if (!date) return
+                onChange(formatCalendarDateValue(date))
+                if (closeOnSelect) {
+                  onOpenChange(false)
+                }
+              }}
+              disabled={calendarDisabled}
+              today={calendarToday}
+              modifiers={{
+                range_start: rangeStartDate,
+                range_end: rangeEndDate,
+                range_middle:
+                  showRangeMiddle && rangeStartDate && rangeEndDate
+                    ? { after: rangeStartDate, before: rangeEndDate }
+                    : undefined,
+              }}
+              captionLayout="dropdown"
+              defaultMonth={defaultMonth}
+              startMonth={dropdownStartMonth}
+              endMonth={dropdownEndMonth}
+              initialFocus
+            />
+            <div className="border-t border-border px-4 py-3 text-sm leading-5 text-muted-foreground">
+              {rangeStart && rangeEnd
+                ? `Selected range: ${formatCalendarRangeLabel(rangeStart, rangeEnd)}`
+                : 'Choose a schedule date.'}
             </div>
-          </DialogContent>
-        </Dialog>
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  )
+}
 
-        <SummaryDialog
-          open={summaryOpen}
-          assignments={summarySnapshot}
-          window={summaryWindow}
-          errorMessage={summaryError}
-          onOpenChange={handleSummaryOpenChange}
-          onConfirm={submitPeriodSchedule}
-          isSubmitting={isSaving}
-          confirmationPhrase={SUMMARY_CONFIRM_PHRASE}
-        />
-        <AssignmentDetailsDialog
-          open={Boolean(detailsPeriod)}
-          period={detailsPeriod}
-          readOnly={ASSIGNMENT_READ_ONLY_MODE}
-          onOpenChange={(open) => {
-            if (!open) {
-              setDetailsPeriod(null)
-            }
+function ScheduleTimeField({
+  id,
+  label,
+  value,
+  open,
+  onOpenChange,
+  onChange,
+  onCommit,
+  error,
+  min,
+  max,
+  disabled = false,
+}: {
+  id: string
+  label: string
+  value: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (value: string) => void
+  onCommit: (value: string) => void
+  error: boolean
+  min?: string
+  max?: string
+  disabled?: boolean
+}) {
+  const [inputValue, setInputValue] = useState(() => formatTimeFor12HourDisplay(value))
+  const [inputFocused, setInputFocused] = useState(false)
+
+  useEffect(() => {
+    if (inputFocused) {
+      return
+    }
+    setInputValue(formatTimeFor12HourDisplay(value))
+  }, [inputFocused, value])
+
+  const fallback = normalizeTimeInputValue(min ?? max ?? '00:00') || '00:00'
+  const {
+    hour: pickerHour,
+    minute: pickerMinute,
+    period: pickerPeriod,
+  } = getTimePickerParts(value, fallback)
+
+  const hourOptions = Array.from({ length: 12 }, (_, hourIndex) => {
+    const hourValue = String(hourIndex + 1)
+    const hasAvailableMinute = Array.from({ length: 60 }, (_, minute) =>
+      isTimeValueAllowed(
+        toCanonicalTimeFrom12HourParts(hourValue, String(minute).padStart(2, '0'), pickerPeriod),
+        min,
+        max,
+      ),
+    ).some(Boolean)
+
+    return {
+      value: hourValue,
+      label: hourValue,
+      disabled: !hasAvailableMinute,
+    }
+  })
+
+  const minuteOptions = Array.from({ length: 60 }, (_, minute) => {
+    const minuteValue = String(minute).padStart(2, '0')
+    return {
+      value: minuteValue,
+      label: minuteValue,
+      disabled: !isTimeValueAllowed(
+        toCanonicalTimeFrom12HourParts(pickerHour, minuteValue, pickerPeriod),
+        min,
+        max,
+      ),
+    }
+  })
+
+  const periodOptions: Array<{
+    value: TimePickerPeriod
+    label: TimePickerPeriod
+    disabled: boolean
+  }> = (['AM', 'PM'] as const).map((periodValue) => ({
+    value: periodValue,
+    label: periodValue,
+    disabled: !Array.from({ length: 60 }, (_, minute) =>
+      isTimeValueAllowed(
+        toCanonicalTimeFrom12HourParts(pickerHour, String(minute).padStart(2, '0'), periodValue),
+        min,
+        max,
+      ),
+    ).some(Boolean),
+  }))
+
+  const commitPickerValue = (
+    hourValue: string,
+    minuteValue: string,
+    periodValue: TimePickerPeriod,
+  ) => {
+    const nextCanonicalValue = toCanonicalTimeFrom12HourParts(hourValue, minuteValue, periodValue)
+    setInputValue(formatTimeFor12HourDisplay(nextCanonicalValue))
+    onChange(nextCanonicalValue)
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </Label>
+      <div
+        className={cn(
+          'flex h-11 items-center rounded-md border border-input bg-background shadow-sm transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50',
+          error &&
+            'border-destructive focus-within:border-destructive focus-within:ring-destructive/20',
+        )}
+      >
+        <Input
+          id={id}
+          type="text"
+          aria-label={label}
+          placeholder="9:00 AM"
+          value={inputValue}
+          onFocus={() => setInputFocused(true)}
+          onChange={(event) => {
+            const nextValue = event.target.value
+            setInputValue(nextValue)
+            onChange(nextValue)
           }}
-          onEdit={(period) => {
-            setDetailsPeriod(null)
-            setEditingPeriod(period)
+          onBlur={() => {
+            const normalizedValue = normalizeTimeInputValue(inputValue)
+            setInputFocused(false)
+            setInputValue(formatTimeFor12HourDisplay(normalizedValue))
+            onCommit(inputValue)
           }}
-          onDelete={handleDeletePeriod}
-          isDeleting={isCancelling}
+          disabled={disabled}
+          className="h-full border-0 bg-transparent px-3 shadow-none focus-visible:ring-0"
         />
-        <EditEvaluationAssignmentDialog
-          open={Boolean(editingPeriod)}
-          period={editingPeriod}
-          templates={allTemplatesQuery.data?.data ?? []}
-          isTemplatesLoading={allTemplatesQuery.isLoading && !allTemplatesQuery.data}
-          isTemplatesError={allTemplatesQuery.isError}
-          onOpenChange={(open) => {
-            if (!open) {
-              setEditingPeriod(null)
-            }
-          }}
-        />
-        <MismatchDialog
-          roles={pendingMismatches}
-          onDismiss={() => setPendingMismatches(null)}
-          onConfirm={() => {
-            if (!pendingMismatches) return
-            const updated = new Set(forcedMismatchRoles)
-            pendingMismatches.forEach((role) => updated.add(role))
-            setForcedMismatchRoles(updated)
-            setAllowCrossRoleTemplates(true)
-            setPendingMismatches(null)
-            buildSnapshot(assignments)
-          }}
-        />
-        <Dialog open={showComposerCloseWarning} onOpenChange={setShowComposerCloseWarning}>
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>Discard unsaved assignment changes?</DialogTitle>
-              <DialogDescription>
-                Your current assignment configuration has unsaved edits.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter className="flex flex-col gap-2 sm:flex-row">
-              <Button variant="ghost" onClick={() => setShowComposerCloseWarning(false)}>
-                Keep editing
-              </Button>
-              <Button variant="destructive" onClick={closeComposerAndDiscard}>
-                Discard changes
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        <UnsavedChangesDialog
-          open={navigationGuard.isBlocked}
-          onOpenChange={(open) => {
-            if (!open) {
-              navigationGuard.reset?.()
-            }
-          }}
-          onContinue={() => navigationGuard.reset?.()}
-          onLeave={() => navigationGuard.proceed?.()}
-        />
-        <SchoolYearManager open={showSchoolYearManager} onOpenChange={setShowSchoolYearManager} />
-      </section>
-    </>
+        <Popover open={disabled ? false : open} onOpenChange={onOpenChange}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled}
+              className="mr-1 size-9 shrink-0 text-muted-foreground"
+              aria-label={`Open ${label.toLowerCase()} picker`}
+            >
+              <Clock3 className="size-4" aria-hidden="true" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-[20.5rem] space-y-2 p-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">{label}</p>
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                Type `9:00 AM` or choose the time below.
+              </p>
+            </div>
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7.25rem] gap-2.5">
+              <ComposerSelectField
+                id={`${id}-hour`}
+                label="Hour"
+                value={pickerHour}
+                options={hourOptions}
+                onChange={(nextHour) => commitPickerValue(nextHour, pickerMinute, pickerPeriod)}
+                placeholder="Hour"
+              />
+              <ComposerSelectField
+                id={`${id}-minute`}
+                label="Minute"
+                value={pickerMinute}
+                options={minuteOptions}
+                onChange={(nextMinute) => commitPickerValue(pickerHour, nextMinute, pickerPeriod)}
+                placeholder="Minute"
+              />
+              <ComposerSelectField
+                id={`${id}-period`}
+                label="Period"
+                value={pickerPeriod}
+                options={periodOptions}
+                onChange={(nextPeriod) =>
+                  commitPickerValue(pickerHour, pickerMinute, nextPeriod as TimePickerPeriod)
+                }
+                placeholder="AM/PM"
+              />
+            </div>
+            <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm leading-5 text-muted-foreground">
+              {value
+                ? `Current time: ${formatTimeInputLabel(value)}`
+                : 'Times are reviewed in PST.'}
+            </div>
+          </PopoverContent>
+        </Popover>
+      </div>
+    </div>
+  )
+}
+
+function mapAssignmentErrorToSection(code: string | undefined): ComposerSection {
+  if (code && ACADEMIC_ERROR_CODES.has(code)) {
+    return 'academic'
+  }
+  if (code && TEMPLATE_ERROR_CODES.has(code)) {
+    return 'template'
+  }
+  return 'schedule'
+}
+
+function renderSectionHeading(title: string, Icon: LucideIcon) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <Icon className="size-3.5" aria-hidden="true" />
+      </span>
+      <h3 className="text-lg font-semibold text-foreground">{title}</h3>
+    </div>
+  )
+}
+
+function renderSectionError(message: string | null) {
+  if (!message) {
+    return null
+  }
+
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+    >
+      {message}
+    </div>
+  )
+}
+
+function SectionReveal({
+  open,
+  className,
+  children,
+}: {
+  open: boolean
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <Collapsible open={open}>
+      <CollapsibleContent
+        className={cn(
+          'overflow-hidden transition-opacity duration-[var(--motion-normal)] ease-[var(--motion-ease-out)] data-[state=open]:animate-collapsible-down data-[state=closed]:animate-collapsible-up data-[state=open]:opacity-100 data-[state=closed]:opacity-0 motion-reduce:animate-none motion-reduce:transition-none',
+          className,
+        )}
+      >
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -1692,81 +1822,40 @@ function AssignmentTable({
   isLoading,
   isError,
   hasActiveFilters,
-  allVisibleSelected,
-  someVisibleSelected,
-  selectedPeriodIds,
-  readOnly,
-  onToggleSelectAllVisible,
-  onToggleSelectPeriod,
-  onOpenDetails,
   onRetry,
   onClearFilters,
+  onOpenDetail,
 }: {
   periods: PeriodSummary[]
   isLoading: boolean
   isError: boolean
   hasActiveFilters: boolean
-  allVisibleSelected: boolean
-  someVisibleSelected: boolean
-  selectedPeriodIds: number[]
-  readOnly: boolean
-  onToggleSelectAllVisible: (checked: boolean) => void
-  onToggleSelectPeriod: (periodId: number, checked: boolean) => void
-  onOpenDetails: (period: PeriodSummary) => void
   onRetry: () => void
   onClearFilters: () => void
+  onOpenDetail: (periodId: number) => void
 }) {
-  const header = (
-    <TableHeader className="bg-muted/35">
-      <TableRow className="hover:bg-transparent">
-        <TableHead className="w-[48px] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-          <Checkbox
-            aria-label="Select all visible assignments"
-            checked={allVisibleSelected}
-            ref={(input) => {
-              if (input) {
-                input.indeterminate = someVisibleSelected
-              }
-            }}
-            onChange={(event) => onToggleSelectAllVisible(event.target.checked)}
-            disabled={periods.length === 0}
-          />
-        </TableHead>
-        <TableHead className="w-[28%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-          Term
-        </TableHead>
-        <TableHead className="w-[20%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-          Schedule Window
-        </TableHead>
-        <TableHead className="w-[28%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-          Assigned Templates
-        </TableHead>
-        <TableHead className="w-[12%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-          Status
-        </TableHead>
-        <TableHead className="w-[56px] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-          Action
-        </TableHead>
-      </TableRow>
-    </TableHeader>
-  )
-
   if (isLoading) {
     return (
       <Table className="table-fixed" aria-hidden="true">
-        {header}
+        <TableHeader className="bg-muted/35">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
+            <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
+            <TableHead className="w-[27%] px-4 py-3">Templates</TableHead>
+            <TableHead className="w-[12%] px-4 py-3 text-center">Status</TableHead>
+            <TableHead className="w-[8%] px-4 py-3 text-center">Action</TableHead>
+          </TableRow>
+        </TableHeader>
         <TableBody>
           {Array.from({ length: ASSIGNMENT_TABLE_ROW_SKELETON_COUNT }).map((_, index) => (
             <TableRow key={`assignment-row-skeleton-${index}`} className="hover:bg-transparent">
-              <TableCell className="px-4 py-4">
-                <Skeleton className="mx-auto h-4 w-4 rounded-sm" />
-              </TableCell>
               <TableCell className="px-4 py-4">
                 <Skeleton className="h-4 w-4/5" />
                 <Skeleton className="mt-2 h-3 w-3/5" />
               </TableCell>
               <TableCell className="px-4 py-4">
                 <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="mt-2 h-3 w-2/3" />
               </TableCell>
               <TableCell className="px-4 py-4">
                 <Skeleton className="h-4 w-5/6" />
@@ -1776,7 +1865,7 @@ function AssignmentTable({
                 <Skeleton className="mx-auto h-6 w-20 rounded-full" />
               </TableCell>
               <TableCell className="px-4 py-4">
-                <Skeleton className="ml-auto h-8 w-8 rounded-md" />
+                <Skeleton className="mx-auto h-8 w-8 rounded-md" />
               </TableCell>
             </TableRow>
           ))}
@@ -1800,19 +1889,11 @@ function AssignmentTable({
   if (periods.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-        <p className="text-base font-semibold text-foreground">
-          {hasActiveFilters
-            ? 'No assignments found'
-            : readOnly
-              ? 'No evaluation periods are currently available'
-              : 'No evaluation periods have been scheduled yet'}
-        </p>
+        <p className="text-base font-semibold text-foreground">No assignments found</p>
         <p className="max-w-md text-sm text-muted-foreground">
           {hasActiveFilters
-            ? 'Try adjusting your search or filter.'
-            : readOnly
-              ? 'Create/edit actions are temporarily unavailable during backend rewrite.'
-              : 'Create a new assignment to start scheduling evaluation windows.'}
+            ? 'Try adjusting your search or filters.'
+            : 'Create a new assignment to start scheduling evaluation windows.'}
         </p>
         {hasActiveFilters ? (
           <Button variant="outline" onClick={onClearFilters}>
@@ -1824,109 +1905,76 @@ function AssignmentTable({
   }
 
   return (
-    <Table className="table-fixed min-w-[920px]" aria-label="Evaluation assignments">
-      {header}
+    <Table className="table-fixed min-w-[1040px]" aria-label="Evaluation assignments">
+      <TableHeader className="bg-muted/35">
+        <TableRow className="hover:bg-transparent">
+          <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
+          <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
+          <TableHead className="w-[27%] px-4 py-3">Templates</TableHead>
+          <TableHead className="w-[12%] px-4 py-3 text-center">Status</TableHead>
+          <TableHead className="w-[8%] px-4 py-3 text-center">Action</TableHead>
+        </TableRow>
+      </TableHeader>
       <TableBody>
         {periods.map((period) => {
-          const templateNames = period.template_assignments
-            .map((assignment) => assignment.template_name?.trim())
-            .filter((name): name is string => Boolean(name))
-          const visibleTemplateNames = templateNames.slice(0, 2)
-          const hiddenTemplateCount = Math.max(
-            templateNames.length - visibleTemplateNames.length,
-            0,
-          )
-
+          const templateRows = getAssignmentTemplateRows(period)
           return (
-            <TableRow
-              key={period.id}
-              data-state={selectedPeriodIds.includes(period.id) ? 'selected' : undefined}
-              className="h-16 cursor-pointer hover:bg-muted/40 data-[state=selected]:bg-primary/10"
-              onClick={(event) => {
-                const target = event.target as HTMLElement
-                if (target.closest('input,button,a,[role="button"],label')) {
-                  return
-                }
-                onOpenDetails(period)
-              }}
-              onKeyDown={(event) => {
-                const target = event.target as HTMLElement
-                if (target.closest('input,button,a,[role="button"],label')) {
-                  return
-                }
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onOpenDetails(period)
-                }
-              }}
-              tabIndex={0}
-            >
-              <TableCell className="w-[48px] px-4 py-3 text-center align-middle">
-                <Checkbox
-                  aria-label={`Select ${period.term_label}`}
-                  checked={selectedPeriodIds.includes(period.id)}
-                  onChange={(event) => onToggleSelectPeriod(period.id, event.target.checked)}
-                />
-              </TableCell>
-              <TableCell className="w-[28%] px-4 py-3 align-middle">
+            <TableRow key={period.id}>
+              <TableCell className="px-4 py-3 align-middle">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-foreground" title={period.term_label}>
-                    {period.term_label}
+                  <p className="truncate font-semibold text-foreground">
+                    {buildAssignmentTermLabel(period)}
                   </p>
                   <p
-                    className="truncate text-xs text-muted-foreground"
+                    className="truncate text-xs leading-5 text-muted-foreground"
                     title={`${formatAssessmentLabel(period.assessment_period)} • ${period.modality_label}`}
                   >
                     {formatAssessmentLabel(period.assessment_period)} • {period.modality_label}
                   </p>
                 </div>
               </TableCell>
-              <TableCell className="w-[20%] px-4 py-3 align-middle">
-                <p
-                  className="truncate text-sm text-foreground"
-                  title={formatDateRange(period.start_at, period.end_at)}
-                >
+              <TableCell className="px-4 py-3 align-middle">
+                <p className="truncate text-sm text-foreground">
                   {formatDateRange(period.start_at, period.end_at)}
                 </p>
+                <p className="truncate text-xs leading-5 text-muted-foreground">
+                  {formatTimeOnly(period.start_at)} - {formatTimeOnly(period.end_at)}
+                </p>
+                <p className="truncate text-xs leading-5 text-muted-foreground">
+                  Notifications {period.notification_enabled ? 'enabled' : 'disabled'}
+                </p>
               </TableCell>
-              <TableCell className="w-[28%] px-4 py-3 align-middle">
-                <div className="space-y-1.5">
-                  {visibleTemplateNames.length > 0 ? (
-                    visibleTemplateNames.map((templateName, index) => (
-                      <div
-                        key={`${period.id}-template-${index}`}
-                        className="flex items-center gap-2"
-                      >
-                        <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                        <span className="truncate text-sm text-foreground" title={templateName}>
-                          {templateName}
-                        </span>
-                        {templateNames.length > 1 ? (
-                          <span className="text-[11px] text-muted-foreground">[{index + 1}]</span>
-                        ) : null}
-                      </div>
-                    ))
-                  ) : (
-                    <span className="text-sm text-muted-foreground">No assigned templates</span>
-                  )}
-                  {hiddenTemplateCount > 0 ? (
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-primary hover:underline"
-                      onClick={() =>
-                        toast.message(`${hiddenTemplateCount} additional template(s) assigned.`)
-                      }
+              <TableCell className="px-4 py-3 align-middle">
+                <div className="space-y-2">
+                  {templateRows.map((assignment) => (
+                    <div
+                      key={`${period.id}-${assignment.id}`}
+                      className="grid min-w-0 grid-cols-[14px_minmax(0,1fr)] gap-x-2"
                     >
-                      +{hiddenTemplateCount} more
-                    </button>
-                  ) : null}
+                      <FileText
+                        className="mt-0.5 size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className="truncate text-sm text-foreground"
+                          title={assignment.templateName}
+                        >
+                          {assignment.templateName}
+                        </p>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          {assignment.audienceLabel}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </TableCell>
-              <TableCell className="w-[12%] px-4 py-3 align-middle">
+              <TableCell className="px-4 py-3 align-middle">
                 <div className="flex justify-center">
                   <span
                     className={cn(
-                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                      'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
                       periodStatePillClass(period.state),
                     )}
                   >
@@ -1934,16 +1982,24 @@ function AssignmentTable({
                   </span>
                 </div>
               </TableCell>
-              <TableCell className="w-[56px] px-4 py-3 text-center align-middle">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 text-muted-foreground hover:text-primary"
-                  aria-label={`Open details for ${period.term_label}`}
-                  onClick={() => onOpenDetails(period)}
-                >
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                </Button>
+              <TableCell className="px-4 py-3 align-middle text-center">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 text-muted-foreground hover:text-primary"
+                      aria-label={`View details for ${buildAssignmentTermLabel(period)} ${formatAssessmentLabel(period.assessment_period)}`}
+                      onClick={() => onOpenDetail(period.id)}
+                    >
+                      <Eye className="size-4" aria-hidden="true" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={6}>
+                    View details
+                  </TooltipContent>
+                </Tooltip>
               </TableCell>
             </TableRow>
           )
@@ -1953,1995 +2009,4389 @@ function AssignmentTable({
   )
 }
 
-function TemplateSelector({
-  label,
-  ariaLabel,
-  templates,
-  value,
-  onChange,
-  role,
-}: {
-  label: string
-  ariaLabel?: string
-  templates: TemplateSummary[]
-  value: string
-  onChange: (value: string) => void
-  role: EvaluatorRole
-}) {
-  const selectId = `${role}-template`
-  const selectedTemplate = templates.find((template) => template.id === Number(value))
-  const isMismatch =
-    selectedTemplate &&
-    selectedTemplate.intended_evaluator !== role &&
-    selectedTemplate.status === 'active'
+function schoolYearStatusPillClass(isActive: boolean) {
+  return isActive
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-500/10 dark:text-emerald-200'
+    : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-400/30 dark:bg-slate-500/10 dark:text-slate-200'
+}
+
+function SchoolYearStatusBadge({ isActive }: { isActive: boolean }) {
   return (
-    <div>
-      <Label htmlFor={selectId}>{label}</Label>
-      <select
-        id={selectId}
-        aria-label={ariaLabel}
-        className={cn(
-          'mt-2 w-full rounded-md border border-input bg-background py-2 pl-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-          isMismatch && 'border-amber-500',
-        )}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">Select a template...</option>
-        {templates.map((template) => (
-          <option key={template.id} value={template.id}>
-            {template.name} ({template.intended_evaluator})
-          </option>
-        ))}
-      </select>
-      {isMismatch ? (
-        <p className="mt-1 text-xs text-amber-600">
-          {ROLE_LABELS[role]} will see a template labeled for {selectedTemplate?.intended_evaluator}
-          .
-        </p>
-      ) : null}
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
+        schoolYearStatusPillClass(isActive),
+      )}
+    >
+      {isActive ? 'Active' : 'Inactive'}
+    </span>
+  )
+}
+
+function SchoolYearRowActions({
+  row,
+  isPastYear,
+  isUpdating,
+  isUpdatingTerms,
+  onEditTerms,
+  onToggleActive,
+  className,
+}: {
+  row: SchoolYearRecord
+  isPastYear: boolean
+  isUpdating: boolean
+  isUpdatingTerms: boolean
+  onEditTerms: (row: SchoolYearRecord) => void
+  onToggleActive: (row: SchoolYearRecord, nextActive: boolean) => void
+  className?: string
+}) {
+  const actionLabel = row.is_active ? 'Retire' : 'Activate'
+  const retireUnavailableReason = row.is_active && !row.can_retire ? row.retire_lock_message : null
+  const isRetireUnavailable = Boolean(retireUnavailableReason)
+
+  return (
+    <div className={cn('flex items-center gap-1.5', className)}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground hover:text-primary"
+            onClick={() => onEditTerms(row)}
+            disabled={isUpdatingTerms}
+            aria-label={`Edit terms for ${row.label}`}
+          >
+            {isUpdatingTerms ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Pencil className="size-4" aria-hidden="true" />
+            )}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          Edit terms
+        </TooltipContent>
+      </Tooltip>
+      {isPastYear && !row.is_active ? (
+        <span className="text-sm text-muted-foreground">Past year</span>
+      ) : (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={cn(
+                  'size-8 text-muted-foreground hover:text-primary',
+                  isRetireUnavailable && 'cursor-not-allowed opacity-45 hover:bg-transparent',
+                )}
+                onClick={(event) => {
+                  if (isUpdating || isRetireUnavailable) {
+                    event.preventDefault()
+                    return
+                  }
+                  onToggleActive(row, !row.is_active)
+                }}
+                disabled={isUpdating}
+                aria-label={`${actionLabel} ${row.label}`}
+                aria-disabled={isRetireUnavailable ? true : undefined}
+              >
+                {isUpdating ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : row.is_active ? (
+                  <Archive className="size-4" aria-hidden="true" />
+                ) : (
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" sideOffset={6}>
+            {retireUnavailableReason ?? actionLabel}
+          </TooltipContent>
+        </Tooltip>
+      )}
     </div>
   )
 }
 
-function UsageSummary({ usage, isLoading }: { usage?: TemplateUsage; isLoading: boolean }) {
+function SchoolYearManagerTable({
+  rows,
+  isLoading,
+  isError,
+  hasActiveFilters,
+  currentYear,
+  updatingSchoolYearId,
+  updatingSchoolYearTermsId,
+  onRetry,
+  onClearFilters,
+  onToggleActive,
+  onEditTerms,
+}: {
+  rows: SchoolYearRecord[]
+  isLoading: boolean
+  isError: boolean
+  hasActiveFilters: boolean
+  currentYear: number
+  updatingSchoolYearId: number | null
+  updatingSchoolYearTermsId: number | null
+  onRetry: () => void
+  onClearFilters: () => void
+  onToggleActive: (row: SchoolYearRecord, nextActive: boolean) => void
+  onEditTerms: (row: SchoolYearRecord) => void
+}) {
   if (isLoading) {
     return (
-      <div className="rounded-lg border border-dashed border-muted-foreground/30 p-3 text-xs text-muted-foreground">
-        Loading template usage…
+      <Table className="table-fixed" aria-hidden="true">
+        <TableHeader className="bg-muted/35">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
+            <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
+            <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
+            <TableHead className="w-[20%] px-4 py-3 text-right">Action</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {Array.from({ length: SCHOOL_YEAR_TABLE_ROW_SKELETON_COUNT }).map((_, index) => (
+            <TableRow key={`school-year-row-skeleton-${index}`} className="hover:bg-transparent">
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="mt-2 h-3 w-1/2" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-5/6" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="mx-auto h-6 w-16 rounded-full" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <div className="ml-auto flex justify-end gap-1.5">
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                  <Skeleton className="h-8 w-8 rounded-md" />
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+        <p className="text-base font-semibold text-foreground">Unable to load school years</p>
+        <p className="max-w-md text-sm text-muted-foreground">
+          Retry to refresh the planner inventory for this university.
+        </p>
+        <Button variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
       </div>
     )
   }
+
+  if (rows.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+        <p className="text-base font-semibold text-foreground">No school years found</p>
+        <p className="max-w-md text-sm text-muted-foreground">
+          {hasActiveFilters
+            ? 'Try adjusting the manager search or status filter.'
+            : 'Create a new school year to extend the planning horizon.'}
+        </p>
+        {hasActiveFilters ? (
+          <Button variant="outline" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        ) : null}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="space-y-3 p-3 md:hidden">
+        {rows.map((row) => {
+          const isPastYear = isPastSchoolYearRecord(row, currentYear)
+          const isUpdating = updatingSchoolYearId === row.id
+          const isUpdatingTerms = updatingSchoolYearTermsId === row.id
+
+          return (
+            <article
+              key={row.id}
+              className="rounded-xl border border-border bg-background px-4 py-3 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">{row.label}</p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Starts in {row.year_start} and ends in {row.year_end}
+                    {isPastYear ? ' • Past year' : ''}
+                  </p>
+                </div>
+                <SchoolYearStatusBadge isActive={row.is_active} />
+              </div>
+              <div className="mt-3 space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Terms</p>
+                <p className="text-sm text-foreground">
+                  {row.terms.map((term) => term.label).join(' · ')}
+                </p>
+              </div>
+              <SchoolYearRowActions
+                row={row}
+                isPastYear={isPastYear}
+                isUpdating={isUpdating}
+                isUpdatingTerms={isUpdatingTerms}
+                onEditTerms={onEditTerms}
+                onToggleActive={onToggleActive}
+                className="mt-4 justify-end"
+              />
+            </article>
+          )
+        })}
+      </div>
+
+      <div className="hidden md:block">
+        <Table className="table-fixed min-w-[760px]" aria-label="School year manager">
+          <TableHeader className="bg-muted/35">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
+              <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
+              <TableHead className="w-[18%] px-4 py-3 text-center">Status</TableHead>
+              <TableHead className="w-[20%] px-4 py-3 text-right">Action</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => {
+              const isPastYear = isPastSchoolYearRecord(row, currentYear)
+              const isUpdating = updatingSchoolYearId === row.id
+              const isUpdatingTerms = updatingSchoolYearTermsId === row.id
+
+              return (
+                <TableRow key={row.id} className="hover:bg-muted/40">
+                  <TableCell className="px-4 py-3 align-middle">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{row.label}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Starts in {row.year_start} and ends in {row.year_end}
+                        {isPastYear ? ' • Past year' : ''}
+                      </p>
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 align-middle">
+                    <p className="text-sm text-foreground">
+                      {row.terms.map((term) => term.label).join(' · ')}
+                    </p>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 align-middle">
+                    <div className="flex justify-center">
+                      <SchoolYearStatusBadge isActive={row.is_active} />
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 align-middle text-right">
+                    <SchoolYearRowActions
+                      row={row}
+                      isPastYear={isPastYear}
+                      isUpdating={isUpdating}
+                      isUpdatingTerms={isUpdatingTerms}
+                      onEditTerms={onEditTerms}
+                      onToggleActive={onToggleActive}
+                      className="justify-end"
+                    />
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  )
+}
+
+function TemplateUsageSummary({
+  usage,
+  isLoading,
+  onOpenAssignment,
+}: {
+  usage?: TemplateUsage
+  isLoading: boolean
+  onOpenAssignment: (templateId: number) => void
+}) {
+  if (isLoading) {
+    return (
+      <div className="rounded-xl border border-dashed border-muted-foreground/30 p-4 text-sm text-muted-foreground">
+        Loading template usage...
+      </div>
+    )
+  }
+
   if (!usage) {
     return (
-      <div className="rounded-lg border border-dashed border-muted-foreground/30 p-3 text-xs text-muted-foreground">
-        Select a template to view usage counts.
+      <div className="rounded-xl border border-dashed border-muted-foreground/30 p-4 text-sm text-muted-foreground">
+        Select a template to see where it is already scheduled or active.
       </div>
     )
   }
+
   return (
-    <div className="rounded-lg border border-border p-3 text-sm">
-      <div className="text-xs uppercase tracking-wide text-muted-foreground">Template usage</div>
-      <div className="mt-1 flex items-center gap-3 text-sm">
-        <span className="font-semibold text-foreground">{usage.active_count} active</span>
-        <span className="text-muted-foreground">/</span>
-        <span className="font-semibold text-foreground">{usage.scheduled_count} scheduled</span>
+    <div className="rounded-2xl border border-border bg-muted/20 p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-medium text-muted-foreground">Template Usage</p>
+          <p className="mt-1 text-sm text-foreground">{formatUsageLabel(usage)}</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => onOpenAssignment(usage.filter_context.template_id)}
+        >
+          Open in Assignment
+        </Button>
       </div>
     </div>
+  )
+}
+
+function readAuditChangedFields(details: Record<string, unknown> | null | undefined): string[] {
+  const changedFields = details?.changed_fields
+  if (!Array.isArray(changedFields)) {
+    return []
+  }
+  return changedFields.filter((value): value is string => typeof value === 'string')
+}
+
+function getAssignmentDetailStatusMessage(
+  period: PeriodRead,
+  actionLockMinutes: number,
+): string | null {
+  if (period.state === 'scheduled' && !period.can_edit && !period.can_archive) {
+    return `This assignment is view-only because it is within ${actionLockMinutes} minutes of its start time.`
+  }
+  if (period.state === 'active') {
+    return 'This assignment is view-only because it has already started.'
+  }
+  if (period.state === 'ended') {
+    return 'This assignment is view-only because it is already closed.'
+  }
+  if (period.state === 'archived' && period.can_restore) {
+    return 'This assignment is archived. Restore it to scheduled before making changes.'
+  }
+  if (period.state === 'archived') {
+    return 'This assignment is archived and can no longer be restored.'
+  }
+  return null
+}
+
+function AssignmentAuditHistoryBody({
+  period,
+  isLoading,
+  isError,
+  onRetry,
+}: {
+  period: PeriodRead | null | undefined
+  isLoading: boolean
+  isError: boolean
+  onRetry: () => void
+}) {
+  if (isLoading && !period) {
+    return (
+      <div className="space-y-3" aria-hidden="true">
+        <Skeleton className="h-16 w-full rounded-lg" />
+        <Skeleton className="h-24 w-full rounded-lg" />
+      </div>
+    )
+  }
+
+  if (isError && !period) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-destructive">Unable to load audit entries.</p>
+        <Button variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
+      </div>
+    )
+  }
+
+  if (!period || period.audit_events.length === 0) {
+    return (
+      <div className="rounded-lg border border-border bg-muted/10 p-4 text-sm text-muted-foreground">
+        No persisted audit events are available yet.
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      {period.audit_events.map((event) => {
+        const changedFields = readAuditChangedFields(event.details)
+        const description =
+          typeof event.details?.description === 'string' ? event.details.description : null
+        return (
+          <div key={event.id} className="rounded-lg border border-border bg-background p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-foreground">{event.label}</p>
+                <p className="text-xs text-muted-foreground">{event.actor_name ?? 'System'}</p>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {MANILA_DATE_TIME_FORMATTER.format(new Date(event.happened_at))} PST
+              </p>
+            </div>
+            {description ? (
+              <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+            ) : null}
+            {changedFields.length > 0 ? (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Changed: {changedFields.join(', ')}
+              </p>
+            ) : null}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function AssignmentDetailDialog({
+  open,
+  period,
+  actionLockMinutes,
+  isLoading,
+  isError,
+  auditOpen,
+  isMobile,
+  actionError,
+  onOpenChange,
+  onAuditOpenChange,
+  onRetry,
+  onEdit,
+  onArchive,
+  onRestore,
+  isArchiving,
+  isRestoring,
+}: {
+  open: boolean
+  period: PeriodRead | null | undefined
+  actionLockMinutes: number
+  isLoading: boolean
+  isError: boolean
+  auditOpen: boolean
+  isMobile: boolean
+  actionError: string | null
+  onOpenChange: (open: boolean) => void
+  onAuditOpenChange: (open: boolean) => void
+  onRetry: () => void
+  onEdit: () => void
+  onArchive: () => void
+  onRestore: () => void
+  isArchiving: boolean
+  isRestoring: boolean
+}) {
+  const templateRows = period ? getAssignmentTemplateRows(period) : []
+  const statusMessage = period ? getAssignmentDetailStatusMessage(period, actionLockMinutes) : null
+  const showDesktopAudit = auditOpen && !isMobile
+  const auditEntryLabel =
+    period == null
+      ? 'Audit history is available from the persisted assignment activity log.'
+      : period.audit_events.length === 0
+        ? 'No persisted audit events are available yet.'
+        : `${period.audit_events.length} persisted audit ${period.audit_events.length === 1 ? 'event is' : 'events are'} available for review.`
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        showCloseButton={false}
+        className={cn(
+          'max-h-[calc(100vh-4rem)] overflow-visible border-0 bg-transparent p-0 shadow-none',
+          showDesktopAudit ? 'md:max-w-[1100px]' : 'md:max-w-[760px]',
+        )}
+      >
+        <div className={cn('flex flex-col gap-6', showDesktopAudit && 'md:flex-row')}>
+          <div
+            className={cn(
+              'flex w-full flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm',
+              showDesktopAudit && 'md:w-[760px]',
+            )}
+          >
+            <DialogHeader className="border-b border-border px-5 py-4 text-left sm:px-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <DialogTitle>Assignment details</DialogTitle>
+                  <DialogDescription>
+                    Review the assignment configuration, current status, and any pre-start actions.
+                  </DialogDescription>
+                </div>
+                <div className="flex items-start gap-2">
+                  {period ? (
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5',
+                        periodStatePillClass(period.state),
+                      )}
+                    >
+                      {formatPeriodStateLabel(period.state)}
+                    </span>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Close"
+                    onClick={() => onOpenChange(false)}
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              </div>
+            </DialogHeader>
+
+            <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              {isLoading ? (
+                <div className="space-y-4" aria-hidden="true">
+                  <Skeleton className="h-24 w-full rounded-lg" />
+                  <Skeleton className="h-32 w-full rounded-lg" />
+                  <Skeleton className="h-24 w-full rounded-lg" />
+                </div>
+              ) : null}
+
+              {isError ? (
+                <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border px-6 py-12 text-center">
+                  <p className="text-base font-semibold text-foreground">
+                    Unable to load assignment details
+                  </p>
+                  <p className="max-w-md text-sm text-muted-foreground">
+                    Refresh the detail view and try again.
+                  </p>
+                  <Button variant="outline" onClick={onRetry}>
+                    Retry
+                  </Button>
+                </div>
+              ) : null}
+
+              {!isLoading && !isError && period ? (
+                <div className="space-y-5">
+                  <section className="grid gap-3 rounded-lg border border-border bg-muted/20 p-4 md:grid-cols-2">
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Academic term</p>
+                      <p className="text-sm font-semibold text-foreground">
+                        {buildAssignmentTermLabel(period)}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {formatAssessmentLabel(period.assessment_period)} • {period.modality_label}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Schedule window</p>
+                      <p className="text-sm font-semibold text-foreground">
+                        {formatDateRange(period.start_at, period.end_at)}
+                      </p>
+                      <p className="text-sm text-muted-foreground">
+                        {formatTimeOnly(period.start_at)} - {formatTimeOnly(period.end_at)}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Notifications</p>
+                      <p className="text-sm text-foreground">
+                        {period.notification_enabled ? 'Enabled' : 'Disabled'}
+                      </p>
+                    </div>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground">Version</p>
+                      <p className="text-sm text-foreground">v{period.version}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Updated {MANILA_DATE_TIME_FORMATTER.format(new Date(period.updated_at))} PST
+                      </p>
+                    </div>
+                  </section>
+
+                  {statusMessage ? (
+                    <div className="rounded-lg border border-border bg-muted/15 px-4 py-3 text-sm text-muted-foreground">
+                      {statusMessage}
+                    </div>
+                  ) : null}
+
+                  {actionError ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+                    >
+                      {actionError}
+                    </div>
+                  ) : null}
+
+                  <section className="space-y-3 rounded-lg border border-border p-4">
+                    <div className="flex items-center gap-2">
+                      <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
+                      <h3 className="text-sm font-semibold text-foreground">Template setup</h3>
+                    </div>
+                    <div className="space-y-2">
+                      {templateRows.map((assignment) => (
+                        <div
+                          key={`${period.id}-${assignment.id}`}
+                          className="rounded-lg border border-border bg-muted/20 px-3 py-2.5"
+                        >
+                          <p className="text-sm font-medium text-foreground">
+                            {assignment.templateName}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {assignment.audienceLabel}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="space-y-3 rounded-lg border border-border p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Clock3 className="size-4 text-muted-foreground" aria-hidden="true" />
+                          <h3 className="text-sm font-semibold text-foreground">Audit history</h3>
+                        </div>
+                        <p className="text-sm text-muted-foreground">{auditEntryLabel}</p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-2"
+                        onClick={() => onAuditOpenChange(true)}
+                        disabled={showDesktopAudit}
+                      >
+                        <Clock3 className="size-4" aria-hidden="true" />
+                        {showDesktopAudit ? 'Audit log open' : 'View audit log'}
+                      </Button>
+                    </div>
+                  </section>
+                </div>
+              ) : null}
+            </div>
+
+            <DialogFooter className="border-t border-border px-5 py-4 sm:px-6">
+              <Button variant="ghost" onClick={() => onOpenChange(false)}>
+                Close
+              </Button>
+              {period?.can_restore ? (
+                <Button onClick={onRestore} disabled={isRestoring || isArchiving} className="gap-2">
+                  {isRestoring ? (
+                    <span className="inline-flex items-center">
+                      <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                      Restoring...
+                    </span>
+                  ) : (
+                    <>
+                      <RotateCcw className="size-4" aria-hidden="true" />
+                      Restore assignment
+                    </>
+                  )}
+                </Button>
+              ) : null}
+              {period?.can_archive ? (
+                <Button
+                  variant="outline"
+                  onClick={onArchive}
+                  disabled={isRestoring || isArchiving}
+                  className="gap-2"
+                >
+                  {isArchiving ? (
+                    <span className="inline-flex items-center">
+                      <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                      Archiving...
+                    </span>
+                  ) : (
+                    <>
+                      <Archive className="size-4" aria-hidden="true" />
+                      Archive assignment
+                    </>
+                  )}
+                </Button>
+              ) : null}
+              {period?.can_edit ? (
+                <Button
+                  variant="outline"
+                  onClick={onEdit}
+                  disabled={isRestoring || isArchiving}
+                  className="gap-2"
+                >
+                  <Pencil className="size-4" aria-hidden="true" />
+                  Edit assignment
+                </Button>
+              ) : null}
+            </DialogFooter>
+          </div>
+
+          {showDesktopAudit ? (
+            <div className="flex w-full flex-col overflow-hidden rounded-xl border border-border bg-background shadow-sm md:w-[320px]">
+              <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-5">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Audit log</p>
+                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                    History for {period ? buildAssignmentTermLabel(period) : 'this assignment'}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close audit log"
+                  onClick={() => onAuditOpenChange(false)}
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="max-h-[calc(100vh-12rem)] flex-1 overflow-y-auto px-5 py-5">
+                <AssignmentAuditHistoryBody
+                  period={period}
+                  isLoading={isLoading}
+                  isError={isError}
+                  onRetry={onRetry}
+                />
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function AssignmentLifecycleActionDialog({
+  open,
+  action,
+  errorMessage,
+  isSubmitting,
+  onOpenChange,
+  onConfirm,
+}: {
+  open: boolean
+  action: AssignmentDetailAction | null
+  errorMessage: string | null
+  isSubmitting: boolean
+  onOpenChange: (open: boolean) => void
+  onConfirm: (confirmationPhrase?: string) => void
+}) {
+  const isArchive = action === 'archive'
+  const title = isArchive ? 'Archive assignment' : 'Restore assignment'
+  const description = isArchive
+    ? 'Archive this scheduled assignment before it reaches its start lock window. It will stay viewable with a persisted audit entry.'
+    : 'Restore this archived pre-start assignment back to scheduled status.'
+  const actionLabel = isArchive ? 'Archive assignment' : 'Restore assignment'
+  const [confirmationValue, setConfirmationValue] = useState('')
+  const canConfirm =
+    !isSubmitting &&
+    (!isArchive || confirmationValue.trim() === ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE)
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmationValue('')
+      return
+    }
+    if (!isArchive) {
+      setConfirmationValue('')
+    }
+  }, [isArchive, open])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader className="text-left">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {isArchive ? (
+          <div className="space-y-3">
+            <Label htmlFor="assignment-archive-confirmation">
+              Type {ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE} to confirm
+            </Label>
+            <Input
+              id="assignment-archive-confirmation"
+              value={confirmationValue}
+              onChange={(event) => setConfirmationValue(event.target.value)}
+              placeholder={ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE}
+              aria-label="Archive assignment confirmation phrase"
+            />
+          </div>
+        ) : null}
+        {errorMessage ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+          >
+            {errorMessage}
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() =>
+              onConfirm(isArchive ? ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE : undefined)
+            }
+            disabled={!canConfirm}
+          >
+            {isSubmitting ? (
+              <span className="inline-flex items-center">
+                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                Saving...
+              </span>
+            ) : (
+              actionLabel
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
 function SummaryDialog({
   open,
-  assignments,
-  window,
+  snapshot,
+  mode,
+  confirmationValue,
   errorMessage,
-  onOpenChange,
-  onConfirm,
   isSubmitting,
-  confirmationPhrase,
+  onOpenChange,
+  onConfirmationChange,
+  onConfirm,
 }: {
   open: boolean
-  assignments: PeriodTemplateAssignment[]
-  window: {
-    termLabel: string
-    modalityLabel: string
-    assessment: string
-    startAt: string
-    endAt: string
-  } | null
+  snapshot: ReviewSnapshot | null
+  mode: AssignmentMutationMode
+  confirmationValue: string
   errorMessage: string | null
-  onOpenChange: (open: boolean) => void
-  onConfirm: () => Promise<void>
   isSubmitting: boolean
-  confirmationPhrase: string
+  onOpenChange: (open: boolean) => void
+  onConfirmationChange: (value: string) => void
+  onConfirm: () => Promise<void>
 }) {
-  const [confirmationValue, setConfirmationValue] = useState('')
-  const trimmedValue = confirmationValue.trim()
-  const canConfirm = Boolean(window) && trimmedValue === confirmationPhrase && !isSubmitting
-  const assignmentWarning = useMemo(
-    () =>
-      assignments
-        .flatMap((assignment) => assignment.warnings ?? [])
-        .find((warning) => warning.trim().length > 0) ?? null,
-    [assignments],
-  )
-  const windowTiming = useMemo(() => {
-    if (!window) return null
-    const startDate = new Date(window.startAt)
-    const endDate = new Date(window.endAt)
-    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-      return {
-        startDateLabel: window.startAt,
-        endDateLabel: window.endAt,
-        startTimeLabel: '',
-        endTimeLabel: '',
-        durationLabel: '--',
-      }
-    }
-    const diffMs = Math.max(0, endDate.getTime() - startDate.getTime())
-    const durationDays = Math.max(1, Math.ceil(diffMs / MS_IN_DAY))
-    return {
-      startDateLabel: startDate.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      endDateLabel: endDate.toLocaleDateString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      startTimeLabel: startDate.toLocaleTimeString(undefined, {
-        hour: 'numeric',
-        minute: '2-digit',
-      }),
-      endTimeLabel: endDate.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
-      durationLabel: `${durationDays} Day${durationDays > 1 ? 's' : ''} Duration`,
-    }
-  }, [window])
-
-  useEffect(() => {
-    if (!open) {
-      setConfirmationValue('')
-    }
-  }, [open])
+  const confirmationPhrase = SUMMARY_CONFIRM_PHRASE
+  const canConfirm =
+    Boolean(snapshot) &&
+    (mode === 'edit' || confirmationValue.trim() === confirmationPhrase) &&
+    !isSubmitting
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!canConfirm) return
+    void onConfirm()
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(92vw,760px)] !max-w-[760px] sm:!max-w-[760px] gap-0 overflow-hidden rounded-2xl p-0 shadow-2xl">
-        <div className="max-h-[82vh] overflow-y-auto px-4 py-4">
-          <DialogHeader className="pr-6 text-left">
-            <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full bg-primary/10 text-primary">
-                <Info className="size-4" aria-hidden="true" />
-              </span>
-              <div>
-                <DialogTitle className="text-2xl font-semibold leading-tight">
-                  Confirm Evaluation Period
-                </DialogTitle>
-                <DialogDescription>
-                  Review the configuration carefully before locking templates.
-                </DialogDescription>
-              </div>
-            </div>
+      <DialogContent className="!flex max-h-[min(90dvh,52rem)] flex-col overflow-hidden p-0 sm:max-w-3xl">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <DialogHeader className="shrink-0 border-b border-border px-6 py-5">
+            <DialogTitle>
+              {mode === 'edit' ? 'Review assignment changes' : 'Review assignment schedule'}
+            </DialogTitle>
+            <DialogDescription>
+              {mode === 'edit'
+                ? 'Review the replacement details before the scheduled assignment is updated.'
+                : 'Confirm the academic term, schedule window, and template specification before the assignment is saved.'}
+            </DialogDescription>
           </DialogHeader>
-
-          {window ? (
-            <div className="mt-4 space-y-3 text-sm">
-              <div className="rounded-xl border border-border bg-muted/30 p-3">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Term Info
-                  </div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Current Status
-                  </div>
-                </div>
-                <div className="mt-2 flex items-start justify-between gap-4">
+          {snapshot ? (
+            <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+              <div className="space-y-5">
+                <section className="grid gap-3 rounded-xl border border-border bg-muted/20 p-4 md:grid-cols-3">
                   <div>
-                    <p className="text-2xl font-semibold text-foreground">{window.termLabel}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                        {window.assessment}
-                      </span>
-                      <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                        {window.modalityLabel}
-                      </span>
+                    <p className="text-sm font-medium text-muted-foreground">School year</p>
+                    <p className="mt-1 font-semibold text-foreground">{snapshot.schoolYearLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Semester</p>
+                    <p className="mt-1 font-semibold text-foreground">{snapshot.semesterLabel}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Modality</p>
+                    <p className="mt-1 font-semibold text-foreground">{snapshot.modalityLabel}</p>
+                  </div>
+                </section>
+
+                <section className="rounded-xl border border-border p-4">
+                  <div className="flex items-center gap-2">
+                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="font-semibold text-foreground">Schedule window</h3>
+                  </div>
+                  <div className="mt-3 grid gap-3 md:grid-cols-2">
+                    <div className="rounded-xl border border-border bg-muted/20 p-3">
+                      <p className="text-sm font-medium text-muted-foreground">Starts</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.startAt))} PST
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border bg-muted/20 p-3">
+                      <p className="text-sm font-medium text-muted-foreground">Ends</p>
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {MANILA_DATE_TIME_FORMATTER.format(new Date(snapshot.endAt))} PST
+                      </p>
                     </div>
                   </div>
-                  <span className="inline-flex items-center rounded-full border border-blue-300 bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
-                    SCHEDULED
-                  </span>
-                </div>
-              </div>
+                </section>
 
-              <div className="rounded-xl border border-border bg-background p-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                  Schedule Window
-                </div>
-                <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Starts
-                    </p>
-                    <p className="mt-1 text-lg font-semibold text-foreground">
-                      {windowTiming?.startDateLabel ?? formatDate(window.startAt)}
-                    </p>
-                    {windowTiming?.startTimeLabel ? (
-                      <p className="text-sm text-muted-foreground">{windowTiming.startTimeLabel}</p>
-                    ) : null}
+                <section className="rounded-xl border border-border p-4">
+                  <div className="flex items-center gap-2">
+                    <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <h3 className="font-semibold text-foreground">Template specification</h3>
                   </div>
-                  <div className="min-w-[120px]">
-                    <div className="h-1 rounded-full bg-muted">
-                      <div className="h-1 w-full rounded-full bg-primary" />
-                    </div>
-                    <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-                      {windowTiming?.durationLabel ?? '--'}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Ends
-                    </p>
-                    <p className="mt-1 text-lg font-semibold text-foreground">
-                      {windowTiming?.endDateLabel ?? formatDate(window.endAt)}
-                    </p>
-                    {windowTiming?.endTimeLabel ? (
-                      <p className="text-sm text-muted-foreground">{windowTiming.endTimeLabel}</p>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="mt-3 border-t border-border pt-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Template Assignments
-                  </div>
-                  <div className="mt-2 space-y-2">
-                    {assignments.map((assignment) => (
-                      <article
-                        key={`${assignment.role}-${assignment.template_id}`}
-                        className="rounded-lg border border-border bg-muted/20 px-2.5 py-2"
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex min-w-0 items-start gap-2.5">
-                            <span className="mt-0.5 text-muted-foreground">
-                              {assignment.role === 'department_head' ? (
-                                <Users className="size-4" aria-hidden="true" />
-                              ) : (
-                                <FileText className="size-4" aria-hidden="true" />
-                              )}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                {roleDisplayLabel(assignment.role)}
-                              </p>
-                              <p className="truncate text-base font-semibold text-foreground">
-                                {assignment.template_name}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                Assigned to: {roleAssignedToLabel(assignment.role)}
-                              </p>
-                            </div>
-                          </div>
-                          <ChevronRight
-                            className="size-4 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {assignmentWarning ? (
-                <div className="rounded-lg border border-amber-300/70 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <div className="mt-3 flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-semibold">Validation Note</p>
-                      <p>{assignmentWarning}</p>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="rounded-xl border border-blue-200/60 bg-blue-50/40 p-3">
-                <Label
-                  htmlFor="schedule-confirmation-input"
-                  className="flex items-center gap-2 text-base font-semibold"
-                >
-                  <Lock className="size-4 text-primary" aria-hidden="true" />
-                  Type{' '}
-                  <code className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-xs">
-                    {confirmationPhrase}
-                  </code>{' '}
-                  to schedule
-                </Label>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  This action locks the configuration and begins the scheduling process.
-                </p>
-                <div className="relative mt-3">
-                  <Input
-                    id="schedule-confirmation-input"
-                    value={confirmationValue}
-                    onChange={(event) => setConfirmationValue(event.target.value)}
-                    placeholder="Enter confirmation phrase"
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="h-10 pr-10 font-mono text-sm"
-                  />
-                  {trimmedValue === confirmationPhrase ? (
-                    <CheckCircle2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 text-emerald-600" />
-                  ) : null}
-                </div>
-              </div>
-
-              {errorMessage ? (
-                <div
-                  role="alert"
-                  className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
-                >
-                  {errorMessage}
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <p className="mt-4 text-sm text-muted-foreground">Generating summary…</p>
-          )}
-        </div>
-
-        <DialogFooter className="flex flex-col gap-2 border-t border-border bg-background px-4 py-3 sm:flex-row sm:justify-end">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={onConfirm} disabled={!canConfirm}>
-            <Lock className="mr-2 size-4" aria-hidden="true" />
-            {isSubmitting ? 'Scheduling…' : 'Confirm & Schedule'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-type EditAssignmentFormState = {
-  startAt: string
-  endAt: string
-  studentTemplateId: string
-  departmentTemplateId: string
-  notifyParticipants: boolean
-}
-
-type EditAssignmentField = keyof Omit<EditAssignmentFormState, 'notifyParticipants'>
-type EditAssignmentErrors = Partial<Record<EditAssignmentField, string>>
-
-function EditEvaluationAssignmentDialog({
-  open,
-  period,
-  templates,
-  isTemplatesLoading,
-  isTemplatesError,
-  onOpenChange,
-}: {
-  open: boolean
-  period: PeriodSummary | null
-  templates: TemplateSummary[]
-  isTemplatesLoading: boolean
-  isTemplatesError: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const [formState, setFormState] = useState<EditAssignmentFormState>({
-    startAt: '',
-    endAt: '',
-    studentTemplateId: '',
-    departmentTemplateId: '',
-    notifyParticipants: false,
-  })
-  const [initialState, setInitialState] = useState<EditAssignmentFormState>({
-    startAt: '',
-    endAt: '',
-    studentTemplateId: '',
-    departmentTemplateId: '',
-    notifyParticipants: false,
-  })
-  const [errors, setErrors] = useState<EditAssignmentErrors>({})
-  const [isSaving, setIsSaving] = useState(false)
-  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false)
-  const startFieldRef = useRef<HTMLInputElement | null>(null)
-  const endFieldRef = useRef<HTMLInputElement | null>(null)
-  const studentTemplateFieldRef = useRef<HTMLSelectElement | null>(null)
-  const departmentTemplateFieldRef = useRef<HTMLSelectElement | null>(null)
-
-  const editOpen = open && Boolean(period)
-  const studentTemplateOptions = useMemo(() => {
-    if (!period) return []
-    return buildRoleTemplateOptions(templates, period, 'student')
-  }, [period, templates])
-  const departmentTemplateOptions = useMemo(() => {
-    if (!period) return []
-    return buildRoleTemplateOptions(templates, period, 'department_head')
-  }, [period, templates])
-  const hasAnyTemplateOptions =
-    studentTemplateOptions.length > 0 || departmentTemplateOptions.length > 0
-  const showTemplateLoadingState = isTemplatesLoading && !hasAnyTemplateOptions
-  const showTemplateErrorState = isTemplatesError && !hasAnyTemplateOptions
-
-  useEffect(() => {
-    if (!editOpen || !period) return
-    const nextState: EditAssignmentFormState = {
-      startAt: toDateTimeInputValue(period.start_at),
-      endAt: toDateTimeInputValue(period.end_at),
-      studentTemplateId: String(
-        period.template_assignments.find((assignment) => assignment.role === 'student')
-          ?.template_id ?? '',
-      ),
-      departmentTemplateId: String(
-        period.template_assignments.find((assignment) => assignment.role === 'department_head')
-          ?.template_id ?? '',
-      ),
-      notifyParticipants: false,
-    }
-    setFormState(nextState)
-    setInitialState(nextState)
-    setErrors({})
-    setShowDiscardConfirm(false)
-    setIsSaving(false)
-  }, [editOpen, period])
-
-  const hasChanges = useMemo(
-    () =>
-      formState.startAt !== initialState.startAt ||
-      formState.endAt !== initialState.endAt ||
-      formState.studentTemplateId !== initialState.studentTemplateId ||
-      formState.departmentTemplateId !== initialState.departmentTemplateId ||
-      formState.notifyParticipants !== initialState.notifyParticipants,
-    [formState, initialState],
-  )
-  const activeScheduleWasChanged = useMemo(
-    () =>
-      Boolean(
-        period &&
-          period.state === 'active' &&
-          (formState.startAt !== initialState.startAt || formState.endAt !== initialState.endAt),
-      ),
-    [period, formState.startAt, formState.endAt, initialState.startAt, initialState.endAt],
-  )
-  const errorSummaryItems = useMemo(() => {
-    const orderedFields: EditAssignmentField[] = [
-      'startAt',
-      'endAt',
-      'studentTemplateId',
-      'departmentTemplateId',
-    ]
-    return orderedFields
-      .filter((field) => Boolean(errors[field]))
-      .map((field) => {
-        const fieldRef =
-          field === 'startAt'
-            ? startFieldRef
-            : field === 'endAt'
-              ? endFieldRef
-              : field === 'studentTemplateId'
-                ? studentTemplateFieldRef
-                : departmentTemplateFieldRef
-        const label =
-          field === 'startAt'
-            ? 'Start Date & Time'
-            : field === 'endAt'
-              ? 'End Date & Time'
-              : field === 'studentTemplateId'
-                ? 'Student Evaluation Template'
-                : 'Department Head Evaluation Template'
-        return {
-          field,
-          label,
-          message: errors[field] as string,
-          ref: fieldRef,
-        }
-      })
-  }, [errors])
-  const hasRequiredValues =
-    Boolean(formState.startAt) &&
-    Boolean(formState.endAt) &&
-    Boolean(formState.studentTemplateId) &&
-    Boolean(formState.departmentTemplateId)
-
-  const basicDateRulesPass = useMemo(() => {
-    const start = parseInputAsPst(formState.startAt)
-    const end = parseInputAsPst(formState.endAt)
-    if (!start || !end) return false
-    if (end.getTime() <= start.getTime()) return false
-    return end.getTime() - start.getTime() >= MS_IN_DAY
-  }, [formState.startAt, formState.endAt])
-  const canSave = hasRequiredValues && basicDateRulesPass && hasChanges && !isSaving
-
-  function openEditDateTimePicker(input: HTMLInputElement | null) {
-    if (!input) return
-    const candidate = input as HTMLInputElement & { showPicker?: () => void }
-    try {
-      if (typeof candidate.showPicker === 'function') {
-        candidate.showPicker()
-        return
-      }
-      input.focus()
-      input.click()
-    } catch {
-      input.focus()
-      input.click()
-    }
-  }
-
-  function setField<K extends keyof EditAssignmentFormState>(
-    field: K,
-    value: EditAssignmentFormState[K],
-  ) {
-    setFormState((prev) => ({ ...prev, [field]: value }))
-    if (field !== 'notifyParticipants') {
-      setErrors((prev) => {
-        if (!prev[field as EditAssignmentField]) return prev
-        const next = { ...prev }
-        delete next[field as EditAssignmentField]
-        return next
-      })
-    }
-  }
-
-  function validateForm(nextState: EditAssignmentFormState): EditAssignmentErrors {
-    const nextErrors: EditAssignmentErrors = {}
-    if (!nextState.startAt) {
-      nextErrors.startAt = 'Start Date & Time is required.'
-    }
-    if (!nextState.endAt) {
-      nextErrors.endAt = 'End Date & Time is required.'
-    }
-
-    const start = parseInputAsPst(nextState.startAt)
-    const end = parseInputAsPst(nextState.endAt)
-    if (nextState.startAt && !start) {
-      nextErrors.startAt = 'Start Date & Time is invalid.'
-    }
-    if (nextState.endAt && !end) {
-      nextErrors.endAt = 'End Date & Time is invalid.'
-    }
-    if (start && end) {
-      if (end.getTime() <= start.getTime()) {
-        nextErrors.endAt = 'End date & time must be after the start date & time.'
-      } else if (end.getTime() - start.getTime() < MS_IN_DAY) {
-        nextErrors.endAt = 'Schedule window must be at least 1 day.'
-      }
-    }
-
-    if (!nextState.studentTemplateId) {
-      nextErrors.studentTemplateId = 'Student Evaluation Template is required.'
-    }
-    if (!nextState.departmentTemplateId) {
-      nextErrors.departmentTemplateId = 'Department Head Evaluation Template is required.'
-    }
-    return nextErrors
-  }
-
-  function scrollToField(field: EditAssignmentField) {
-    const target =
-      field === 'startAt'
-        ? startFieldRef.current
-        : field === 'endAt'
-          ? endFieldRef.current
-          : field === 'studentTemplateId'
-            ? studentTemplateFieldRef.current
-            : departmentTemplateFieldRef.current
-    if (!target) return
-    target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    target.focus()
-  }
-
-  function handleAttemptClose() {
-    if (isSaving) return
-    if (hasChanges) {
-      setShowDiscardConfirm(true)
-      return
-    }
-    onOpenChange(false)
-  }
-
-  async function handleSaveChanges() {
-    if (isSaving) return
-    const nextErrors = validateForm(formState)
-    setErrors(nextErrors)
-    const firstError = (Object.keys(nextErrors)[0] ?? null) as EditAssignmentField | null
-    if (firstError) {
-      scrollToField(firstError)
-      return
-    }
-
-    setIsSaving(true)
-    await new Promise((resolve) => setTimeout(resolve, EDIT_ASSIGNMENT_SAVE_DELAY_MS))
-    setIsSaving(false)
-    toast.success('Changes saved successfully.')
-    onOpenChange(false)
-  }
-
-  if (!period) {
-    return null
-  }
-
-  return (
-    <>
-      <Dialog
-        open={editOpen}
-        onOpenChange={(nextOpen) => {
-          if (nextOpen) return
-          handleAttemptClose()
-        }}
-      >
-        <DialogContent
-          id="edit_evaluation_assignment_modal"
-          className="w-[min(96vw,820px)] !max-w-[820px] sm:!max-w-[820px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            startFieldRef.current?.focus()
-          }}
-          aria-label="Edit Evaluation Assignment"
-        >
-          <DialogHeader className="border-b border-border pb-4 text-left">
-            <DialogTitle>Edit Evaluation Assignment</DialogTitle>
-            <DialogDescription>
-              Modify schedule and update assigned templates for{' '}
-              {extractAcademicYearLabel(period.term_label)}.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-5 pt-1">
-            {hasChanges ? (
-              <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-700">
-                Unsaved changes
-              </div>
-            ) : null}
-
-            {errorSummaryItems.length > 0 ? (
-              <div
-                role="alert"
-                className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-3"
-              >
-                <p className="text-sm font-semibold text-destructive">Please fix the following</p>
-                <div className="mt-2 space-y-1">
-                  {errorSummaryItems.map((item) => (
-                    <button
-                      key={item.field}
-                      type="button"
-                      className="block text-left text-sm text-destructive underline"
-                      onClick={() => scrollToField(item.field)}
-                    >
-                      {item.label}: {item.message}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            <section id="schedule_window_section" className="space-y-3">
-              <div className="flex items-center gap-2 text-base font-semibold text-primary">
-                <CalendarDays className="size-4" aria-hidden="true" />
-                <span>SCHEDULE WINDOW</span>
-              </div>
-
-              {activeScheduleWasChanged ? (
-                <div className="rounded-md border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                  You're editing an active schedule. Changes will apply immediately.
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-start-at" className="flex items-center gap-2">
-                    Start Date & Time
-                    {formState.startAt !== initialState.startAt ? (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                        MODIFIED
-                      </span>
-                    ) : null}
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      ref={startFieldRef}
-                      id="edit-start-at"
-                      type="datetime-local"
-                      value={formState.startAt}
-                      onChange={(event) => setField('startAt', event.target.value)}
-                      disabled={isSaving}
-                      className="pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0"
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-label="Open calendar (edit start)"
-                      onClick={() => openEditDateTimePicker(startFieldRef.current)}
-                      disabled={isSaving}
-                    >
-                      <CalendarDays className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  {errors.startAt ? (
-                    <p className="text-xs text-destructive">{errors.startAt}</p>
-                  ) : null}
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="edit-end-at" className="flex items-center gap-2">
-                    End Date & Time
-                    {formState.endAt !== initialState.endAt ? (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                        MODIFIED
-                      </span>
-                    ) : null}
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      ref={endFieldRef}
-                      id="edit-end-at"
-                      type="datetime-local"
-                      value={formState.endAt}
-                      onChange={(event) => setField('endAt', event.target.value)}
-                      disabled={isSaving}
-                      className="pr-10 [&::-webkit-calendar-picker-indicator]:opacity-0"
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-label="Open calendar (edit end)"
-                      onClick={() => openEditDateTimePicker(endFieldRef.current)}
-                      disabled={isSaving}
-                    >
-                      <CalendarDays className="size-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                  {errors.endAt ? <p className="text-xs text-destructive">{errors.endAt}</p> : null}
-                </div>
-              </div>
-            </section>
-
-            <section
-              id="assigned_templates_section"
-              className="space-y-3 border-t border-border pt-4"
-            >
-              <div className="flex items-center gap-2 text-base font-semibold text-primary">
-                <ClipboardList className="size-4" aria-hidden="true" />
-                <span>ASSIGNED TEMPLATES</span>
-              </div>
-
-              {showTemplateLoadingState ? (
-                <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-                  Loading templates...
-                </div>
-              ) : showTemplateErrorState ? (
-                <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-                  <p className="font-semibold text-destructive">Unable to load templates</p>
-                  <p className="mt-1 text-sm text-destructive/90">
-                    Refresh this page and try again.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="edit-student-template" className="flex items-center gap-2">
-                      Student Evaluation Template
-                      {formState.studentTemplateId !== initialState.studentTemplateId ? (
-                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          MODIFIED
-                        </span>
-                      ) : null}
-                    </Label>
-                    <select
-                      ref={studentTemplateFieldRef}
-                      id="edit-student-template"
-                      value={formState.studentTemplateId}
-                      onChange={(event) => setField('studentTemplateId', event.target.value)}
-                      disabled={isSaving}
-                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <option value="">Select a template</option>
-                      {studentTemplateOptions.map((template) => (
-                        <option key={`edit-student-template-${template.id}`} value={template.id}>
-                          {template.name} ({formatTemplateStatusLabel(template.status)})
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-xs text-muted-foreground">
-                      This form will be distributed to all enrolled students.
-                    </p>
-                    {studentTemplateOptions.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        No student templates are currently available.
+                      <p className="text-sm font-medium text-muted-foreground">
+                        Template specification
                       </p>
-                    ) : null}
-                    {errors.studentTemplateId ? (
-                      <p className="text-xs text-destructive">{errors.studentTemplateId}</p>
-                    ) : null}
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="edit-department-template" className="flex items-center gap-2">
-                      Department Head Evaluation Template
-                      {formState.departmentTemplateId !== initialState.departmentTemplateId ? (
-                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          MODIFIED
-                        </span>
-                      ) : null}
-                    </Label>
-                    <select
-                      ref={departmentTemplateFieldRef}
-                      id="edit-department-template"
-                      value={formState.departmentTemplateId}
-                      onChange={(event) => setField('departmentTemplateId', event.target.value)}
-                      disabled={isSaving}
-                      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      <option value="">Select a template</option>
-                      {departmentTemplateOptions.map((template) => (
-                        <option key={`edit-department-template-${template.id}`} value={template.id}>
-                          {template.name} ({formatTemplateStatusLabel(template.status)})
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-xs text-muted-foreground">
-                      This form is for department heads to review faculty members.
-                    </p>
-                    {departmentTemplateOptions.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">
-                        No department head templates are currently available.
+                      <p className="mt-1 text-sm font-semibold text-foreground">
+                        {snapshot.templateMode === 'shared'
+                          ? 'Shared template'
+                          : 'Separate templates'}
                       </p>
-                    ) : null}
-                    {errors.departmentTemplateId ? (
-                      <p className="text-xs text-destructive">{errors.departmentTemplateId}</p>
-                    ) : null}
-                  </div>
-                  {!hasAnyTemplateOptions ? (
-                    <div className="rounded-lg border border-dashed border-border p-4">
-                      <p className="font-semibold text-foreground">No templates available</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Create or activate templates to assign them here.
-                      </p>
-                      <button
-                        type="button"
-                        className="mt-2 text-sm font-semibold text-primary underline"
-                        onClick={() =>
-                          toast.message('Open Templates to create or activate templates.')
-                        }
-                        disabled={isSaving}
-                      >
-                        Go to Templates
-                      </button>
                     </div>
-                  ) : null}
-                </div>
-              )}
-            </section>
-
-            <section
-              id="notify_participants_section"
-              className="rounded-lg border border-blue-200 bg-blue-50/50 p-3"
-            >
-              <label htmlFor="edit-notify-participants" className="flex items-start gap-3">
-                <Checkbox
-                  id="edit-notify-participants"
-                  checked={formState.notifyParticipants}
-                  onChange={(event) => setField('notifyParticipants', event.target.checked)}
-                  disabled={isSaving}
-                  className="mt-1"
-                />
-                <div>
-                  <p className="font-semibold text-foreground">Notify Participants</p>
-                  <p className="text-sm text-muted-foreground">
-                    Send an email notification about these changes to all affected users.
-                  </p>
-                  {formState.notifyParticipants ? (
-                    <p className="mt-1 text-xs text-blue-700">
-                      Notification will include updated schedule dates and template changes.
-                    </p>
-                  ) : null}
-                </div>
-              </label>
-            </section>
-          </div>
-
-          <DialogFooter className="border-t border-border pt-4">
-            <Button variant="outline" onClick={handleAttemptClose} disabled={isSaving}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSaveChanges}
-              disabled={!canSave}
-              title={!hasChanges ? 'No changes to save.' : undefined}
-            >
-              {isSaving ? (
-                <>
-                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                  Saving Changes...
-                </>
-              ) : (
-                'Save Changes'
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showDiscardConfirm} onOpenChange={setShowDiscardConfirm}>
-        <DialogContent id="unsaved_changes_confirm" className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Discard changes?</DialogTitle>
-            <DialogDescription>
-              You have unsaved changes. If you leave now, your updates will be lost.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDiscardConfirm(false)}>
-              Continue Editing
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                setShowDiscardConfirm(false)
-                onOpenChange(false)
-              }}
-            >
-              Discard Changes
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-}
-
-function AssignmentDetailsDialog({
-  open,
-  period,
-  readOnly,
-  onOpenChange,
-  onEdit,
-  onDelete,
-  isDeleting,
-}: {
-  open: boolean
-  period: PeriodSummary | null
-  readOnly: boolean
-  onOpenChange: (open: boolean) => void
-  onEdit: (period: PeriodSummary) => void
-  onDelete: (period: PeriodSummary) => Promise<void>
-  isDeleting: boolean
-}) {
-  const [auditOpen, setAuditOpen] = useState(false)
-  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false)
-  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
-  const [deleteKeyword, setDeleteKeyword] = useState('')
-  const [isExporting, setIsExporting] = useState(false)
-  const [isEditing, setIsEditing] = useState(false)
-  const [isArchiving, setIsArchiving] = useState(false)
-  const auditPanelRef = useRef<HTMLDivElement | null>(null)
-  const auditBackButtonRef = useRef<HTMLButtonElement | null>(null)
-  const detailsOpen = open && Boolean(period)
-
-  const auditEvents = useMemo(() => (period ? buildAuditEvents(period) : []), [period])
-
-  const canEdit = !readOnly && (period ? period.state === 'scheduled' : false)
-  const canArchive =
-    !readOnly && (period ? period.state === 'scheduled' || period.state === 'active' : false)
-  const canDelete = !readOnly && (period ? period.state === 'scheduled' : false)
-
-  useEffect(() => {
-    if (!detailsOpen) {
-      setAuditOpen(false)
-      setArchiveConfirmOpen(false)
-      setDeleteConfirmOpen(false)
-      setDeleteKeyword('')
-      setIsExporting(false)
-      setIsEditing(false)
-      setIsArchiving(false)
-    }
-  }, [detailsOpen])
-
-  useEffect(() => {
-    if (!auditOpen) return
-
-    const panel = auditPanelRef.current
-    const previousFocused = document.activeElement as HTMLElement | null
-    auditBackButtonRef.current?.focus()
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        setAuditOpen(false)
-        return
-      }
-      if (event.key !== 'Tab' || !panel) return
-
-      const focusable = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          'button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter(
-        (element) =>
-          !element.hasAttribute('disabled') && element.getAttribute('aria-hidden') !== 'true',
-      )
-
-      if (focusable.length === 0) return
-
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener('keydown', handleKeyDown, true)
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown, true)
-      previousFocused?.focus?.()
-    }
-  }, [auditOpen])
-
-  async function handleDeleteConfirm() {
-    if (!period) return
-    try {
-      await onDelete(period)
-      setDeleteConfirmOpen(false)
-      setDeleteKeyword('')
-    } catch {
-      // Keep the confirmation modal open so users can retry.
-    }
-  }
-
-  async function handleEdit() {
-    if (!period || !canEdit || isEditing) return
-    setIsEditing(true)
-    try {
-      onEdit(period)
-    } finally {
-      setIsEditing(false)
-    }
-  }
-
-  function handleArchive() {
-    if (!period || !canArchive) return
-    setIsArchiving(true)
-    try {
-      setArchiveConfirmOpen(false)
-      toast.success('Assignment archived.')
-    } finally {
-      setIsArchiving(false)
-    }
-  }
-
-  async function handleExportCsv() {
-    if (!period || isExporting) return
-    setIsExporting(true)
-    try {
-      downloadAuditCsv(period, auditEvents)
-      toast.success('Audit log exported.')
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  return (
-    <>
-      <Dialog open={detailsOpen} onOpenChange={onOpenChange}>
-        <DialogContent
-          id="assignment_details_modal"
-          className={cn(
-            'w-[min(95vw,720px)] !max-w-[720px] sm:!max-w-[720px] h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none',
-            auditOpen && 'xl:left-[calc(50%-220px)]',
-          )}
-          onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            const dialog = event.currentTarget as HTMLElement
-            const closeButton = dialog.querySelector<HTMLButtonElement>(
-              '[data-slot="dialog-close"]',
-            )
-            closeButton?.focus()
-          }}
-          aria-label="Assignment Details"
-        >
-          {period ? (
-            <div className="space-y-4">
-              <DialogHeader className="text-left">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 inline-flex size-6 items-center justify-center rounded-full bg-primary/10 text-primary">
-                    <Info className="size-4" aria-hidden="true" />
-                  </span>
-                  <div>
-                    <DialogTitle>Assignment Details</DialogTitle>
-                    <DialogDescription>
-                      View specific information for this evaluation window.
-                    </DialogDescription>
-                  </div>
-                </div>
-              </DialogHeader>
-
-              <section className="rounded-xl border border-border p-4">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Term Info
-                    </p>
-                    <h3 className="mt-1 text-3xl font-semibold text-foreground">
-                      {period.term_label}
-                    </h3>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex rounded-md border border-border bg-muted/30 px-2 py-0.5 text-xs text-muted-foreground">
-                        {formatAssessmentLabel(period.assessment_period)}
-                      </span>
-                      <span className="inline-flex rounded-md border border-border bg-muted/30 px-2 py-0.5 text-xs text-muted-foreground">
-                        {period.modality_label}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Current Status
-                    </p>
-                    <span
-                      className={cn(
-                        'mt-2 inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold uppercase',
-                        getStatusBadgeClass(period.state),
-                      )}
-                    >
-                      {formatPeriodStateLabel(period.state)}
+                    <span className="rounded-full border border-border bg-muted/30 px-2.5 py-1 text-xs leading-5 text-muted-foreground">
+                      {snapshot.assessmentLabel}
                     </span>
                   </div>
-                </div>
-              </section>
-
-              <section className="rounded-xl border border-border p-4">
-                <h4 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-                  <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
-                  Schedule Window
-                </h4>
-                <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-                  <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Starts
-                    </p>
-                    <p className="text-xl font-semibold text-foreground">
-                      {formatDateOnly(period.start_at)}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatTimeOnly(period.start_at)}
-                    </p>
-                  </div>
-                  <div className="min-w-[140px]">
-                    <div className="h-1 rounded-full bg-muted">
-                      <div className="h-1 w-full rounded-full bg-primary" />
-                    </div>
-                    <p className="mt-1 text-center text-xs font-medium text-muted-foreground">
-                      {getDurationInDays(period.start_at, period.end_at)} Days Duration
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Ends
-                    </p>
-                    <p className="text-xl font-semibold text-foreground">
-                      {formatDateOnly(period.end_at)}
-                    </p>
-                    <p className="text-sm text-muted-foreground">{formatTimeOnly(period.end_at)}</p>
-                  </div>
-                </div>
-              </section>
-
-              <section className="rounded-xl border border-border p-4">
-                <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Assigned Templates
-                </h4>
-                {period.template_assignments.length > 0 ? (
                   <div className="mt-3 space-y-2">
-                    {period.template_assignments.map((assignment) => (
-                      <button
-                        key={`${period.id}-${assignment.role}-${assignment.template_id}`}
-                        type="button"
-                        className="flex w-full items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-left hover:bg-muted/40"
-                        onClick={() =>
-                          toast.message(
-                            `Template preview: ${assignment.template_name ?? 'Unknown template'}`,
-                          )
-                        }
+                    {snapshot.assignments.map((assignment) => (
+                      <div
+                        key={assignment.id}
+                        className="rounded-xl border border-border bg-muted/20 px-3 py-2.5"
                       >
-                        <div className="flex items-start gap-2.5">
-                          {assignment.role === 'department_head' ? (
-                            <Users
-                              className="mt-0.5 size-4 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <FileText
-                              className="mt-0.5 size-4 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <div>
-                            <p className="font-semibold text-foreground">
-                              {assignment.template_name}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              Assigned to:{' '}
-                              {assignment.role === 'student' ? 'Students' : 'Department Heads'}
-                            </p>
-                          </div>
+                        <div>
+                          <p className="font-medium text-foreground">{assignment.templateName}</p>
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            {assignment.audienceLabel}
+                          </p>
                         </div>
-                        <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
-                      </button>
+                      </div>
                     ))}
                   </div>
-                ) : (
-                  <div className="mt-3 rounded-lg border border-dashed border-border p-4 text-center">
-                    <p className="font-semibold text-foreground">No templates assigned yet</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Add a template assignment to proceed.
+                  <div className="mt-3 rounded-xl border border-border bg-muted/20 px-3 py-2.5 text-sm text-muted-foreground">
+                    Notifications: {snapshot.notificationEnabled ? 'Enabled' : 'Disabled'}
+                  </div>
+                </section>
+
+                {mode === 'create' ? (
+                  <section className="rounded-xl border border-amber-300 bg-amber-50/70 p-4">
+                    <Label
+                      htmlFor="assignment-confirmation"
+                      className="font-semibold text-amber-950"
+                    >
+                      Type {confirmationPhrase} to confirm
+                    </Label>
+                    <Input
+                      id="assignment-confirmation"
+                      value={confirmationValue}
+                      onChange={(event) => onConfirmationChange(event.target.value)}
+                      placeholder={confirmationPhrase}
+                      className="mt-2"
+                      sensitive
+                    />
+                    <p className="mt-2 text-sm leading-5 text-amber-900/80">
+                      This schedule will be saved after confirmation.
                     </p>
-                    {canEdit ? (
-                      <Button
-                        className="mt-3"
-                        variant="secondary"
-                        onClick={handleEdit}
-                        disabled={isEditing}
-                      >
-                        Add Assignment
-                      </Button>
-                    ) : null}
-                  </div>
+                  </section>
+                ) : (
+                  <section className="rounded-xl border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                    Ordinary pre-start edits use full replacement and optimistic locking. A typed
+                    confirmation phrase is not required for this update.
+                  </section>
                 )}
-              </section>
 
-              <button
-                type="button"
-                className="flex w-full items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left hover:bg-muted/20"
-                onClick={() => setAuditOpen(true)}
-              >
-                <div className="flex items-start gap-2.5">
-                  <History className="mt-0.5 size-4 text-muted-foreground" aria-hidden="true" />
-                  <div>
-                    <p className="font-semibold text-foreground">View Audit Log</p>
-                    <p className="text-sm text-muted-foreground">View system changes & history</p>
-                  </div>
-                </div>
-                <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
-              </button>
-
-              <div className="space-y-2 pt-1">
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Button variant="outline" onClick={handleEdit} disabled={!canEdit || isEditing}>
-                    Edit Assignment
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => setArchiveConfirmOpen(true)}
-                    disabled={!canArchive || isArchiving}
+                {errorMessage ? (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
                   >
-                    Archive Assignment
-                  </Button>
-                </div>
-                <Button
-                  variant="destructive"
-                  className="w-full"
-                  onClick={() => setDeleteConfirmOpen(true)}
-                  disabled={!canDelete || isDeleting}
-                >
-                  Delete Assignment
-                </Button>
+                    {errorMessage}
+                  </div>
+                ) : null}
               </div>
             </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Loading assignment details…</p>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {detailsOpen && auditOpen && period
-        ? createPortal(
-            <aside
-              ref={auditPanelRef}
-              role="complementary"
-              aria-label="Audit Log"
-              className="fixed inset-0 z-[70] pointer-events-none"
-            >
-              <div className="pointer-events-auto flex h-dvh w-full flex-col rounded-none border border-border bg-background shadow-2xl xl:fixed xl:top-1/2 xl:left-[calc(50%+156px)] xl:h-[88vh] xl:w-[420px] xl:-translate-y-1/2 xl:rounded-2xl">
-                <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <button
-                    ref={auditBackButtonRef}
-                    type="button"
-                    className="inline-flex items-center gap-2 text-sm font-medium text-foreground hover:text-primary"
-                    onClick={() => setAuditOpen(false)}
-                  >
-                    <ArrowLeft className="size-4" aria-hidden="true" />
-                    Back
-                  </button>
-                  <h4 className="text-lg font-semibold text-foreground">Audit Log</h4>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8"
-                    aria-label="Close audit log panel"
-                    onClick={() => setAuditOpen(false)}
-                  >
-                    <X className="size-4" aria-hidden="true" />
-                  </Button>
-                </div>
-
-                <div className="flex-1 overflow-y-auto px-4 py-4">
-                  <p className="text-sm font-medium text-muted-foreground">
-                    History for: {period.term_label.replace('·', '•')}
-                  </p>
-                  {auditEvents.length > 0 ? (
-                    <div className="mt-4 space-y-5">
-                      {auditEvents.map((event) => (
-                        <article key={event.id} className="relative pl-5">
-                          <span
-                            className={cn(
-                              'absolute left-0 top-2 size-2 rounded-full',
-                              AUDIT_EVENT_DOT_CLASS[event.type],
-                            )}
-                          />
-                          <div className="flex items-start justify-between gap-2">
-                            <h5 className="font-semibold text-foreground">
-                              {AUDIT_EVENT_LABELS[event.type]}
-                            </h5>
-                            <span className="text-xs text-muted-foreground">
-                              {formatAuditTimestamp(event.timestamp)}
-                            </span>
-                          </div>
-                          <p className="mt-1 text-sm text-muted-foreground">{event.description}</p>
-                          <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-muted/20 p-2">
-                            <span className="inline-flex size-7 items-center justify-center rounded bg-blue-100 text-xs font-semibold text-blue-700">
-                              {event.actorName
-                                .split(' ')
-                                .slice(0, 2)
-                                .map((part) => part[0] ?? '')
-                                .join('')
-                                .toUpperCase()}
-                            </span>
-                            <div>
-                              <p className="text-sm font-medium text-foreground">
-                                {event.actorName}
-                              </p>
-                              <p className="text-xs text-muted-foreground">{event.actorRole}</p>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="mt-6 rounded-lg border border-dashed border-border p-4 text-center">
-                      <p className="font-semibold text-foreground">No history yet</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        Actions on this assignment will appear here.
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-auto flex items-center justify-between border-t border-border px-4 py-3">
-                  <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Info className="size-3.5" aria-hidden="true" />
-                    Logs retained for 12 months
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleExportCsv}
-                    disabled={isExporting}
-                  >
-                    <Download className="mr-1.5 size-3.5" aria-hidden="true" />
-                    Export CSV
-                  </Button>
-                </div>
-              </div>
-            </aside>,
-            document.body,
-          )
-        : null}
-
-      <Dialog open={archiveConfirmOpen} onOpenChange={setArchiveConfirmOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Archive Assignment?</DialogTitle>
-            <DialogDescription>
-              Archiving will hide this assignment from active lists. You can restore it later.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setArchiveConfirmOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={handleArchive} disabled={isArchiving}>
-              Archive
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete Assignment?</DialogTitle>
-            <DialogDescription>
-              This action cannot be undone. This will remove the assignment and its configuration.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="delete-assignment-keyword">Type DELETE to confirm</Label>
-            <Input
-              id="delete-assignment-keyword"
-              placeholder="Type DELETE to confirm"
-              value={deleteKeyword}
-              onChange={(event) => setDeleteKeyword(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setDeleteConfirmOpen(false)}>
-              Cancel
-            </Button>
+          ) : null}
+          <DialogFooter className="shrink-0 border-t border-border px-6 py-4">
             <Button
-              variant="destructive"
-              onClick={handleDeleteConfirm}
-              disabled={deleteKeyword.trim().toUpperCase() !== 'DELETE' || isDeleting}
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
             >
-              Delete Assignment
+              Back
+            </Button>
+            <Button type="submit" disabled={!canConfirm}>
+              {isSubmitting ? (
+                <span className="inline-flex items-center">
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {mode === 'edit' ? 'Saving...' : 'Scheduling...'}
+                </span>
+              ) : mode === 'edit' ? (
+                'Save changes'
+              ) : (
+                'Confirm schedule'
+              )}
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
-  )
-}
-
-function MismatchDialog({
-  roles,
-  onDismiss,
-  onConfirm,
-}: {
-  roles: EvaluatorRole[] | null
-  onDismiss: () => void
-  onConfirm: () => void
-}) {
-  return (
-    <Dialog open={Boolean(roles)} onOpenChange={(open) => !open && onDismiss()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Confirm template mismatch</DialogTitle>
-          <DialogDescription>
-            The selected templates were labeled for a different evaluator group. Confirm below if
-            you still want to proceed.
-          </DialogDescription>
-        </DialogHeader>
-        {roles ? (
-          <div className="space-y-2 text-sm text-muted-foreground">
-            {roles.map((role) => (
-              <div key={role}>
-                <span className="font-medium text-foreground">{ROLE_LABELS[role]}</span> will use a
-                template intended for another role.
-              </div>
-            ))}
-          </div>
-        ) : null}
-        <DialogFooter>
-          <Button variant="ghost" onClick={onDismiss}>
-            Go back
-          </Button>
-          <Button onClick={onConfirm}>Allow mismatch</Button>
-        </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )
 }
 
-type SchoolYearStatusFilter = 'all' | 'active' | 'inactive' | 'archived'
-type SchoolYearStatus = Exclude<SchoolYearStatusFilter, 'all'>
+export default function AssignmentPage() {
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const location = useRouterState({ select: (state) => state.location })
+  const routeSearch = location.search as AssignmentRouteSearch
 
-function resolveSchoolYearStatus(year: SchoolYearRecord, currentYear: number): SchoolYearStatus {
-  if (year.is_active) {
-    return 'active'
-  }
-  return year.year_start <= currentYear - 2 ? 'archived' : 'inactive'
-}
+  const periodStatusFilter = resolvePeriodStatusFilter(routeSearch.assignmentStatus)
+  const periodRoleFilter = resolvePeriodRoleFilter(routeSearch.assignmentRole)
+  const periodSchoolYearFilter = routeSearch.assignmentSchoolYearId
+    ? (routeSearch.assignmentSchoolYearId as PeriodSchoolYearFilter)
+    : 'all'
+  const periodTemplateFilter = parsePositiveInt(routeSearch.assignmentTemplateId)
+  const periodSearchTerm =
+    typeof routeSearch.assignmentSearch === 'string' ? routeSearch.assignmentSearch : ''
+  const periodPage = parsePositiveInt(routeSearch.assignmentPage) ?? 1
+  const periodPageSize = parsePositiveInt(routeSearch.assignmentPageSize) ?? 5
+  const schoolYearStatusFilter = resolveSchoolYearManagerStatusFilter(routeSearch.schoolYearStatus)
+  const schoolYearSearchTerm =
+    typeof routeSearch.schoolYearSearch === 'string' ? routeSearch.schoolYearSearch : ''
+  const schoolYearPage =
+    parsePositiveInt(routeSearch.schoolYearPage) ?? DEFAULT_SCHOOL_YEAR_MANAGER_PAGE
+  const schoolYearPageSize =
+    parsePositiveInt(routeSearch.schoolYearPageSize) ?? DEFAULT_SCHOOL_YEAR_MANAGER_PAGE_SIZE
+  const currentSchoolYearReference = getCurrentManilaYear()
 
-function schoolYearStatusPillClass(status: SchoolYearStatus): string {
-  switch (status) {
-    case 'active':
-      return 'border-emerald-200 bg-emerald-100 text-emerald-700'
-    case 'archived':
-      return 'border-slate-300 bg-slate-200 text-slate-700'
-    default:
-      return 'border-slate-300 bg-slate-100 text-slate-600'
-  }
-}
-
-function SchoolYearManager({
-  open,
-  onOpenChange,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const [searchInput, setSearchInput] = useState('')
-  const [statusFilter, setStatusFilter] = useState<SchoolYearStatusFilter>('all')
-  const [currentPage, setCurrentPage] = useState(1)
-  const [selectedSchoolYearId, setSelectedSchoolYearId] = useState<number | null>(null)
-  const [addModalOpen, setAddModalOpen] = useState(false)
-  const [yearStartInput, setYearStartInput] = useState('')
-  const [activeOnCreation, setActiveOnCreation] = useState(true)
-  const [yearStartError, setYearStartError] = useState<string | null>(null)
-  const searchInputRef = useRef<HTMLInputElement | null>(null)
-  const yearStartInputRef = useRef<HTMLInputElement | null>(null)
-  const debouncedSearch = useDebouncedValue(searchInput, 250)
-  const currentYear = new Date().getFullYear()
-  const pageSize = 5
-  const activeSchoolYearsQuery = useSchoolYears({
-    status: 'active',
-    page: 1,
-    pageSize: 100,
-  })
-  const inactiveSchoolYearsQuery = useSchoolYears({
-    status: 'inactive',
-    page: 1,
-    pageSize: 100,
-  })
-  const createMutation = useCreateSchoolYear()
-  const schoolYearRows = useMemo(() => {
-    const merged = [
-      ...(activeSchoolYearsQuery.data?.data ?? []),
-      ...(inactiveSchoolYearsQuery.data?.data ?? []),
-    ]
-    const uniqueById = new Map<number, SchoolYearRecord>()
-    merged.forEach((year) => uniqueById.set(year.id, year))
-    return Array.from(uniqueById.values())
-  }, [activeSchoolYearsQuery.data, inactiveSchoolYearsQuery.data])
-  const normalizedSearch = debouncedSearch.trim().toLowerCase()
-
-  const filteredRows = useMemo(() => {
-    const sortedRows = [...schoolYearRows].sort((left, right) => right.year_start - left.year_start)
-    return sortedRows.filter((year) => {
-      const resolvedStatus = resolveSchoolYearStatus(year, currentYear)
-      if (statusFilter !== 'all' && resolvedStatus !== statusFilter) {
-        return false
-      }
-      if (!normalizedSearch) {
-        return true
-      }
-      const searchableText = `${year.label} ${year.year_start} ${year.year_end}`.toLowerCase()
-      return searchableText.includes(normalizedSearch)
-    })
-  }, [schoolYearRows, currentYear, statusFilter, normalizedSearch])
-
-  const totalFiltered = filteredRows.length
-  const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize))
-  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages)
-  const pageStart = (safeCurrentPage - 1) * pageSize
-  const pageEnd = pageStart + pageSize
-  const pagedRows = filteredRows.slice(pageStart, pageEnd)
-  const resultsFrom = totalFiltered === 0 ? 0 : pageStart + 1
-  const resultsTo = totalFiltered === 0 ? 0 : Math.min(pageEnd, totalFiltered)
-  const showInitialSchoolYearsLoading =
-    activeSchoolYearsQuery.isLoading &&
-    !activeSchoolYearsQuery.data &&
-    inactiveSchoolYearsQuery.isLoading &&
-    !inactiveSchoolYearsQuery.data
-  const showSchoolYearsUpdating = useDelayedFlag(
-    (activeSchoolYearsQuery.isFetching || inactiveSchoolYearsQuery.isFetching) &&
-      schoolYearRows.length > 0,
-    250,
+  const [periodSearchInput, setPeriodSearchInput] = useState(periodSearchTerm)
+  const [schoolYearSearchInput, setSchoolYearSearchInput] = useState(schoolYearSearchTerm)
+  const [showSchoolYearManager, setShowSchoolYearManager] = useState(false)
+  const [showCreateSchoolYearDialog, setShowCreateSchoolYearDialog] = useState(false)
+  const [showEditSchoolYearTermsDialog, setShowEditSchoolYearTermsDialog] = useState(false)
+  const [editingSchoolYear, setEditingSchoolYear] = useState<SchoolYearRecord | null>(null)
+  const [createSchoolYearStart, setCreateSchoolYearStart] = useState('')
+  const [createSchoolYearTerms, setCreateSchoolYearTerms] = useState<SchoolYearTermSemester[]>(
+    () => [...DEFAULT_CREATE_SCHOOL_YEAR_TERMS],
   )
-  const showSchoolYearsError =
-    schoolYearRows.length === 0 &&
-    (activeSchoolYearsQuery.isError || inactiveSchoolYearsQuery.isError)
+  const [createSchoolYearYearError, setCreateSchoolYearYearError] = useState<string | null>(null)
+  const [createSchoolYearTermsError, setCreateSchoolYearTermsError] = useState<string | null>(null)
+  const [createSchoolYearSubmitError, setCreateSchoolYearSubmitError] = useState<string | null>(
+    null,
+  )
+  const [showSingleTermSchoolYearConfirmDialog, setShowSingleTermSchoolYearConfirmDialog] =
+    useState(false)
+  const [editSchoolYearTerms, setEditSchoolYearTerms] = useState<SchoolYearTermSemester[]>([])
+  const [editSchoolYearTermsError, setEditSchoolYearTermsError] = useState<string | null>(null)
+  const [editSchoolYearSubmitError, setEditSchoolYearSubmitError] = useState<string | null>(null)
+  const [showSingleTermEditSchoolYearConfirmDialog, setShowSingleTermEditSchoolYearConfirmDialog] =
+    useState(false)
+  const [showAssignmentComposer, setShowAssignmentComposer] = useState(false)
+  const [editingAssignment, setEditingAssignment] = useState<EditingAssignmentContext | null>(null)
+  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [assignmentAuditOpen, setAssignmentAuditOpen] = useState(false)
+  const [detailActionError, setDetailActionError] = useState<string | null>(null)
+  const [pendingDetailAction, setPendingDetailAction] = useState<AssignmentDetailAction | null>(
+    null,
+  )
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [summarySnapshot, setSummarySnapshot] = useState<ReviewSnapshot | null>(null)
+  const [summaryConfirmationValue, setSummaryConfirmationValue] = useState('')
+  const [summaryError, setSummaryError] = useState<string | null>(null)
+  const [sectionErrors, setSectionErrors] = useState<ComposerSectionErrors>(EMPTY_SECTION_ERRORS)
+  const [usageTemplateId, setUsageTemplateId] = useState<number | null>(null)
+  const [optimisticKpisHidden, setOptimisticKpisHidden] = useState<boolean | null>(null)
+  const [activeComposerPicker, setActiveComposerPicker] = useState<ComposerPickerSurface>(null)
+  const [templateSectionUnlocked, setTemplateSectionUnlocked] = useState(false)
+  const [templateRecoveryChoiceOpen, setTemplateRecoveryChoiceOpen] = useState(false)
+  const [unsavedPromptOpen, setUnsavedPromptOpen] = useState(false)
+  const [pendingComposerExit, setPendingComposerExit] = useState<PendingComposerExit | null>(null)
+  const [liveClockNowMs, setLiveClockNowMs] = useState(() => Date.now())
+  const [serverNowBaseline, setServerNowBaseline] = useState<{
+    clientNowMs: number
+    serverNowMs: number
+  } | null>(null)
+  const [formState, setFormState] = useState<AssignmentFormState>({
+    schoolYearId: '',
+    termId: '',
+    modalityId: '',
+    assessmentPeriod: 'midterm',
+    startAt: '',
+    endAt: '',
+    templateMode: null,
+    sharedTemplateId: '',
+    studentTemplateId: '',
+    departmentHeadTemplateId: '',
+  })
+  const [startTimeDraft, setStartTimeDraft] = useState('06:00')
+  const [endTimeDraft, setEndTimeDraft] = useState('23:59')
+  const [notifyParticipants, setNotifyParticipants] = useState(true)
+  const isMobile = useIsMobile()
+  const composerBaselineRef = useRef('')
+  const allowNavigationRef = useRef(false)
+
+  const debouncedPeriodSearchInput = useDebouncedValue(periodSearchInput, 300)
+  const debouncedSchoolYearSearchInput = useDebouncedValue(schoolYearSearchInput, 300)
+  const debouncedCreateSchoolYearStart = useDebouncedValue(createSchoolYearStart, 300)
+
+  const { data: preferences } = useQuery<UserPreferences>({
+    queryKey: ['users', 'preferences'],
+    queryFn: getMyPreferences,
+  })
+
+  const saveKpiVisibilityPreference = useMutation({
+    mutationFn: async (hidden: boolean) => {
+      const latestPreferences =
+        queryClient.getQueryData<UserPreferences>(['users', 'preferences']) ?? preferences
+      const adminGroupState = buildAdminGroupStateWithAssignmentKpiVisibility(
+        latestPreferences?.admin_group_state ?? null,
+        hidden,
+      )
+      return updateMyPreferences({ admin_group_state: adminGroupState })
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['users', 'preferences'], updated)
+      setOptimisticKpisHidden(null)
+    },
+    onError: () => {
+      setOptimisticKpisHidden(null)
+      toast.error('Unable to save KPI visibility preference. Please try again.')
+    },
+  })
+
+  const setRouteSearch = useCallback(
+    (
+      updater: (prev: AssignmentRouteSearch) => AssignmentRouteSearch,
+      options?: { replace?: boolean },
+    ) => {
+      void router.navigate({
+        to: location.pathname,
+        search: (prev: AssignmentRouteSearch) => ({
+          ...updater(prev),
+          view: 'evaluation_assignment',
+        }),
+        replace: options?.replace ?? false,
+      } as unknown as {
+        to: string
+        search: (prev: AssignmentRouteSearch) => AssignmentRouteSearch
+        replace?: boolean
+      })
+    },
+    [location.pathname, router],
+  )
 
   useEffect(() => {
-    setCurrentPage(1)
-  }, [normalizedSearch, statusFilter])
+    setPeriodSearchInput(periodSearchTerm)
+  }, [periodSearchTerm])
 
   useEffect(() => {
-    if (currentPage !== safeCurrentPage) {
-      setCurrentPage(safeCurrentPage)
-    }
-  }, [currentPage, safeCurrentPage])
+    setSchoolYearSearchInput(schoolYearSearchTerm)
+  }, [schoolYearSearchTerm])
 
   useEffect(() => {
-    if (selectedSchoolYearId == null) return
-    const stillExists = schoolYearRows.some((year) => year.id === selectedSchoolYearId)
-    if (!stillExists) {
-      setSelectedSchoolYearId(null)
-    }
-  }, [selectedSchoolYearId, schoolYearRows])
-
-  useEffect(() => {
-    if (!open) {
-      setAddModalOpen(false)
-    }
-  }, [open])
-
-  function clearFilters() {
-    setSearchInput('')
-    setStatusFilter('all')
-    setCurrentPage(1)
-  }
-
-  function validateYearStart(value: string): string | null {
-    const normalized = value.trim()
-    if (!/^\d{4}$/.test(normalized)) {
-      return 'Enter a valid year (e.g., 2025).'
-    }
-    const yearStart = Number(normalized)
-    if (Number.isNaN(yearStart) || yearStart < 1990 || yearStart > currentYear + 10) {
-      return 'Enter a valid year (e.g., 2025).'
-    }
-    const duplicate = schoolYearRows.some((year) => year.year_start === yearStart)
-    if (duplicate) {
-      return 'This school year already exists.'
-    }
-    return null
-  }
-
-  function openAddSchoolYearModal() {
-    setYearStartInput('')
-    setActiveOnCreation(true)
-    setYearStartError(null)
-    setAddModalOpen(true)
-  }
-
-  async function handleCreateSchoolYear(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const validationError = validateYearStart(yearStartInput)
-    if (validationError) {
-      setYearStartError(validationError)
+    if (showSchoolYearManager) {
       return
     }
-    const parsedYearStart = Number(yearStartInput.trim())
-    try {
-      const created = await createMutation.mutateAsync({
-        year_start: parsedYearStart,
-        is_active: activeOnCreation,
+
+    setShowCreateSchoolYearDialog(false)
+    setShowEditSchoolYearTermsDialog(false)
+    setEditingSchoolYear(null)
+    setCreateSchoolYearStart('')
+    setCreateSchoolYearTerms([...DEFAULT_CREATE_SCHOOL_YEAR_TERMS])
+    setCreateSchoolYearYearError(null)
+    setCreateSchoolYearTermsError(null)
+    setCreateSchoolYearSubmitError(null)
+    setShowSingleTermSchoolYearConfirmDialog(false)
+    setEditSchoolYearTerms([])
+    setEditSchoolYearTermsError(null)
+    setEditSchoolYearSubmitError(null)
+    setShowSingleTermEditSchoolYearConfirmDialog(false)
+  }, [showSchoolYearManager])
+
+  useEffect(() => {
+    const nextValue = debouncedPeriodSearchInput.trim()
+    if (nextValue === periodSearchTerm) {
+      return
+    }
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        assignmentSearch: nextValue || undefined,
+        assignmentPage: '1',
+      }),
+      { replace: true },
+    )
+  }, [debouncedPeriodSearchInput, periodSearchTerm, setRouteSearch])
+
+  useEffect(() => {
+    const nextValue = debouncedSchoolYearSearchInput.trim()
+    if (nextValue !== schoolYearSearchInput.trim()) {
+      return
+    }
+    if (nextValue === schoolYearSearchTerm) {
+      return
+    }
+    setRouteSearch(
+      (prev) =>
+        updateSchoolYearManagerSearchState(prev, {
+          schoolYearSearch: nextValue || undefined,
+          schoolYearPage: '1',
+        }),
+      { replace: true },
+    )
+  }, [debouncedSchoolYearSearchInput, schoolYearSearchInput, schoolYearSearchTerm, setRouteSearch])
+
+  const selectedPeriodSchoolYearId =
+    periodSchoolYearFilter === 'all' ? undefined : Number(periodSchoolYearFilter)
+  const assignmentMutationMode: AssignmentMutationMode =
+    editingAssignment == null ? 'create' : 'edit'
+  const assignmentDetailOpen = selectedPeriodId != null && !showAssignmentComposer
+
+  const {
+    periodsQuery,
+    periodMetaQuery,
+    createPeriod,
+    validatePeriod,
+    isSaving,
+    isValidatingSchedule,
+  } = useEvaluationAssignments({
+    state: periodStatusFilter,
+    role: periodRoleFilter,
+    schoolYearId: selectedPeriodSchoolYearId,
+    templateId: periodTemplateFilter,
+    q: periodSearchTerm || undefined,
+    page: periodPage,
+    pageSize: periodPageSize,
+  })
+  const {
+    detailQuery: assignmentDetailQuery,
+    replacePeriod,
+    archivePeriod,
+    restorePeriod,
+    isReplacing,
+    isArchiving,
+    isRestoring,
+  } = useEvaluationAssignmentDetail(selectedPeriodId, {
+    enabled: assignmentDetailOpen,
+  })
+
+  const periodsPagination = periodsQuery.data?.pagination
+  const periodTotalItems = periodsPagination?.total_items ?? 0
+  const periodTotalPages = Math.max(periodsPagination?.total_pages ?? 0, 0)
+  const safePeriodPage =
+    periodTotalPages > 0 ? Math.min(Math.max(1, periodPage), periodTotalPages) : 1
+  const showPeriodsUpdating = useDelayedFlag(
+    periodsQuery.isFetching && Boolean(periodsQuery.data),
+    250,
+  )
+  const {
+    schoolYearsQuery: schoolYearManagerQuery,
+    createSchoolYear,
+    updateSchoolYear,
+    updateSchoolYearTerms,
+    isCreatingSchoolYear,
+    isUpdatingSchoolYear,
+    isUpdatingSchoolYearTerms,
+    updatingSchoolYearVariables,
+    updatingSchoolYearTermsVariables,
+  } = useSchoolYearManager({
+    status: schoolYearStatusFilter,
+    q: schoolYearSearchTerm || undefined,
+    page: schoolYearPage,
+    pageSize: schoolYearPageSize,
+  })
+  const schoolYearManagerPagination = schoolYearManagerQuery.data?.pagination
+  const schoolYearTotalItems = schoolYearManagerPagination?.totalItems ?? 0
+  const schoolYearTotalPages = Math.max(schoolYearManagerPagination?.totalPages ?? 0, 0)
+  const safeSchoolYearPage =
+    schoolYearTotalPages > 0 ? Math.min(Math.max(1, schoolYearPage), schoolYearTotalPages) : 1
+  const showSchoolYearsUpdating = useDelayedFlag(
+    schoolYearManagerQuery.isFetching && Boolean(schoolYearManagerQuery.data),
+    250,
+  )
+  const isAssignmentMutationPending = isSaving || isReplacing
+  const isDetailActionPending =
+    pendingDetailAction === 'archive'
+      ? isArchiving
+      : pendingDetailAction === 'restore'
+        ? isRestoring
+        : false
+  const updatingSchoolYearId = isUpdatingSchoolYear
+    ? (updatingSchoolYearVariables?.schoolYearId ?? null)
+    : null
+  const updatingSchoolYearTermsId = isUpdatingSchoolYearTerms
+    ? (updatingSchoolYearTermsVariables?.schoolYearId ?? null)
+    : null
+  const editSchoolYearTermsQuery = useSchoolYearTermsEditState({
+    schoolYearId: editingSchoolYear?.id,
+    enabled: showEditSchoolYearTermsDialog && editingSchoolYear != null,
+  })
+  useEffect(() => {
+    if (!showEditSchoolYearTermsDialog || !editSchoolYearTermsQuery.data) {
+      return
+    }
+
+    setEditSchoolYearTerms(
+      sortSchoolYearTerms(
+        editSchoolYearTermsQuery.data.termOptions
+          .filter((option) => option.selected)
+          .map((option) => option.semester),
+      ),
+    )
+    setEditSchoolYearTermsError(null)
+    setEditSchoolYearSubmitError(null)
+    setShowSingleTermEditSchoolYearConfirmDialog(false)
+  }, [
+    editSchoolYearTermsQuery.data,
+    editSchoolYearTermsQuery.data?.schoolYearId,
+    editSchoolYearTermsQuery.data?.version,
+    showEditSchoolYearTermsDialog,
+  ])
+  const assignmentKpiSummary = useMemo<PeriodListSummary>(
+    () => periodsQuery.data?.summary ?? defaultPeriodKpiSummary(),
+    [periodsQuery.data?.summary],
+  )
+  const assignmentKpisHidden = optimisticKpisHidden ?? readAssignmentKpisHidden(preferences)
+
+  useEffect(() => {
+    if (periodPage !== safePeriodPage) {
+      setRouteSearch(
+        (prev) => ({
+          ...prev,
+          assignmentPage: String(safePeriodPage),
+        }),
+        { replace: true },
+      )
+    }
+  }, [periodPage, safePeriodPage, setRouteSearch])
+
+  useEffect(() => {
+    if (schoolYearPage !== safeSchoolYearPage) {
+      setRouteSearch(
+        (prev) => ({
+          ...prev,
+          schoolYearPage: String(safeSchoolYearPage),
+        }),
+        { replace: true },
+      )
+    }
+  }, [schoolYearPage, safeSchoolYearPage, setRouteSearch])
+
+  const termsQuery = useAcademicTerms()
+  const modalitiesQuery = useAcademicModalities()
+  const schedulingTemplatesQuery = useAssignmentSchedulingTemplates()
+  const usageQuery = useTemplateUsage(usageTemplateId)
+
+  const templateAvailability = useMemo(
+    () => deriveSchedulingTemplateAvailability(schedulingTemplatesQuery.data ?? []),
+    [schedulingTemplatesQuery.data],
+  )
+  const backendTemplateAvailability = periodMetaQuery.data?.template_availability
+  const hasAnyEligibleTemplates =
+    backendTemplateAvailability?.has_any_eligible_templates ??
+    templateAvailability.hasAnyEligibleTemplates
+  const hasSharedTemplates =
+    backendTemplateAvailability?.has_shared_templates ?? templateAvailability.hasSharedTemplates
+  const hasSeparateTemplates =
+    backendTemplateAvailability?.has_separate_templates ?? templateAvailability.hasSeparateTemplates
+  const hasZeroSchedulingTemplates = backendTemplateAvailability
+    ? !backendTemplateAvailability.has_any_eligible_templates
+    : schedulingTemplatesQuery.isSuccess && !templateAvailability.hasAnyEligibleTemplates
+  const { sharedTemplates, studentTemplates, departmentHeadTemplates } = templateAvailability
+  const selectedTemplateModeNotice = useMemo(() => {
+    if (!schedulingTemplatesQuery.isSuccess || formState.templateMode == null) {
+      return null
+    }
+    return getTemplateAvailabilityNotice(formState.templateMode, {
+      ...templateAvailability,
+      hasAnyEligibleTemplates,
+      hasSharedTemplates,
+      hasSeparateTemplates,
+    })
+  }, [
+    formState.templateMode,
+    hasAnyEligibleTemplates,
+    hasSeparateTemplates,
+    hasSharedTemplates,
+    schedulingTemplatesQuery.isSuccess,
+    templateAvailability,
+  ])
+
+  const schoolYears = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
+  const modalities = useMemo(() => modalitiesQuery.data ?? [], [modalitiesQuery.data])
+  const selectedYear = schoolYears.find((year) => String(year.id) === formState.schoolYearId)
+  const termOptions = useMemo(() => selectedYear?.terms ?? [], [selectedYear])
+  const selectedTerm = termOptions.find((term) => String(term.id) === formState.termId)
+  const selectedModality = modalities.find(
+    (modality) => String(modality.id) === formState.modalityId,
+  )
+  const currentTemplateFilter = schedulingTemplatesQuery.data?.find(
+    (template) => template.id === periodTemplateFilter,
+  )
+  const nextSchoolYearPreview = formatSchoolYearPreview(createSchoolYearStart)
+  const createSchoolYearStartValidation = validateSchoolYearStartInput(createSchoolYearStart)
+  const createSchoolYearTermsValidation = validateSchoolYearTermsInput(createSchoolYearTerms)
+  const createSchoolYearValidationYearStart =
+    validateSchoolYearStartInput(debouncedCreateSchoolYearStart) == null
+      ? Number(debouncedCreateSchoolYearStart.trim())
+      : undefined
+  const createSchoolYearValidationQuery = useSchoolYearCreateValidation({
+    yearStart: createSchoolYearValidationYearStart,
+    enabled: showCreateSchoolYearDialog,
+  })
+  const createSchoolYearDuplicateMessage =
+    createSchoolYearValidationQuery.data && !createSchoolYearValidationQuery.data.can_create
+      ? createSchoolYearValidationQuery.data.message
+      : null
+  const createSchoolYearYearMessage = createSchoolYearYearError ?? createSchoolYearDuplicateMessage
+  const isCreateSchoolYearValidationPending =
+    showCreateSchoolYearDialog &&
+    createSchoolYearValidationYearStart != null &&
+    createSchoolYearValidationQuery.isFetching
+  const hasSingleCreateSchoolYearTerm = createSchoolYearTerms.length === 1
+  const selectedCreateSchoolYearTermLabel = hasSingleCreateSchoolYearTerm
+    ? createSchoolYearTerms[0]
+    : null
+  const editSchoolYearTermOptions = useMemo<SchoolYearTermSelectionOption[]>(
+    () =>
+      editSchoolYearTermsQuery.data?.termOptions.map((option) => ({
+        value: option.semester,
+        label: option.label,
+        locked: option.locked,
+        lockedReason: option.lockedReason,
+      })) ?? [],
+    [editSchoolYearTermsQuery.data?.termOptions],
+  )
+  const editSchoolYearTermsValidation = validateSchoolYearTermsInput(editSchoolYearTerms)
+  const hasSingleEditSchoolYearTerm = editSchoolYearTerms.length === 1
+  const selectedEditSchoolYearTermLabel = hasSingleEditSchoolYearTerm
+    ? editSchoolYearTerms[0]
+    : null
+  const initialEditSchoolYearTermsKey = useMemo(() => {
+    const selectedTerms =
+      editSchoolYearTermsQuery.data?.termOptions
+        .filter((option) => option.selected)
+        .map((option) => option.semester) ?? []
+    return sortSchoolYearTerms(selectedTerms).join('|')
+  }, [editSchoolYearTermsQuery.data?.termOptions])
+  const currentEditSchoolYearTermsKey = sortSchoolYearTerms(editSchoolYearTerms).join('|')
+  const isEditSchoolYearTermsDirty =
+    Boolean(editSchoolYearTermsQuery.data) &&
+    currentEditSchoolYearTermsKey !== initialEditSchoolYearTermsKey
+  const composerDraftSnapshot = useMemo(
+    () =>
+      serializeComposerDraftState(
+        buildComposerDraftState(formState, notifyParticipants, startTimeDraft, endTimeDraft),
+      ),
+    [endTimeDraft, formState, notifyParticipants, startTimeDraft],
+  )
+  const isComposerDirty =
+    showAssignmentComposer && composerDraftSnapshot !== composerBaselineRef.current
+  const shouldBlockComposerNavigation = useCallback(() => !allowNavigationRef.current, [])
+  const navigationGuard = useNavigationGuard({
+    isDirty: isComposerDirty,
+    disabled: !showAssignmentComposer,
+    enableBeforeUnload: showAssignmentComposer,
+    shouldBlockFn: shouldBlockComposerNavigation,
+  })
+
+  const schedulingDefaults = useMemo<SchedulingDefaults>(
+    () => ({
+      serverNow: periodMetaQuery.data?.server_now ?? new Date().toISOString(),
+      minStartLeadHours: periodMetaQuery.data?.min_start_lead_hours ?? 2,
+      defaultStartTime: periodMetaQuery.data?.default_start_time ?? '06:00',
+      defaultEndTime: periodMetaQuery.data?.default_end_time ?? '23:59',
+      minEndOffsetDays: periodMetaQuery.data?.min_end_offset_days ?? 3,
+    }),
+    [
+      periodMetaQuery.data?.default_end_time,
+      periodMetaQuery.data?.default_start_time,
+      periodMetaQuery.data?.min_end_offset_days,
+      periodMetaQuery.data?.min_start_lead_hours,
+      periodMetaQuery.data?.server_now,
+    ],
+  )
+
+  useEffect(() => {
+    const serverNowMs = Date.parse(schedulingDefaults.serverNow)
+    if (Number.isNaN(serverNowMs)) {
+      setServerNowBaseline(null)
+      return
+    }
+    const clientNowMs = Date.now()
+    setServerNowBaseline({ serverNowMs, clientNowMs })
+    setLiveClockNowMs(clientNowMs)
+  }, [schedulingDefaults.serverNow])
+
+  useEffect(() => {
+    if (!showAssignmentComposer || serverNowBaseline == null) {
+      return
+    }
+    setLiveClockNowMs(Date.now())
+    const intervalId = window.setInterval(() => {
+      setLiveClockNowMs(Date.now())
+    }, 30_000)
+    return () => {
+      window.clearInterval(intervalId)
+    }
+  }, [showAssignmentComposer, serverNowBaseline])
+
+  const roundedServerNow = useMemo(() => {
+    const next = serverNowBaseline
+      ? new Date(serverNowBaseline.serverNowMs + (liveClockNowMs - serverNowBaseline.clientNowMs))
+      : new Date(schedulingDefaults.serverNow)
+    next.setSeconds(0, 0)
+    return next
+  }, [liveClockNowMs, schedulingDefaults.serverNow, serverNowBaseline])
+  const minimumStartAt = useMemo(
+    () =>
+      new Date(roundedServerNow.getTime() + schedulingDefaults.minStartLeadHours * 60 * 60 * 1000),
+    [roundedServerNow, schedulingDefaults.minStartLeadHours],
+  )
+  const minStartInputValue = formatDateTimeForPstInput(minimumStartAt)
+  const minStartDate = minStartInputValue.slice(0, 10)
+  const minStartTime = minStartInputValue.slice(11, 16)
+  const scheduleCalendarToday = parseCalendarDateValue(
+    formatDateTimeForPstInput(roundedServerNow).slice(0, 10),
+  )
+  const startInputParts = splitDateTimeInput(formState.startAt)
+  const endInputParts = splitDateTimeInput(formState.endAt)
+  const displayedStartTime = startInputParts.time || startTimeDraft
+  const displayedEndTime = endInputParts.time || endTimeDraft
+  const startDateTimeValue = startInputParts.date
+    ? mergeDateTimeInput(startInputParts.date, displayedStartTime)
+    : ''
+  const endDateTimeValue = endInputParts.date
+    ? mergeDateTimeInput(endInputParts.date, displayedEndTime)
+    : ''
+  const minStartCalendarDate = parseCalendarDateValue(minStartDate)
+  const plannerOccupiedSlotKeysBySchoolYearId = useMemo(() => {
+    const next = new Map<number, Set<string>>()
+    for (const slot of periodMetaQuery.data?.planner_occupancy?.occupied_slots ?? []) {
+      const key = getPlannerSlotKey(slot.semester, slot.assessment_period)
+      const schoolYearSlots = next.get(slot.school_year_id) ?? new Set<string>()
+      schoolYearSlots.add(key)
+      next.set(slot.school_year_id, schoolYearSlots)
+    }
+    return next
+  }, [periodMetaQuery.data?.planner_occupancy?.occupied_slots])
+  const plannerOccupiedWindows = useMemo(() => {
+    const next: PlannerWindowRange[] = []
+    for (const window of periodMetaQuery.data?.planner_occupancy?.occupied_windows ?? []) {
+      const startDate = toPstCalendarDateValue(window.start_at)
+      const endDate = toPstCalendarDateValue(window.end_at)
+      next.push({
+        periodId: window.period_id,
+        semester: window.semester,
+        assessmentPeriod: window.assessment_period,
+        startAt: window.start_at,
+        endAt: window.end_at,
+        startDate,
+        endDate,
       })
-      setAddModalOpen(false)
-      setStatusFilter('all')
-      setSearchInput('')
-      setCurrentPage(1)
-      setSelectedSchoolYearId(created.id)
-      setYearStartError(null)
+    }
+    return next
+  }, [periodMetaQuery.data?.planner_occupancy?.occupied_windows])
+  const oneOffSemesterAvailabilityBySemester = useMemo<OneOffSemesterAvailabilityState>(() => {
+    const base: OneOffSemesterAvailabilityState = {
+      '1st Semester': buildDefaultAnchoredScheduleAvailability(),
+      '2nd Semester': buildDefaultAnchoredScheduleAvailability(),
+      Summer: buildDefaultAnchoredScheduleAvailability(),
+    }
+    if (!selectedYear) {
+      return base
+    }
+    return selectedYear.terms.reduce<OneOffSemesterAvailabilityState>((accumulator, term) => {
+      accumulator[term.semester] = resolveAnchoredScheduleAvailability({
+        semester: term.semester,
+        schoolYear: selectedYear,
+        minimumStartAt,
+        minEndOffsetDays: schedulingDefaults.minEndOffsetDays,
+      })
+      return accumulator
+    }, base)
+  }, [minimumStartAt, schedulingDefaults.minEndOffsetDays, selectedYear])
+  const oneOffTermAvailabilityById = useMemo(() => {
+    const next = new Map<number, OneOffTermAvailability>()
+    if (assignmentMutationMode !== 'create' || !selectedYear) {
+      return next
+    }
+    const occupiedYearSlots = plannerOccupiedSlotKeysBySchoolYearId.get(selectedYear.id)
+    for (const term of termOptions) {
+      const anchorAvailability = oneOffSemesterAvailabilityBySemester[term.semester]
+      if (anchorAvailability.isUnavailable) {
+        next.set(term.id, {
+          isUnavailable: true,
+          unavailableMessage: anchorAvailability.unavailableMessage,
+          shortUnavailableReason: anchorAvailability.shortUnavailableReason,
+          availableAssessmentPeriods: [],
+        })
+        continue
+      }
+      const availableAssessmentPeriods = ASSESSMENT_PERIOD_OPTIONS.filter(
+        (option) => !occupiedYearSlots?.has(getPlannerSlotKey(term.semester, option.value)),
+      ).map((option) => option.value)
+      const isUnavailable = availableAssessmentPeriods.length === 0
+      next.set(term.id, {
+        isUnavailable,
+        unavailableMessage: isUnavailable
+          ? `${term.label} already has Midterm and Final assignments scheduled.`
+          : null,
+        shortUnavailableReason: isUnavailable ? 'All slots already used.' : null,
+        availableAssessmentPeriods,
+      })
+    }
+    return next
+  }, [
+    assignmentMutationMode,
+    oneOffSemesterAvailabilityBySemester,
+    plannerOccupiedSlotKeysBySchoolYearId,
+    selectedYear,
+    termOptions,
+  ])
+  const oneOffYearHasRemainingSlotsById = useMemo(
+    () =>
+      new Map(
+        schoolYears.map((year) => {
+          const occupiedYearSlots = plannerOccupiedSlotKeysBySchoolYearId.get(year.id)
+          const hasRemainingSlots = year.terms.some((term) => {
+            const anchorAvailability = resolveAnchoredScheduleAvailability({
+              semester: term.semester,
+              schoolYear: year,
+              minimumStartAt,
+              minEndOffsetDays: schedulingDefaults.minEndOffsetDays,
+            })
+            if (anchorAvailability.isUnavailable) {
+              return false
+            }
+            return ASSESSMENT_PERIOD_OPTIONS.some(
+              (option) => !occupiedYearSlots?.has(getPlannerSlotKey(term.semester, option.value)),
+            )
+          })
+          return [year.id, hasRemainingSlots] as const
+        }),
+      ),
+    [
+      minimumStartAt,
+      plannerOccupiedSlotKeysBySchoolYearId,
+      schedulingDefaults.minEndOffsetDays,
+      schoolYears,
+    ],
+  )
+  const schoolYearSelectOptions = schoolYears.map((year) => {
+    const yearHasRemainingOneOffSlots = oneOffYearHasRemainingSlotsById.get(year.id) ?? true
+    const isOneOffUnavailable = assignmentMutationMode === 'create' && !yearHasRemainingOneOffSlots
+    return {
+      value: String(year.id),
+      label: isOneOffUnavailable ? `${year.label} · Fully scheduled` : year.label,
+      disabled: isOneOffUnavailable,
+    } satisfies SelectFieldOption
+  })
+  const termSelectOptions = termOptions.map((term) => {
+    const availability = oneOffTermAvailabilityById.get(term.id)
+    const isUnavailable =
+      assignmentMutationMode === 'create' && Boolean(availability?.isUnavailable)
+    return {
+      value: String(term.id),
+      label: isUnavailable ? `${term.label} · Unavailable` : term.label,
+      disabled: isUnavailable,
+      disabledReason: isUnavailable
+        ? (buildUnavailableSemesterReason(term.label, availability) ?? undefined)
+        : undefined,
+    } satisfies SelectFieldOption
+  })
+  const modalitySelectOptions = modalities.map((modality) => ({
+    value: String(modality.id),
+    label: modality.label,
+  }))
+  const assessmentPeriodSelectOptions = ASSESSMENT_PERIOD_OPTIONS.map((option) => {
+    const isUnavailable =
+      assignmentMutationMode === 'create' &&
+      selectedTerm != null &&
+      !oneOffTermAvailabilityById
+        .get(selectedTerm.id)
+        ?.availableAssessmentPeriods.includes(option.value)
+    return {
+      value: option.value,
+      label: isUnavailable ? `${option.label} · Unavailable` : option.label,
+      disabled: isUnavailable,
+      disabledReason: isUnavailable
+        ? `${option.label} is already scheduled for this semester.`
+        : undefined,
+    } satisfies SelectFieldOption
+  })
+
+  const periodSchoolYearFilterOptions = useMemo<
+    Array<{ value: PeriodSchoolYearFilter; label: string }>
+  >(
+    () => [
+      { value: 'all', label: 'All school years' },
+      ...schoolYears.map((year) => ({ value: String(year.id) as `${number}`, label: year.label })),
+    ],
+    [schoolYears],
+  )
+
+  const hasActiveTableFilters =
+    periodStatusFilter !== 'all' ||
+    periodRoleFilter !== 'all' ||
+    periodSchoolYearFilter !== 'all' ||
+    periodTemplateFilter != null ||
+    periodSearchInput.trim().length > 0
+  const hasActiveSchoolYearFilters =
+    schoolYearStatusFilter !== DEFAULT_SCHOOL_YEAR_MANAGER_STATUS ||
+    schoolYearSearchTerm.length > 0 ||
+    schoolYearSearchInput.trim().length > 0 ||
+    schoolYearPage !== DEFAULT_SCHOOL_YEAR_MANAGER_PAGE ||
+    schoolYearPageSize !== DEFAULT_SCHOOL_YEAR_MANAGER_PAGE_SIZE
+
+  const applyPeriodStatusFilter = useCallback(
+    (nextStatus: PeriodStatusFilter) => {
+      setRouteSearch(
+        (prev) => ({
+          ...prev,
+          assignmentStatus: nextStatus === 'all' ? undefined : nextStatus,
+          assignmentPage: '1',
+        }),
+        { replace: true },
+      )
+    },
+    [setRouteSearch],
+  )
+
+  const handleKpiVisibilityChange = useCallback(
+    (hidden: boolean) => {
+      setOptimisticKpisHidden(hidden)
+      saveKpiVisibilityPreference.mutate(hidden)
+    },
+    [saveKpiVisibilityPreference],
+  )
+
+  const clearPeriodFilters = () => {
+    setPeriodSearchInput('')
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        assignmentStatus: undefined,
+        assignmentRole: undefined,
+        assignmentSchoolYearId: undefined,
+        assignmentTemplateId: undefined,
+        assignmentSearch: undefined,
+        assignmentPage: undefined,
+      }),
+      { replace: true },
+    )
+  }
+
+  const clearSchoolYearFilters = () => {
+    setSchoolYearSearchInput('')
+    setRouteSearch((prev) => resetSchoolYearManagerSearchState(prev), {
+      replace: true,
+    })
+  }
+
+  const handleSchoolYearManagerOpenChange = useCallback(
+    (open: boolean) => {
+      setShowSchoolYearManager(open)
+      if (!open) {
+        setSchoolYearSearchInput('')
+        setRouteSearch((prev) => resetSchoolYearManagerSearchState(prev), {
+          replace: true,
+        })
+      }
+    },
+    [setRouteSearch],
+  )
+
+  const openAssignmentTemplateFilter = (templateId: number) => {
+    attemptComposerExit({ type: 'assignmentFilter', templateId })
+  }
+
+  const resetCreateSchoolYearState = () => {
+    setCreateSchoolYearStart('')
+    setCreateSchoolYearTerms([...DEFAULT_CREATE_SCHOOL_YEAR_TERMS])
+    setCreateSchoolYearYearError(null)
+    setCreateSchoolYearTermsError(null)
+    setCreateSchoolYearSubmitError(null)
+    setShowSingleTermSchoolYearConfirmDialog(false)
+  }
+
+  const resetEditSchoolYearTermsState = () => {
+    setEditSchoolYearTerms([])
+    setEditSchoolYearTermsError(null)
+    setEditSchoolYearSubmitError(null)
+    setShowSingleTermEditSchoolYearConfirmDialog(false)
+  }
+
+  const openCreateSchoolYearDialog = () => {
+    resetCreateSchoolYearState()
+    setShowCreateSchoolYearDialog(true)
+  }
+
+  const openEditSchoolYearTermsDialog = (row: SchoolYearRecord) => {
+    setEditingSchoolYear(row)
+    resetEditSchoolYearTermsState()
+    setShowEditSchoolYearTermsDialog(true)
+  }
+
+  const handleCreateSchoolYearDialogOpenChange = (open: boolean) => {
+    setShowCreateSchoolYearDialog(open)
+    if (!open) {
+      resetCreateSchoolYearState()
+    }
+  }
+
+  const handleEditSchoolYearTermsDialogOpenChange = (open: boolean) => {
+    setShowEditSchoolYearTermsDialog(open)
+    if (!open) {
+      setEditingSchoolYear(null)
+      resetEditSchoolYearTermsState()
+    }
+  }
+
+  const submitCreateSchoolYear = async () => {
+    const trimmed = createSchoolYearStart.trim()
+    const validationError = validateSchoolYearStartInput(trimmed)
+    const termValidationError = validateSchoolYearTermsInput(createSchoolYearTerms)
+    if (validationError) {
+      setCreateSchoolYearYearError(validationError)
+      return
+    }
+
+    if (termValidationError) {
+      setCreateSchoolYearTermsError(termValidationError)
+      return
+    }
+
+    if (createSchoolYearDuplicateMessage) {
+      setCreateSchoolYearYearError(createSchoolYearDuplicateMessage)
+      return
+    }
+
+    setCreateSchoolYearSubmitError(null)
+
+    try {
+      await createSchoolYear({
+        year_start: Number(trimmed),
+        terms: sortSchoolYearTerms(createSchoolYearTerms),
+      })
+      handleCreateSchoolYearDialogOpenChange(false)
       toast.success('School year created.')
-      await Promise.all([activeSchoolYearsQuery.refetch(), inactiveSchoolYearsQuery.refetch()])
+      setRouteSearch((prev) => resetSchoolYearManagerSearchState(prev), {
+        replace: true,
+      })
     } catch (error) {
-      const duplicate =
-        isAxiosError(error) && error.response?.data?.error?.code === 'SCHOOL_YEAR_DUPLICATE'
-      const message = duplicate
-        ? 'This school year already exists.'
-        : 'Unable to create the school year.'
-      setYearStartError(message)
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to create the school year. Please try again.'
+      setCreateSchoolYearSubmitError(message)
       toast.error(message)
       logger.error({
         error,
-        context: 'SchoolYearManager:create',
+        context: 'AssignmentPage:createSchoolYear',
       })
     }
   }
 
-  const noteYearStart = /^\d{4}$/.test(yearStartInput.trim())
-    ? Number(yearStartInput.trim())
-    : currentYear
-  const noteYearEnd = noteYearStart + 1
-  const yearStartIsValid = !validateYearStart(yearStartInput)
+  const handleCreateSchoolYearSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const validationError = validateSchoolYearStartInput(createSchoolYearStart)
+    const termValidationError = validateSchoolYearTermsInput(createSchoolYearTerms)
+    setCreateSchoolYearYearError(validationError ?? createSchoolYearDuplicateMessage)
+    setCreateSchoolYearTermsError(termValidationError)
+    if (validationError || termValidationError || createSchoolYearDuplicateMessage) {
+      return
+    }
+
+    if (createSchoolYearTerms.length === 1) {
+      setShowSingleTermSchoolYearConfirmDialog(true)
+      return
+    }
+
+    await submitCreateSchoolYear()
+  }
+
+  const handleCreateSchoolYearTermCheckedChange = (
+    term: SchoolYearTermSemester,
+    checked: boolean,
+  ) => {
+    const nextTerms = checked
+      ? sortSchoolYearTerms(
+          createSchoolYearTerms.includes(term)
+            ? createSchoolYearTerms
+            : [...createSchoolYearTerms, term],
+        )
+      : createSchoolYearTerms.filter((item) => item !== term)
+    setCreateSchoolYearTerms(nextTerms)
+    setCreateSchoolYearTermsError(validateSchoolYearTermsInput(nextTerms))
+    setCreateSchoolYearSubmitError(null)
+  }
+
+  const submitEditSchoolYearTerms = async () => {
+    if (!editingSchoolYear || !editSchoolYearTermsQuery.data) {
+      return
+    }
+
+    const termValidationError = validateSchoolYearTermsInput(editSchoolYearTerms)
+    if (termValidationError) {
+      setEditSchoolYearTermsError(termValidationError)
+      return
+    }
+
+    setEditSchoolYearSubmitError(null)
+
+    try {
+      await updateSchoolYearTerms({
+        schoolYearId: editingSchoolYear.id,
+        payload: {
+          version: editSchoolYearTermsQuery.data.version,
+          terms: sortSchoolYearTerms(editSchoolYearTerms),
+        },
+      })
+      handleEditSchoolYearTermsDialogOpenChange(false)
+      toast.success('School year terms updated.')
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to update school year terms. Please try again.'
+      setEditSchoolYearSubmitError(message)
+      toast.error(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:updateSchoolYearTerms',
+      })
+    }
+  }
+
+  const handleEditSchoolYearTermsSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const termValidationError = validateSchoolYearTermsInput(editSchoolYearTerms)
+    setEditSchoolYearTermsError(termValidationError)
+    if (termValidationError) {
+      return
+    }
+
+    if (editSchoolYearTerms.length === 1) {
+      setShowSingleTermEditSchoolYearConfirmDialog(true)
+      return
+    }
+
+    await submitEditSchoolYearTerms()
+  }
+
+  const handleEditSchoolYearTermCheckedChange = (
+    term: SchoolYearTermSemester,
+    checked: boolean,
+  ) => {
+    const nextTerms = checked
+      ? sortSchoolYearTerms(
+          editSchoolYearTerms.includes(term) ? editSchoolYearTerms : [...editSchoolYearTerms, term],
+        )
+      : editSchoolYearTerms.filter((item) => item !== term)
+    setEditSchoolYearTerms(nextTerms)
+    setEditSchoolYearTermsError(validateSchoolYearTermsInput(nextTerms))
+    setEditSchoolYearSubmitError(null)
+  }
+
+  const handleToggleSchoolYearActive = async (row: SchoolYearRecord, nextActive: boolean) => {
+    try {
+      await updateSchoolYear({
+        schoolYearId: row.id,
+        payload: { version: row.version, is_active: nextActive },
+      })
+      toast.success(nextActive ? 'School year activated.' : 'School year retired.')
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to update the school year. Please try again.'
+      toast.error(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:updateSchoolYear',
+      })
+    }
+  }
+
+  const allowNavigationOnce = useCallback((action: () => void) => {
+    allowNavigationRef.current = true
+    try {
+      action()
+    } finally {
+      window.setTimeout(() => {
+        allowNavigationRef.current = false
+      }, 0)
+    }
+  }, [])
+
+  const resetComposer = useCallback(
+    (baselineMode: 'clear' | 'capture' = 'clear') => {
+      const initial = buildInitialFormState(
+        periodMetaQuery.data?.default_notification_enabled ?? true,
+        {
+          defaultStartTime: schedulingDefaults.defaultStartTime,
+          defaultEndTime: schedulingDefaults.defaultEndTime,
+        },
+      )
+      setFormState(initial.formState)
+      setEditingAssignment(null)
+      setNotifyParticipants(initial.notificationEnabled)
+      setStartTimeDraft(initial.startTimeDraft)
+      setEndTimeDraft(initial.endTimeDraft)
+      setUsageTemplateId(null)
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(null)
+      setSummaryOpen(false)
+      setActiveComposerPicker(null)
+      setTemplateSectionUnlocked(false)
+      setTemplateRecoveryChoiceOpen(false)
+      setUnsavedPromptOpen(false)
+      setPendingComposerExit(null)
+      setAssignmentAuditOpen(false)
+      setDetailActionError(null)
+      setPendingDetailAction(null)
+      composerBaselineRef.current =
+        baselineMode === 'capture'
+          ? serializeComposerDraftState(
+              buildComposerDraftState(
+                initial.formState,
+                initial.notificationEnabled,
+                initial.startTimeDraft,
+                initial.endTimeDraft,
+              ),
+            )
+          : ''
+    },
+    [
+      periodMetaQuery.data?.default_notification_enabled,
+      schedulingDefaults.defaultEndTime,
+      schedulingDefaults.defaultStartTime,
+    ],
+  )
+
+  const closeComposerImmediately = useCallback(() => {
+    setShowAssignmentComposer(false)
+    resetComposer()
+  }, [resetComposer])
+
+  const navigateToAssignmentTemplateFilter = useCallback(
+    (templateId: number) => {
+      allowNavigationOnce(() => {
+        closeComposerImmediately()
+        setRouteSearch(
+          (prev) => ({
+            ...prev,
+            assignmentTemplateId: String(templateId),
+            assignmentPage: '1',
+          }),
+          { replace: true },
+        )
+      })
+    },
+    [allowNavigationOnce, closeComposerImmediately, setRouteSearch],
+  )
+
+  const navigateToTemplateWizard = useCallback(
+    (mode: TemplateWizardMode) => {
+      allowNavigationOnce(() => {
+        closeComposerImmediately()
+        void router.navigate({
+          to: location.pathname,
+          search: (prev: AssignmentRouteSearch) => ({
+            ...prev,
+            view: 'evaluation_form',
+            templateMode: mode,
+            templateId: undefined,
+          }),
+        } as unknown as {
+          to: string
+          search: (prev: AssignmentRouteSearch) => AssignmentRouteSearch
+        })
+      })
+    },
+    [allowNavigationOnce, closeComposerImmediately, location.pathname, router],
+  )
+
+  const executePendingComposerExit = useCallback(
+    (exit: PendingComposerExit) => {
+      if (exit.type === 'close') {
+        closeComposerImmediately()
+        return
+      }
+      if (exit.type === 'assignmentFilter') {
+        navigateToAssignmentTemplateFilter(exit.templateId)
+        return
+      }
+      navigateToTemplateWizard(exit.mode)
+    },
+    [closeComposerImmediately, navigateToAssignmentTemplateFilter, navigateToTemplateWizard],
+  )
+
+  const attemptComposerExit = useCallback(
+    (exit: PendingComposerExit) => {
+      if (!showAssignmentComposer) {
+        return
+      }
+      if (!isComposerDirty) {
+        executePendingComposerExit(exit)
+        return
+      }
+      if (exit.type === 'templateWizard') {
+        setTemplateRecoveryChoiceOpen(false)
+      }
+      setPendingComposerExit(exit)
+      setUnsavedPromptOpen(true)
+    },
+    [executePendingComposerExit, isComposerDirty, showAssignmentComposer],
+  )
+
+  const handleContinueEditing = useCallback(() => {
+    if (navigationGuard.isBlocked) {
+      navigationGuard.reset?.()
+    }
+    setUnsavedPromptOpen(false)
+    setPendingComposerExit(null)
+  }, [navigationGuard])
+
+  const handleUnsavedPromptOpenChange = useCallback(
+    (open: boolean) => {
+      if (open) {
+        setUnsavedPromptOpen(true)
+        return
+      }
+      handleContinueEditing()
+    },
+    [handleContinueEditing],
+  )
+
+  const handleDiscardChanges = useCallback(() => {
+    setUnsavedPromptOpen(false)
+    setPendingComposerExit(null)
+    if (navigationGuard.isBlocked) {
+      allowNavigationOnce(() => {
+        closeComposerImmediately()
+        navigationGuard.proceed?.()
+      })
+      return
+    }
+    executePendingComposerExit(pendingComposerExit ?? { type: 'close' })
+  }, [
+    allowNavigationOnce,
+    closeComposerImmediately,
+    executePendingComposerExit,
+    navigationGuard,
+    pendingComposerExit,
+  ])
+
+  const openComposerWithDraft = useCallback(
+    (
+      draft: {
+        formState: AssignmentFormState
+        notificationEnabled: boolean
+        startTimeDraft: string
+        endTimeDraft: string
+      },
+      nextEditingAssignment: EditingAssignmentContext | null,
+    ) => {
+      setEditingAssignment(nextEditingAssignment)
+      setFormState(draft.formState)
+      setNotifyParticipants(draft.notificationEnabled)
+      setStartTimeDraft(draft.startTimeDraft)
+      setEndTimeDraft(draft.endTimeDraft)
+      setUsageTemplateId(null)
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(null)
+      setSummaryOpen(false)
+      setActiveComposerPicker(null)
+      setTemplateSectionUnlocked(false)
+      setTemplateRecoveryChoiceOpen(false)
+      setUnsavedPromptOpen(false)
+      setPendingComposerExit(null)
+      setAssignmentAuditOpen(false)
+      setDetailActionError(null)
+      setPendingDetailAction(null)
+      composerBaselineRef.current = serializeComposerDraftState(
+        buildComposerDraftState(
+          draft.formState,
+          draft.notificationEnabled,
+          draft.startTimeDraft,
+          draft.endTimeDraft,
+        ),
+      )
+      setShowAssignmentComposer(true)
+    },
+    [],
+  )
+
+  const openCreateComposer = useCallback(() => {
+    setSelectedPeriodId(null)
+    openComposerWithDraft(
+      buildInitialFormState(periodMetaQuery.data?.default_notification_enabled ?? true, {
+        defaultStartTime: schedulingDefaults.defaultStartTime,
+        defaultEndTime: schedulingDefaults.defaultEndTime,
+      }),
+      null,
+    )
+  }, [
+    openComposerWithDraft,
+    periodMetaQuery.data?.default_notification_enabled,
+    schedulingDefaults.defaultEndTime,
+    schedulingDefaults.defaultStartTime,
+  ])
+
+  const handleAssignmentDetailOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      return
+    }
+    setSelectedPeriodId(null)
+    setAssignmentAuditOpen(false)
+    setDetailActionError(null)
+    setPendingDetailAction(null)
+  }, [])
+
+  const openAssignmentDetail = useCallback((periodId: number) => {
+    setSelectedPeriodId(periodId)
+    setAssignmentAuditOpen(false)
+    setDetailActionError(null)
+    setPendingDetailAction(null)
+  }, [])
+
+  const openEditComposer = useCallback(() => {
+    const period = assignmentDetailQuery.data
+    if (!period) {
+      return
+    }
+
+    setAssignmentAuditOpen(false)
+    openComposerWithDraft(buildEditFormState(period), {
+      id: period.id,
+      version: period.version,
+    })
+  }, [assignmentDetailQuery.data, openComposerWithDraft])
+
+  const openAssignmentDetailAction = useCallback((action: AssignmentDetailAction) => {
+    setDetailActionError(null)
+    setPendingDetailAction(action)
+  }, [])
+
+  const handleAssignmentDetailActionDialogOpenChange = useCallback((open: boolean) => {
+    if (open) {
+      return
+    }
+    setPendingDetailAction(null)
+    setDetailActionError(null)
+  }, [])
+
+  const submitAssignmentDetailAction = useCallback(
+    async (confirmationPhrase?: string) => {
+      const period = assignmentDetailQuery.data
+      if (!period || pendingDetailAction == null) {
+        return
+      }
+
+      try {
+        if (pendingDetailAction === 'archive') {
+          await archivePeriod({
+            periodId: period.id,
+            payload: {
+              version: period.version,
+              confirmation_phrase: (confirmationPhrase ??
+                ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE) as 'Archive Assignment',
+            },
+          })
+          toast.success('Assignment archived.')
+        } else {
+          await restorePeriod({
+            periodId: period.id,
+            payload: { version: period.version },
+          })
+          toast.success('Assignment restored.')
+        }
+        setDetailActionError(null)
+        setPendingDetailAction(null)
+      } catch (error) {
+        const message =
+          isAxiosError(error) && error.response?.data?.error?.message
+            ? error.response.data.error.message
+            : `Unable to ${pendingDetailAction} the assignment. Please try again.`
+        setDetailActionError(message)
+        if (isAxiosError(error) && error.response?.status === 409) {
+          void queryClient.invalidateQueries({ queryKey: ['evaluation-period', period.id] })
+          void queryClient.invalidateQueries({ queryKey: ['evaluation-periods'] })
+        }
+        logger.error({
+          error,
+          context: `AssignmentPage:${pendingDetailAction}Period`,
+        })
+      }
+    },
+    [archivePeriod, assignmentDetailQuery.data, pendingDetailAction, queryClient, restorePeriod],
+  )
+
+  const openEvaluationTemplates = () => {
+    setTemplateRecoveryChoiceOpen(true)
+  }
+
+  const clearSectionErrors = useCallback((...sections: ComposerSection[]) => {
+    if (sections.length === 0) {
+      return
+    }
+    setSectionErrors((prev) => {
+      let changed = false
+      const next = { ...prev }
+      for (const section of sections) {
+        if (next[section] !== null) {
+          next[section] = null
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [])
+
+  useEffect(() => {
+    if (assignmentMutationMode !== 'create' || !selectedTerm) {
+      return
+    }
+
+    const availableAssessmentPeriods =
+      oneOffTermAvailabilityById.get(selectedTerm.id)?.availableAssessmentPeriods ?? []
+    let didChange = false
+
+    setFormState((prev) => {
+      const nextAssessmentPeriod = resolveComposerAssessmentPeriod(
+        prev.assessmentPeriod,
+        availableAssessmentPeriods,
+      )
+      if (nextAssessmentPeriod === prev.assessmentPeriod) {
+        return prev
+      }
+      didChange = true
+      return {
+        ...prev,
+        assessmentPeriod: nextAssessmentPeriod,
+      }
+    })
+
+    if (didChange) {
+      setSummaryError(null)
+      clearSectionErrors('academic', 'schedule', 'template')
+    }
+  }, [assignmentMutationMode, clearSectionErrors, oneOffTermAvailabilityById, selectedTerm])
+
+  const updateForm = <K extends keyof AssignmentFormState>(
+    field: K,
+    value: AssignmentFormState[K],
+  ) => {
+    setSummaryError(null)
+    const isStructuralField = STRUCTURAL_ASSIGNMENT_FIELDS.has(field as StructuralAssignmentField)
+    const isEditingExistingAssignment = editingAssignment != null
+    if (isStructuralField) {
+      clearSectionErrors('academic', 'schedule', 'template')
+    } else if (field === 'startAt' || field === 'endAt') {
+      clearSectionErrors('schedule', 'template')
+    } else {
+      clearSectionErrors('template')
+    }
+    if (!isEditingExistingAssignment && isStructuralField && formState[field] !== value) {
+      setStartTimeDraft(schedulingDefaults.defaultStartTime)
+      setEndTimeDraft(schedulingDefaults.defaultEndTime)
+      setActiveComposerPicker(null)
+      setTemplateSectionUnlocked(false)
+    }
+    setFormState((prev) => {
+      if (field === 'schoolYearId') {
+        if (prev.schoolYearId === value) {
+          return prev
+        }
+        if (isEditingExistingAssignment) {
+          return {
+            ...prev,
+            schoolYearId: value as string,
+            termId: '',
+          }
+        }
+        return {
+          ...prev,
+          schoolYearId: value as string,
+          termId: '',
+          startAt: '',
+          endAt: '',
+          templateMode: null,
+          sharedTemplateId: '',
+          studentTemplateId: '',
+          departmentHeadTemplateId: '',
+        }
+      }
+      if (isStructuralField) {
+        if (prev[field] === value) {
+          return prev
+        }
+        if (isEditingExistingAssignment) {
+          return {
+            ...prev,
+            [field]: value,
+          }
+        }
+        return {
+          ...prev,
+          [field]: value,
+          startAt: '',
+          endAt: '',
+          templateMode: null,
+          sharedTemplateId: '',
+          studentTemplateId: '',
+          departmentHeadTemplateId: '',
+        }
+      }
+      if (field === 'templateMode') {
+        return {
+          ...prev,
+          templateMode: value as TemplateMode,
+          sharedTemplateId: '',
+          studentTemplateId: '',
+          departmentHeadTemplateId: '',
+        }
+      }
+      return {
+        ...prev,
+        [field]: value,
+      }
+    })
+  }
+
+  const handleSummaryOpenChange = (open: boolean) => {
+    setSummaryOpen(open)
+    if (!open) {
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+    }
+  }
+
+  const handleNotifyParticipantsChange = (checked: boolean) => {
+    setNotifyParticipants(checked)
+    setSummaryError(null)
+    clearSectionErrors('template')
+  }
+
+  const academicSliceComplete = Boolean(
+    formState.schoolYearId &&
+      formState.termId &&
+      formState.modalityId &&
+      formState.assessmentPeriod,
+  )
+
+  const startAtDate = parseInputAsPst(startDateTimeValue)
+  const endAtDate = parseInputAsPst(endDateTimeValue)
+  const minEndInputValue = startInputParts.date
+    ? mergeDateTimeInput(
+        addDaysToCalendarDate(startInputParts.date, schedulingDefaults.minEndOffsetDays),
+        schedulingDefaults.defaultEndTime,
+      )
+    : ''
+  const maxEndInputValue = startAtDate
+    ? formatDateTimeForPstInput(
+        new Date(
+          startAtDate.getTime() +
+            (periodMetaQuery.data?.max_window_days ?? 365) * 24 * 60 * 60 * 1000,
+        ),
+      )
+    : ''
+  const minEndDate = minEndInputValue.slice(0, 10)
+  const minEndTime = minEndInputValue.slice(11, 16)
+  const maxEndDate = maxEndInputValue.slice(0, 10)
+  const maxEndTime = maxEndInputValue.slice(11, 16)
+  const minimumEndAtDate = parseInputAsPst(minEndInputValue)
+  const maximumEndAtDate = parseInputAsPst(maxEndInputValue)
+  const minEndCalendarDate = parseCalendarDateValue(minEndDate)
+  const maxEndCalendarDate = parseCalendarDateValue(maxEndDate)
+  const oneOffAnchorSlice =
+    assignmentMutationMode === 'create' && selectedYear && selectedTerm
+      ? getAnchorSliceBounds(selectedTerm.semester, selectedYear)
+      : null
+  const oneOffStartMinDate = oneOffAnchorSlice
+    ? minStartCalendarDate
+      ? new Date(Math.max(oneOffAnchorSlice.startDate.getTime(), minStartCalendarDate.getTime()))
+      : oneOffAnchorSlice.startDate
+    : minStartCalendarDate
+  const oneOffStartMaxDate = oneOffAnchorSlice
+    ? new Date(
+        oneOffAnchorSlice.endDate.getFullYear(),
+        oneOffAnchorSlice.endDate.getMonth(),
+        oneOffAnchorSlice.endDate.getDate() - schedulingDefaults.minEndOffsetDays,
+      )
+    : undefined
+  const createModeOccupiedWindows =
+    assignmentMutationMode === 'create' ? plannerOccupiedWindows : []
+  const boundaryStartTimeForSelectedDate = startInputParts.date
+    ? getBoundaryStartTimeForDate(startInputParts.date, createModeOccupiedWindows)
+    : undefined
+  const minimumStartTimeForSelectedDate = startInputParts.date
+    ? getMinimumStartTimeForDate({
+        dateValue: startInputParts.date,
+        occupiedWindows: createModeOccupiedWindows,
+        minStartDate,
+        minStartTime,
+      })
+    : undefined
+
+  const resolveStartTimeForDate = (dateValue: string, candidateTime: string): string => {
+    const normalizedCandidate = normalizeTimeInputValue(candidateTime || displayedStartTime)
+    const minimumTimeForDate = getMinimumStartTimeForDate({
+      dateValue,
+      occupiedWindows: createModeOccupiedWindows,
+      minStartDate,
+      minStartTime,
+    })
+    if (minimumTimeForDate) {
+      const parsed = parseTimeInputValue(normalizedCandidate)
+      if (parsed && isTimeValueAllowed(normalizedCandidate, minimumTimeForDate)) {
+        return normalizedCandidate
+      }
+      return clampTimeValue(normalizedCandidate, minimumTimeForDate, undefined, minimumTimeForDate)
+    }
+    const parsed = parseTimeInputValue(normalizedCandidate)
+    if (parsed) {
+      return normalizedCandidate
+    }
+    return schedulingDefaults.defaultStartTime
+  }
+
+  const handleStartDateChange = (value: string) => {
+    if (!value) {
+      setStartTimeDraft(schedulingDefaults.defaultStartTime)
+      updateForm('startAt', '')
+      return
+    }
+    const nextTime = resolveStartTimeForDate(value, displayedStartTime)
+    setStartTimeDraft(nextTime)
+    updateForm('startAt', mergeDateTimeInput(value, nextTime))
+  }
+
+  const handleStartTimeChange = (value: string) => {
+    setSummaryError(null)
+    clearSectionErrors('schedule', 'template')
+    setStartTimeDraft(value)
+    if (!startInputParts.date) {
+      return
+    }
+    updateForm('startAt', mergeDateTimeInput(startInputParts.date, value))
+  }
+
+  const handleStartTimeBlur = (value: string) => {
+    const normalizedTime = normalizeTimeInputValue(value)
+    const nextTime = startInputParts.date
+      ? normalizedTime || resolveStartTimeForDate(startInputParts.date, value)
+      : normalizedTime || schedulingDefaults.defaultStartTime
+    setStartTimeDraft(nextTime)
+    if (!startInputParts.date) {
+      return
+    }
+    updateForm('startAt', mergeDateTimeInput(startInputParts.date, nextTime))
+  }
+  const oneOffStartDateDisabled = [
+    oneOffStartMinDate ? { before: oneOffStartMinDate } : null,
+    oneOffStartMaxDate ? { after: oneOffStartMaxDate } : null,
+    ...createModeOccupiedWindows
+      .map((window) => buildStartDateDisabledMatcher(window))
+      .filter((matcher): matcher is { from: Date; to: Date } => matcher != null),
+  ].filter((rule): rule is CalendarDisabledRule => rule != null)
+  const firstSelectableStartDate = findFirstSelectableCalendarDate({
+    minDate: oneOffStartMinDate,
+    maxDate: oneOffStartMaxDate,
+    disabledRules: oneOffStartDateDisabled,
+  })
+  const oneOffStartCalendarDefaultMonth = resolveCalendarDefaultMonth({
+    selectedDate: parseCalendarDateValue(startInputParts.date),
+    preferredDate: firstSelectableStartDate,
+    minDate: oneOffStartMinDate,
+    maxDate: oneOffStartMaxDate,
+  })
+  const oneOffEndMaxDate =
+    oneOffAnchorSlice && maxEndCalendarDate
+      ? new Date(Math.min(oneOffAnchorSlice.endDate.getTime(), maxEndCalendarDate.getTime()))
+      : (oneOffAnchorSlice?.endDate ?? maxEndCalendarDate)
+  const oneOffEndDateDisabled =
+    startAtDate != null
+      ? [
+          minEndCalendarDate ? { before: minEndCalendarDate } : null,
+          oneOffEndMaxDate ? { after: oneOffEndMaxDate } : null,
+          ...createModeOccupiedWindows
+            .map((window) =>
+              startInputParts.date && startInputParts.date < window.endDate
+                ? buildCalendarRangeMatcher(
+                    addDaysToCalendarDate(window.startDate, 1),
+                    oneOffEndMaxDate ? formatCalendarDateValue(oneOffEndMaxDate) : window.endDate,
+                  )
+                : buildEndDateDisabledMatcher(window),
+            )
+            .filter((matcher): matcher is { from: Date; to: Date } => matcher != null),
+        ].filter(
+          (rule): rule is { before: Date } | { after: Date } | { from: Date; to: Date } =>
+            rule != null,
+        )
+      : undefined
+  const oneOffEndCalendarDefaultMonth = resolveCalendarDefaultMonth({
+    selectedDate: parseCalendarDateValue(endInputParts.date),
+    minDate: minEndCalendarDate ?? oneOffStartMinDate,
+    maxDate: oneOffEndMaxDate,
+  })
+  const oneOffAnchorGuidanceMessage =
+    assignmentMutationMode === 'create' && selectedYear && selectedTerm
+      ? buildAnchorRuleMessage(
+          selectedTerm.semester,
+          selectedYear.label,
+          resolveAnchorCalendarYear(selectedTerm.semester, selectedYear) ?? selectedYear.year_start,
+        )
+      : null
+
+  const startValidationError = (): string | null => {
+    if (periodMetaQuery.isLoading) {
+      return 'Scheduling rules are still loading. Please wait a moment and try again.'
+    }
+    if (periodMetaQuery.isError) {
+      return 'Unable to load scheduling rules. Retry before scheduling.'
+    }
+    if (!startInputParts.date || !displayedStartTime) {
+      return 'Enter a start date and time.'
+    }
+    if (!startAtDate) {
+      return 'Enter a valid start date and time.'
+    }
+    if (assignmentMutationMode === 'create') {
+      if (startAtDate.getTime() < roundedServerNow.getTime()) {
+        return 'Start time cannot be in the past.'
+      }
+      if (startAtDate.getTime() < minimumStartAt.getTime()) {
+        return `Start time must be at least ${schedulingDefaults.minStartLeadHours} hours ahead.`
+      }
+    }
+    return null
+  }
+
+  const validStartWindow = academicSliceComplete && startValidationError() == null
+  const canEditEndWindow = academicSliceComplete && Boolean(startAtDate)
+  useEffect(() => {
+    if (editingAssignment != null) {
+      return
+    }
+    if (academicSliceComplete) {
+      return
+    }
+    setFormState((prev) => {
+      if (
+        !prev.startAt &&
+        !prev.endAt &&
+        prev.templateMode == null &&
+        !prev.sharedTemplateId &&
+        !prev.studentTemplateId &&
+        !prev.departmentHeadTemplateId
+      ) {
+        return prev
+      }
+      return {
+        ...prev,
+        startAt: '',
+        endAt: '',
+        templateMode: null,
+        sharedTemplateId: '',
+        studentTemplateId: '',
+        departmentHeadTemplateId: '',
+      }
+    })
+    setStartTimeDraft(schedulingDefaults.defaultStartTime)
+    setEndTimeDraft(schedulingDefaults.defaultEndTime)
+    setTemplateSectionUnlocked(false)
+    clearSectionErrors('schedule', 'template')
+  }, [
+    academicSliceComplete,
+    clearSectionErrors,
+    editingAssignment,
+    schedulingDefaults.defaultEndTime,
+    schedulingDefaults.defaultStartTime,
+  ])
+
+  useEffect(() => {
+    if (!validStartWindow) {
+      return
+    }
+    setTemplateSectionUnlocked(true)
+  }, [validStartWindow])
+
+  useEffect(() => {
+    if (!validStartWindow || !minimumEndAtDate || !minEndInputValue) {
+      return
+    }
+    const endWithinBounds =
+      endAtDate != null &&
+      endAtDate.getTime() >= minimumEndAtDate.getTime() &&
+      (!maximumEndAtDate || endAtDate.getTime() <= maximumEndAtDate.getTime())
+    if (endWithinBounds) {
+      return
+    }
+    setFormState((prev) =>
+      prev.endAt === minEndInputValue
+        ? prev
+        : {
+            ...prev,
+            endAt: minEndInputValue,
+          },
+    )
+    setEndTimeDraft(schedulingDefaults.defaultEndTime)
+  }, [
+    endAtDate,
+    maxEndInputValue,
+    maximumEndAtDate,
+    minEndInputValue,
+    minimumEndAtDate,
+    schedulingDefaults.defaultEndTime,
+    validStartWindow,
+  ])
+
+  const handleEndDateChange = (value: string) => {
+    if (!value) {
+      setEndTimeDraft(schedulingDefaults.defaultEndTime)
+      updateForm('endAt', '')
+      return
+    }
+    const minimumTimeForDate = value === minEndDate ? schedulingDefaults.defaultEndTime : undefined
+    const maximumTimeForDate = value === maxEndDate ? maxEndTime || undefined : undefined
+    const nextTime =
+      value === minEndDate
+        ? schedulingDefaults.defaultEndTime
+        : clampTimeValue(
+            displayedEndTime,
+            minimumTimeForDate,
+            maximumTimeForDate,
+            schedulingDefaults.defaultEndTime,
+          )
+    setEndTimeDraft(nextTime)
+    updateForm('endAt', mergeDateTimeInput(value, nextTime))
+  }
+
+  const handleEndTimeChange = (value: string) => {
+    setSummaryError(null)
+    clearSectionErrors('schedule', 'template')
+    setEndTimeDraft(value)
+    if (!endInputParts.date) {
+      return
+    }
+    updateForm('endAt', mergeDateTimeInput(endInputParts.date, value))
+  }
+
+  const handleEndTimeBlur = (value: string) => {
+    const minimumTimeForDate =
+      endInputParts.date === minEndDate ? minEndTime || undefined : undefined
+    const maximumTimeForDate =
+      endInputParts.date === maxEndDate ? maxEndTime || undefined : undefined
+    const nextTime = clampTimeValue(
+      value,
+      minimumTimeForDate,
+      maximumTimeForDate,
+      schedulingDefaults.defaultEndTime,
+    )
+    setEndTimeDraft(nextTime)
+    if (!endInputParts.date) {
+      return
+    }
+    updateForm('endAt', mergeDateTimeInput(endInputParts.date, nextTime))
+  }
+
+  const resolveSelectedTemplates = (): ReviewTemplateRow[] => {
+    if (formState.templateMode == null) {
+      return []
+    }
+
+    if (formState.templateMode === 'shared') {
+      const template = sharedTemplates.find(
+        (item) => item.id === Number(formState.sharedTemplateId),
+      )
+      if (!template) {
+        return []
+      }
+      return [
+        {
+          id: `shared-${template.id}`,
+          templateId: template.id,
+          templateName: template.name,
+          intendedEvaluator: template.intended_evaluator,
+          audienceLabel: 'Shared',
+        },
+      ]
+    }
+
+    const studentTemplate = studentTemplates.find(
+      (item) => item.id === Number(formState.studentTemplateId),
+    )
+    const departmentHeadTemplate = departmentHeadTemplates.find(
+      (item) => item.id === Number(formState.departmentHeadTemplateId),
+    )
+
+    if (!studentTemplate || !departmentHeadTemplate) {
+      return []
+    }
+
+    return [
+      {
+        id: `student-${studentTemplate.id}`,
+        templateId: studentTemplate.id,
+        templateName: studentTemplate.name,
+        intendedEvaluator: studentTemplate.intended_evaluator,
+        audienceLabel: 'Student',
+      },
+      {
+        id: `department-head-${departmentHeadTemplate.id}`,
+        templateId: departmentHeadTemplate.id,
+        templateName: departmentHeadTemplate.name,
+        intendedEvaluator: departmentHeadTemplate.intended_evaluator,
+        audienceLabel: 'Department Head',
+      },
+    ]
+  }
+
+  const academicValidationError = (): string | null => {
+    if (termsQuery.isLoading || modalitiesQuery.isLoading) {
+      return 'Academic scheduling references are still loading. Please wait a moment and try again.'
+    }
+    if (termsQuery.isError || modalitiesQuery.isError) {
+      return 'Unable to load school years, semesters, or modalities. Retry before scheduling.'
+    }
+    if (!formState.schoolYearId) {
+      return 'Select a school year before scheduling.'
+    }
+    if (!formState.termId) {
+      return 'Select a semester before scheduling.'
+    }
+    if (!formState.modalityId) {
+      return 'Select a modality before scheduling.'
+    }
+    if (!formState.assessmentPeriod) {
+      return 'Select an assessment period before scheduling.'
+    }
+    if (!selectedYear || !selectedTerm || !selectedModality) {
+      return 'The selected academic references could not be resolved.'
+    }
+    return null
+  }
+
+  const scheduleValidationError = (): string | null => {
+    const startError = startValidationError()
+    if (startError) {
+      return startError
+    }
+    const assessmentPeriod = formState.assessmentPeriod
+    if (!assessmentPeriod) {
+      return 'Select an assessment period before scheduling.'
+    }
+    if (!endInputParts.date || !displayedEndTime) {
+      return 'Enter an end date and time.'
+    }
+    if (!startAtDate || !endAtDate || !minimumEndAtDate) {
+      return 'Enter a valid end date and time.'
+    }
+    const anchorError =
+      assignmentMutationMode === 'create' && selectedTerm
+        ? validateAnchoredWindowYears({
+            semester: selectedTerm.semester,
+            schoolYear: selectedYear,
+            startAt: startAtDate,
+            endAt: endAtDate,
+          })
+        : null
+    if (anchorError) {
+      return anchorError
+    }
+    if (endAtDate.getTime() <= startAtDate.getTime()) {
+      return 'End date must be later than the start date.'
+    }
+    if (endAtDate.getTime() < minimumEndAtDate.getTime()) {
+      return `End date must be at least ${schedulingDefaults.minEndOffsetDays} days later and stay at ${schedulingDefaults.defaultEndTime} on the earliest allowed end day.`
+    }
+    if (maximumEndAtDate && endAtDate.getTime() > maximumEndAtDate.getTime()) {
+      return `Evaluation windows cannot exceed ${periodMetaQuery.data?.max_window_days ?? 365} days.`
+    }
+    if (
+      assignmentMutationMode === 'create' &&
+      selectedTerm &&
+      !oneOffTermAvailabilityById
+        .get(selectedTerm.id)
+        ?.availableAssessmentPeriods.includes(assessmentPeriod)
+    ) {
+      return 'This semester and assessment period already has a scheduled assignment.'
+    }
+    if (
+      assignmentMutationMode === 'create' &&
+      boundaryStartTimeForSelectedDate &&
+      startInputParts.date &&
+      startInputParts.date === toPstCalendarDateValue(startAtDate.toISOString()) &&
+      !isTimeValueAllowed(displayedStartTime, boundaryStartTimeForSelectedDate)
+    ) {
+      return buildBoundaryStartTimeMessage(boundaryStartTimeForSelectedDate)
+    }
+    if (
+      assignmentMutationMode === 'create' &&
+      createModeOccupiedWindows.some((window) =>
+        plannerWindowOverlaps(startAtDate, endAtDate, window),
+      )
+    ) {
+      return 'This schedule overlaps another assignment.'
+    }
+    return null
+  }
+
+  const scheduleSectionVisible = academicSliceComplete || editingAssignment != null
+  const templateSectionVisible =
+    editingAssignment != null ||
+    (academicSliceComplete && (templateSectionUnlocked || scheduleValidationError() == null))
+
+  const templateValidationError = (): string | null => {
+    if (schedulingTemplatesQuery.isLoading) {
+      return 'Eligible templates are still loading. Please wait a moment and try again.'
+    }
+    if (schedulingTemplatesQuery.isError) {
+      return 'Unable to load eligible templates right now.'
+    }
+    if (!hasAnyEligibleTemplates) {
+      return 'No Evaluation Form templates are ready for scheduling yet.'
+    }
+    if (formState.templateMode == null) {
+      return 'Choose whether this assignment uses separate templates or a shared template.'
+    }
+    if (selectedTemplateModeNotice) {
+      return selectedTemplateModeNotice.title
+    }
+    if (formState.templateMode === 'shared' && !formState.sharedTemplateId) {
+      return 'Select a shared template before scheduling.'
+    }
+    if (formState.templateMode === 'separate' && !formState.studentTemplateId) {
+      return 'Select a student template before scheduling.'
+    }
+    if (formState.templateMode === 'separate' && !formState.departmentHeadTemplateId) {
+      return 'Select a department-head template before scheduling.'
+    }
+    if (resolveSelectedTemplates().length === 0) {
+      return 'Selected templates are no longer eligible. Refresh the page and try again.'
+    }
+    return null
+  }
+
+  const reviewValidationFailure = (): { section: ComposerSection; message: string } | null => {
+    const academicError = academicValidationError()
+    if (academicError) {
+      return { section: 'academic', message: academicError }
+    }
+    const scheduleError = scheduleValidationError()
+    if (scheduleError) {
+      return { section: 'schedule', message: scheduleError }
+    }
+    const templateError = templateValidationError()
+    if (templateError) {
+      return { section: 'template', message: templateError }
+    }
+    return null
+  }
+
+  const canReviewSchedule =
+    !reviewValidationFailure() && !isSaving && !isReplacing && !isValidatingSchedule
+  const composerBlockedByMissingTemplates =
+    showAssignmentComposer &&
+    !periodMetaQuery.isLoading &&
+    !periodMetaQuery.isError &&
+    hasZeroSchedulingTemplates &&
+    assignmentMutationMode === 'create'
+
+  const buildValidationPayload = (): AssignmentValidationInput | null => {
+    if (
+      !startAtDate ||
+      !endAtDate ||
+      !formState.assessmentPeriod ||
+      formState.templateMode == null
+    ) {
+      return null
+    }
+
+    let templateSetup: AssignmentTemplateSetupInput
+    if (formState.templateMode === 'shared') {
+      templateSetup = {
+        mode: 'shared',
+        shared_template_id: Number(formState.sharedTemplateId),
+      }
+    } else {
+      templateSetup = {
+        mode: 'separate',
+        student_template_id: Number(formState.studentTemplateId),
+        department_head_template_id: Number(formState.departmentHeadTemplateId),
+      }
+    }
+
+    return {
+      school_year_id: Number(formState.schoolYearId),
+      term_id: Number(formState.termId),
+      modality_id: Number(formState.modalityId),
+      assessment_period: formState.assessmentPeriod,
+      start_at: startAtDate.toISOString(),
+      end_at: endAtDate.toISOString(),
+      notification_enabled: notifyParticipants,
+      template_setup: templateSetup,
+    }
+  }
+
+  const handleReviewAssignment = async () => {
+    const validationFailure = reviewValidationFailure()
+    if (validationFailure) {
+      setSectionErrors({
+        ...EMPTY_SECTION_ERRORS,
+        [validationFailure.section]: validationFailure.message,
+      })
+      return
+    }
+
+    const payload = buildValidationPayload()
+    if (
+      !payload ||
+      !selectedYear ||
+      !selectedTerm ||
+      !selectedModality ||
+      formState.templateMode == null
+    ) {
+      const message = 'The selected assignment details could not be prepared for review.'
+      setSectionErrors({ ...EMPTY_SECTION_ERRORS, academic: message })
+      return
+    }
+
+    const reviewSnapshot: AssignmentReviewSnapshot = {
+      schoolYearLabel: selectedYear.label,
+      semesterLabel: selectedTerm.label,
+      modalityLabel: selectedModality.label,
+      assessmentLabel: formatAssessmentLabel(payload.assessment_period),
+      startAt: payload.start_at,
+      endAt: payload.end_at,
+      notificationEnabled: notifyParticipants,
+      templateMode: formState.templateMode,
+      assignments: resolveSelectedTemplates(),
+    }
+
+    if (assignmentMutationMode === 'edit') {
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(reviewSnapshot)
+      setSummaryOpen(true)
+      return
+    }
+
+    try {
+      await validatePeriod(payload)
+      setSectionErrors(EMPTY_SECTION_ERRORS)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSummarySnapshot(reviewSnapshot)
+      setSummaryOpen(true)
+    } catch (error) {
+      const code =
+        isAxiosError(error) && typeof error.response?.data?.error?.code === 'string'
+          ? error.response.data.error.code
+          : undefined
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to validate the schedule. Please review the draft and try again.'
+      const section = mapAssignmentErrorToSection(code)
+      setSummaryOpen(false)
+      setSummaryConfirmationValue('')
+      setSummaryError(null)
+      setSectionErrors({ ...EMPTY_SECTION_ERRORS, [section]: message })
+      logger.error({
+        error,
+        context: 'AssignmentPage:validatePeriod',
+      })
+    }
+  }
+
+  const submitPeriodSchedule = async () => {
+    const payload = buildValidationPayload()
+    if (!payload) {
+      setSummaryConfirmationValue('')
+      setSummaryError('The schedule window could not be parsed. Please review the inputs again.')
+      return
+    }
+
+    if (editingAssignment) {
+      try {
+        await replacePeriod({
+          periodId: editingAssignment.id,
+          payload: {
+            ...payload,
+            version: editingAssignment.version,
+          },
+        })
+        toast.success('Assignment updated.')
+        closeComposerImmediately()
+      } catch (error) {
+        const code =
+          isAxiosError(error) && typeof error.response?.data?.error?.code === 'string'
+            ? error.response.data.error.code
+            : undefined
+        const message =
+          isAxiosError(error) && error.response?.data?.error?.message
+            ? error.response.data.error.message
+            : 'Unable to update the assignment. Please try again.'
+        if (code === 'ASSIGNMENT_VERSION_CONFLICT') {
+          void queryClient.invalidateQueries({
+            queryKey: ['evaluation-period', editingAssignment.id],
+          })
+          void queryClient.invalidateQueries({ queryKey: ['evaluation-periods'] })
+        }
+        setSummaryError(message)
+        logger.error({
+          error,
+          context: 'AssignmentPage:replacePeriod',
+        })
+      }
+      return
+    }
+
+    try {
+      await createPeriod({
+        ...payload,
+        confirmation_phrase: SUMMARY_CONFIRM_PHRASE,
+      })
+      toast.success('Evaluation assignment scheduled.')
+      closeComposerImmediately()
+    } catch (error) {
+      const message =
+        isAxiosError(error) && error.response?.data?.error?.message
+          ? error.response.data.error.message
+          : 'Unable to schedule the assignment. Please try again.'
+      setSummaryConfirmationValue('')
+      setSummaryError(message)
+      logger.error({
+        error,
+        context: 'AssignmentPage:createPeriod',
+      })
+    }
+  }
+
+  const selectedTemplateIdForUsage =
+    formState.templateMode == null
+      ? null
+      : formState.templateMode === 'shared'
+        ? Number(formState.sharedTemplateId || '0') || null
+        : Number(formState.studentTemplateId || formState.departmentHeadTemplateId || '0') || null
+
+  useEffect(() => {
+    setUsageTemplateId(selectedTemplateIdForUsage)
+  }, [selectedTemplateIdForUsage])
+
+  const handlePeriodSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const nextValue = periodSearchInput.trim()
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        assignmentSearch: nextValue || undefined,
+        assignmentPage: '1',
+      }),
+      { replace: true },
+    )
+  }
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent
-          id="manage_school_years_modal"
-          className="w-[min(96vw,900px)] !max-w-[900px] sm:!max-w-[900px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            searchInputRef.current?.focus()
-          }}
-          aria-label="Manage academic years for this university"
-        >
-          <DialogHeader className="border-b border-border pb-4 text-left">
-            <DialogTitle>Manage academic years for this university</DialogTitle>
-            <DialogDescription>
-              Tenant-owned years are editable; global/system years remain read-only.
-            </DialogDescription>
-          </DialogHeader>
+    <section className="space-y-6">
+      <PageSectionIntro
+        eyebrow="Evaluations Management"
+        title="Evaluation Assignment"
+        description="Schedule one-off evaluation assignments and keep the workspace synced with live backend data."
+        actions={
+          <>
+            <Button variant="outline" onClick={() => handleSchoolYearManagerOpenChange(true)}>
+              Manage School Years
+            </Button>
+            <Button onClick={openCreateComposer}>
+              <Plus className="mr-2 size-4" aria-hidden="true" />
+              New Assignment
+            </Button>
+            {!assignmentKpisHidden ? (
+              <KpiVisibilityToggleButton
+                hidden={assignmentKpisHidden}
+                isPending={saveKpiVisibilityPreference.isPending}
+                onToggle={handleKpiVisibilityChange}
+                className="h-8 px-3"
+                variant="ghost"
+              />
+            ) : null}
+          </>
+        }
+      >
+        {assignmentKpisHidden ? (
+          <KpiHiddenInlineNotice
+            onShow={() => handleKpiVisibilityChange(false)}
+            isPending={saveKpiVisibilityPreference.isPending}
+          />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-5">
+            <AssignmentKpiCard
+              label="Total Assignments"
+              value={assignmentKpiSummary.total}
+              icon={<FileText className="h-4 w-4" aria-hidden />}
+              accentClass="bg-violet-500/45"
+              iconClass="bg-violet-500/15 text-violet-700"
+              onClick={() => applyPeriodStatusFilter('all')}
+              ariaLabel="Show all assignment statuses"
+            />
+            <AssignmentKpiCard
+              label="Scheduled"
+              value={assignmentKpiSummary.scheduled}
+              icon={<CalendarDays className="h-4 w-4" aria-hidden />}
+              accentClass="bg-blue-500/45"
+              iconClass="bg-blue-500/15 text-blue-700"
+              onClick={() => applyPeriodStatusFilter('scheduled')}
+              ariaLabel="Filter assignments by scheduled status"
+            />
+            <AssignmentKpiCard
+              label="Active"
+              value={assignmentKpiSummary.active}
+              icon={<CheckCircle2 className="h-4 w-4" aria-hidden />}
+              accentClass="bg-emerald-500/50"
+              iconClass="bg-emerald-500/15 text-emerald-700"
+              onClick={() => applyPeriodStatusFilter('active')}
+              ariaLabel="Filter assignments by active status"
+            />
+            <AssignmentKpiCard
+              label="Closed"
+              value={assignmentKpiSummary.ended}
+              icon={<Clock3 className="h-4 w-4" aria-hidden />}
+              accentClass="bg-slate-500/50"
+              iconClass="bg-slate-500/15 text-slate-700"
+              onClick={() => applyPeriodStatusFilter('ended')}
+              ariaLabel="Filter assignments by closed status"
+            />
+            <AssignmentKpiCard
+              label="Archived"
+              value={assignmentKpiSummary.archived}
+              icon={<Archive className="h-4 w-4" aria-hidden />}
+              accentClass="bg-amber-500/50"
+              iconClass="bg-amber-500/15 text-amber-700"
+              onClick={() => applyPeriodStatusFilter('archived')}
+              ariaLabel="Filter assignments by archived status"
+            />
+          </div>
+        )}
+      </PageSectionIntro>
 
-          <div className="space-y-4 py-1">
-            <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex w-full flex-col gap-2 sm:max-w-md sm:flex-row">
-                <div className="relative w-full">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchInputRef}
-                    value={searchInput}
-                    onChange={(event) => setSearchInput(event.target.value)}
-                    placeholder="Search years..."
-                    className="h-10 bg-background pl-10"
-                  />
-                </div>
-                <select
-                  aria-label="Filter by Status"
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                  value={statusFilter}
-                  onChange={(event) =>
-                    setStatusFilter(event.target.value as SchoolYearStatusFilter)
-                  }
-                >
-                  <option value="all">All</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                  <option value="archived">Archived</option>
-                </select>
-              </div>
+      {periodTemplateFilter != null ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-950 dark:border-blue-500/40 dark:bg-blue-500/10 dark:text-blue-100">
+          <div className="flex items-start gap-3">
+            <FileText className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">Filtered by template usage</p>
+              <p className="text-blue-900/80 dark:text-blue-200/90">
+                Showing assignments linked to{' '}
+                <span className="font-medium">
+                  {currentTemplateFilter?.name ?? `Template #${periodTemplateFilter}`}
+                </span>
+                .
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              setRouteSearch(
+                (prev) => ({
+                  ...prev,
+                  assignmentTemplateId: undefined,
+                  assignmentPage: '1',
+                }),
+                { replace: true },
+              )
+            }
+          >
+            Clear template filter
+          </Button>
+        </div>
+      ) : null}
 
-              <Button type="button" onClick={openAddSchoolYearModal}>
-                <Plus className="mr-2 size-4" aria-hidden="true" />
-                Add School Year
+      <FiltersToolbar
+        search={
+          <form onSubmit={handlePeriodSearchSubmit} className="relative w-full">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={periodSearchInput}
+              onChange={(event) => setPeriodSearchInput(event.target.value)}
+              placeholder="Search school year, semester, modality, template..."
+              className="h-11 bg-background pl-10 pr-10"
+            />
+            {periodSearchInput ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
+                aria-label="Clear assignment search"
+                onClick={() => {
+                  setPeriodSearchInput('')
+                  setRouteSearch(
+                    (prev) => ({
+                      ...prev,
+                      assignmentSearch: undefined,
+                      assignmentPage: '1',
+                    }),
+                    { replace: true },
+                  )
+                }}
+              >
+                <X className="size-4 text-muted-foreground" aria-hidden="true" />
               </Button>
-            </section>
+            ) : null}
+          </form>
+        }
+        filtersClassName="justify-start lg:justify-end"
+        filters={
+          <>
+            <div className="w-full sm:w-[200px]">
+              <StatusFilterDropdown
+                value={periodStatusFilter}
+                options={PERIOD_STATUS_OPTIONS}
+                allValue="all"
+                onValueChange={applyPeriodStatusFilter}
+                triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                matchTriggerWidth
+              />
+            </div>
+            <div className="w-full sm:w-[200px]">
+              <StatusFilterDropdown
+                value={periodRoleFilter}
+                options={PERIOD_ROLE_OPTIONS}
+                allValue="all"
+                onValueChange={(value) =>
+                  setRouteSearch(
+                    (prev) => ({
+                      ...prev,
+                      assignmentRole: value === 'all' ? undefined : value,
+                      assignmentPage: '1',
+                    }),
+                    { replace: true },
+                  )
+                }
+                triggerPlaceholder="Filter by Role"
+                allOptionLabel="All roles"
+                ariaLabel="Filter by Role"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                matchTriggerWidth
+              />
+            </div>
+            <div className="w-full sm:w-[240px]">
+              <StatusFilterDropdown
+                value={periodSchoolYearFilter}
+                options={periodSchoolYearFilterOptions}
+                allValue="all"
+                onValueChange={(value) =>
+                  setRouteSearch(
+                    (prev) => ({
+                      ...prev,
+                      assignmentSchoolYearId: value === 'all' ? undefined : value,
+                      assignmentPage: '1',
+                    }),
+                    { replace: true },
+                  )
+                }
+                triggerPlaceholder="Filter by School Year"
+                allOptionLabel="All school years"
+                ariaLabel="Filter by School Year"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                matchTriggerWidth
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-11 w-11 shrink-0"
+              onClick={clearPeriodFilters}
+              disabled={!hasActiveTableFilters}
+              aria-label="Reset filters"
+            >
+              <RotateCcw className="size-4" aria-hidden="true" />
+            </Button>
+          </>
+        }
+      />
 
-            <section className="overflow-hidden rounded-xl border border-border bg-background">
-              {showInitialSchoolYearsLoading ? (
-                <div className="space-y-3 p-4">
-                  {Array.from({ length: pageSize }).map((_, index) => (
-                    <div
-                      key={`school-year-loading-${index}`}
-                      className="grid grid-cols-[40px_1fr_140px] gap-3"
-                    >
-                      <Skeleton className="h-5 w-5 rounded-full" />
-                      <Skeleton className="h-5 w-52" />
-                      <Skeleton className="h-5 w-24" />
-                    </div>
-                  ))}
-                </div>
-              ) : showSchoolYearsError ? (
-                <div className="p-4 text-sm text-destructive">
-                  Unable to load school years.
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="ml-1 h-auto p-0 align-baseline"
-                    onClick={() =>
-                      Promise.all([
-                        activeSchoolYearsQuery.refetch(),
-                        inactiveSchoolYearsQuery.refetch(),
-                      ])
-                    }
-                  >
-                    Retry
-                  </Button>
-                </div>
-              ) : totalFiltered === 0 ? (
-                <div className="flex flex-col items-center gap-2 p-8 text-center">
-                  <p className="font-semibold text-foreground">No school years found</p>
-                  <p className="text-sm text-muted-foreground">
-                    Try adjusting your search or filters.
-                  </p>
-                  <Button variant="outline" type="button" onClick={clearFilters}>
-                    Clear filters
-                  </Button>
-                </div>
-              ) : (
-                <>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm" aria-label="School year records">
-                      <thead>
-                        <tr className="bg-muted/35">
-                          <th className="w-10 px-3 py-3 text-left" />
-                          <th className="px-3 py-3 text-left text-xs font-semibold uppercase text-primary">
-                            Year
-                          </th>
-                          <th className="w-[140px] px-3 py-3 text-right text-xs font-semibold uppercase text-primary">
-                            Status
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {pagedRows.map((year) => {
-                          const resolvedStatus = resolveSchoolYearStatus(year, currentYear)
-                          const rowSelected = selectedSchoolYearId === year.id
-                          return (
-                            <tr
-                              key={year.id}
-                              className={cn(
-                                'cursor-pointer border-t border-border/70 hover:bg-muted/30',
-                                rowSelected && 'bg-primary/5',
-                              )}
-                              onClick={() => setSelectedSchoolYearId(year.id)}
-                            >
-                              <td className="px-3 py-3">
-                                <input
-                                  type="radio"
-                                  name="selected-school-year"
-                                  aria-label={`Select ${year.label}`}
-                                  checked={rowSelected}
-                                  onChange={() => setSelectedSchoolYearId(year.id)}
-                                  className="size-4 accent-primary"
-                                />
-                              </td>
-                              <td className="px-3 py-3">
-                                <p className="font-semibold text-foreground">
-                                  AY {year.year_start} - {year.year_end}
-                                </p>
-                                {!year.owned_by_tenant ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    System year (read-only)
-                                  </p>
-                                ) : null}
-                              </td>
-                              <td className="px-3 py-3 text-right">
-                                <span
-                                  className={cn(
-                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                                    schoolYearStatusPillClass(resolvedStatus),
-                                  )}
-                                >
-                                  {resolvedStatus.charAt(0).toUpperCase() + resolvedStatus.slice(1)}
-                                </span>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        <AssignmentTable
+          periods={periodsQuery.data?.data ?? []}
+          isLoading={periodsQuery.isLoading && !periodsQuery.data}
+          isError={periodsQuery.isError && !periodsQuery.data}
+          hasActiveFilters={hasActiveTableFilters}
+          onRetry={() => periodsQuery.refetch()}
+          onClearFilters={clearPeriodFilters}
+          onOpenDetail={openAssignmentDetail}
+        />
+        {periodsPagination ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={{
+                page: safePeriodPage,
+                pageSize: periodsPagination.page_size,
+                totalItems: periodTotalItems,
+                totalPages: periodTotalPages,
+              }}
+              onPageChange={(nextPage) =>
+                setRouteSearch(
+                  (prev) => ({
+                    ...prev,
+                    assignmentPage: String(nextPage),
+                  }),
+                  { replace: true },
+                )
+              }
+              onPageSizeChange={(nextPageSize) =>
+                setRouteSearch(
+                  (prev) => ({
+                    ...prev,
+                    assignmentPageSize: String(nextPageSize),
+                    assignmentPage: '1',
+                  }),
+                  { replace: true },
+                )
+              }
+              pageSizeOptions={PERIOD_PAGE_SIZE_OPTIONS}
+              isUpdating={showPeriodsUpdating}
+            />
+          </div>
+        ) : null}
+      </div>
 
-                  <div className="flex items-center justify-between border-t border-border px-3 py-3 text-sm">
-                    <p className="text-muted-foreground">
-                      Showing {resultsFrom} to {resultsTo} of {totalFiltered} results
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
-                        disabled={safeCurrentPage <= 1}
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
-                        disabled={safeCurrentPage >= totalPages}
-                      >
-                        Next
-                      </Button>
-                      {showSchoolYearsUpdating ? (
-                        <span className="text-xs text-muted-foreground">Updating...</span>
+      <AssignmentDetailDialog
+        open={assignmentDetailOpen}
+        period={assignmentDetailQuery.data}
+        actionLockMinutes={periodMetaQuery.data?.action_lock_minutes ?? 30}
+        isLoading={assignmentDetailQuery.isLoading}
+        isError={assignmentDetailQuery.isError && !assignmentDetailQuery.data}
+        auditOpen={assignmentAuditOpen}
+        isMobile={isMobile}
+        actionError={detailActionError}
+        onOpenChange={handleAssignmentDetailOpenChange}
+        onAuditOpenChange={setAssignmentAuditOpen}
+        onRetry={() => assignmentDetailQuery.refetch()}
+        onEdit={openEditComposer}
+        onArchive={() => openAssignmentDetailAction('archive')}
+        onRestore={() => openAssignmentDetailAction('restore')}
+        isArchiving={isArchiving}
+        isRestoring={isRestoring}
+      />
+      <Sheet
+        open={assignmentDetailOpen && isMobile && assignmentAuditOpen}
+        onOpenChange={setAssignmentAuditOpen}
+      >
+        <SheetContent
+          side="right"
+          aria-label="Assignment audit log"
+          className="w-[88vw] sm:max-w-md"
+        >
+          <SheetHeader className="border-b border-border px-5 py-5">
+            <SheetTitle>Audit log</SheetTitle>
+            <SheetDescription>
+              History for{' '}
+              {assignmentDetailQuery.data
+                ? buildAssignmentTermLabel(assignmentDetailQuery.data)
+                : 'this assignment'}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex-1 overflow-y-auto px-5 py-5">
+            <AssignmentAuditHistoryBody
+              period={assignmentDetailQuery.data}
+              isLoading={assignmentDetailQuery.isLoading}
+              isError={assignmentDetailQuery.isError && !assignmentDetailQuery.data}
+              onRetry={() => assignmentDetailQuery.refetch()}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <AssignmentLifecycleActionDialog
+        open={pendingDetailAction != null}
+        action={pendingDetailAction}
+        errorMessage={detailActionError}
+        isSubmitting={isDetailActionPending}
+        onOpenChange={handleAssignmentDetailActionDialogOpenChange}
+        onConfirm={(confirmationPhrase) => void submitAssignmentDetailAction(confirmationPhrase)}
+      />
+
+      <Dialog open={showSchoolYearManager} onOpenChange={handleSchoolYearManagerOpenChange}>
+        <DialogContent className="w-[min(96vw,1100px)] !max-w-[1100px] gap-0 overflow-hidden p-0">
+          <div className="flex max-h-[88vh] flex-col">
+            <DialogHeader className="border-b border-border px-4 py-5 pr-[4.75rem] text-left sm:px-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <DialogTitle>Manage School Years</DialogTitle>
+                  <DialogDescription>
+                    Create, search, and update planning years without leaving the assignment
+                    workspace.
+                  </DialogDescription>
+                </div>
+
+                <Button
+                  type="button"
+                  onClick={openCreateSchoolYearDialog}
+                  className="w-full sm:mt-1 sm:mr-3 sm:w-auto sm:shrink-0"
+                >
+                  <Plus className="mr-2 size-4" aria-hidden="true" />
+                  Create School Year
+                </Button>
+              </div>
+            </DialogHeader>
+
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
+              <div className="space-y-4">
+                <FiltersToolbar
+                  search={
+                    <div className="relative w-full">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={schoolYearSearchInput}
+                        onChange={(event) => setSchoolYearSearchInput(event.target.value)}
+                        placeholder="Search school years"
+                        className="h-11 bg-background pl-10 pr-10"
+                        aria-label="Search school years"
+                      />
+                      {schoolYearSearchInput ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-1 top-1/2 size-8 -translate-y-1/2"
+                          aria-label="Clear school year search"
+                          onClick={() => {
+                            setSchoolYearSearchInput('')
+                            setRouteSearch(
+                              (prev) =>
+                                updateSchoolYearManagerSearchState(prev, {
+                                  schoolYearSearch: undefined,
+                                  schoolYearPage: '1',
+                                }),
+                              { replace: true },
+                            )
+                          }}
+                        >
+                          <X className="size-4 text-muted-foreground" aria-hidden="true" />
+                        </Button>
                       ) : null}
                     </div>
-                  </div>
-                </>
-              )}
-            </section>
-          </div>
+                  }
+                  filtersClassName="justify-start lg:justify-end"
+                  filters={
+                    <>
+                      <div className="w-full sm:w-[220px]">
+                        <StatusFilterDropdown
+                          value={schoolYearStatusFilter}
+                          options={SCHOOL_YEAR_STATUS_OPTIONS}
+                          allValue="all"
+                          onValueChange={(value) =>
+                            setRouteSearch(
+                              (prev) =>
+                                updateSchoolYearManagerSearchState(prev, {
+                                  schoolYearStatus: value === 'all' ? undefined : value,
+                                  schoolYearPage: '1',
+                                }),
+                              { replace: true },
+                            )
+                          }
+                          triggerPlaceholder="All school years"
+                          allOptionLabel="All school years"
+                          ariaLabel="Filter school years by status"
+                          triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                          matchTriggerWidth
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="h-11 w-11 shrink-0"
+                        onClick={clearSchoolYearFilters}
+                        disabled={!hasActiveSchoolYearFilters}
+                        aria-label="Reset school year filters"
+                      >
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                      </Button>
+                    </>
+                  }
+                />
 
-          <DialogFooter className="border-t border-border pt-4">
-            <Button type="button" onClick={() => onOpenChange(false)}>
-              Closed
-            </Button>
-          </DialogFooter>
+                <div className="overflow-hidden rounded-xl border border-border bg-background">
+                  <div className="md:overflow-x-auto">
+                    <SchoolYearManagerTable
+                      rows={schoolYearManagerQuery.data?.data ?? []}
+                      isLoading={schoolYearManagerQuery.isLoading && !schoolYearManagerQuery.data}
+                      isError={schoolYearManagerQuery.isError && !schoolYearManagerQuery.data}
+                      hasActiveFilters={hasActiveSchoolYearFilters}
+                      currentYear={currentSchoolYearReference}
+                      updatingSchoolYearId={updatingSchoolYearId}
+                      updatingSchoolYearTermsId={updatingSchoolYearTermsId}
+                      onRetry={() => schoolYearManagerQuery.refetch()}
+                      onClearFilters={clearSchoolYearFilters}
+                      onEditTerms={openEditSchoolYearTermsDialog}
+                      onToggleActive={(row, nextActive) =>
+                        void handleToggleSchoolYearActive(row, nextActive)
+                      }
+                    />
+                  </div>
+
+                  {schoolYearManagerPagination ? (
+                    <div className="border-t border-border px-4 py-3">
+                      <TablePagination
+                        pagination={{
+                          page: safeSchoolYearPage,
+                          pageSize: schoolYearManagerPagination.pageSize,
+                          totalItems: schoolYearTotalItems,
+                          totalPages: schoolYearTotalPages,
+                        }}
+                        onPageChange={(nextPage) =>
+                          setRouteSearch(
+                            (prev) => ({
+                              ...prev,
+                              schoolYearPage: String(nextPage),
+                            }),
+                            { replace: true },
+                          )
+                        }
+                        onPageSizeChange={(nextPageSize) =>
+                          setRouteSearch(
+                            (prev) => ({
+                              ...prev,
+                              schoolYearPageSize: String(nextPageSize),
+                              schoolYearPage: '1',
+                            }),
+                            { replace: true },
+                          )
+                        }
+                        pageSizeOptions={SCHOOL_YEAR_PAGE_SIZE_OPTIONS}
+                        isUpdating={showSchoolYearsUpdating}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
-        <DialogContent
-          id="add_school_year_modal"
-          className="w-[min(95vw,640px)] !max-w-[640px] sm:!max-w-[640px] max-h-[88vh] overflow-y-auto rounded-2xl max-sm:h-dvh max-sm:w-screen max-sm:max-w-none max-sm:rounded-none"
-          onInteractOutside={(event) => event.preventDefault()}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            yearStartInputRef.current?.focus()
-          }}
-          aria-label="Add School Year"
-        >
-          <form onSubmit={handleCreateSchoolYear} className="space-y-4">
-            <DialogHeader className="border-b border-border pb-4 text-left">
-              <DialogTitle>Add School Year</DialogTitle>
-              <DialogDescription>Define a new academic period for evaluations.</DialogDescription>
-            </DialogHeader>
+      <Dialog
+        open={showCreateSchoolYearDialog}
+        onOpenChange={handleCreateSchoolYearDialogOpenChange}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Create School Year</DialogTitle>
+          </DialogHeader>
 
-            <section className="space-y-2">
-              <Label htmlFor="add-year-start">YEAR START</Label>
-              <div className="relative">
-                <Input
-                  ref={yearStartInputRef}
-                  id="add-year-start"
-                  value={yearStartInput}
-                  onChange={(event) => {
-                    const sanitized = event.target.value.replace(/\D/g, '').slice(0, 4)
-                    setYearStartInput(sanitized)
-                    if (!sanitized) {
-                      setYearStartError(null)
-                      return
-                    }
-                    setYearStartError(validateYearStart(sanitized))
-                  }}
-                  placeholder="e.g., 2025"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  className={cn(
-                    'h-11 pr-10',
-                    yearStartError && 'border-destructive focus-visible:ring-destructive',
-                  )}
-                  aria-invalid={Boolean(yearStartError)}
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                  <CalendarDays className="size-4" aria-hidden="true" />
-                </span>
-              </div>
-              {yearStartError ? (
-                <p className="text-xs text-destructive" role="alert">
-                  {yearStartError}
-                </p>
+          <form
+            className="space-y-4"
+            onSubmit={(event) => void handleCreateSchoolYearSubmit(event)}
+          >
+            <div className="space-y-2">
+              <Label htmlFor="create-school-year-start-input">Start year</Label>
+              <Input
+                id="create-school-year-start-input"
+                value={createSchoolYearStart}
+                onChange={(event) => {
+                  setCreateSchoolYearStart(event.target.value.replace(/\D+/g, '').slice(0, 4))
+                  setCreateSchoolYearYearError(null)
+                  setCreateSchoolYearSubmitError(null)
+                }}
+                inputMode="numeric"
+                placeholder="Enter starting school year"
+                autoFocus
+                aria-invalid={createSchoolYearYearMessage != null}
+              />
+              {nextSchoolYearPreview ? (
+                <SchoolYearPreviewCard preview={nextSchoolYearPreview} />
+              ) : null}
+              {isCreateSchoolYearValidationPending && createSchoolYearStartValidation == null ? (
+                <p className="text-sm text-muted-foreground">Checking school year availability…</p>
+              ) : null}
+              {createSchoolYearYearMessage ? (
+                <p className="text-sm text-destructive">{createSchoolYearYearMessage}</p>
+              ) : null}
+            </div>
+
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium text-foreground">Available terms</legend>
+              <SchoolYearTermsChecklist
+                options={SCHOOL_YEAR_TERM_OPTIONS}
+                selectedTerms={createSchoolYearTerms}
+                onCheckedChange={handleCreateSchoolYearTermCheckedChange}
+              />
+
+              {hasSingleCreateSchoolYearTerm ? (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    One-term school years are allowed, but most academic years include more than one
+                    term.
+                  </p>
+                </div>
               ) : null}
 
-              <div className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                <p className="inline-flex items-start gap-2">
-                  <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    Automatically creates{' '}
-                    <strong>
-                      AY {noteYearStart} - {noteYearEnd}
-                    </strong>{' '}
-                    with standard semesters based on your system configuration.
-                  </span>
-                </p>
-              </div>
-            </section>
+              {createSchoolYearTermsError ? (
+                <p className="text-sm text-destructive">{createSchoolYearTermsError}</p>
+              ) : null}
+            </fieldset>
 
-            <section className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-3">
-              <div>
-                <p className="font-semibold text-foreground">Active on creation</p>
-                <p className="text-sm text-muted-foreground">
-                  Make this year available for immediate assignment.
-                </p>
-              </div>
-              <Switch
-                checked={activeOnCreation}
-                onCheckedChange={setActiveOnCreation}
-                aria-label="Active on creation"
-              />
-            </section>
+            {createSchoolYearSubmitError ? (
+              <p className="text-sm text-destructive">{createSchoolYearSubmitError}</p>
+            ) : null}
 
-            <DialogFooter className="border-t border-border pt-4">
-              <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => handleCreateSchoolYearDialogOpenChange(false)}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={!yearStartIsValid || createMutation.isPending}>
-                <Check className="mr-2 size-4" aria-hidden="true" />
-                {createMutation.isPending ? 'Creating School Year...' : 'Create School Year'}
+              <Button
+                type="submit"
+                disabled={
+                  isCreatingSchoolYear ||
+                  createSchoolYearStartValidation != null ||
+                  createSchoolYearTermsValidation != null ||
+                  isCreateSchoolYearValidationPending ||
+                  createSchoolYearDuplicateMessage != null
+                }
+              >
+                {isCreatingSchoolYear ? (
+                  <span className="inline-flex items-center">
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    Creating
+                  </span>
+                ) : (
+                  'Create school year'
+                )}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </>
-  )
-}
 
-function formatDate(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+      <Dialog
+        open={showEditSchoolYearTermsDialog}
+        onOpenChange={handleEditSchoolYearTermsDialogOpenChange}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Edit School Year Terms</DialogTitle>
+          </DialogHeader>
+
+          <form
+            className="space-y-4"
+            onSubmit={(event) => void handleEditSchoolYearTermsSubmit(event)}
+          >
+            {editingSchoolYear ? <SchoolYearPreviewCard preview={editingSchoolYear.label} /> : null}
+
+            {editSchoolYearTermsQuery.isLoading ? (
+              <div className="space-y-3" aria-hidden="true">
+                <Skeleton className="h-4 w-32" />
+                <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                  {Array.from({ length: SCHOOL_YEAR_TERM_OPTIONS.length }).map((_, index) => (
+                    <Skeleton key={`edit-school-year-term-${index}`} className="h-11 w-full" />
+                  ))}
+                </div>
+              </div>
+            ) : editSchoolYearTermsQuery.isError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+              >
+                Unable to load school year terms. Refresh and try again.
+              </div>
+            ) : (
+              <fieldset className="space-y-3">
+                <legend className="text-sm font-medium text-foreground">Available terms</legend>
+                <SchoolYearTermsChecklist
+                  options={editSchoolYearTermOptions}
+                  selectedTerms={editSchoolYearTerms}
+                  onCheckedChange={handleEditSchoolYearTermCheckedChange}
+                />
+
+                {hasSingleEditSchoolYearTerm ? (
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-100">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <p>
+                      One-term school years are allowed, but most academic years include more than
+                      one term.
+                    </p>
+                  </div>
+                ) : null}
+
+                {editSchoolYearTermsError ? (
+                  <p className="text-sm text-destructive">{editSchoolYearTermsError}</p>
+                ) : null}
+              </fieldset>
+            )}
+
+            {editSchoolYearSubmitError ? (
+              <p className="text-sm text-destructive">{editSchoolYearSubmitError}</p>
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => handleEditSchoolYearTermsDialogOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  editSchoolYearTermsQuery.isLoading ||
+                  editSchoolYearTermsQuery.isError ||
+                  !isEditSchoolYearTermsDirty ||
+                  editSchoolYearTermsValidation != null ||
+                  isUpdatingSchoolYearTerms
+                }
+              >
+                {isUpdatingSchoolYearTerms ? (
+                  <span className="inline-flex items-center">
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    Saving
+                  </span>
+                ) : (
+                  'Save terms'
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showSingleTermSchoolYearConfirmDialog}
+        onOpenChange={setShowSingleTermSchoolYearConfirmDialog}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Create school year with one term?</DialogTitle>
+            <DialogDescription>
+              {nextSchoolYearPreview && selectedCreateSchoolYearTermLabel
+                ? `${nextSchoolYearPreview} will include only ${selectedCreateSchoolYearTermLabel}. One-term school years are allowed, but uncommon.`
+                : 'One-term school years are allowed, but uncommon.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setShowSingleTermSchoolYearConfirmDialog(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isCreatingSchoolYear}
+              onClick={() => {
+                setShowSingleTermSchoolYearConfirmDialog(false)
+                void submitCreateSchoolYear()
+              }}
+            >
+              {isCreatingSchoolYear ? (
+                <span className="inline-flex items-center">
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  Creating
+                </span>
+              ) : (
+                'Proceed'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showSingleTermEditSchoolYearConfirmDialog}
+        onOpenChange={setShowSingleTermEditSchoolYearConfirmDialog}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="text-left">
+            <DialogTitle>Save school year with one term?</DialogTitle>
+            <DialogDescription>
+              {editingSchoolYear && selectedEditSchoolYearTermLabel
+                ? `${editingSchoolYear.label} will include only ${selectedEditSchoolYearTermLabel}. One-term school years are allowed, but uncommon.`
+                : 'One-term school years are allowed, but uncommon.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setShowSingleTermEditSchoolYearConfirmDialog(false)}
+            >
+              Go back
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submitEditSchoolYearTerms()}
+              disabled={isUpdatingSchoolYearTerms}
+            >
+              {isUpdatingSchoolYearTerms ? (
+                <span className="inline-flex items-center">
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  Saving
+                </span>
+              ) : (
+                'Proceed'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={showAssignmentComposer}
+        onOpenChange={(open) => {
+          if (open) {
+            setShowAssignmentComposer(true)
+            return
+          }
+          attemptComposerExit({ type: 'close' })
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="w-[min(92vw,920px)] !max-w-[920px] gap-0 overflow-hidden rounded-xl p-0 shadow-xl"
+        >
+          <div className="flex max-h-[90vh] flex-col">
+            <DialogHeader className="border-b border-border bg-background px-6 py-4 text-left">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <DialogTitle className="text-2xl font-semibold text-foreground">
+                    {assignmentMutationMode === 'edit'
+                      ? 'Edit assignment'
+                      : 'Schedule one-off assignment'}
+                  </DialogTitle>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-9"
+                  onClick={() => attemptComposerExit({ type: 'close' })}
+                  aria-label="Close assignment modal"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </DialogHeader>
+
+            <div className="flex-1 overflow-y-auto px-6 py-6">
+              {composerBlockedByMissingTemplates ? (
+                <div>
+                  <TemplateAvailabilityNotice
+                    onOpenTemplates={openEvaluationTemplates}
+                    title="You cannot create an evaluation assignment yet."
+                    description="This university does not have any active or assigned Evaluation Form templates that are ready for scheduling. Open Evaluation Form to import a template or create one manually, then return here to schedule the assignment."
+                  />
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  <section className="space-y-3">
+                    {renderSectionHeading('Academic Term', GraduationCap)}
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+                      <ComposerSelectField
+                        id="school-year"
+                        label="School year"
+                        value={formState.schoolYearId}
+                        options={schoolYearSelectOptions}
+                        onChange={(value) => updateForm('schoolYearId', value)}
+                        placeholder="Select a school year"
+                        ariaInvalid={sectionErrors.academic != null}
+                      />
+                      <ComposerSelectField
+                        id="term-id"
+                        label="Semester"
+                        value={formState.termId}
+                        options={termSelectOptions}
+                        onChange={(value) => updateForm('termId', value)}
+                        placeholder="Select a semester"
+                        disabled={!selectedYear}
+                        ariaInvalid={sectionErrors.academic != null}
+                      />
+                      <ComposerSelectField
+                        id="modality-id"
+                        label="Modality"
+                        value={formState.modalityId}
+                        options={modalitySelectOptions}
+                        onChange={(value) => updateForm('modalityId', value)}
+                        placeholder="Select a modality"
+                        ariaInvalid={sectionErrors.academic != null}
+                      />
+                      <ComposerSelectField
+                        id="assessment-period"
+                        label="Assessment period"
+                        value={formState.assessmentPeriod}
+                        options={assessmentPeriodSelectOptions}
+                        onChange={(value) =>
+                          updateForm('assessmentPeriod', value as AssignmentAssessmentPeriod)
+                        }
+                        placeholder="Select an assessment period"
+                      />
+                    </div>
+                    {renderSectionError(
+                      sectionErrors.academic ||
+                        (termsQuery.isError || modalitiesQuery.isError
+                          ? academicValidationError()
+                          : null),
+                    )}
+                  </section>
+
+                  <SectionReveal
+                    open={scheduleSectionVisible}
+                    className="border-t border-border pt-5"
+                  >
+                    <section className="space-y-3">
+                      {renderSectionHeading('Schedule window', CalendarDays)}
+                      {oneOffAnchorGuidanceMessage ? (
+                        <div className="rounded-md border border-border/80 bg-muted/15 px-3 py-2 text-sm leading-5 text-muted-foreground">
+                          {oneOffAnchorGuidanceMessage}
+                        </div>
+                      ) : null}
+                      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                        <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
+                          <p className="text-sm font-semibold text-foreground/90">
+                            Start date & time
+                          </p>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <ScheduleDateField
+                              id="start-date"
+                              label="Start date"
+                              value={startInputParts.date}
+                              placeholder="Pick a start date"
+                              open={activeComposerPicker === 'startDate'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'startDate' : null)
+                              }
+                              onChange={handleStartDateChange}
+                              error={sectionErrors.schedule != null}
+                              calendarDisabled={oneOffStartDateDisabled}
+                              minDate={oneOffStartMinDate}
+                              maxDate={oneOffStartMaxDate}
+                              defaultMonth={oneOffStartCalendarDefaultMonth}
+                              calendarToday={scheduleCalendarToday}
+                              rangeStart={startInputParts.date}
+                              rangeEnd={endInputParts.date}
+                              closeOnSelect={false}
+                            />
+                            <ScheduleTimeField
+                              id="start-time"
+                              label="Start time"
+                              value={displayedStartTime}
+                              open={activeComposerPicker === 'startTime'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'startTime' : null)
+                              }
+                              onChange={handleStartTimeChange}
+                              onCommit={handleStartTimeBlur}
+                              error={sectionErrors.schedule != null}
+                              min={minimumStartTimeForSelectedDate}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-3 rounded-xl border border-border bg-muted/15 p-4">
+                          <p className="text-sm font-semibold text-foreground/90">
+                            End date & time
+                          </p>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <ScheduleDateField
+                              id="end-date"
+                              label="End date"
+                              value={endInputParts.date}
+                              placeholder="Pick an end date"
+                              open={activeComposerPicker === 'endDate'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'endDate' : null)
+                              }
+                              onChange={handleEndDateChange}
+                              error={sectionErrors.schedule != null}
+                              calendarDisabled={oneOffEndDateDisabled}
+                              fieldDisabled={!canEditEndWindow}
+                              minDate={minEndCalendarDate}
+                              maxDate={oneOffEndMaxDate}
+                              defaultMonth={oneOffEndCalendarDefaultMonth}
+                              calendarToday={scheduleCalendarToday}
+                              rangeStart={startInputParts.date}
+                              rangeEnd={endInputParts.date}
+                              closeOnSelect={false}
+                            />
+                            <ScheduleTimeField
+                              id="end-time"
+                              label="End time"
+                              value={displayedEndTime}
+                              open={activeComposerPicker === 'endTime'}
+                              onOpenChange={(open) =>
+                                setActiveComposerPicker(open ? 'endTime' : null)
+                              }
+                              onChange={handleEndTimeChange}
+                              onCommit={handleEndTimeBlur}
+                              error={sectionErrors.schedule != null}
+                              disabled={!canEditEndWindow}
+                              min={
+                                endInputParts.date === minEndDate
+                                  ? minEndTime || undefined
+                                  : undefined
+                              }
+                              max={
+                                endInputParts.date === maxEndDate
+                                  ? maxEndTime || undefined
+                                  : undefined
+                              }
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      {renderSectionError(
+                        sectionErrors.schedule ||
+                          (startInputParts.date || endInputParts.date
+                            ? scheduleValidationError()
+                            : null),
+                      )}
+                    </section>
+                  </SectionReveal>
+
+                  <SectionReveal
+                    open={templateSectionVisible}
+                    className="border-t border-border pt-5"
+                  >
+                    <section className="space-y-3">
+                      {renderSectionHeading('Template specification', FileText)}
+                      <TemplateModeSelector
+                        value={formState.templateMode}
+                        hasSeparateTemplates={hasSeparateTemplates}
+                        hasSharedTemplates={hasSharedTemplates}
+                        onChange={(value) => updateForm('templateMode', value)}
+                      />
+
+                      {schedulingTemplatesQuery.isLoading ? (
+                        <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                          Loading eligible templates for scheduling.
+                        </div>
+                      ) : null}
+
+                      {schedulingTemplatesQuery.isError ? (
+                        <div className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">
+                          Unable to load eligible templates right now.
+                        </div>
+                      ) : null}
+
+                      {!schedulingTemplatesQuery.isLoading &&
+                      !schedulingTemplatesQuery.isError &&
+                      !hasAnyEligibleTemplates ? (
+                        <TemplateAvailabilityNotice onOpenTemplates={openEvaluationTemplates} />
+                      ) : null}
+
+                      {!schedulingTemplatesQuery.isLoading &&
+                      !schedulingTemplatesQuery.isError &&
+                      hasAnyEligibleTemplates &&
+                      !hasSharedTemplates &&
+                      !hasSeparateTemplates ? (
+                        <TemplateAvailabilityNotice
+                          onOpenTemplates={openEvaluationTemplates}
+                          title={
+                            getTemplateAvailabilityNotice('separate', {
+                              ...templateAvailability,
+                              hasAnyEligibleTemplates,
+                              hasSharedTemplates,
+                              hasSeparateTemplates,
+                            })?.title ??
+                            'Separate mode needs one eligible student template and one eligible department-head template.'
+                          }
+                          description={
+                            getTemplateAvailabilityNotice('separate', {
+                              ...templateAvailability,
+                              hasAnyEligibleTemplates,
+                              hasSharedTemplates,
+                              hasSeparateTemplates,
+                            })?.description ??
+                            'Create or activate the missing role-specific Evaluation Form templates, then return here to schedule in separate mode.'
+                          }
+                        />
+                      ) : null}
+
+                      <SectionReveal open={formState.templateMode != null}>
+                        <div className="space-y-3 pt-1">
+                          {formState.templateMode === 'shared' && !selectedTemplateModeNotice ? (
+                            <TemplateSelect
+                              id="shared-template"
+                              label="Shared template"
+                              value={formState.sharedTemplateId}
+                              templates={sharedTemplates}
+                              onChange={(value) => updateForm('sharedTemplateId', value)}
+                              placeholder="Select a shared template"
+                            />
+                          ) : null}
+
+                          {formState.templateMode === 'separate' && !selectedTemplateModeNotice ? (
+                            <div className="grid gap-3 md:grid-cols-2">
+                              <TemplateSelect
+                                id="student-template"
+                                label="Student template"
+                                value={formState.studentTemplateId}
+                                templates={studentTemplates}
+                                onChange={(value) => updateForm('studentTemplateId', value)}
+                                placeholder="Select a student template"
+                              />
+                              <TemplateSelect
+                                id="department-head-template"
+                                label="Department Head template"
+                                value={formState.departmentHeadTemplateId}
+                                templates={departmentHeadTemplates}
+                                onChange={(value) => updateForm('departmentHeadTemplateId', value)}
+                                placeholder="Select a department-head template"
+                              />
+                            </div>
+                          ) : null}
+
+                          {selectedTemplateModeNotice ? (
+                            <TemplateAvailabilityNotice
+                              onOpenTemplates={openEvaluationTemplates}
+                              title={selectedTemplateModeNotice.title}
+                              description={selectedTemplateModeNotice.description}
+                            />
+                          ) : null}
+
+                          {!selectedTemplateModeNotice ? (
+                            <section className="rounded-xl border border-border bg-muted/20 p-4">
+                              <label className="flex items-start gap-3">
+                                <Checkbox
+                                  className="mt-1"
+                                  checked={notifyParticipants}
+                                  onChange={(event) =>
+                                    handleNotifyParticipantsChange(event.target.checked)
+                                  }
+                                  aria-label="Notify participants"
+                                />
+                                <span>
+                                  <span className="block text-sm font-medium text-foreground">
+                                    Notify participants
+                                  </span>
+                                  <span className="mt-1 block text-sm text-muted-foreground">
+                                    Keep the notification preference on the scheduled assignment.
+                                    Lifecycle jobs are out of scope for this slice, but the saved
+                                    preference is live.
+                                  </span>
+                                </span>
+                              </label>
+                            </section>
+                          ) : null}
+
+                          {!selectedTemplateModeNotice &&
+                          (selectedTemplateIdForUsage != null || usageQuery.isLoading) ? (
+                            <TemplateUsageSummary
+                              usage={usageQuery.data}
+                              isLoading={usageQuery.isLoading}
+                              onOpenAssignment={openAssignmentTemplateFilter}
+                            />
+                          ) : null}
+                        </div>
+                      </SectionReveal>
+
+                      {renderSectionError(sectionErrors.template)}
+                    </section>
+                  </SectionReveal>
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-border bg-background px-6 py-4">
+              {composerBlockedByMissingTemplates ? (
+                <div className="flex justify-end">
+                  <Button
+                    variant="secondary"
+                    onClick={() => attemptComposerExit({ type: 'close' })}
+                  >
+                    Close
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <Button
+                    variant="secondary"
+                    className="w-full sm:w-auto"
+                    onClick={() => attemptComposerExit({ type: 'close' })}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    className="w-full sm:w-auto"
+                    onClick={() => void handleReviewAssignment()}
+                    disabled={!canReviewSchedule}
+                  >
+                    {assignmentMutationMode === 'create' && isValidatingSchedule ? (
+                      <span className="inline-flex items-center">
+                        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        Checking schedule...
+                      </span>
+                    ) : assignmentMutationMode === 'edit' ? (
+                      'Review changes'
+                    ) : (
+                      'Review schedule'
+                    )}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <TemplateRecoveryChoiceDialog
+        open={templateRecoveryChoiceOpen}
+        onOpenChange={setTemplateRecoveryChoiceOpen}
+        onImport={() => attemptComposerExit({ type: 'templateWizard', mode: 'import' })}
+        onCreate={() => attemptComposerExit({ type: 'templateWizard', mode: 'create' })}
+      />
+
+      <SummaryDialog
+        open={summaryOpen}
+        snapshot={summarySnapshot}
+        mode={assignmentMutationMode}
+        confirmationValue={summaryConfirmationValue}
+        errorMessage={summaryError}
+        isSubmitting={assignmentMutationMode === 'edit' ? isReplacing : isSaving}
+        onOpenChange={handleSummaryOpenChange}
+        onConfirmationChange={setSummaryConfirmationValue}
+        onConfirm={submitPeriodSchedule}
+      />
+
+      <UnsavedChangesDialog
+        open={unsavedPromptOpen || navigationGuard.isBlocked}
+        onOpenChange={handleUnsavedPromptOpenChange}
+        title="Leave assignment scheduling?"
+        description="You have an in-progress evaluation assignment draft. If you leave now, the current inputs will be discarded."
+        continueLabel="Continue editing"
+        leaveLabel="Discard Changes"
+        onContinue={handleContinueEditing}
+        onLeave={handleDiscardChanges}
+        isLeaveDisabled={isAssignmentMutationPending}
+        isContinueDisabled={isAssignmentMutationPending}
+      />
+    </section>
+  )
 }

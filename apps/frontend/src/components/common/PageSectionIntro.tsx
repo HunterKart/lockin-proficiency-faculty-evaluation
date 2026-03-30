@@ -38,16 +38,20 @@ export function PageSectionIntro({
           {eyebrow ? (
             <p
               className={cn(
-                'text-sm uppercase tracking-wide text-muted-foreground',
+                'text-xs font-medium leading-5 text-muted-foreground',
                 eyebrowClassName,
               )}
             >
               {eyebrow}
             </p>
           ) : null}
-          <h2 className={cn('text-2xl font-semibold text-foreground', titleClassName)}>{title}</h2>
+          <h2
+            className={cn('text-3xl font-semibold tracking-tight text-foreground', titleClassName)}
+          >
+            {title}
+          </h2>
           {description ? (
-            <p className={cn('text-sm text-muted-foreground', descriptionClassName)}>
+            <p className={cn('text-base leading-7 text-muted-foreground', descriptionClassName)}>
               {description}
             </p>
           ) : null}

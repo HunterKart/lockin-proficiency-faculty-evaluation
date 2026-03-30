@@ -4,6 +4,15 @@ import { http, HttpResponse } from 'msw'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
+const MANILA_TIME_ZONE = 'Asia/Manila'
+const MOCK_ASSIGNMENT_SERVER_NOW = '2026-03-24T08:00:00+08:00'
+const MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS = 2
+const MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES = 30
+const MOCK_ASSIGNMENT_DEFAULT_START_TIME = '06:00'
+const MOCK_ASSIGNMENT_DEFAULT_END_TIME = '23:59'
+const MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS = 3
+const MOCK_ASSIGNMENT_MAX_WINDOW_DAYS = 365
+const ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE = 'Archive Assignment'
 
 const COUNT_WORDS: Record<number, string> = {
   0: 'Zero',
@@ -55,11 +64,190 @@ function buildArchivePhrase(count: number): string {
   return `Archive-Confirm-${countToWords(count)}-Templates`
 }
 
+function roundToMinute(value: Date): Date {
+  const next = new Date(value)
+  next.setSeconds(0, 0)
+  return next
+}
+
+function getManilaDateParts(value: Date): {
+  year: string
+  month: string
+  day: string
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: MANILA_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value)
+
+  const year = parts.find((part) => part.type === 'year')?.value
+  const month = parts.find((part) => part.type === 'month')?.value
+  const day = parts.find((part) => part.type === 'day')?.value
+  if (!year || !month || !day) {
+    throw new Error('Unable to resolve Manila date parts.')
+  }
+  return { year, month, day }
+}
+
+function addCalendarDays(
+  value: {
+    year: string
+    month: string
+    day: string
+  },
+  days: number,
+): {
+  year: string
+  month: string
+  day: string
+} {
+  const next = new Date(Date.UTC(Number(value.year), Number(value.month) - 1, Number(value.day)))
+  next.setUTCDate(next.getUTCDate() + days)
+  return {
+    year: String(next.getUTCFullYear()),
+    month: String(next.getUTCMonth() + 1).padStart(2, '0'),
+    day: String(next.getUTCDate()).padStart(2, '0'),
+  }
+}
+
+function buildMinimumMockAssignmentEnd(startAtIso: string): {
+  date: Date
+  iso: string
+} {
+  const startAt = new Date(startAtIso)
+  const startDate = getManilaDateParts(startAt)
+  const minimumEndDate = addCalendarDays(startDate, MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS)
+  const iso = `${minimumEndDate.year}-${minimumEndDate.month}-${minimumEndDate.day}T${MOCK_ASSIGNMENT_DEFAULT_END_TIME}:00+08:00`
+  return {
+    date: new Date(iso),
+    iso,
+  }
+}
+
+function buildAssignmentValidationError(
+  startAtIso: string,
+  endAtIso: string,
+  options?: {
+    enforceLiveStartRules?: boolean
+  },
+): {
+  error: {
+    code: string
+    message: string
+    meta?: Record<string, unknown>
+  }
+} | null {
+  const startAt = new Date(startAtIso)
+  const endAt = new Date(endAtIso)
+
+  if (startAt.getTime() >= endAt.getTime()) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_WINDOW_INVALID',
+        message: 'The assignment end time must be later than the start time.',
+      },
+    }
+  }
+
+  if (endAt.getTime() - startAt.getTime() > MOCK_ASSIGNMENT_MAX_WINDOW_DAYS * 24 * 60 * 60 * 1000) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_WINDOW_TOO_LONG',
+        message: `Assignments cannot stay open for more than ${MOCK_ASSIGNMENT_MAX_WINDOW_DAYS} days.`,
+      },
+    }
+  }
+
+  const currentTime = roundToMinute(new Date(MOCK_ASSIGNMENT_SERVER_NOW))
+  if (options?.enforceLiveStartRules !== false) {
+    if (startAt.getTime() < currentTime.getTime()) {
+      return {
+        error: {
+          code: 'ASSIGNMENT_START_IN_PAST',
+          message: 'Assignments cannot start in the past.',
+        },
+      }
+    }
+
+    const minimumStartAt = new Date(
+      currentTime.getTime() + MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS * 60 * 60 * 1000,
+    )
+    if (startAt.getTime() < minimumStartAt.getTime()) {
+      return {
+        error: {
+          code: 'ASSIGNMENT_START_TOO_SOON',
+          message: `Assignments must start at least ${MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS} hours from now.`,
+        },
+      }
+    }
+  }
+
+  const minimumEnd = buildMinimumMockAssignmentEnd(startAtIso)
+  if (endAt.getTime() < minimumEnd.date.getTime()) {
+    return {
+      error: {
+        code: 'ASSIGNMENT_END_TOO_SOON',
+        message: `Assignments must end no earlier than ${MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS} days after the start date at ${MOCK_ASSIGNMENT_DEFAULT_END_TIME} PST.`,
+        meta: { minimum_end_at: minimumEnd.iso },
+      },
+    }
+  }
+
+  return null
+}
+
+function buildPlannerOccupancy() {
+  const occupiedPeriods = evaluationState.periods.filter((period) => period.state !== 'archived')
+  return {
+    occupied_slots: occupiedPeriods.map((period) => {
+      const schoolYear = schoolYearState.find((year) => year.id === period.school_year_id)
+      return {
+        school_year_id: period.school_year_id,
+        school_year_label: period.school_year_label,
+        year_start: schoolYear?.year_start ?? Number(period.school_year_label.slice(3, 7)),
+        year_end: schoolYear?.year_end ?? Number(period.school_year_label.slice(-4)),
+        term_id: period.term_id,
+        semester: period.semester,
+        assessment_period: period.assessment_period,
+        period_id: period.id,
+      }
+    }),
+    occupied_windows: occupiedPeriods.map((period) => {
+      const schoolYear = schoolYearState.find((year) => year.id === period.school_year_id)
+      return {
+        school_year_id: period.school_year_id,
+        school_year_label: period.school_year_label,
+        year_start: schoolYear?.year_start ?? Number(period.school_year_label.slice(3, 7)),
+        year_end: schoolYear?.year_end ?? Number(period.school_year_label.slice(-4)),
+        term_id: period.term_id,
+        semester: period.semester,
+        assessment_period: period.assessment_period,
+        period_id: period.id,
+        start_at: period.start_at,
+        end_at: period.end_at,
+      }
+    }),
+  }
+}
+
 type TermState = {
   id: number
   semester: '1st Semester' | '2nd Semester' | 'Summer'
   label: string
 }
+
+const TERM_SEMESTER_OPTIONS: TermState['semester'][] = ['1st Semester', '2nd Semester', 'Summer']
+const ASSIGNMENT_SEMESTER_SORT_ORDER: Record<TermState['semester'], number> = {
+  Summer: 0,
+  '2nd Semester': 1,
+  '1st Semester': 2,
+}
+const ASSIGNMENT_ASSESSMENT_SORT_ORDER = {
+  final: 0,
+  midterm: 1,
+} as const
 
 type SchoolYearState = {
   id: number
@@ -67,6 +255,7 @@ type SchoolYearState = {
   year_end: number
   label: string
   is_active: boolean
+  version: number
   owned_by_tenant: boolean
   source: 'system' | 'tenant'
   terms: TermState[]
@@ -79,8 +268,9 @@ const defaultSchoolYears: SchoolYearState[] = [
     year_end: 2025,
     label: 'AY 2024 - 2025',
     is_active: true,
-    owned_by_tenant: false,
-    source: 'system',
+    version: 1,
+    owned_by_tenant: true,
+    source: 'tenant',
     terms: [
       { id: 1, semester: '1st Semester', label: '1st Semester' },
       { id: 2, semester: '2nd Semester', label: '2nd Semester' },
@@ -93,19 +283,33 @@ const defaultSchoolYears: SchoolYearState[] = [
     year_end: 2026,
     label: 'AY 2025 - 2026',
     is_active: true,
-    owned_by_tenant: false,
-    source: 'system',
+    version: 1,
+    owned_by_tenant: true,
+    source: 'tenant',
     terms: [
       { id: 4, semester: '1st Semester', label: '1st Semester' },
       { id: 5, semester: '2nd Semester', label: '2nd Semester' },
       { id: 6, semester: 'Summer', label: 'Summer' },
     ],
   },
+  {
+    id: 3,
+    year_start: 2027,
+    year_end: 2028,
+    label: 'AY 2027 - 2028',
+    is_active: true,
+    version: 1,
+    owned_by_tenant: true,
+    source: 'tenant',
+    terms: [
+      { id: 7, semester: '1st Semester', label: '1st Semester' },
+      { id: 8, semester: '2nd Semester', label: '2nd Semester' },
+      { id: 9, semester: 'Summer', label: 'Summer' },
+    ],
+  },
 ]
 
 let schoolYearState: SchoolYearState[] = JSON.parse(JSON.stringify(defaultSchoolYears))
-let nextSchoolYearId = 100
-let nextSchoolTermId = 7
 
 function cloneDefaultSchoolYears(): SchoolYearState[] {
   return JSON.parse(JSON.stringify(defaultSchoolYears))
@@ -113,33 +317,144 @@ function cloneDefaultSchoolYears(): SchoolYearState[] {
 
 function resetAcademicReferenceState(): void {
   schoolYearState = cloneDefaultSchoolYears()
-  nextSchoolYearId = 100
-  nextSchoolTermId = 7
+}
+
+function getCurrentManilaSchoolYearReference(): number {
+  return Number(
+    new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric' }).format(
+      new Date(),
+    ),
+  )
+}
+
+function isPastSchoolYear(year: Pick<SchoolYearState, 'year_end'>): boolean {
+  return year.year_end < getCurrentManilaSchoolYearReference()
+}
+
+function isOperationalSchoolYear(year: SchoolYearState): boolean {
+  return year.is_active && !isPastSchoolYear(year)
+}
+
+function schoolYearHasLinkedAssignments(year: Pick<SchoolYearState, 'id'>): boolean {
+  return evaluationState.periods.some((period) => period.school_year_id === year.id)
+}
+
+function buildSchoolYearActionState(year: SchoolYearState): {
+  can_retire: boolean
+  retire_lock_message: string | null
+} {
+  const operational = isOperationalSchoolYear(year)
+  const hasLinkedAssignments = schoolYearHasLinkedAssignments(year)
+  return {
+    can_retire: operational && !hasLinkedAssignments,
+    retire_lock_message:
+      operational && hasLinkedAssignments
+        ? 'This school year already has linked evaluation data and cannot be retired.'
+        : null,
+  }
+}
+
+function sortTermSemesters(terms: TermState['semester'][]): TermState['semester'][] {
+  return [...terms].sort(
+    (left, right) => TERM_SEMESTER_OPTIONS.indexOf(left) - TERM_SEMESTER_OPTIONS.indexOf(right),
+  )
+}
+
+function isLockedSchoolYearTerm(
+  year: Pick<SchoolYearState, 'year_start'>,
+  semester: TermState['semester'],
+): boolean {
+  return year.year_start === 2025 && semester === '1st Semester'
+}
+
+function buildSchoolYearTermsEditState(year: SchoolYearState) {
+  return {
+    schoolYearId: year.id,
+    label: year.label,
+    version: year.version,
+    termOptions: TERM_SEMESTER_OPTIONS.map((semester) => {
+      const selected = year.terms.some((term) => term.semester === semester)
+      const locked = selected && isLockedSchoolYearTerm(year, semester)
+      return {
+        semester,
+        label: semester,
+        selected,
+        locked,
+        lockedReason: locked ? 'This term already has linked records and cannot be removed.' : null,
+      }
+    }),
+  }
 }
 
 function buildAcademicTermsResponse(): { data: SchoolYearState[] } {
-  const activeYears = schoolYearState.filter((year) => year.is_active)
-  return { data: activeYears }
+  const activeYears = schoolYearState
+    .filter((year) => isOperationalSchoolYear(year))
+    .sort((left, right) => right.year_start - left.year_start)
+  return {
+    data: activeYears.map((year) => ({
+      ...year,
+      ...buildSchoolYearActionState(year),
+    })),
+  }
 }
 
-function createTenantSchoolYear(yearStart: number, isActive: boolean): SchoolYearState {
-  const label = `AY ${yearStart} - ${yearStart + 1}`
-  const newYear: SchoolYearState = {
-    id: nextSchoolYearId++,
-    year_start: yearStart,
-    year_end: yearStart + 1,
-    label,
-    is_active: isActive,
-    owned_by_tenant: true,
-    source: 'tenant',
-    terms: [
-      { id: nextSchoolTermId++, semester: '1st Semester', label: '1st Semester' },
-      { id: nextSchoolTermId++, semester: '2nd Semester', label: '2nd Semester' },
-      { id: nextSchoolTermId++, semester: 'Summer', label: 'Summer' },
-    ],
+function buildSchoolYearManagerResponse(options?: {
+  status?: 'active' | 'inactive' | 'all'
+  q?: string | null
+  page?: number
+  pageSize?: number
+}) {
+  const status = options?.status ?? 'all'
+  const search = options?.q?.trim().toLowerCase() ?? ''
+  const page = Math.max(1, options?.page ?? 1)
+  const pageSize = Math.max(1, options?.pageSize ?? 5)
+
+  const filtered = schoolYearState
+    .filter((year) => {
+      const operational = isOperationalSchoolYear(year)
+      if (status === 'active') {
+        return operational
+      }
+      if (status === 'inactive') {
+        return !operational
+      }
+      return true
+    })
+    .filter((year) => {
+      if (!search) {
+        return true
+      }
+      return [year.label, String(year.year_start), String(year.year_end)].some((value) =>
+        value.toLowerCase().includes(search),
+      )
+    })
+    .sort((left, right) => {
+      const activeRank =
+        Number(isOperationalSchoolYear(right)) - Number(isOperationalSchoolYear(left))
+      if (activeRank !== 0) {
+        return activeRank
+      }
+      return right.year_start - left.year_start
+    })
+
+  const totalItems = filtered.length
+  const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize)
+  const start = (page - 1) * pageSize
+  const data = filtered.slice(start, start + pageSize).map((year) => ({
+    ...year,
+    is_active: isOperationalSchoolYear(year),
+    ...buildSchoolYearActionState(year),
+  }))
+
+  return {
+    data,
+    pagination: {
+      page,
+      pageSize,
+      totalItems,
+      totalPages,
+    },
   }
-  schoolYearState.unshift(newYear)
-  return newYear
 }
 
 const academicModalities = [
@@ -178,6 +493,10 @@ type TemplateDetailStub = {
   version: number
   created_at: string
   updated_at: string
+  can_edit?: boolean
+  can_archive?: boolean
+  edit_lock_message?: string | null
+  archive_lock_message?: string | null
   criteria: TemplateCriterionStub[]
   questions: TemplateQuestionStub[]
 }
@@ -214,23 +533,73 @@ type PeriodAssignmentStub = {
   warnings?: string[]
 }
 
+type AssignmentTemplateSummaryStub = {
+  template_id: number
+  template_name: string
+  intended_evaluator: 'student' | 'department_head' | 'shared'
+  template_version_id: number
+  template_version_number: number
+}
+
+type SharedTemplateSetupStub = {
+  mode: 'shared'
+  shared_template: AssignmentTemplateSummaryStub
+}
+
+type SeparateTemplateSetupStub = {
+  mode: 'separate'
+  student_template: AssignmentTemplateSummaryStub
+  department_head_template: AssignmentTemplateSummaryStub
+}
+
+type TemplateSetupStub = SharedTemplateSetupStub | SeparateTemplateSetupStub
+
+type AssignmentAuditEventStub = {
+  id: number
+  action: string
+  label?: string
+  actor_name: string
+  happened_at: string
+  details: Record<string, unknown> | null
+}
+
 type PeriodStub = {
   id: number
+  school_year_id: number
+  school_year_label: string
   term_id: number
+  semester: '1st Semester' | '2nd Semester' | 'Summer'
   term_label: string
   modality_id: number
   modality_label: string
   assessment_period: 'midterm' | 'final'
   state: 'scheduled' | 'active' | 'ended' | 'archived'
+  notification_enabled: boolean
+  version: number
   start_at: string
   end_at: string
+  created_at?: string
+  updated_at?: string
+  template_setup: TemplateSetupStub
   template_assignments: PeriodAssignmentStub[]
+  can_edit?: boolean
+  can_archive?: boolean
+  can_restore?: boolean
+  audit_events?: AssignmentAuditEventStub[]
+  restore_guard?: {
+    has_tasks: boolean
+    has_submissions: boolean
+  }
   summary_snapshot?: {
+    school_year_label?: string
+    semester?: string
     term_label: string
     modality_label: string
     assessment_period: string
     start_at: string
     end_at: string
+    notification_enabled?: boolean
+    template_setup?: TemplateSetupStub
     assignments: PeriodAssignmentStub[]
   }
 }
@@ -252,6 +621,14 @@ type HistoryStub = {
   assessment_period: string
   submitted_at: string
   overall_score: number
+}
+
+type NotificationItemStub = {
+  id: number
+  actionType: string
+  content: string
+  status: 'unread' | 'read' | 'archived'
+  createdAt: string
 }
 
 const defaultTemplateDetails: TemplateDetailStub[] = [
@@ -519,10 +896,12 @@ type EvaluationState = {
   periods: PeriodStub[]
   pendingTasks: PendingTaskStub[]
   history: HistoryStub[]
+  notifications: NotificationItemStub[]
   nextTemplateId: number
   nextCriterionId: number
   nextQuestionId: number
   nextPeriodId: number
+  nextNotificationId: number
 }
 
 const defaultEvaluationState: EvaluationState = {
@@ -530,14 +909,38 @@ const defaultEvaluationState: EvaluationState = {
   periods: [
     {
       id: 11,
+      school_year_id: 2,
+      school_year_label: 'AY 2025 - 2026',
       term_id: 4,
+      semester: '1st Semester',
       term_label: 'AY 2025 - 2026 · 1st Semester',
       modality_id: 2,
       modality_label: 'Face-to-Face',
       assessment_period: 'midterm',
       state: 'scheduled',
+      notification_enabled: true,
+      version: 1,
       start_at: new Date(Date.now() + 86400000).toISOString(),
       end_at: new Date(Date.now() + 86400000 * 7).toISOString(),
+      created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+      updated_at: new Date(Date.now() - 86400000).toISOString(),
+      template_setup: {
+        mode: 'separate',
+        student_template: {
+          template_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          intended_evaluator: 'student',
+          template_version_id: 1001,
+          template_version_number: 1,
+        },
+        department_head_template: {
+          template_id: 2,
+          template_name: 'Department Head Evaluation',
+          intended_evaluator: 'department_head',
+          template_version_id: 1002,
+          template_version_number: 1,
+        },
+      },
       template_assignments: [
         {
           role: 'student',
@@ -545,6 +948,28 @@ const defaultEvaluationState: EvaluationState = {
           template_name: 'Student Faculty Evaluation',
           intended_evaluator: 'student',
           state: 'scheduled',
+        },
+        {
+          role: 'department_head',
+          template_id: 2,
+          template_name: 'Department Head Evaluation',
+          intended_evaluator: 'department_head',
+          state: 'scheduled',
+        },
+      ],
+      can_edit: true,
+      can_archive: true,
+      can_restore: false,
+      audit_events: [
+        {
+          id: 901,
+          action: 'EVALUATION_ASSIGNMENT_CREATED',
+          label: 'Assignment created',
+          actor_name: 'Ava Admin',
+          happened_at: new Date(Date.now() - 86400000).toISOString(),
+          details: {
+            notification_enabled: true,
+          },
         },
       ],
     },
@@ -570,15 +995,51 @@ const defaultEvaluationState: EvaluationState = {
       overall_score: 4.45,
     },
   ],
+  notifications: [
+    {
+      id: 801,
+      actionType: 'EVALUATION_ASSIGNMENT_SCHEDULED',
+      content: 'A new midterm evaluation assignment has been scheduled.',
+      status: 'unread',
+      createdAt: new Date(Date.now() - 3600000).toISOString(),
+    },
+    {
+      id: 802,
+      actionType: 'EVALUATION_ASSIGNMENT_REMINDER',
+      content: 'Your assigned evaluation starts in 3 days.',
+      status: 'read',
+      createdAt: new Date(Date.now() - 86400000).toISOString(),
+    },
+  ],
   nextTemplateId: 4,
   nextCriterionId: 1000,
   nextQuestionId: 2000,
   nextPeriodId: 100,
+  nextNotificationId: 900,
 }
 
 let evaluationState: EvaluationState = JSON.parse(JSON.stringify(defaultEvaluationState))
 
 function toSummary(detail: TemplateDetailStub) {
+  const scheduledPeriodIds = new Set<number>()
+  const activePeriodIds = new Set<number>()
+
+  for (const period of evaluationState.periods) {
+    const isLinked = period.template_assignments.some(
+      (assignment) => assignment.template_id === detail.id,
+    )
+    if (!isLinked) {
+      continue
+    }
+    if (period.state === 'scheduled') {
+      scheduledPeriodIds.add(period.id)
+    }
+    if (period.state === 'active') {
+      activePeriodIds.add(period.id)
+    }
+  }
+
+  const actionState = getTemplateActionState(detail)
   return {
     id: detail.id,
     code: detail.code,
@@ -590,9 +1051,68 @@ function toSummary(detail: TemplateDetailStub) {
     created_at: detail.created_at,
     updated_at: detail.updated_at,
     assigned_counts: {
-      active: detail.status === 'active' ? 1 : 0,
-      scheduled: detail.status === 'assigned' ? 1 : 0,
+      active: activePeriodIds.size,
+      scheduled: scheduledPeriodIds.size,
     },
+    can_edit: actionState.can_edit,
+    can_archive: actionState.can_archive,
+    edit_lock_message: actionState.edit_lock_message,
+    archive_lock_message: actionState.archive_lock_message,
+  }
+}
+
+function getTemplateActionState(detail: TemplateDetailStub) {
+  if (detail.status === 'archived') {
+    return {
+      can_edit: false,
+      can_archive: false,
+      edit_lock_message: 'Edit unavailable while this template is archived. Restore it first.',
+      archive_lock_message: 'Archive unavailable because this template is already archived.',
+    }
+  }
+
+  const linkedPeriods = evaluationState.periods.filter(
+    (period) =>
+      (period.state === 'scheduled' || period.state === 'active') &&
+      period.template_assignments.some((assignment) => assignment.template_id === detail.id),
+  )
+  if (linkedPeriods.length === 0) {
+    return {
+      can_edit: true,
+      can_archive: true,
+      edit_lock_message: null,
+      archive_lock_message: null,
+    }
+  }
+  if (linkedPeriods.some((period) => period.state === 'active')) {
+    return {
+      can_edit: false,
+      can_archive: false,
+      edit_lock_message: 'Edit unavailable while a linked assignment is active.',
+      archive_lock_message: 'Archive unavailable while this template is in use.',
+    }
+  }
+
+  const referenceTime = roundToMinute(new Date(MOCK_ASSIGNMENT_SERVER_NOW))
+  const hasLockedScheduledPeriod = linkedPeriods.some(
+    (period) =>
+      new Date(period.start_at).getTime() <=
+      referenceTime.getTime() + MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES * 60 * 1000,
+  )
+  if (hasLockedScheduledPeriod) {
+    return {
+      can_edit: true,
+      can_archive: false,
+      edit_lock_message: null,
+      archive_lock_message: 'Archive unavailable while this template is in use.',
+    }
+  }
+
+  return {
+    can_edit: true,
+    can_archive: false,
+    edit_lock_message: null,
+    archive_lock_message: 'Archive unavailable while this template is in use.',
   }
 }
 
@@ -603,6 +1123,30 @@ function buildTemplateLifecycleSummary(templates: TemplateDetailStub[]) {
     active: templates.filter((template) => template.status === 'active').length,
     assigned: templates.filter((template) => template.status === 'assigned').length,
     archived: templates.filter((template) => template.status === 'archived').length,
+  }
+}
+
+function buildAssignmentTemplateAvailability() {
+  const eligibleTemplates = evaluationState.templates.filter(
+    (template) => template.status === 'active' || template.status === 'assigned',
+  )
+  const sharedCount = eligibleTemplates.filter(
+    (template) => template.intended_evaluator === 'shared',
+  ).length
+  const studentCount = eligibleTemplates.filter(
+    (template) => template.intended_evaluator === 'student',
+  ).length
+  const departmentHeadCount = eligibleTemplates.filter(
+    (template) => template.intended_evaluator === 'department_head',
+  ).length
+
+  return {
+    has_any_eligible_templates: eligibleTemplates.length > 0,
+    has_shared_templates: sharedCount > 0,
+    has_separate_templates: studentCount > 0 && departmentHeadCount > 0,
+    shared_count: sharedCount,
+    student_count: studentCount,
+    department_head_count: departmentHeadCount,
   }
 }
 
@@ -622,6 +1166,10 @@ function createDetailFromPayload(
     version,
     created_at: now,
     updated_at: now,
+    can_edit: true,
+    can_archive: true,
+    edit_lock_message: null,
+    archive_lock_message: null,
     criteria: payload.criteria.map((criterion, index) => ({
       id: typeof criterion.id === 'number' ? criterion.id : evaluationState.nextCriterionId++,
       title: criterion.title,
@@ -641,18 +1189,274 @@ function createDetailFromPayload(
   }
 }
 
+function buildAssignmentTemplateSummary(templateId: number): AssignmentTemplateSummaryStub {
+  const template = evaluationState.templates.find((item) => item.id === templateId)
+  return {
+    template_id: templateId,
+    template_name: template?.name ?? `Template ${templateId}`,
+    intended_evaluator: template?.intended_evaluator ?? 'shared',
+    template_version_id: templateId * 1000 + (template?.version ?? 1),
+    template_version_number: template?.version ?? 1,
+  }
+}
+
+function buildTemplateSetupFromAssignments(assignments: PeriodAssignmentStub[]): TemplateSetupStub {
+  const studentAssignment = assignments.find((assignment) => assignment.role === 'student')
+  const departmentHeadAssignment = assignments.find(
+    (assignment) => assignment.role === 'department_head',
+  )
+  if (
+    studentAssignment &&
+    departmentHeadAssignment &&
+    studentAssignment.template_id !== departmentHeadAssignment.template_id
+  ) {
+    return {
+      mode: 'separate',
+      student_template: buildAssignmentTemplateSummary(studentAssignment.template_id),
+      department_head_template: buildAssignmentTemplateSummary(
+        departmentHeadAssignment.template_id,
+      ),
+    }
+  }
+
+  const sharedTemplateId =
+    studentAssignment?.template_id ?? departmentHeadAssignment?.template_id ?? 1
+  return {
+    mode: 'shared',
+    shared_template: buildAssignmentTemplateSummary(sharedTemplateId),
+  }
+}
+
+function buildNotificationListResponse() {
+  return {
+    unreadCount: evaluationState.notifications.filter(
+      (notification) => notification.status === 'unread',
+    ).length,
+    items: evaluationState.notifications,
+  }
+}
+
+function getNextAssignmentAuditId(): number {
+  return (
+    Math.max(
+      900,
+      ...evaluationState.periods.flatMap((period) =>
+        (period.audit_events ?? []).map((event) => event.id),
+      ),
+    ) + 1
+  )
+}
+
+function buildAuditLabel(action: string): string {
+  switch (action) {
+    case 'EVALUATION_ASSIGNMENT_CREATED':
+      return 'Assignment created'
+    case 'EVALUATION_ASSIGNMENT_UPDATED':
+      return 'Assignment updated'
+    case 'EVALUATION_ASSIGNMENT_ARCHIVED':
+      return 'Assignment archived'
+    case 'EVALUATION_ASSIGNMENT_RESTORED':
+      return 'Assignment restored'
+    default:
+      return action.replaceAll('_', ' ').toLowerCase()
+  }
+}
+
+function appendPeriodAuditEvent(
+  period: PeriodStub,
+  action: AssignmentAuditEventStub['action'],
+  details: Record<string, unknown> | null,
+): void {
+  const event: AssignmentAuditEventStub = {
+    id: getNextAssignmentAuditId(),
+    action,
+    label: buildAuditLabel(action),
+    actor_name: 'Ava Admin',
+    happened_at: new Date().toISOString(),
+    details,
+  }
+  period.audit_events = [event, ...(period.audit_events ?? [])]
+}
+
+function isPeriodPreStart(period: PeriodStub): boolean {
+  return new Date(period.start_at).getTime() > Date.now()
+}
+
+function isPeriodBeforeActionLock(period: PeriodStub): boolean {
+  return (
+    new Date(period.start_at).getTime() - MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES * 60 * 1000 >
+    Date.now()
+  )
+}
+
+function syncPeriodActionFlags(period: PeriodStub): void {
+  const isPreStart = isPeriodPreStart(period)
+  const isBeforeActionLock = isPeriodBeforeActionLock(period)
+  period.can_edit = period.state === 'scheduled' && isBeforeActionLock
+  period.can_archive = period.state === 'scheduled' && isBeforeActionLock
+  period.can_restore =
+    period.state === 'archived' &&
+    isPreStart &&
+    !period.restore_guard?.has_tasks &&
+    !period.restore_guard?.has_submissions
+}
+
+function createPeriodDetailsSnapshot(period: PeriodStub): Record<string, unknown> {
+  return {
+    state: period.state,
+    school_year_id: period.school_year_id,
+    term_id: period.term_id,
+    modality_id: period.modality_id,
+    assessment_period: period.assessment_period,
+    start_at: period.start_at,
+    end_at: period.end_at,
+    notification_enabled: period.notification_enabled,
+    template_setup: period.template_setup,
+  }
+}
+
+function changedPeriodFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): string[] {
+  return [
+    'state',
+    'school_year_id',
+    'term_id',
+    'modality_id',
+    'assessment_period',
+    'start_at',
+    'end_at',
+    'notification_enabled',
+    'template_setup',
+  ].filter((field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]))
+}
+
+type AssignmentSchedulePayload = {
+  school_year_id?: number
+  term_id: number
+  modality_id: number
+  assessment_period: PeriodStub['assessment_period']
+  start_at: string
+  end_at: string
+}
+
+function resolvePayloadSchoolYearId(payload: AssignmentSchedulePayload): number {
+  return payload.school_year_id ?? resolveSchoolYearIdForTerm(payload.term_id) ?? 1
+}
+
+function resolvePayloadSemester(payload: AssignmentSchedulePayload): PeriodStub['semester'] | null {
+  return resolveTermRecord(payload.term_id)?.term.semester ?? null
+}
+
+function hasReservedSchoolYearSlot(
+  payload: AssignmentSchedulePayload,
+  options?: { excludePeriodId?: number },
+): boolean {
+  const schoolYearId = resolvePayloadSchoolYearId(payload)
+  const semester = resolvePayloadSemester(payload)
+  if (semester == null) {
+    return false
+  }
+  return evaluationState.periods.some((period) => {
+    if (options?.excludePeriodId != null && period.id === options.excludePeriodId) {
+      return false
+    }
+    if (period.state === 'archived') {
+      return false
+    }
+    if (period.school_year_id !== schoolYearId) {
+      return false
+    }
+    if (period.semester !== semester) {
+      return false
+    }
+    return period.assessment_period === payload.assessment_period
+  })
+}
+
+function hasWindowConflict(
+  payload: AssignmentSchedulePayload,
+  options?: { excludePeriodId?: number },
+): boolean {
+  const nextStart = new Date(payload.start_at)
+  const nextEnd = new Date(payload.end_at)
+  return evaluationState.periods.some((period) => {
+    if (options?.excludePeriodId != null && period.id === options.excludePeriodId) {
+      return false
+    }
+    if (period.state === 'archived') {
+      return false
+    }
+    const currentStart = new Date(period.start_at)
+    const currentEnd = new Date(period.end_at)
+    return nextStart < currentEnd && nextEnd > currentStart
+  })
+}
+
 export function getEvaluationHandlers(): HttpHandler[] {
   return [
     http.get(`${API_BASE_URL}/evaluations/periods/meta`, () =>
       HttpResponse.json(
         {
+          server_now: MOCK_ASSIGNMENT_SERVER_NOW,
           min_window_days: 3,
-          max_window_days: 45,
-          max_start_lead_days: 365,
+          max_window_days: MOCK_ASSIGNMENT_MAX_WINDOW_DAYS,
+          allowed_assessment_periods: ['midterm', 'final'],
+          min_start_lead_hours: MOCK_ASSIGNMENT_MIN_START_LEAD_HOURS,
+          action_lock_minutes: MOCK_ASSIGNMENT_ACTION_LOCK_MINUTES,
+          default_start_time: MOCK_ASSIGNMENT_DEFAULT_START_TIME,
+          default_end_time: MOCK_ASSIGNMENT_DEFAULT_END_TIME,
+          min_end_offset_days: MOCK_ASSIGNMENT_MIN_END_OFFSET_DAYS,
+          default_notification_enabled: true,
+          planner_occupancy: buildPlannerOccupancy(),
+          template_availability: buildAssignmentTemplateAvailability(),
         },
         { status: 200 },
       ),
     ),
+    http.post(`${API_BASE_URL}/evaluations/periods/validate`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        start_at: string
+        end_at: string
+        term_id: number
+        modality_id: number
+        assessment_period: PeriodStub['assessment_period']
+      }
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at, {
+        enforceLiveStartRules: false,
+      })
+      if (validationError) {
+        return HttpResponse.json(validationError, { status: 422 })
+      }
+
+      const exactSlotOccupied = hasReservedSchoolYearSlot(payload)
+      if (exactSlotOccupied) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_SLOT_OCCUPIED',
+              message: 'This semester and assessment period already has a scheduled assignment.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+      const hasOverlap = hasWindowConflict(payload)
+      if (hasOverlap) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps another assignment.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+
+      return new HttpResponse(null, { status: 204 })
+    }),
     http.get(`${API_BASE_URL}/evaluations/templates/import/example`, ({ request }) => {
       const url = new URL(request.url)
       const format = (url.searchParams.get('fmt') ?? 'xlsx').toLowerCase()
@@ -832,7 +1636,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 404 },
         )
       }
-      return HttpResponse.json(detail, { status: 200 })
+      return HttpResponse.json({ ...detail, ...getTemplateActionState(detail) }, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates`, async ({ request }) => {
       const payload = (await request.json()) as TemplateUpsertPayload
@@ -851,12 +1655,49 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 404 },
         )
       }
+      if (existing.status === 'assigned' && payload.intent === 'save_draft') {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: 'Save as draft unavailable while this template is assigned.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+      if (
+        existing.status === 'assigned' &&
+        payload.intended_evaluator !== existing.intended_evaluator
+      ) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: "Audience can't be changed after this template is assigned.",
+            },
+          },
+          { status: 409 },
+        )
+      }
+      if (existing.status === 'assigned' && payload.likert_scale !== existing.likert_scale) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message: "Likert scale can't be changed after this template is assigned.",
+            },
+          },
+          { status: 409 },
+        )
+      }
       const updated = createDetailFromPayload(payload, templateId, existing.version + 1)
       updated.code = existing.code
+      updated.status = existing.status === 'assigned' ? 'assigned' : updated.status
       evaluationState.templates = evaluationState.templates.map((template) =>
         template.id === templateId ? updated : template,
       )
-      return HttpResponse.json(updated, { status: 200 })
+      return HttpResponse.json({ ...updated, ...getTemplateActionState(updated) }, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates/export/batch`, async ({ request }) => {
       const payload = (await request.json()) as { template_ids: number[]; format: string }
@@ -885,20 +1726,40 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 400 },
         )
       }
+      const selectedTemplates = evaluationState.templates.filter((template) =>
+        payload.template_ids.includes(template.id),
+      )
+      if (selectedTemplates.length !== payload.template_ids.length) {
+        return HttpResponse.json(
+          { error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' } },
+          { status: 404 },
+        )
+      }
+      const blockedTemplate = selectedTemplates.find(
+        (template) => !getTemplateActionState(template).can_archive,
+      )
+      if (blockedTemplate) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'TEMPLATE_LOCKED',
+              message:
+                getTemplateActionState(blockedTemplate).archive_lock_message ??
+                'Archive unavailable while this template is in use.',
+            },
+          },
+          { status: 409 },
+        )
+      }
       const archivedIds: number[] = []
-      const failed: { id: number; reason: string }[] = []
       evaluationState.templates = evaluationState.templates.map((template) => {
-        if (payload.template_ids.includes(template.id)) {
-          if (template.status === 'assigned') {
-            failed.push({ id: template.id, reason: 'Assigned templates cannot be archived.' })
-            return template
-          }
-          archivedIds.push(template.id)
-          return { ...template, status: 'archived', updated_at: new Date().toISOString() }
+        if (!payload.template_ids.includes(template.id)) {
+          return template
         }
-        return template
+        archivedIds.push(template.id)
+        return { ...template, status: 'archived', updated_at: new Date().toISOString() }
       })
-      return HttpResponse.json({ archived: archivedIds, failed }, { status: 200 })
+      return HttpResponse.json({ archived: archivedIds, failed: [] }, { status: 200 })
     }),
     http.post(`${API_BASE_URL}/evaluations/templates/unarchive/batch`, async ({ request }) => {
       const payload = (await request.json()) as { template_ids: number[] }
@@ -940,6 +1801,20 @@ export function getEvaluationHandlers(): HttpHandler[] {
             { status: 400 },
           )
         }
+        const actionState = getTemplateActionState(detail)
+        if (!actionState.can_archive) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'TEMPLATE_LOCKED',
+                message:
+                  actionState.archive_lock_message ??
+                  'Archive unavailable while this template is in use.',
+              },
+            },
+            { status: 409 },
+          )
+        }
         detail.status = 'archived'
         detail.updated_at = new Date().toISOString()
         return HttpResponse.text('', { status: 204 })
@@ -974,6 +1849,11 @@ export function getEvaluationHandlers(): HttpHandler[] {
       const schoolYearId = schoolYearIdParam == null ? null : Number(schoolYearIdParam)
       const termIdParam = url.searchParams.get('term_id')
       const termId = termIdParam == null ? null : Number(termIdParam)
+      const modalityIdParam = url.searchParams.get('modality_id')
+      const modalityId = modalityIdParam == null ? null : Number(modalityIdParam)
+      const templateIdParam = url.searchParams.get('template_id')
+      const templateId = templateIdParam == null ? null : Number(templateIdParam)
+      const assessmentPeriod = url.searchParams.get('assessment_period')
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase()
       const assessmentLabels: Record<string, string> = {
         prelim: 'Prelims',
@@ -988,7 +1868,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
         archived: 'Archived',
       }
 
-      const filtered = evaluationState.periods.map(serializePeriod).filter((period) => {
+      const filtered = evaluationState.periods.filter((period) => {
         if (state && state !== 'all' && period.state !== state) return false
         if (role && role !== 'all') {
           const hasRoleAssignment = period.template_assignments.some(
@@ -1007,9 +1887,29 @@ export function getEvaluationHandlers(): HttpHandler[] {
         if (termId != null && Number.isFinite(termId) && period.term_id !== termId) {
           return false
         }
+        if (
+          modalityId != null &&
+          Number.isFinite(modalityId) &&
+          period.modality_id !== modalityId
+        ) {
+          return false
+        }
+        if (assessmentPeriod && period.assessment_period !== assessmentPeriod) {
+          return false
+        }
+        if (templateId != null && Number.isFinite(templateId)) {
+          const matchesTemplate = period.template_assignments.some(
+            (assignment) => assignment.template_id === templateId,
+          )
+          if (!matchesTemplate) {
+            return false
+          }
+        }
         if (!q) return true
 
         const searchValues = [
+          period.school_year_label,
+          period.semester,
           period.term_label,
           period.modality_label,
           period.assessment_period,
@@ -1021,63 +1921,166 @@ export function getEvaluationHandlers(): HttpHandler[] {
         return searchValues.some((value) => value.toLowerCase().includes(q))
       })
 
+      const ordered = [...filtered].sort(comparePeriodsByAcademicOrder)
       return HttpResponse.json({
-        ...buildPagination(filtered, {
+        ...buildPagination(ordered.map(serializePeriodSummary), {
           page,
           pageSize,
         }),
+        summary: buildPeriodListSummary(evaluationState.periods),
         requestId: 'mock-evaluations-periods',
       })
     }),
     http.post(`${API_BASE_URL}/evaluations/periods`, async ({ request }) => {
       const payload = (await request.json()) as {
+        school_year_id?: number
         term_id: number
         modality_id: number
         assessment_period: PeriodStub['assessment_period']
         start_at: string
         end_at: string
-        template_assignments: Array<{ role: PeriodAssignmentStub['role']; template_id: number }>
+        notification_enabled?: boolean
+        confirmation_phrase?: string
+        template_setup?:
+          | {
+              mode: 'shared'
+              shared_template_id: number
+            }
+          | {
+              mode: 'separate'
+              student_template_id: number
+              department_head_template_id: number
+            }
+      }
+      if (payload.confirmation_phrase !== 'SCHEDULE') {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_CONFIRMATION_INVALID',
+              message: 'The confirmation phrase did not match.',
+            },
+          },
+          { status: 422 },
+        )
+      }
+      if (payload.template_setup == null) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                type: 'missing',
+                loc: ['body', 'template_setup'],
+                msg: 'Field required',
+              },
+            ],
+          },
+          { status: 422 },
+        )
+      }
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at)
+      if (validationError) {
+        return HttpResponse.json(validationError, { status: 422 })
+      }
+      const exactSlotOccupied = hasReservedSchoolYearSlot(payload)
+      if (exactSlotOccupied) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_SLOT_OCCUPIED',
+              message: 'This semester and assessment period already has a scheduled assignment.',
+            },
+          },
+          { status: 409 },
+        )
+      }
+      const hasOverlap = hasWindowConflict(payload)
+      if (hasOverlap) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps another assignment.',
+            },
+          },
+          { status: 409 },
+        )
       }
       const termLabel = resolveTermLabel(payload.term_id)
       const modalityLabel = resolveModalityLabel(payload.modality_id)
+      const schoolYearId =
+        payload.school_year_id ?? resolveSchoolYearIdForTerm(payload.term_id) ?? 1
+      const schoolYearLabel =
+        schoolYearState.find((item) => item.id === schoolYearId)?.label ?? `AY ${schoolYearId}`
+      const termRecord = resolveTermRecord(payload.term_id)
+      const templateAssignments = buildAssignmentsFromTemplateSetup(payload.template_setup)
+      const serializedAssignments = templateAssignments.map((assignment) => {
+        const template = evaluationState.templates.find(
+          (item) => item.id === assignment.template_id,
+        )
+        return {
+          role: assignment.role,
+          template_id: assignment.template_id,
+          template_name: template?.name ?? `Template ${assignment.template_id}`,
+          intended_evaluator: template?.intended_evaluator ?? assignment.role,
+          state: 'scheduled' as const,
+        }
+      })
+      const templateSetup = buildTemplateSetupFromAssignments(serializedAssignments)
       const newPeriod: PeriodStub = {
         id: evaluationState.nextPeriodId++,
+        school_year_id: schoolYearId,
+        school_year_label: schoolYearLabel,
         term_id: payload.term_id,
+        semester: termRecord?.semester ?? '1st Semester',
         term_label: termLabel,
         modality_id: payload.modality_id,
         modality_label: modalityLabel,
         assessment_period: payload.assessment_period,
         state: 'scheduled',
+        notification_enabled: payload.notification_enabled ?? true,
+        version: 1,
         start_at: payload.start_at,
         end_at: payload.end_at,
-        template_assignments: payload.template_assignments.map((assignment) => {
-          const template = evaluationState.templates.find(
-            (item) => item.id === assignment.template_id,
-          )
-          return {
-            role: assignment.role,
-            template_id: assignment.template_id,
-            template_name: template?.name ?? `Template ${assignment.template_id}`,
-            intended_evaluator: template?.intended_evaluator ?? assignment.role,
-            state: 'scheduled',
-          }
-        }),
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        template_setup: templateSetup,
+        template_assignments: serializedAssignments,
+        can_edit: true,
+        can_archive: true,
+        can_restore: false,
+        audit_events: [
+          {
+            id: evaluationState.nextNotificationId++,
+            action: 'EVALUATION_ASSIGNMENT_CREATED',
+            label: 'Assignment created',
+            actor_name: 'Ava Admin',
+            happened_at: new Date().toISOString(),
+            details: {
+              notification_enabled: payload.notification_enabled ?? true,
+            },
+          },
+        ],
         summary_snapshot: undefined,
       }
       newPeriod.summary_snapshot = {
+        school_year_label: newPeriod.school_year_label,
+        semester: newPeriod.semester,
         term_label: newPeriod.term_label,
         modality_label: newPeriod.modality_label,
         assessment_period: newPeriod.assessment_period,
         start_at: newPeriod.start_at,
         end_at: newPeriod.end_at,
+        notification_enabled: newPeriod.notification_enabled,
+        template_setup: newPeriod.template_setup,
         assignments: newPeriod.template_assignments,
       }
-      evaluationState.periods.unshift(newPeriod)
-      return HttpResponse.json(serializePeriod(newPeriod), { status: 201 })
+      evaluationState.periods = [...evaluationState.periods, newPeriod].sort(
+        comparePeriodsByAcademicOrder,
+      )
+      return HttpResponse.json(serializePeriodDetail(newPeriod), { status: 201 })
     }),
-    http.patch(`${API_BASE_URL}/evaluations/periods/:periodId`, async ({ params, request }) => {
+    http.get(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
       const periodId = Number(params.periodId)
-      const payload = (await request.json()) as Partial<PeriodStub>
       const period = evaluationState.periods.find((item) => item.id === periodId)
       if (!period) {
         return HttpResponse.json(
@@ -1085,45 +2088,359 @@ export function getEvaluationHandlers(): HttpHandler[] {
           { status: 404 },
         )
       }
-      if (payload.start_at) period.start_at = payload.start_at
-      if (payload.end_at) period.end_at = payload.end_at
-      if (typeof payload.term_id === 'number') {
-        period.term_id = payload.term_id
-        period.term_label = resolveTermLabel(payload.term_id)
-      }
-      if (typeof payload.modality_id === 'number') {
-        period.modality_id = payload.modality_id
-        period.modality_label = resolveModalityLabel(payload.modality_id)
-      }
-      return HttpResponse.json(serializePeriod(period))
+
+      syncPeriodActionFlags(period)
+      return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
     }),
-    http.delete(`${API_BASE_URL}/evaluations/periods/:periodId`, ({ params }) => {
+    http.put(`${API_BASE_URL}/evaluations/periods/:periodId`, async ({ params, request }) => {
       const periodId = Number(params.periodId)
-      evaluationState.periods = evaluationState.periods.filter((item) => item.id !== periodId)
-      return HttpResponse.text('', { status: 204 })
+      const payload = (await request.json()) as {
+        version?: number
+        school_year_id?: number
+        term_id: number
+        modality_id: number
+        assessment_period: PeriodStub['assessment_period']
+        start_at: string
+        end_at: string
+        notification_enabled?: boolean
+        template_setup?:
+          | {
+              mode: 'shared'
+              shared_template_id: number
+            }
+          | {
+              mode: 'separate'
+              student_template_id: number
+              department_head_template_id: number
+            }
+      }
+      const period = evaluationState.periods.find((item) => item.id === periodId)
+      if (!period) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_NOT_FOUND',
+              message: 'The selected assignment could not be found.',
+            },
+            requestId: 'mock-period-missing',
+          },
+          { status: 404 },
+        )
+      }
+
+      if (payload.version !== period.version) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_VERSION_CONFLICT',
+              message: 'This assignment was changed by another admin. Refresh and try again.',
+              meta: { current_version: period.version },
+            },
+            requestId: 'mock-period-stale',
+          },
+          { status: 409 },
+        )
+      }
+
+      syncPeriodActionFlags(period)
+      if (!period.can_edit) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_UPDATE_BLOCKED',
+              message:
+                'Only scheduled assignments that are more than 30 minutes away from start can be edited.',
+            },
+            requestId: 'mock-period-update-blocked',
+          },
+          { status: 409 },
+        )
+      }
+
+      if (payload.template_setup == null) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                type: 'missing',
+                loc: ['body', 'template_setup'],
+                msg: 'Field required',
+              },
+            ],
+          },
+          { status: 422 },
+        )
+      }
+
+      const validationError = buildAssignmentValidationError(payload.start_at, payload.end_at)
+      if (validationError) {
+        return HttpResponse.json(validationError, { status: 422 })
+      }
+
+      const exactSlotOccupied = hasReservedSchoolYearSlot(payload, { excludePeriodId: periodId })
+      if (exactSlotOccupied) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_SLOT_OCCUPIED',
+              message: 'This semester and assessment period already has a scheduled assignment.',
+            },
+            requestId: 'mock-period-slot-occupied',
+          },
+          { status: 409 },
+        )
+      }
+      const hasOverlap = hasWindowConflict(payload, { excludePeriodId: periodId })
+      if (hasOverlap) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'ASSIGNMENT_WINDOW_OVERLAP',
+              message: 'This schedule overlaps another assignment.',
+            },
+            requestId: 'mock-period-overlap',
+          },
+          { status: 409 },
+        )
+      }
+
+      const before = createPeriodDetailsSnapshot(period)
+      const schoolYearId =
+        payload.school_year_id ??
+        resolveSchoolYearIdForTerm(payload.term_id) ??
+        period.school_year_id
+      const schoolYearLabel =
+        schoolYearState.find((item) => item.id === schoolYearId)?.label ?? `AY ${schoolYearId}`
+      const termRecord = resolveTermRecord(payload.term_id)
+      const templateAssignments = buildAssignmentsFromTemplateSetup(payload.template_setup)
+      const serializedAssignments = templateAssignments.map((assignment) => {
+        const template = evaluationState.templates.find(
+          (item) => item.id === assignment.template_id,
+        )
+        return {
+          role: assignment.role,
+          template_id: assignment.template_id,
+          template_name: template?.name ?? `Template ${assignment.template_id}`,
+          intended_evaluator: template?.intended_evaluator ?? assignment.role,
+          state: 'scheduled' as const,
+        }
+      })
+      period.school_year_id = schoolYearId
+      period.school_year_label = schoolYearLabel
+      period.term_id = payload.term_id
+      period.semester = termRecord?.semester ?? period.semester
+      period.term_label = resolveTermLabel(payload.term_id)
+      period.modality_id = payload.modality_id
+      period.modality_label = resolveModalityLabel(payload.modality_id)
+      period.assessment_period = payload.assessment_period
+      period.start_at = payload.start_at
+      period.end_at = payload.end_at
+      period.notification_enabled = payload.notification_enabled ?? period.notification_enabled
+      period.version += 1
+      period.updated_at = new Date().toISOString()
+      period.template_assignments = serializedAssignments
+      period.template_setup = buildTemplateSetupFromAssignments(serializedAssignments)
+      syncPeriodActionFlags(period)
+      const after = createPeriodDetailsSnapshot(period)
+      appendPeriodAuditEvent(period, 'EVALUATION_ASSIGNMENT_UPDATED', {
+        before,
+        after,
+        changed_fields: changedPeriodFields(before, after),
+      })
+      return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
     }),
+    http.post(
+      `${API_BASE_URL}/evaluations/periods/:periodId/archive`,
+      async ({ params, request }) => {
+        const periodId = Number(params.periodId)
+        const payload = (await request.json()) as {
+          version?: number
+          confirmation_phrase?: string
+        }
+        const period = evaluationState.periods.find((item) => item.id === periodId)
+        if (!period) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_NOT_FOUND',
+                message: 'The selected assignment could not be found.',
+              },
+              requestId: 'mock-period-missing',
+            },
+            { status: 404 },
+          )
+        }
+        if (payload.version !== period.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_VERSION_CONFLICT',
+                message: 'This assignment was changed by another admin. Refresh and try again.',
+                meta: { current_version: period.version },
+              },
+              requestId: 'mock-period-stale',
+            },
+            { status: 409 },
+          )
+        }
+        if (payload.confirmation_phrase !== ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_ARCHIVE_CONFIRMATION_INVALID',
+                message: 'The archive confirmation phrase did not match.',
+              },
+              requestId: 'mock-period-archive-confirmation-invalid',
+            },
+            { status: 422 },
+          )
+        }
+
+        syncPeriodActionFlags(period)
+        if (!period.can_archive) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_ARCHIVE_BLOCKED',
+                message:
+                  'Only scheduled assignments that are more than 30 minutes away from start can be archived.',
+              },
+              requestId: 'mock-period-archive-blocked',
+            },
+            { status: 409 },
+          )
+        }
+
+        const before = createPeriodDetailsSnapshot(period)
+        period.state = 'archived'
+        period.version += 1
+        period.updated_at = new Date().toISOString()
+        syncPeriodActionFlags(period)
+        const after = createPeriodDetailsSnapshot(period)
+        appendPeriodAuditEvent(period, 'EVALUATION_ASSIGNMENT_ARCHIVED', {
+          before,
+          after,
+          changed_fields: changedPeriodFields(before, after),
+        })
+        return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
+      },
+    ),
+    http.post(
+      `${API_BASE_URL}/evaluations/periods/:periodId/restore`,
+      async ({ params, request }) => {
+        const periodId = Number(params.periodId)
+        const payload = (await request.json()) as { version?: number }
+        const period = evaluationState.periods.find((item) => item.id === periodId)
+        if (!period) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_NOT_FOUND',
+                message: 'The selected assignment could not be found.',
+              },
+              requestId: 'mock-period-missing',
+            },
+            { status: 404 },
+          )
+        }
+        if (payload.version !== period.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_VERSION_CONFLICT',
+                message: 'This assignment was changed by another admin. Refresh and try again.',
+                meta: { current_version: period.version },
+              },
+              requestId: 'mock-period-stale',
+            },
+            { status: 409 },
+          )
+        }
+
+        if (period.state !== 'archived' || !isPeriodPreStart(period)) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_RESTORE_STATE_INVALID',
+                message: 'Only archived pre-start assignments can be restored.',
+              },
+              requestId: 'mock-period-restore-invalid',
+            },
+            { status: 409 },
+          )
+        }
+        if (period.restore_guard?.has_tasks || period.restore_guard?.has_submissions) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'ASSIGNMENT_RESTORE_BLOCKED',
+                message:
+                  'Archived assignments cannot be restored after downstream tasks or submissions exist.',
+                meta: {
+                  has_tasks: Boolean(period.restore_guard.has_tasks),
+                  has_submissions: Boolean(period.restore_guard.has_submissions),
+                },
+              },
+              requestId: 'mock-period-restore-blocked',
+            },
+            { status: 409 },
+          )
+        }
+
+        const before = createPeriodDetailsSnapshot(period)
+        period.state = 'scheduled'
+        period.version += 1
+        period.updated_at = new Date().toISOString()
+        syncPeriodActionFlags(period)
+        const after = createPeriodDetailsSnapshot(period)
+        appendPeriodAuditEvent(period, 'EVALUATION_ASSIGNMENT_RESTORED', {
+          before,
+          after,
+          changed_fields: changedPeriodFields(before, after),
+        })
+        return HttpResponse.json(serializePeriodDetail(period), { status: 200 })
+      },
+    ),
     http.get(`${API_BASE_URL}/evaluations/templates/:templateId/usage`, ({ params }) => {
       const templateId = Number(params.templateId)
-      const periods = evaluationState.periods.flatMap((period) =>
-        period.template_assignments
-          .filter((assignment) => assignment.template_id === templateId)
-          .map((assignment) => ({
-            period_id: period.id,
-            term_label: period.term_label,
-            modality_label: period.modality_label,
-            modality_id: period.modality_id,
-            assessment_period: period.assessment_period,
-            state: period.state,
-            evaluator_role: assignment.role,
-            start_at: period.start_at,
-            end_at: period.end_at,
-          })),
-      )
+      const periods = evaluationState.periods
+        .filter((period) =>
+          period.template_assignments.some((assignment) => assignment.template_id === templateId),
+        )
+        .map((period) => ({
+          period_id: period.id,
+          school_year_label: period.school_year_label,
+          semester: period.semester,
+          modality_label: period.modality_label,
+          assessment_period: period.assessment_period,
+          state: period.state,
+          start_at: period.start_at,
+          end_at: period.end_at,
+          template_mode: period.template_setup.mode,
+          affected_roles: period.template_assignments
+            .filter((assignment) => assignment.template_id === templateId)
+            .map((assignment) => assignment.role),
+          pinned_template_version_id:
+            period.template_setup.mode === 'shared'
+              ? period.template_setup.shared_template.template_version_id
+              : period.template_setup.student_template.template_id === templateId
+                ? period.template_setup.student_template.template_version_id
+                : period.template_setup.department_head_template.template_version_id,
+          pinned_template_version_number:
+            period.template_setup.mode === 'shared'
+              ? period.template_setup.shared_template.template_version_number
+              : period.template_setup.student_template.template_id === templateId
+                ? period.template_setup.student_template.template_version_number
+                : period.template_setup.department_head_template.template_version_number,
+        }))
       return HttpResponse.json({
         template_id: templateId,
         active_count: periods.filter((item) => item.state === 'active').length,
         scheduled_count: periods.filter((item) => item.state === 'scheduled').length,
         periods,
+        filter_context: {
+          template_id: templateId,
+        },
       })
     }),
     http.get(`${API_BASE_URL}/me/evaluations/pending`, () =>
@@ -1145,6 +2462,21 @@ export function getEvaluationHandlers(): HttpHandler[] {
         requestId: 'mock-evaluations-history',
       }),
     ),
+    http.get(`${API_BASE_URL}/notifications`, () =>
+      HttpResponse.json(buildNotificationListResponse(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/notifications/:notificationId/acknowledge`, ({ params }) => {
+      const notificationId = Number(params.notificationId)
+      const notification = evaluationState.notifications.find((item) => item.id === notificationId)
+      if (!notification) {
+        return HttpResponse.json(
+          { error: { code: 'NOT_FOUND', message: 'Notification not found.' } },
+          { status: 404 },
+        )
+      }
+      notification.status = 'read'
+      return HttpResponse.text('', { status: 204 })
+    }),
   ]
 }
 
@@ -1158,131 +2490,355 @@ export function getAcademicReferenceHandlers(): HttpHandler[] {
     ),
     http.get(`${API_BASE_URL}/academic/school-years`, ({ request }) => {
       const url = new URL(request.url)
-      const statusFilter = url.searchParams.get('status') ?? 'active'
+      const status = (url.searchParams.get('status') ?? 'all') as 'active' | 'inactive' | 'all'
+      const q = url.searchParams.get('q')
       const page = Math.max(1, Number(url.searchParams.get('page') ?? '1') || 1)
-      const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? '25') || 25)
-      let data = [...schoolYearState]
-      if (statusFilter === 'active') {
-        data = data.filter((year) => year.is_active)
-      } else if (statusFilter === 'inactive') {
-        data = data.filter((year) => !year.is_active)
-      }
-      const totalItems = data.length
-      const totalPages = totalItems === 0 ? 0 : Math.ceil(totalItems / pageSize)
-      const start = (page - 1) * pageSize
-      const paged = data.slice(start, start + pageSize)
+      const pageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? '5') || 5)
+      return HttpResponse.json(buildSchoolYearManagerResponse({ status, q, page, pageSize }), {
+        status: 200,
+      })
+    }),
+    http.get(`${API_BASE_URL}/academic/school-years/validate-create`, ({ request }) => {
+      const url = new URL(request.url)
+      const yearStart = Number(url.searchParams.get('yearStart'))
+      const yearEnd = yearStart + 1
+      const exists = schoolYearState.some(
+        (year) => year.year_start === yearStart && year.year_end === yearEnd,
+      )
+
       return HttpResponse.json(
         {
-          data: paged,
-          pagination: {
-            page,
-            pageSize,
-            totalItems,
-            totalPages,
-          },
+          year_start: yearStart,
+          year_end: yearEnd,
+          can_create: !exists,
+          message: exists ? 'This school year already exists for your university.' : null,
         },
         { status: 200 },
       )
     }),
+    http.get(`${API_BASE_URL}/academic/school-years/:schoolYearId/terms`, ({ params }) => {
+      const schoolYearId = Number(params.schoolYearId)
+      const schoolYear = schoolYearState.find((year) => year.id === schoolYearId)
+
+      if (!schoolYear) {
+        return HttpResponse.json(
+          {
+            error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' },
+            requestId: 'mock-school-year-missing',
+          },
+          { status: 404 },
+        )
+      }
+
+      return HttpResponse.json(buildSchoolYearTermsEditState(schoolYear), { status: 200 })
+    }),
     http.post(`${API_BASE_URL}/academic/school-years`, async ({ request }) => {
-      const payload = (await request.json()) as { year_start: number; is_active?: boolean }
-      const duplicate = schoolYearState.find(
-        (year) => year.year_start === payload.year_start && year.owned_by_tenant,
-      )
-      if (duplicate) {
+      const payload = (await request.json()) as {
+        year_start?: number
+        terms?: TermState['semester'][]
+      }
+      const yearStart = Number(payload.year_start)
+      const yearEnd = yearStart + 1
+      const requestedTerms = Array.isArray(payload.terms)
+        ? sortTermSemesters(
+            payload.terms.filter((term): term is TermState['semester'] =>
+              TERM_SEMESTER_OPTIONS.includes(term),
+            ),
+          )
+        : []
+
+      if (
+        schoolYearState.some((year) => year.year_start === yearStart && year.year_end === yearEnd)
+      ) {
         return HttpResponse.json(
           {
             error: {
               code: 'SCHOOL_YEAR_DUPLICATE',
-              message: 'A school year with the same range already exists.',
+              message: 'This school year already exists for your university.',
             },
+            requestId: 'mock-school-year-duplicate',
           },
           { status: 409 },
         )
       }
-      const currentYear = new Date().getFullYear()
-      const isPast = payload.year_start <= currentYear - 2
-      const requestedActive = payload.is_active ?? true
-      const record = createTenantSchoolYear(payload.year_start, isPast ? false : requestedActive)
-      return HttpResponse.json(record, { status: 201 })
+
+      if (requestedTerms.length === 0 || new Set(requestedTerms).size !== requestedTerms.length) {
+        return HttpResponse.json(
+          {
+            detail: [
+              {
+                loc: ['body', 'terms'],
+                msg: 'Select at least one available term.',
+                type: 'value_error',
+              },
+            ],
+          },
+          { status: 422 },
+        )
+      }
+
+      const nextSchoolYearId = Math.max(...schoolYearState.map((year) => year.id)) + 1
+      const nextTermId =
+        Math.max(...schoolYearState.flatMap((year) => year.terms.map((term) => term.id))) + 1
+      const terms: TermState[] = requestedTerms.map((semester, index) => ({
+        id: nextTermId + index,
+        semester,
+        label: semester,
+      }))
+      const record: SchoolYearState = {
+        id: nextSchoolYearId,
+        year_start: yearStart,
+        year_end: yearEnd,
+        label: `AY ${yearStart} - ${yearEnd}`,
+        is_active: yearEnd >= getCurrentManilaSchoolYearReference(),
+        version: 1,
+        owned_by_tenant: true,
+        source: 'tenant',
+        terms,
+      }
+      schoolYearState = [record, ...schoolYearState]
+      return HttpResponse.json(
+        {
+          ...record,
+          is_active: isOperationalSchoolYear(record),
+          ...buildSchoolYearActionState(record),
+        },
+        { status: 201 },
+      )
     }),
     http.patch(
       `${API_BASE_URL}/academic/school-years/:schoolYearId`,
       async ({ params, request }) => {
-        const payload = (await request.json()) as { is_active: boolean }
-        const yearId = Number(params.schoolYearId)
-        const target = schoolYearState.find((year) => year.id === yearId)
-        if (!target) {
+        const schoolYearId = Number(params.schoolYearId)
+        const payload = (await request.json()) as { version?: number; is_active?: boolean }
+        const index = schoolYearState.findIndex((year) => year.id === schoolYearId)
+
+        if (index === -1) {
           return HttpResponse.json(
-            { error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' } },
+            {
+              error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' },
+              requestId: 'mock-school-year-missing',
+            },
             { status: 404 },
           )
         }
-        if (!target.owned_by_tenant) {
+
+        const existing = schoolYearState[index]
+        if (payload.version !== existing.version) {
           return HttpResponse.json(
-            { error: { code: 'SCHOOL_YEAR_FORBIDDEN', message: 'Not editable' } },
-            { status: 403 },
+            {
+              error: {
+                code: 'SCHOOL_YEAR_VERSION_CONFLICT',
+                message: 'This school year was changed by another admin. Refresh and try again.',
+              },
+              requestId: 'mock-school-year-stale',
+            },
+            { status: 409 },
           )
         }
-        const currentYear = new Date().getFullYear()
-        if (payload.is_active) {
-          if (target.is_active) {
-            return HttpResponse.json(
-              {
-                error: {
-                  code: 'SCHOOL_YEAR_INVALID_PATCH',
-                  message: 'No changes were requested.',
-                },
+
+        if (payload.is_active && isPastSchoolYear(existing)) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_NOT_ELIGIBLE',
+                message: 'Past school years must remain inactive.',
               },
-              { status: 400 },
-            )
-          }
-          if (target.year_start <= currentYear - 2) {
-            return HttpResponse.json(
-              {
-                error: {
-                  code: 'SCHOOL_YEAR_PAST',
-                  message: 'Past school years cannot be reactivated.',
-                },
-              },
-              { status: 400 },
-            )
-          }
-          target.is_active = true
-        } else {
-          if (!target.is_active) {
-            return HttpResponse.json(
-              {
-                error: {
-                  code: 'SCHOOL_YEAR_INACTIVE',
-                  message: 'Inactive school years cannot be edited.',
-                },
-              },
-              { status: 409 },
-            )
-          }
-          target.is_active = false
+              requestId: 'mock-school-year-past',
+            },
+            { status: 409 },
+          )
         }
-        return HttpResponse.json(target, { status: 200 })
+
+        if (
+          payload.is_active === false &&
+          evaluationState.periods.some((period) => period.school_year_id === existing.id)
+        ) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_IN_USE',
+                message:
+                  'This school year already has linked evaluation data and cannot be retired.',
+              },
+              requestId: 'mock-school-year-in-use',
+            },
+            { status: 409 },
+          )
+        }
+
+        const updated: SchoolYearState = {
+          ...existing,
+          is_active: Boolean(payload.is_active),
+          version: existing.version + 1,
+        }
+        schoolYearState.splice(index, 1, updated)
+        return HttpResponse.json(
+          {
+            ...updated,
+            is_active: isOperationalSchoolYear(updated),
+            ...buildSchoolYearActionState(updated),
+          },
+          { status: 200 },
+        )
+      },
+    ),
+    http.patch(
+      `${API_BASE_URL}/academic/school-years/:schoolYearId/terms`,
+      async ({ params, request }) => {
+        const schoolYearId = Number(params.schoolYearId)
+        const payload = (await request.json()) as {
+          version?: number
+          terms?: TermState['semester'][]
+        }
+        const index = schoolYearState.findIndex((year) => year.id === schoolYearId)
+
+        if (index === -1) {
+          return HttpResponse.json(
+            {
+              error: { code: 'SCHOOL_YEAR_NOT_FOUND', message: 'School year not found.' },
+              requestId: 'mock-school-year-missing',
+            },
+            { status: 404 },
+          )
+        }
+
+        const existing = schoolYearState[index]
+        if (payload.version !== existing.version) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_VERSION_CONFLICT',
+                message: 'This school year was changed by another admin. Refresh and try again.',
+              },
+              requestId: 'mock-school-year-stale',
+            },
+            { status: 409 },
+          )
+        }
+
+        const requestedTerms = Array.isArray(payload.terms)
+          ? sortTermSemesters(
+              payload.terms.filter((term): term is TermState['semester'] =>
+                TERM_SEMESTER_OPTIONS.includes(term),
+              ),
+            )
+          : []
+
+        if (requestedTerms.length === 0 || new Set(requestedTerms).size !== requestedTerms.length) {
+          return HttpResponse.json(
+            {
+              detail: [
+                {
+                  loc: ['body', 'terms'],
+                  msg: 'Select at least one available term.',
+                  type: 'value_error',
+                },
+              ],
+            },
+            { status: 422 },
+          )
+        }
+
+        const selectedLockedTerms = existing.terms
+          .filter((term) => isLockedSchoolYearTerm(existing, term.semester))
+          .map((term) => term.semester)
+        const removedLockedTerms = selectedLockedTerms.filter(
+          (term) => !requestedTerms.includes(term),
+        )
+        if (removedLockedTerms.length > 0) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: 'SCHOOL_YEAR_TERM_IN_USE',
+                message: `${removedLockedTerms.join(', ')} already have linked records and cannot be removed.`,
+              },
+              requestId: 'mock-school-year-term-in-use',
+            },
+            { status: 409 },
+          )
+        }
+
+        const nextTermId =
+          Math.max(...schoolYearState.flatMap((year) => year.terms.map((term) => term.id))) + 1
+        let nextGeneratedTermId = nextTermId
+        const nextTerms = requestedTerms.map((semester) => {
+          const existingTerm = existing.terms.find((term) => term.semester === semester)
+          if (existingTerm) {
+            return existingTerm
+          }
+          const nextTerm: TermState = {
+            id: nextGeneratedTermId,
+            semester,
+            label: semester,
+          }
+          nextGeneratedTermId += 1
+          return nextTerm
+        })
+        const updated: SchoolYearState = {
+          ...existing,
+          terms: nextTerms,
+          version: existing.version + 1,
+        }
+        schoolYearState.splice(index, 1, updated)
+        return HttpResponse.json(
+          {
+            ...updated,
+            is_active: isOperationalSchoolYear(updated),
+            ...buildSchoolYearActionState(updated),
+          },
+          { status: 200 },
+        )
       },
     ),
   ]
 }
 
-function serializePeriod(period: PeriodStub) {
-  const snapshot = period.summary_snapshot ?? {
-    term_label: period.term_label,
+function serializePeriodSummary(period: PeriodStub) {
+  syncPeriodActionFlags(period)
+  const templateSetup =
+    period.template_setup ?? buildTemplateSetupFromAssignments(period.template_assignments)
+  return {
+    id: period.id,
+    school_year_id: period.school_year_id,
+    school_year_label: period.school_year_label,
+    term_id: period.term_id,
+    semester: period.semester,
+    modality_id: period.modality_id,
     modality_label: period.modality_label,
     assessment_period: period.assessment_period,
+    state: period.state,
+    notification_enabled: period.notification_enabled,
+    version: period.version,
     start_at: period.start_at,
     end_at: period.end_at,
-    assignments: period.template_assignments,
+    template_setup: templateSetup,
   }
+}
+
+function serializePeriodDetail(period: PeriodStub) {
+  const summary = serializePeriodSummary(period)
   return {
-    ...period,
-    summary_snapshot: snapshot,
-    evaluator_counts: { students: 0, department_heads: 0 },
-    usage_metrics: { pending_tasks: 0, submitted: 0 },
+    ...summary,
+    created_at: period.created_at ?? period.start_at,
+    updated_at: period.updated_at ?? period.created_at ?? period.start_at,
+    can_edit: period.can_edit ?? true,
+    can_archive: period.can_archive ?? true,
+    can_restore: period.can_restore ?? false,
+    audit_events: (period.audit_events ?? []).map((event) => ({
+      ...event,
+      label: event.label ?? buildAuditLabel(event.action),
+    })),
+  }
+}
+
+function buildPeriodListSummary(periods: PeriodStub[]) {
+  return {
+    total: periods.length,
+    scheduled: periods.filter((period) => period.state === 'scheduled').length,
+    active: periods.filter((period) => period.state === 'active').length,
+    ended: periods.filter((period) => period.state === 'ended').length,
+    archived: periods.filter((period) => period.state === 'archived').length,
   }
 }
 
@@ -1312,27 +2868,90 @@ function buildPagination<T>(
 }
 
 function resolveTermLabel(termId: number): string {
-  for (const year of schoolYearState) {
-    const term = year.terms.find((item) => item.id === termId)
-    if (term) {
-      return `${year.label} · ${term.label}`
-    }
+  const term = resolveTermRecord(termId)
+  if (term) {
+    return `${term.year.label} · ${term.term.label}`
   }
   return `Term ${termId}`
 }
 
-function resolveSchoolYearIdForTerm(termId: number): number | null {
+function resolveTermRecord(termId: number): { year: SchoolYearState; term: TermState } | null {
   for (const year of schoolYearState) {
-    if (year.terms.some((item) => item.id === termId)) {
-      return year.id
+    const term = year.terms.find((item) => item.id === termId)
+    if (term) {
+      return { year, term }
     }
   }
   return null
 }
 
+function resolveSchoolYearIdForTerm(termId: number): number | null {
+  return resolveTermRecord(termId)?.year.id ?? null
+}
+
+function resolveSchoolYearRecord(yearId: number): SchoolYearState | null {
+  return schoolYearState.find((year) => year.id === yearId) ?? null
+}
+
+function comparePeriodsByAcademicOrder(left: PeriodStub, right: PeriodStub): number {
+  const leftYear = resolveSchoolYearRecord(left.school_year_id)
+  const rightYear = resolveSchoolYearRecord(right.school_year_id)
+  const yearStartCompare = (rightYear?.year_start ?? 0) - (leftYear?.year_start ?? 0)
+  if (yearStartCompare !== 0) {
+    return yearStartCompare
+  }
+  const yearEndCompare = (rightYear?.year_end ?? 0) - (leftYear?.year_end ?? 0)
+  if (yearEndCompare !== 0) {
+    return yearEndCompare
+  }
+  const semesterCompare =
+    ASSIGNMENT_SEMESTER_SORT_ORDER[left.semester] - ASSIGNMENT_SEMESTER_SORT_ORDER[right.semester]
+  if (semesterCompare !== 0) {
+    return semesterCompare
+  }
+  const assessmentCompare =
+    ASSIGNMENT_ASSESSMENT_SORT_ORDER[left.assessment_period] -
+    ASSIGNMENT_ASSESSMENT_SORT_ORDER[right.assessment_period]
+  if (assessmentCompare !== 0) {
+    return assessmentCompare
+  }
+  const startCompare = new Date(right.start_at).getTime() - new Date(left.start_at).getTime()
+  if (startCompare !== 0) {
+    return startCompare
+  }
+  return right.id - left.id
+}
+
 function resolveModalityLabel(modalityId: number): string {
   const modality = academicModalities.find((item) => item.id === modalityId)
   return modality?.label ?? 'Face-to-Face'
+}
+
+function buildAssignmentsFromTemplateSetup(
+  templateSetup:
+    | {
+        mode: 'shared'
+        shared_template_id: number
+      }
+    | {
+        mode: 'separate'
+        student_template_id: number
+        department_head_template_id: number
+      },
+): Array<{ role: PeriodAssignmentStub['role']; template_id: number }> {
+  if (templateSetup.mode === 'shared') {
+    return [
+      { role: 'student', template_id: templateSetup.shared_template_id },
+      { role: 'department_head', template_id: templateSetup.shared_template_id },
+    ]
+  }
+  return [
+    { role: 'student', template_id: templateSetup.student_template_id },
+    {
+      role: 'department_head',
+      template_id: templateSetup.department_head_template_id,
+    },
+  ]
 }
 
 export function resetEvaluationTestState(): void {

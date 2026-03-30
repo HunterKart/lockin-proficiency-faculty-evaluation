@@ -5,6 +5,7 @@ import { lazy } from 'react'
 
 import AppShell from '@/App'
 import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import { canAccessEvaluationView, hasEvaluationView } from '@/features/evaluations'
 import { getManualSignupDraft } from '@/lib/manual-signup/draft'
 import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
 import { publicPaths } from '@/routes/paths'
@@ -37,6 +38,17 @@ type DashboardSearch = Record<string, unknown> & {
   view?: string
   notice?: string
   registrationMode?: 'generate'
+  assignmentStatus?: 'all' | 'scheduled' | 'active' | 'ended' | 'archived'
+  assignmentRole?: 'all' | 'student' | 'department_head'
+  assignmentSchoolYearId?: string
+  assignmentTemplateId?: string
+  assignmentSearch?: string
+  assignmentPage?: string
+  assignmentPageSize?: string
+  schoolYearStatus?: 'active' | 'inactive' | 'all'
+  schoolYearSearch?: string
+  schoolYearPage?: string
+  schoolYearPageSize?: string
 }
 
 const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
@@ -59,6 +71,15 @@ const searchToObject = (search: unknown): Record<string, unknown> => {
   return {}
 }
 
+const parsePositiveIntegerSearch = (value: unknown): string | undefined => {
+  const parsed =
+    typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    return undefined
+  }
+  return String(parsed)
+}
+
 const validateDashboardSearch = (search: Record<string, unknown>): DashboardSearch => {
   const next: DashboardSearch = { ...search }
   const view = typeof next.view === 'string' && next.view.length > 0 ? next.view : undefined
@@ -66,6 +87,40 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
   const registrationMode =
     typeof next.registrationMode === 'string' && next.registrationMode.length > 0
       ? next.registrationMode
+      : undefined
+  const assignmentStatus =
+    next.assignmentStatus === 'all' ||
+    next.assignmentStatus === 'scheduled' ||
+    next.assignmentStatus === 'active' ||
+    next.assignmentStatus === 'ended' ||
+    next.assignmentStatus === 'archived'
+      ? next.assignmentStatus
+      : undefined
+  const assignmentRole =
+    next.assignmentRole === 'all' ||
+    next.assignmentRole === 'student' ||
+    next.assignmentRole === 'department_head'
+      ? next.assignmentRole
+      : undefined
+  const assignmentSchoolYearId = parsePositiveIntegerSearch(next.assignmentSchoolYearId)
+  const assignmentTemplateId = parsePositiveIntegerSearch(next.assignmentTemplateId)
+  const assignmentPage = parsePositiveIntegerSearch(next.assignmentPage)
+  const assignmentPageSize = parsePositiveIntegerSearch(next.assignmentPageSize)
+  const schoolYearStatus =
+    next.schoolYearStatus === 'all' ||
+    next.schoolYearStatus === 'active' ||
+    next.schoolYearStatus === 'inactive'
+      ? next.schoolYearStatus
+      : undefined
+  const schoolYearPage = parsePositiveIntegerSearch(next.schoolYearPage)
+  const schoolYearPageSize = parsePositiveIntegerSearch(next.schoolYearPageSize)
+  const assignmentSearch =
+    typeof next.assignmentSearch === 'string' && next.assignmentSearch.trim().length > 0
+      ? next.assignmentSearch.trim()
+      : undefined
+  const schoolYearSearch =
+    typeof next.schoolYearSearch === 'string' && next.schoolYearSearch.trim().length > 0
+      ? next.schoolYearSearch.trim()
       : undefined
 
   if (view) {
@@ -84,6 +139,72 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.registrationMode = 'generate'
   } else {
     delete next.registrationMode
+  }
+
+  if (assignmentStatus) {
+    next.assignmentStatus = assignmentStatus
+  } else {
+    delete next.assignmentStatus
+  }
+
+  if (assignmentRole) {
+    next.assignmentRole = assignmentRole
+  } else {
+    delete next.assignmentRole
+  }
+
+  if (assignmentSchoolYearId) {
+    next.assignmentSchoolYearId = assignmentSchoolYearId
+  } else {
+    delete next.assignmentSchoolYearId
+  }
+
+  if (assignmentTemplateId) {
+    next.assignmentTemplateId = assignmentTemplateId
+  } else {
+    delete next.assignmentTemplateId
+  }
+
+  if (assignmentSearch) {
+    next.assignmentSearch = assignmentSearch
+  } else {
+    delete next.assignmentSearch
+  }
+
+  if (assignmentPage) {
+    next.assignmentPage = assignmentPage
+  } else {
+    delete next.assignmentPage
+  }
+
+  if (assignmentPageSize) {
+    next.assignmentPageSize = assignmentPageSize
+  } else {
+    delete next.assignmentPageSize
+  }
+
+  if (schoolYearStatus) {
+    next.schoolYearStatus = schoolYearStatus
+  } else {
+    delete next.schoolYearStatus
+  }
+
+  if (schoolYearSearch) {
+    next.schoolYearSearch = schoolYearSearch
+  } else {
+    delete next.schoolYearSearch
+  }
+
+  if (schoolYearPage) {
+    next.schoolYearPage = schoolYearPage
+  } else {
+    delete next.schoolYearPage
+  }
+
+  if (schoolYearPageSize) {
+    next.schoolYearPageSize = schoolYearPageSize
+  } else {
+    delete next.schoolYearPageSize
   }
 
   return next
@@ -280,6 +401,16 @@ const dashboardRoute = new Route({
           to: dashboardRoute.to,
           params: { role: params.role },
           search: cleanedSearch,
+          replace: true,
+        })
+      }
+
+      if (hasEvaluationView(view) && !canAccessEvaluationView(view, session.role)) {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...cleanedSearch, view: 'home', notice: 'invalid_view' },
           replace: true,
         })
       }

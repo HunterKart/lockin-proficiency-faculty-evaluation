@@ -27,10 +27,16 @@ import type {
   TemplateExportFormat,
   TemplateListParams,
   TemplateStatusFilter,
+  TemplateSummary,
   TemplateUpsertPayload,
 } from '@/api/evaluations/templates'
 
 const TEMPLATE_QUERY_KEY = ['evaluations', 'templates'] as const
+const ASSIGNMENT_SCHEDULING_TEMPLATE_QUERY_KEY = [
+  ...TEMPLATE_QUERY_KEY,
+  'assignment-scheduling',
+] as const
+const ASSIGNMENT_META_QUERY_KEY = ['evaluation-periods-meta'] as const
 
 export const templateListQueryOptions = (params: TemplateListParams) =>
   queryOptions({
@@ -53,6 +59,7 @@ export function useTemplateMutations() {
     mutationFn: createTemplate,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
     },
   })
 
@@ -61,6 +68,7 @@ export function useTemplateMutations() {
       updateTemplate(templateId, payload),
     onSuccess: (detail) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.setQueryData([...TEMPLATE_QUERY_KEY, 'detail', detail.id], detail)
     },
   })
@@ -75,6 +83,7 @@ export function useTemplateMutations() {
     }) => archiveTemplate(templateId, confirmationPhrase),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.removeQueries({
         queryKey: [...TEMPLATE_QUERY_KEY, 'detail', variables.templateId],
       })
@@ -85,6 +94,7 @@ export function useTemplateMutations() {
     mutationFn: ({ templateId }: { templateId: number }) => unarchiveTemplate(templateId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.invalidateQueries({
         queryKey: [...TEMPLATE_QUERY_KEY, 'detail', variables.templateId],
       })
@@ -113,6 +123,7 @@ export function useTemplateBatchMutations() {
     mutationFn: archiveTemplatesBatch,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
     },
   })
 
@@ -120,6 +131,7 @@ export function useTemplateBatchMutations() {
     mutationFn: unarchiveTemplatesBatch,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
     },
   })
 
@@ -152,6 +164,7 @@ export function useTemplateImportMutations() {
     mutationFn: importTemplateConfirm,
     onSuccess: (detail) => {
       queryClient.invalidateQueries({ queryKey: TEMPLATE_QUERY_KEY })
+      queryClient.invalidateQueries({ queryKey: ASSIGNMENT_META_QUERY_KEY })
       queryClient.setQueryData([...TEMPLATE_QUERY_KEY, 'detail', detail.id], detail)
     },
   })
@@ -205,6 +218,43 @@ export function useEvaluationTemplates(params: TemplateListParams) {
     ...mutations,
     ...batchMutations,
   }
+}
+
+export function useAssignmentSchedulingTemplates() {
+  return useQuery<TemplateSummary[]>({
+    queryKey: ASSIGNMENT_SCHEDULING_TEMPLATE_QUERY_KEY,
+    queryFn: async () => {
+      const firstPage = await listTemplates({
+        status: 'all',
+        page: 1,
+        page_size: 100,
+      })
+      if (firstPage.pagination.total_pages <= 1) {
+        return firstPage.data
+      }
+
+      const remainingPages = await Promise.all(
+        Array.from({ length: firstPage.pagination.total_pages - 1 }, (_, index) =>
+          listTemplates({
+            status: 'all',
+            page: index + 2,
+            page_size: 100,
+          }),
+        ),
+      )
+
+      const templatesById = new Map<number, TemplateSummary>()
+      for (const template of firstPage.data) {
+        templatesById.set(template.id, template)
+      }
+      for (const page of remainingPages) {
+        for (const template of page.data) {
+          templatesById.set(template.id, template)
+        }
+      }
+      return Array.from(templatesById.values())
+    },
+  })
 }
 
 export function useTemplateDetail(templateId: number | null) {

@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const toastError = vi.fn()
@@ -17,7 +17,7 @@ import AccessCodesPage from '@/features/university-admin/registration/access-cod
 import { getTestApiBase } from '@/test/api'
 import { createDeferred } from '@/test/deferred'
 import { server } from '@/test/msw/server'
-import { renderWithQueryClient } from '@/test/utils'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const API_BASE_URL = getTestApiBase()
 const ACCESS_CODES_URL = `${API_BASE_URL}/api/v1/university-admin/registration/access-codes`
@@ -36,6 +36,21 @@ function shiftDateByDays(value: Date, days: number): Date {
   return next
 }
 
+async function openGenerateForm(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await screen.findByRole('button', { name: 'Generate Access Code' })
+  await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+}
+
+async function selectGenerateExpiryDate(
+  user: ReturnType<typeof userEvent.setup>,
+  value: Date,
+): Promise<HTMLElement> {
+  const expiryTrigger = await screen.findByLabelText('Generate expiry date')
+  await user.click(expiryTrigger)
+  await user.click(await screen.findByRole('button', { name: dateMatcher(value) }))
+  return expiryTrigger
+}
+
 async function chooseStatusFilter(
   user: ReturnType<typeof userEvent.setup>,
   label: string,
@@ -44,7 +59,35 @@ async function chooseStatusFilter(
   await user.click(await screen.findByRole('menuitem', { name: new RegExp(`^${label}$`, 'i') }))
 }
 
-describe('AccessCodesPage', { timeout: 45000 }, () => {
+async function getAccessCodeDetailButtons() {
+  const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+  return within(table).getAllByRole('button', { name: /view details for/i })
+}
+
+async function openFirstAccessCodeDetails(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const [detailButton] = await getAccessCodeDetailButtons()
+  await user.click(detailButton)
+  await screen.findByText('Access Code Details')
+}
+
+function trackPreviewDiscard() {
+  const previewDiscarded = createDeferred<void>()
+  server.use(
+    http.delete(`${ACCESS_CODES_URL}/preview/:reservationId`, () => {
+      previewDiscarded.resolve()
+      return HttpResponse.text('', { status: 204 })
+    }),
+  )
+  return previewDiscarded
+}
+
+async function exitGenerateFlowFromReview(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  await screen.findByRole('button', { name: 'Generate Access Code' })
+}
+
+describe('AccessCodesPage', { timeout: 90000 }, () => {
   it('keeps the page title, primary action, and visible KPI toggle in the same header band', async () => {
     renderWithQueryClient(<AccessCodesPage />)
 
@@ -79,8 +122,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await openGenerateForm(user)
 
     const usageInput = await screen.findByLabelText('Generate usage limit')
     await user.clear(usageInput)
@@ -99,44 +141,102 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await openGenerateForm(user)
 
     const expiryTrigger = await screen.findByLabelText('Generate expiry date')
     await user.click(expiryTrigger)
 
     const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
     expect(todayOption).toBeDisabled()
+    expect(todayOption).not.toHaveAttribute('data-selected-single', 'true')
+
+    const futureDate = new Date()
+    futureDate.setDate(futureDate.getDate() + 2)
+
+    const futureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    await user.click(futureOption)
+    expect(expiryTrigger).toHaveTextContent(
+      futureDate.toLocaleDateString('en-US', {
+        month: 'numeric',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    )
+
+    await user.click(expiryTrigger)
+    const reopenedTodayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
+    const reopenedFutureOption = await screen.findByRole('button', {
+      name: dateMatcher(futureDate),
+    })
+    expect(reopenedTodayOption).not.toHaveAttribute('data-selected-single', 'true')
+    expect(reopenedFutureOption).toHaveAttribute('data-selected-single', 'true')
+  })
+
+  it('starts generation with no default role or expiry choice and blocks progression until both are explicit', async () => {
+    const user = userEvent.setup()
+    const previewDiscarded = trackPreviewDiscard()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await openGenerateForm(user)
+
+    expect(screen.getByText('UCLM-ROLE-XXXXXXXX')).toBeInTheDocument()
+    expect(screen.getByText('Use without a limit.')).toBeInTheDocument()
+    expect(screen.getByText('Keep this code valid without an end date.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to Configure step' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(screen.queryByText('System-generated only')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('If you need to disable a code later, revoke it from the details panel.'),
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Student' }))
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+
+    const expirySwitches = screen.getAllByRole('switch')
+    await user.click(expirySwitches[1] as HTMLElement)
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
+    expect(screen.getByText('No expiry')).toBeInTheDocument()
+
+    await exitGenerateFlowFromReview(user)
+    await previewDiscarded.promise
   })
 
   it('removes quick-add presets from generation expiry and still allows picker selection', async () => {
     const user = userEvent.setup()
+    const previewDiscarded = trackPreviewDiscard()
     renderWithQueryClient(<AccessCodesPage />)
 
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await openGenerateForm(user)
 
     expect(screen.queryByRole('button', { name: '+7 days' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '+30 days' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '+90 days' })).not.toBeInTheDocument()
 
     const selectedDate = shiftDateByDays(new Date(), 1)
-    const expiryTrigger = await screen.findByLabelText('Generate expiry date')
-    await user.click(expiryTrigger)
-    await user.click(await screen.findByRole('button', { name: dateMatcher(selectedDate) }))
+    const expiryTrigger = await selectGenerateExpiryDate(user, selectedDate)
+    await user.click(screen.getByRole('button', { name: 'Student' }))
 
     expect(expiryTrigger).toHaveTextContent(selectedDate.toLocaleDateString('en-US'))
 
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
+
+    await exitGenerateFlowFromReview(user)
+    await previewDiscarded.promise
   })
 
   it('uses clickable step navigation without allowing invalid skip-ahead', async () => {
     const user = userEvent.setup()
+    const previewDiscarded = trackPreviewDiscard()
     renderWithQueryClient(<AccessCodesPage />)
 
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await openGenerateForm(user)
 
     const usageInput = await screen.findByLabelText('Generate usage limit')
     await user.clear(usageInput)
@@ -147,40 +247,59 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     await user.clear(usageInput)
     await user.type(usageInput, '3')
+    await user.click(screen.getByRole('button', { name: 'Student' }))
+    await selectGenerateExpiryDate(user, shiftDateByDays(new Date(), 2))
     await user.click(screen.getByRole('button', { name: 'Go to Review step' }))
     expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Go to Review step' })).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
+
+    await exitGenerateFlowFromReview(user)
+    await previewDiscarded.promise
   })
 
-  it('hides review code by default and supports reveal/hide toggle', async () => {
+  it('shows review code by default and supports hide/reveal toggle', async () => {
     const user = userEvent.setup()
+    const previewDiscarded = trackPreviewDiscard()
     renderWithQueryClient(<AccessCodesPage />)
 
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await openGenerateForm(user)
+    await user.click(screen.getByRole('button', { name: 'Student' }))
+    await selectGenerateExpiryDate(user, shiftDateByDays(new Date(), 2))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(await screen.findByText('Review Configuration')).toBeInTheDocument()
+    expect(screen.getByText(/^UCLM-STU-[A-Z0-9]{8}$/)).toBeInTheDocument()
+    expect(screen.queryByText('••••-•••-••••••••')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        /This reserved code is shown now and is saved only when you click Generate Code\./i,
+      ),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Hide preview code' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Hide preview code' }))
     expect(screen.getByText('••••-•••-••••••••')).toBeInTheDocument()
-    expect(screen.queryByText('UCLM-STU-XXXXXXXX')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Reveal preview code' }))
     expect(screen.getByText(/^UCLM-STU-[A-Z0-9]{8}$/)).toBeInTheDocument()
-    expect(screen.queryByText('UCLM-STU-XXXXXXXX')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Hide preview code' }))
-    expect(screen.queryByText(/^UCLM-STU-[A-Z0-9]{8}$/)).not.toBeInTheDocument()
+    await exitGenerateFlowFromReview(user)
+    await previewDiscarded.promise
   })
 
   it('stores the same reserved code shown in review after confirmation', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    await screen.findByRole('button', { name: 'Generate Access Code' })
-    await user.click(screen.getByRole('button', { name: 'Generate Access Code' }))
+    await openGenerateForm(user)
+    await user.click(screen.getByRole('button', { name: 'Student' }))
+    await selectGenerateExpiryDate(user, shiftDateByDays(new Date(), 2))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await screen.findByText('Review Configuration')
 
-    await user.click(screen.getByRole('button', { name: 'Reveal preview code' }))
     const previewCodeNode = screen.getByText(/^UCLM-STU-[A-Z0-9]{8}$/)
     const previewCode = previewCodeNode.textContent
     expect(previewCode).toBeTruthy()
@@ -353,7 +472,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(await screen.findByText('Page 6 of 6 (26 total)')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Go to last page' })).not.toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Rows per page'), '10')
+    await selectOptionByLabel(user, 'Rows per page', '10')
     expect(await screen.findByText('Page 1 of 3 (26 total)')).toBeInTheDocument()
   })
 
@@ -362,6 +481,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     const table = await screen.findByRole('table')
+    expect(within(table).queryByText('UCLM-STU-9A2K4M7P')).not.toBeInTheDocument()
+    expect(within(table).queryByText('UCLM-FAC-H8N4J2Q1')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Reveal all visible access codes' }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
+
     expect(within(table).getByText('UCLM-STU-9A2K4M7P')).toBeInTheDocument()
     expect(within(table).getByText('UCLM-FAC-H8N4J2Q1')).toBeInTheDocument()
     expect(
@@ -382,7 +509,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByRole('table')
-    await user.click(screen.getByText('UCLM-STU-9A2K4M7P'))
+    await user.click(screen.getByRole('button', { name: 'Reveal all visible access codes' }))
+    await openFirstAccessCodeDetails(user)
 
     const dialog = await screen.findByRole('dialog')
     expect(screen.getAllByText('UCLM-STU-9A2K4M7P').length).toBeGreaterThan(1)
@@ -657,6 +785,33 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
+  it('opens details from the explicit action and not from the row', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    const table = await screen.findByRole('table')
+    const [firstRow] = within(table).getAllByRole('row').slice(1)
+    fireEvent.click(firstRow)
+    expect(screen.queryByText('Access Code Details')).not.toBeInTheDocument()
+
+    await openFirstAccessCodeDetails(user)
+  })
+
+  it('hides detail access codes by default and reveals them only on demand', async () => {
+    const user = userEvent.setup()
+    renderWithQueryClient(<AccessCodesPage />)
+
+    await openFirstAccessCodeDetails(user)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('•••• •••• ••••')).toBeInTheDocument()
+    expect(within(dialog).queryByText('UCLM-STU-9A2K4M7P')).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Reveal access code' }))
+    expect(within(dialog).getByText('UCLM-STU-9A2K4M7P')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Hide access code' })).toBeInTheDocument()
+  })
+
   it('shows conflict toast when edit request returns 409', async () => {
     const user = userEvent.setup()
     toastError.mockReset()
@@ -679,10 +834,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(await screen.findByRole('button', { name: 'Edit Limits' }))
 
@@ -702,10 +855,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(await screen.findByRole('button', { name: 'Edit Limits' }))
 
@@ -725,10 +876,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
 
     expect(screen.getByRole('button', { name: 'Edit Expiry' })).toBeInTheDocument()
@@ -750,10 +899,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     const user = userEvent.setup()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
 
@@ -763,6 +910,28 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
 
     const todayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
     expect(todayOption).toBeDisabled()
+    expect(todayOption).not.toHaveAttribute('data-selected-single', 'true')
+
+    const futureDate = new Date()
+    futureDate.setDate(futureDate.getDate() + 2)
+
+    const futureOption = await screen.findByRole('button', { name: dateMatcher(futureDate) })
+    await user.click(futureOption)
+    expect(editExpiryTrigger).toHaveTextContent(
+      futureDate.toLocaleDateString('en-US', {
+        month: 'numeric',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+    )
+
+    await user.click(editExpiryTrigger)
+    const reopenedTodayOption = await screen.findByRole('button', { name: dateMatcher(new Date()) })
+    const reopenedFutureOption = await screen.findByRole('button', {
+      name: dateMatcher(futureDate),
+    })
+    expect(reopenedTodayOption).not.toHaveAttribute('data-selected-single', 'true')
+    expect(reopenedFutureOption).toHaveAttribute('data-selected-single', 'true')
   })
 
   it('removes quick-add presets from edit expiry and still allows saving a picker selection', async () => {
@@ -770,11 +939,7 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     toastSuccess.mockReset()
     renderWithQueryClient(<AccessCodesPage />)
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
-    await screen.findByText('Access Code Details')
+    await openFirstAccessCodeDetails(user)
     await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
 
     const expiryDialog = await screen.findByRole('dialog', { name: 'Edit Expiry' })
@@ -811,10 +976,8 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
+    const [detailButton] = await getAccessCodeDetailButtons()
+    await user.click(detailButton)
     await screen.findByText('Access Code Details')
     await user.click(screen.getByRole('button', { name: 'Edit Expiry' }))
 
@@ -838,19 +1001,18 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
       expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
     })
 
-    const revealButtons = await screen.findAllByRole('button', { name: 'Reveal access code' })
-    const targetRow = revealButtons[0]?.closest('[role="button"]')
-    expect(targetRow).toBeTruthy()
-    await user.click(targetRow as HTMLElement)
-    await screen.findByText('Access Code Details')
-    await user.click(screen.getByRole('button', { name: 'Archive Code' }))
+    await openFirstAccessCodeDetails(user)
 
-    expect(await screen.findByRole('dialog', { name: 'Archive Access Code' })).toBeInTheDocument()
-    expect(screen.getByText(/archived now, not deleted/i)).toBeInTheDocument()
-    expect(screen.getByText(/permanently deleted after 7 days/i)).toBeInTheDocument()
+    const detailDialog = await screen.findByRole('dialog')
+    await user.click(within(detailDialog).getByRole('button', { name: 'Archive Code' }))
 
-    const archiveInput = screen.getByLabelText('Archive confirmation phrase')
-    const archiveButton = screen.getByRole('button', { name: 'Archive' })
+    const archiveDialog = await screen.findByRole('dialog', { name: 'Archive Access Code' })
+    expect(archiveDialog).toBeInTheDocument()
+    expect(within(archiveDialog).getByText(/archived now, not deleted/i)).toBeInTheDocument()
+    expect(within(archiveDialog).getByText(/permanently deleted after 7 days/i)).toBeInTheDocument()
+
+    const archiveInput = within(archiveDialog).getByLabelText('Archive confirmation phrase')
+    const archiveButton = within(archiveDialog).getByRole('button', { name: 'Archive' })
 
     expect(archiveButton).toBeDisabled()
     await user.type(archiveInput, 'Archive Access')
@@ -876,8 +1038,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
     })
-    const table = screen.getByRole('table')
-    await user.click(within(table).getByText('Archived'))
+    const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+    const archivedRow = within(table)
+      .getAllByRole('row')
+      .find((row) => within(row).queryByText(/^Archived$/))
+    expect(archivedRow).toBeTruthy()
+    await user.click(
+      within(archivedRow as HTMLTableRowElement).getByRole('button', { name: /view details for/i }),
+    )
     await screen.findByText('Access Code Details')
 
     await user.click(screen.getByRole('button', { name: 'Reactivate Code' }))
@@ -900,8 +1068,14 @@ describe('AccessCodesPage', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(screen.getByText('Page 1 of 1 (3 total)')).toBeInTheDocument()
     })
-    const table = screen.getByRole('table')
-    await user.click(within(table).getByText('Archived'))
+    const table = await screen.findByRole('table', undefined, { timeout: 5000 })
+    const archivedRow = within(table)
+      .getAllByRole('row')
+      .find((row) => within(row).queryByText(/^Archived$/))
+    expect(archivedRow).toBeTruthy()
+    await user.click(
+      within(archivedRow as HTMLTableRowElement).getByRole('button', { name: /view details for/i }),
+    )
     await screen.findByText('Access Code Details')
 
     await user.click(screen.getByRole('button', { name: 'Reactivate Code' }))

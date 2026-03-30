@@ -1,7 +1,9 @@
-import type { JSX } from 'react'
+import { Suspense, lazy, type JSX } from 'react'
 
-import AssignmentPage from '@/features/evaluations/admin/AssignmentPage'
-import TemplatesPage from '@/features/evaluations/admin/TemplatesPage'
+import type { RoleName } from '@/api/auth'
+
+const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
+const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
 
 type EvaluationViewId =
   | 'evaluation_form'
@@ -18,6 +20,7 @@ type EvaluationViewConfig = {
   title: string
   description: string
   hint?: string
+  allowedRoles?: RoleName[]
 }
 
 const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
@@ -32,6 +35,7 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     description:
       'Schedule templates across academic terms, control evaluator windows, and preview template usage.',
     hint: 'Assignments enforce template overlap and evaluator minimum rules per spec FR-020.',
+    allowedRoles: ['university_admin'],
   },
   flagged_evaluations: {
     title: 'Flagged Evaluations',
@@ -75,18 +79,35 @@ export function hasEvaluationView(view: string): view is EvaluationViewId {
   return view in evaluationViewRegistry
 }
 
+export function canAccessEvaluationView(view: EvaluationViewId, role: RoleName): boolean {
+  const allowedRoles = evaluationViewRegistry[view].allowedRoles
+  return !allowedRoles || allowedRoles.includes(role)
+}
+
+function renderEvaluationViewFallback(): JSX.Element {
+  return <div className="px-4 py-10 text-sm text-muted-foreground">Loading evaluation view…</div>
+}
+
 export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
   const config = evaluationViewRegistry[view]
   if (view === 'evaluation_form') {
-    return <TemplatesPage />
+    return (
+      <Suspense fallback={renderEvaluationViewFallback()}>
+        <TemplatesPage />
+      </Suspense>
+    )
   }
   if (view === 'evaluation_assignment') {
-    return <AssignmentPage />
+    return (
+      <Suspense fallback={renderEvaluationViewFallback()}>
+        <AssignmentPage />
+      </Suspense>
+    )
   }
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
+        <p className="text-sm font-medium text-muted-foreground">Evaluations</p>
         <h2 className="text-xl font-semibold text-foreground">{config.title}</h2>
       </div>
       <p className="text-base text-muted-foreground">{config.description}</p>
@@ -95,7 +116,7 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
           {config.hint}
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm leading-5 text-muted-foreground">
         Placeholder view — full UI will follow contracts in specs/006-faculty-evaluation-flow.
       </p>
     </div>

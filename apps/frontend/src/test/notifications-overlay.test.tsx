@@ -106,7 +106,9 @@ describe('Notifications overlay triggers', () => {
       '[data-slot="popover-content"], [data-slot="sheet-content"]',
     )
     expect(stillOpen).toBeTruthy()
-    expect(await screen.findByText(/Notifications will appear here soon/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/A new midterm evaluation assignment has been scheduled\./i),
+    ).toBeInTheDocument()
 
     // URL remains on dashboard with view=home
     await waitFor(() => {
@@ -117,7 +119,9 @@ describe('Notifications overlay triggers', () => {
     // Close via ESC
     await user.keyboard('{Escape}')
     await waitFor(() => {
-      expect(screen.queryByText(/Notifications will appear here soon/i)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(/A new midterm evaluation assignment has been scheduled\./i),
+      ).not.toBeInTheDocument()
     })
 
     // Open via account dropdown action
@@ -136,7 +140,9 @@ describe('Notifications overlay triggers', () => {
     // Close again via ESC (sheet mode covers the full viewport in tests)
     await user.keyboard('{Escape}')
     await waitFor(() => {
-      expect(screen.queryByText(/Notifications will appear here soon/i)).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(/A new midterm evaluation assignment has been scheduled\./i),
+      ).not.toBeInTheDocument()
     })
 
     // URL still unchanged

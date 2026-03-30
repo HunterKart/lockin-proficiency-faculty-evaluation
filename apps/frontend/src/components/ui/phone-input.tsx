@@ -87,7 +87,7 @@ PhoneInput.displayName = 'PhoneInput'
 const InputComponent = React.forwardRef<HTMLInputElement, React.ComponentProps<'input'>>(
   ({ className, type, ...props }, ref) => (
     <Input
-      className={cn('rounded-s-none', className)}
+      className={cn('h-11 rounded-s-none', className)}
       {...props}
       ref={ref}
       type={type ?? 'tel'}
@@ -132,12 +132,12 @@ const CountrySelect = ({
         <Button
           type="button"
           variant="outline"
-          className="flex gap-1 rounded-r-none border-r-0 px-3 focus-visible:z-10"
+          className="h-11 gap-2 rounded-r-none border-r-0 bg-background px-4 font-normal shadow-sm focus-visible:z-10"
           disabled={disabled}
         >
           <FlagComponent country={selectedCountry} countryName={selectedCountry} />
           <ChevronsUpDown
-            className={cn('-mr-2 h-4 w-4 opacity-50', disabled ? 'hidden' : 'opacity-100')}
+            className={cn('h-4 w-4 opacity-50', disabled ? 'hidden' : 'opacity-100')}
           />
         </Button>
       </PopoverTrigger>

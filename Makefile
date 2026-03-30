@@ -12,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test fmt fmt-check migrate migrate-dc build up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -38,10 +38,9 @@ bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python de
 	cd apps/backend && .venv/bin/python -m pip install -r requirements-dev.txt
 	cd apps/backend && .venv/bin/python -m piptools sync requirements-dev.txt
 
-bootstrap-frontend: ## Install frontend dependencies (npm ci + npm install)
+bootstrap-frontend: ## Install frontend dependencies from the committed lockfile
 	rm -rf $(FRONTEND_DIR)/node_modules
 	npm --prefix $(FRONTEND_DIR) ci
-	npm --prefix $(FRONTEND_DIR) install
 
 bootstrap: ## Post-clone setup (env file sync, backend venv/deps, frontend deps)
 	$(MAKE) env-bootstrap
@@ -70,10 +69,16 @@ lint: ## Run Ruff and ESLint
 typecheck: ## Type-check frontend
 	npm --prefix $(FRONTEND_DIR) run typecheck
 
-test: ## Run backend pytest and frontend Vitest unit+integration suites
+test-backend: ## Run backend pytest suite
 	REDIS_URL=memory:// $(BACKEND_PYTHON) -m pytest -q apps/backend/tests
+
+test-frontend-unit: ## Run frontend Vitest unit suite
 	npm --prefix $(FRONTEND_DIR) run test:unit -- --run
+
+test-frontend-integration: ## Run frontend Vitest integration suite
 	npm --prefix $(FRONTEND_DIR) run test:integration -- --run
+
+test: test-backend test-frontend-unit test-frontend-integration ## Run backend pytest and frontend Vitest unit+integration suites
 
 fmt: ## Apply formatters (Ruff + Prettier write mode)
 	$(BACKEND_PYTHON) -m ruff format apps/backend
@@ -115,6 +120,9 @@ ci: repo-sanity secret-scan fmt-check lint typecheck test alembic-check ## Run t
 
 build: ## Build/update Docker dev images
 	docker compose -f $(COMPOSE_DEV) build
+
+build-frontend: ## Build the frontend for production
+	npm --prefix $(FRONTEND_DIR) run build
 
 up: ## Start Docker dev stack (detached; assumes images are built)
 	docker compose -f $(COMPOSE_DEV) up -d --no-build

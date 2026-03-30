@@ -8,8 +8,10 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     PrimaryKeyConstraint,
@@ -62,6 +64,11 @@ class AssignmentState(str, Enum):
     SCHEDULED = 'scheduled'
     ACTIVE = 'active'
     RELEASED = 'released'
+
+
+class TemplateMode(str, Enum):
+    SHARED = 'shared'
+    SEPARATE = 'separate'
 
 
 class TaskStatus(str, Enum):
@@ -275,6 +282,22 @@ class EvaluationPeriod(Base):
     """Represents a window for collecting submissions."""
 
     __tablename__ = 'evaluation_periods'
+    __table_args__ = (
+        CheckConstraint(
+            "assessment_period IN ('midterm', 'final')",
+            name='ck_evaluation_periods_assessment_period',
+        ),
+        Index(
+            'ix_evaluation_periods_slice_state_window',
+            'university_id',
+            'term_id',
+            'modality_id',
+            'assessment_period',
+            'state',
+            'start_at',
+            'end_at',
+        ),
+    )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     university_id: Mapped[int] = mapped_column(
@@ -300,6 +323,23 @@ class EvaluationPeriod(Base):
     )
     start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    template_mode: Mapped[TemplateMode] = mapped_column(
+        SAEnum(
+            TemplateMode,
+            name='evaluation_template_mode',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=TemplateMode.SEPARATE,
+        server_default=TemplateMode.SEPARATE.value,
+    )
+    notification_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default='1',
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default='1')
     summary_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_by: Mapped[int] = mapped_column(
         ForeignKey('users.id', ondelete='RESTRICT'),
@@ -340,6 +380,8 @@ class EvaluationPeriodTemplate(Base):
     __tablename__ = 'evaluation_period_templates'
     __table_args__ = (
         PrimaryKeyConstraint('period_id', 'evaluator_role', name='pk_evaluation_period_templates'),
+        Index('ix_evaluation_period_templates_template_id', 'template_id'),
+        Index('ix_evaluation_period_templates_template_version_id', 'template_version_id'),
     )
 
     period_id: Mapped[int] = mapped_column(
@@ -348,6 +390,10 @@ class EvaluationPeriodTemplate(Base):
     )
     template_id: Mapped[int] = mapped_column(
         ForeignKey('evaluation_templates.id', ondelete='RESTRICT'),
+        nullable=False,
+    )
+    template_version_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_template_versions.id', ondelete='RESTRICT'),
         nullable=False,
     )
     evaluator_role: Mapped[IntendedEvaluator] = mapped_column(
@@ -377,6 +423,7 @@ class EvaluationPeriodTemplate(Base):
 
     period: Mapped[EvaluationPeriod] = relationship(back_populates='assignments')
     template: Mapped[EvaluationTemplate] = relationship()
+    template_version: Mapped[EvaluationTemplateVersion] = relationship()
 
 
 class EvaluationTask(Base):

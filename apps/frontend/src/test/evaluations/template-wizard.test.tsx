@@ -17,6 +17,7 @@ import {
   type TemplateWizardHandle,
   type TemplateWizardProps,
 } from '@/features/evaluations/admin/TemplateWizard'
+import { selectOptionByLabel } from '@/test/utils'
 
 vi.setConfig({ testTimeout: 45000 })
 
@@ -140,6 +141,10 @@ const blockingTemplateDetail: TemplateDetail = {
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
   assigned_counts: { active: 0, scheduled: 0 },
+  can_edit: true,
+  can_archive: true,
+  edit_lock_message: null,
+  archive_lock_message: null,
   criteria: [
     { id: 10, order_index: 0, title: 'Instruction Clarity', description: null, weight_pct: 100 },
   ],
@@ -174,6 +179,76 @@ const blockingTemplateDetail: TemplateDetail = {
   ],
   activation_ready: false,
   activation_blockers: ['Criterion "Instruction Clarity" requires additional rating questions.'],
+}
+
+const editableAssignedTemplateDetail: TemplateDetail = {
+  id: 199,
+  code: 'TPL-ASSIGNED',
+  name: 'Assigned Template',
+  intended_evaluator: 'shared',
+  status: 'assigned',
+  likert_scale: '5_point',
+  version: 3,
+  created_at: new Date().toISOString(),
+  updated_at: new Date().toISOString(),
+  assigned_counts: { active: 0, scheduled: 2 },
+  can_edit: true,
+  can_archive: false,
+  edit_lock_message: null,
+  archive_lock_message: 'Archive unavailable while this template is in use.',
+  criteria: [
+    { id: 31, order_index: 0, title: 'Instruction Clarity', description: null, weight_pct: 50 },
+    { id: 32, order_index: 1, title: 'Engagement', description: null, weight_pct: 50 },
+  ],
+  questions: [
+    {
+      id: 401,
+      criterion_id: 31,
+      type: 'likert',
+      prompt: 'Explains objectives clearly',
+      placeholder: null,
+      is_required: true,
+      order_index: 0,
+    },
+    {
+      id: 402,
+      criterion_id: 31,
+      type: 'likert',
+      prompt: 'Provides structured lessons',
+      placeholder: null,
+      is_required: true,
+      order_index: 1,
+    },
+    {
+      id: 403,
+      criterion_id: 32,
+      type: 'likert',
+      prompt: 'Keeps sessions engaging',
+      placeholder: null,
+      is_required: true,
+      order_index: 2,
+    },
+    {
+      id: 404,
+      criterion_id: 32,
+      type: 'likert',
+      prompt: 'Encourages participation',
+      placeholder: null,
+      is_required: true,
+      order_index: 3,
+    },
+    {
+      id: 405,
+      criterion_id: null,
+      type: 'open_ended',
+      prompt: 'What helped most?',
+      placeholder: 'Share an example.',
+      is_required: false,
+      order_index: 4,
+    },
+  ],
+  activation_ready: true,
+  activation_blockers: [],
 }
 
 describe('TemplateWizard draft behaviour', () => {
@@ -285,10 +360,10 @@ describe('TemplateWizard draft behaviour', () => {
 
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i) as HTMLSelectElement
-    const likertSelect = screen.getByLabelText(/likert scale/i) as HTMLSelectElement
-    expect(evaluatorSelect.value).toBe('department_head')
-    expect(likertSelect.value).toBe('7_point')
+    const evaluatorSelect = screen.getByRole('combobox', { name: /intended evaluator/i })
+    const likertSelect = screen.getByRole('combobox', { name: /likert scale/i })
+    expect(evaluatorSelect).toHaveTextContent(/department heads/i)
+    expect(likertSelect).toHaveTextContent(/^7$/)
   })
 
   it('prompts before exit when metadata suggests a name before analysis', async () => {
@@ -378,13 +453,22 @@ async function navigateToPreviewStep(
 ) {
   await user.type(screen.getByLabelText(/template name/i), 'Preview ready template')
   if (opts?.likertScale) {
-    await user.selectOptions(screen.getByLabelText(/Likert scale/i), opts.likertScale)
+    const optionLabel = opts.likertScale.replace('_point', '-point')
+    await selectOptionByLabel(user, /Likert scale/i, new RegExp(`^${optionLabel}$`, 'i'))
   }
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await fillLikertPrompts(user)
   await user.click(screen.getByRole('button', { name: /^next$/i }))
   await user.click(screen.getByRole('button', { name: /^next$/i }))
+}
+
+async function navigateExistingTemplateToReviewStep(user: ReturnType<typeof userEvent.setup>) {
+  for (let step = 0; step < 4; step += 1) {
+    const nextButton = screen.getByRole('button', { name: /^next$/i })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    await user.click(nextButton)
+  }
 }
 
 describe('TemplateWizard import mode', () => {
@@ -1158,8 +1242,10 @@ describe('TemplateWizard import mode', () => {
     await user.click(screen.getByRole('button', { name: /analyze file/i }))
     await waitFor(() => expect(onImportPreview).toHaveBeenCalled())
 
-    const warningGroup = screen.getByRole('group', { name: /Import review/i })
-    await user.click(within(warningGroup).getByRole('button', { name: /show details \(1\)/i }))
+    const warningGroup = await screen.findByRole('group', { name: /Import review/i })
+    await user.click(
+      await within(warningGroup).findByRole('button', { name: /show details \(1\)/i }),
+    )
 
     const detailSection = within(warningGroup)
       .getByText(/Detailed notes/i)
@@ -1611,8 +1697,7 @@ describe('TemplateWizard unsaved changes guard', () => {
       screen.queryByRole('button', { name: /save as draft and exit/i }),
     ).not.toBeInTheDocument()
 
-    const evaluatorSelect = screen.getByLabelText(/intended evaluator/i)
-    await user.selectOptions(evaluatorSelect, 'department_head')
+    await selectOptionByLabel(user, /Intended evaluator/i, /Department Heads/i)
 
     const dialogWithoutName = await openUnsavedChangesDialog(user)
     expect(
@@ -1772,6 +1857,57 @@ describe('TemplateWizard preview rendering', () => {
     expect(
       screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Criteria/i }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('TemplateWizard assigned-template flow', () => {
+  it('keeps save-as-draft unavailable and locks the intended evaluator and likert scale for editable assigned templates', async () => {
+    const { user } = renderWizard({
+      mode: 'edit',
+      initialTemplate: editableAssignedTemplateDetail,
+    })
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /intended evaluator/i })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: /likert scale/i })).toBeDisabled()
+    expect(
+      screen.getByText(/audience can't be changed after this template is assigned\./i),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/likert scale can't be changed after this template is assigned\./i),
+    ).toBeVisible()
+
+    await user.clear(screen.getByLabelText(/template name/i))
+    await user.type(screen.getByLabelText(/template name/i), 'Assigned Template Revised')
+
+    expect(
+      screen.queryByRole('button', { name: /save as draft and exit/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('submits assigned-template edits directly without cascade metadata', async () => {
+    const onSubmit = vi.fn().mockResolvedValue({
+      ...editableAssignedTemplateDetail,
+      name: 'Assigned Template Revised',
+      version: 4,
+      updated_at: new Date().toISOString(),
+    })
+    const { user } = renderWizard({
+      mode: 'edit',
+      initialTemplate: editableAssignedTemplateDetail,
+      onSubmit,
+    })
+
+    await user.clear(screen.getByLabelText(/template name/i))
+    await user.type(screen.getByLabelText(/template name/i), 'Assigned Template Revised')
+    await navigateExistingTemplateToReviewStep(user)
+    await user.click(screen.getByRole('button', { name: /update template/i }))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog', { name: /review linked assignments/i })).toBeNull()
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('assignment_cascade')
   })
 })
 

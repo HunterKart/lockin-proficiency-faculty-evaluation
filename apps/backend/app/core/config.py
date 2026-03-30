@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import time
 from functools import lru_cache
 from typing import Annotated, Any
 
@@ -166,9 +167,16 @@ class Settings(BaseSettings):
     evaluation_low_variance_threshold: float = 0.0
     evaluation_reused_text_min_similarity: float = 0.85
     evaluation_min_window_days: int = 3
-    evaluation_max_window_days: int = 45
-    evaluation_max_start_lead_days: int = 365
+    evaluation_max_window_days: int = 365
     evaluation_allowed_assessment_periods: tuple[str, ...] = ('midterm', 'final')
+    evaluation_min_start_lead_hours: int = Field(default=2, ge=0)
+    evaluation_assignment_action_lock_minutes: int = Field(default=30, ge=0)
+    evaluation_default_start_time: str = '06:00'
+    evaluation_default_end_time: str = '23:59'
+    evaluation_min_end_offset_days: int = Field(default=3, ge=1)
+    evaluation_default_notification_enabled: bool = True
+    evaluation_assignment_confirmation_phrase: str = 'SCHEDULE'
+    evaluation_assignment_reminder_lead_days: int = 3
     template_import_max_file_mb: int = 5
     template_import_max_rows: int = 1000
 
@@ -255,6 +263,18 @@ class Settings(BaseSettings):
                     return []
             return [entry.strip() for entry in candidate.split(',') if entry.strip()]
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
+
+    @field_validator('evaluation_default_start_time', 'evaluation_default_end_time')
+    @classmethod
+    def normalize_evaluation_clock_time(cls, value: str) -> str:
+        candidate = value.strip()
+        try:
+            parsed = time.fromisoformat(candidate)
+        except ValueError as exc:
+            raise ValueError('evaluation schedule times must use HH:MM or HH:MM:SS format') from exc
+        if parsed.second != 0 or parsed.microsecond != 0:
+            raise ValueError('evaluation schedule times must not include seconds')
+        return parsed.strftime('%H:%M')
 
     @field_validator(
         'auth_pin_verify_ladder_seconds',

@@ -18,6 +18,51 @@
 - `docs/runbooks/hostinger-vps-baseline.md` — VPS hardening and maintenance runbook.
 - `specs/` — feature specs/design notes (may include planned work; confirm against code).
 
+## Tech Stack and Tooling
+
+This section provides a concise overview of the repository's stack and tooling. Exact dependency versions and exhaustive package lists still live in the manifests and CI/tooling files linked at the end of this section.
+
+### Backend
+
+- FastAPI (async) application server
+- SQLAlchemy asyncio with MySQL 8 and Alembic migrations
+- Redis and RQ for queue-backed background work
+- Pydantic v2 and `pydantic-settings` for validation and configuration
+- `slowapi`, `fastapi-users`, and `fastapi-mail` for public API protections, auth, and email workflows
+
+### Frontend
+
+- React 19 with Vite and TypeScript
+- Tailwind CSS v4 and shadcn/ui
+- TanStack Router and TanStack Query
+- Axios and Zod for API access and schema validation
+- ECharts for charting and data visualization
+
+### Infrastructure
+
+- Docker Compose for local orchestration
+- Nginx and Caddy for deployment/runtime infrastructure
+- Custom MySQL image with timezone tables loaded
+
+### Tooling, Quality, and CI
+
+- `make` for common repo workflows and developer commands
+- Ruff, pytest, and related backend tooling
+- ESLint, Prettier, Vitest, Testing Library, and MSW for frontend quality and tests
+- GitHub Actions for CI
+
+### Version Truth
+
+Exact versions and dependency inventories live in:
+
+- `apps/backend/requirements-prod.in`
+- `apps/backend/requirements.txt`
+- `apps/backend/requirements-dev.txt`
+- `apps/frontend/package.json`
+- `apps/frontend/package-lock.json`
+- `pyproject.toml`
+- `.github/workflows/ci.yml`
+
 ## Quickstart (local dev)
 
 1. First-time clone setup (env files + dependencies): `make bootstrap`
@@ -37,6 +82,8 @@ For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guid
 
 One-liner alternative (build + up + migrate): `make dc-start`
 
+The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
+
 Default ports (Docker dev stack):
 
 - Backend: http://localhost:8000
@@ -50,7 +97,7 @@ Run `make help` for the full list.
 
 | Command                                                                                        | Purpose                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make bootstrap`                                                                               | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, install apps/backend/frontend dependencies.                                                                  |
+| `make bootstrap`                                                                               | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, sync backend deps, and install frontend deps from the committed lockfile.                                   |
 | `make env-bootstrap`                                                                           | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
 | `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend.                                                                                                                                      |
 | `make repo-sanity`                                                                             | Check tracked layout rules, validate the repo-owned VS Code backend terminal profile, and reject misplaced repo-local `.venv` paths; the only supported repo-local backend virtualenv is `apps/backend/.venv`.          |
@@ -63,7 +110,9 @@ Run `make help` for the full list.
 | `make migrate` / `make migrate-dc`                                                             | Apply Alembic migrations locally or inside the Docker backend.                                                                                                                                                          |
 | `make fmt` / `make fmt-check`                                                                  | Apply or check formatting (Ruff + Prettier).                                                                                                                                                                            |
 | `make lint`, `make typecheck`, `make test`, `make ci`                                          | Run quality gates individually or together (`make test` runs backend pytest + frontend unit/integration Vitest suites).                                                                                                 |
+| `make test-backend` / `make test-frontend-unit` / `make test-frontend-integration`             | Run the long test checkpoints individually from the repo root so interrupted runs can resume from the smallest unfinished stage.                                                                                        |
 | `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier or frontend integration tier directly.                                                                                                                                                       |
+| `make build-frontend`                                                                          | Build the frontend from the repo root (equivalent to `npm --prefix apps/frontend run build`).                                                                                                                           |
 | `make alembic-check`                                                                           | Ensure the Alembic graph has a single head revision.                                                                                                                                                                    |
 | `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker`                        | Tail logs from Docker services.                                                                                                                                                                                         |
 | `make infra-check`                                                                             | Validate the supported infra env examples, Dokploy service mappings, and compose files.                                                                                                                                 |
@@ -83,6 +132,7 @@ Run `make help` for the full list.
 
 - Run formatting + checks: `make fmt` then `make ci`
 - `make ci` now includes `make repo-sanity` and `make secret-scan` before lint, typecheck, and test work.
+- If a long local run is interrupted by the shell, terminal, or agent session, that is not itself a test timeout. Resume from the smallest unfinished checkpoint such as `make test-backend`, `make test-frontend-unit`, `make test-frontend-integration`, or `make build-frontend` instead of restarting `make ci` from zero.
 - If a frontend test fails on timeout, identify the timeout source first (Vitest test timeout vs Testing Library async wait) and fix synchronization/races before widening timeouts.
 - If you need an extra confidence pass: `cd apps/frontend && npm run build`
 

@@ -52,7 +52,7 @@ export function KpiHiddenInlineNotice({
         className,
       )}
     >
-      <p className="text-xs text-muted-foreground">KPIs hidden.</p>
+      <p className="text-sm leading-6 text-muted-foreground">KPIs hidden.</p>
       <Button type="button" variant="outline" size="sm" onClick={onShow} disabled={isPending}>
         {isPending ? 'Saving…' : 'Show KPIs'}
       </Button>

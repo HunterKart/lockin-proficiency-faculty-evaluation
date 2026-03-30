@@ -60,8 +60,9 @@ Read the scoped guides as soon as the task shape is clear:
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
 - Checks: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
+- Checkpoint targets: `make test-backend`, `make test-frontend-unit`, `make test-frontend-integration`
 - Frontend test tiers: `npm --prefix apps/frontend run test:unit`, `npm --prefix apps/frontend run test:integration`
-- Frontend build: `npm --prefix apps/frontend run build`
+- Frontend build: `make build-frontend`, `npm --prefix apps/frontend run build`
 - Alembic graph: `make alembic-check`
 - DB timezone tables: `make db-tz-load`, `make db-tz-check`
 - Geo helpers: `make geo-import`, `make geo-verify`
@@ -98,6 +99,7 @@ Do:
 - Read the relevant code before editing; do not rely on guesses.
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
+- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.
@@ -140,6 +142,8 @@ Treat this as the local ready-to-merge routine:
 
 `make ci` now includes `make repo-sanity` and `make secret-scan`, so layout drift and likely tracked secrets fail before the rest of the gate.
 
+If a long-running local validation session is interrupted by the shell, terminal, or agent runtime, treat that separately from a real test failure or real test timeout. Prefer a persistent session or temporary log file for long runs, record completed checkpoints, and resume from the smallest unfinished step such as `make test-backend`, `make test-frontend-unit`, `make test-frontend-integration`, or `make build-frontend` instead of restarting `make ci` from zero.
+
 Run the full gate before handing work off or marking it ready when you change:
 
 - build, lint, typecheck, test, or compose tooling
@@ -153,6 +157,7 @@ When failures appear, triage before changing code:
 
 - Capture the exact output and reproduce the smallest failing case.
 - Decide whether the failure is a regression or expected local WIP.
+- Distinguish shell or agent-session interruption from an actual test timeout before changing commands or time budgets.
 - For timeouts, identify which timeout fired before changing limits; fix race conditions and synchronization first.
 - Expected failures are local-only. Do not leave known failing checks on reviewable branches unless the repo owner explicitly accepts them as a documented blocker.
 
@@ -166,11 +171,13 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Branch-switching, worktree, repo-sanity, or secret-scan workflow changes: update `README.md`, `DEVELOPER-SETUP.md`, `docs/README.md`, and the relevant runbook together.
 - Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
 - Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
+- Shared data-table or matrix interaction rules such as pagination, search/filter coupling, and row-vs-action behavior: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and `docs/README.md` together.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
 
 ## Tooling and infra notes
 
 - `make fmt` uses Ruff format for the backend and Prettier for the frontend in write mode. `make fmt-check` performs the corresponding checks without modifying files.
+- `make bootstrap-frontend` is intentionally lockfile-driven and should only run `npm ci` after removing `apps/frontend/node_modules`; do not add a follow-up `npm install` that can silently re-resolve transitive dependencies.
 - The main CI pipeline is `.github/workflows/ci.yml` and runs the same lint, typecheck, and test surface as `make ci`, with extra CI-only checks such as tracked-layout validation, secret scanning, the frontend build, Alembic migrations against a temporary MySQL instance, and backend byte-compilation.
 - Keep `pip==25.0.1` and `pip-tools==7.5.1` together for local setup and CI until they are intentionally upgraded together. Changing only one side breaks `pip-sync`.
 
@@ -196,9 +203,9 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Use it when: the request is a review or evaluation task with a bounded target such as a skill, spec, plan, tasks file, contract, prompt, implementation slice, or findings file.
 - Do not use it when: the request is broad critique with no target, open-ended brainstorming, premature solutioning, generic redesign, or speculative quality commentary with no grounded basis.
 - Common misuse:
-  - “Use `intent-guard` as a generic critic and find problems anywhere.”
-  - “Run `intent-guard` so we have at least one finding.”
-  - “Use `intent-guard` to design the solution before reviewing the current artifact.”
-  - “Run `intent-guard` on the whole repo” without a bounded surface.
+    - “Use `intent-guard` as a generic critic and find problems anywhere.”
+    - “Run `intent-guard` so we have at least one finding.”
+    - “Use `intent-guard` to design the solution before reviewing the current artifact.”
+    - “Run `intent-guard` on the whole repo” without a bounded surface.
 - Poor-fit behavior: narrow the scope, identify the artifact to inspect, avoid invoking `intent-guard` on vague requests, and state plainly when a grounded `intent-guard` review is not appropriate yet.
 - Maintenance note: keep misuse prevention mainly in agent guidance and eval coverage. Do not keep bloating the core `intent-guard` skill to compensate for poor routing.

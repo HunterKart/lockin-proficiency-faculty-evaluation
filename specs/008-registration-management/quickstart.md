@@ -27,8 +27,9 @@ Ensure `VITE_API_BASE_URL` points to the backend (see `apps/frontend/src/api/cli
 ## Smoke-test via curl (requires an authenticated admin session cookie)
 
 The endpoints are session-based. The easiest dev flow is:
-1) Login via the UI as a university admin (so cookies are set)
-2) Reuse those cookies in curl (export from browser devtools) or use an API login helper if available
+
+1. Login via the UI as a university admin (so cookies are set)
+2. Reuse those cookies in curl (export from browser devtools) or use an API login helper if available
 
 ### 1) List operational codes (default view)
 
@@ -184,7 +185,7 @@ curl -sS 'http://localhost:8000/api/v1/university-admin/registration/access-code
 2. Navigate to “Registration Management” / “Access Codes” in the dashboard.
 3. Confirm:
    - Empty state appears when there are no codes.
-   - Generate flow Step 2 shows a real reserved code value (masked by default, reveal/unhide works).
+   - Generate flow Step 2 shows a real reserved code value immediately, and the hide/reveal toggle still works.
    - Confirming Step 2 stores that same reserved code and shows it in the success state/list/KPIs.
    - FR-042 guidance copy is exact:
      - `High usage limit. Consider switching to Unlimited if you expect many signups.`

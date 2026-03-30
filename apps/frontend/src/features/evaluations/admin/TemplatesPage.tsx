@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { Archive, Eye, FileText, MoreVertical, Pencil, RotateCcw, Search } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -58,7 +59,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
@@ -90,7 +90,14 @@ type TemplateFiltersSearch = {
   templateStatus?: TemplateStatusFilter
   templateSearch?: string
   templateMode?: 'create' | 'edit' | 'import'
-  templateId?: string
+  templateId?: string | number
+  assignmentStatus?: string
+  assignmentRole?: string
+  assignmentSchoolYearId?: string
+  assignmentTemplateId?: string
+  assignmentSearch?: string
+  assignmentPage?: string
+  assignmentPageSize?: string
 }
 
 type TemplateKpiSummary = TemplateListResponse['summary']
@@ -154,9 +161,7 @@ function KpiCard({
       <div className={cn('h-1 w-full', accentClass)} />
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            {label}
-          </p>
+          <p className="text-xs font-medium text-muted-foreground">{label}</p>
           <span
             className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
           >
@@ -222,6 +227,67 @@ function resolveTemplateStatusFilter(value: unknown): TemplateStatusFilter {
   return STATUS_TABS.some((tab) => tab.value === value) ? (value as TemplateStatusFilter) : 'all'
 }
 
+function formatTemplateUsageLabel(template: TemplateSummary): string {
+  const active = template.assigned_counts?.active ?? 0
+  const scheduled = template.assigned_counts?.scheduled ?? 0
+  const total = active + scheduled
+  if (total === 0) {
+    return 'Not in use'
+  }
+
+  const parts: string[] = []
+  if (active > 0) {
+    parts.push(`${active} active`)
+  }
+  if (scheduled > 0) {
+    parts.push(`${scheduled} scheduled`)
+  }
+  return `${total} assignment${total === 1 ? '' : 's'} • ${parts.join(' • ')}`
+}
+
+function getTemplateActionState(
+  template: Pick<
+    TemplateSummary,
+    'status' | 'can_edit' | 'can_archive' | 'edit_lock_message' | 'archive_lock_message'
+  >,
+) {
+  const fallbackEditLockMessage =
+    template.status === 'assigned'
+      ? 'Edit unavailable while this template is in use.'
+      : template.status === 'archived'
+        ? 'Edit unavailable while this template is archived. Restore it first.'
+        : null
+  const fallbackArchiveLockMessage =
+    template.status === 'assigned'
+      ? 'Archive unavailable while this template is in use.'
+      : template.status === 'archived'
+        ? 'Archive unavailable because this template is already archived.'
+        : null
+
+  return {
+    canEdit:
+      typeof template.can_edit === 'boolean'
+        ? template.can_edit
+        : template.status !== 'assigned' && template.status !== 'archived',
+    canArchive:
+      typeof template.can_archive === 'boolean'
+        ? template.can_archive
+        : template.status !== 'assigned' && template.status !== 'archived',
+    editLockMessage: template.edit_lock_message ?? fallbackEditLockMessage,
+    archiveLockMessage: template.archive_lock_message ?? fallbackArchiveLockMessage,
+  }
+}
+
+function getTemplateApiErrorMessage(error: unknown): { code?: string; message?: string } {
+  if (!isAxiosError<{ error?: { code?: string; message?: string } }>(error)) {
+    return {}
+  }
+  return {
+    code: error.response?.data?.error?.code,
+    message: error.response?.data?.error?.message,
+  }
+}
+
 export default function TemplatesPage() {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -238,7 +304,8 @@ export default function TemplatesPage() {
       ? searchState.templateMode
       : undefined
   const templateIdParam =
-    templateMode === 'edit' && typeof searchState.templateId === 'string'
+    templateMode === 'edit' &&
+    (typeof searchState.templateId === 'string' || typeof searchState.templateId === 'number')
       ? Number(searchState.templateId)
       : null
   const editingTemplateId =
@@ -263,7 +330,16 @@ export default function TemplatesPage() {
   const [roleFilter, setRoleFilter] = useState<TemplateRoleFilter>('all')
   const [searchInput, setSearchInput] = useState(legacySearchTerm)
   const [selectedTemplateMeta, setSelectedTemplateMeta] = useState<
-    Record<number, { name: string; code: string; status: TemplateSummary['status'] }>
+    Record<
+      number,
+      {
+        name: string
+        code: string
+        status: TemplateSummary['status']
+        canArchive: boolean
+        archiveLockMessage: string | null
+      }
+    >
   >({})
   const phraseRequestIdRef = useRef(0)
   const hasHandledLegacyFiltersRef = useRef(false)
@@ -381,7 +457,14 @@ export default function TemplatesPage() {
       const next = { ...prev }
       for (const template of templates) {
         if (selectedTemplateIds.includes(template.id)) {
-          next[template.id] = { name: template.name, code: template.code, status: template.status }
+          const actionState = getTemplateActionState(template)
+          next[template.id] = {
+            name: template.name,
+            code: template.code,
+            status: template.status,
+            canArchive: actionState.canArchive,
+            archiveLockMessage: actionState.archiveLockMessage,
+          }
         }
       }
       return next
@@ -395,15 +478,39 @@ export default function TemplatesPage() {
       name: selectedTemplateMeta[id]?.name ?? `Template #${id}`,
       code: selectedTemplateMeta[id]?.code ?? String(id),
       status: selectedTemplateMeta[id]?.status,
+      canArchive: selectedTemplateMeta[id]?.canArchive ?? false,
+      archiveLockMessage: selectedTemplateMeta[id]?.archiveLockMessage ?? null,
     }))
     return list.sort((a, b) => a.name.localeCompare(b.name))
   }, [selectedTemplateIds, selectedTemplateMeta])
   const hasArchivedSelection = selectedTemplatesDetails.some(
     (template) => template.status === 'archived',
   )
+  const nonArchivableSelection = selectedTemplatesDetails.filter((template) => !template.canArchive)
+  const bulkArchiveDisabledReason =
+    nonArchivableSelection.length === 0
+      ? null
+      : nonArchivableSelection.length === 1
+        ? (nonArchivableSelection[0]?.archiveLockMessage ?? 'This template cannot be archived yet.')
+        : `${nonArchivableSelection.length} selected templates can’t be archived right now.`
   const multipleSelectionActive = selectedTemplateIds.length > 1
+  const openTemplatePreview = useCallback(
+    (templateId: number) => {
+      if (multipleSelectionActive) {
+        return
+      }
+      setPreviewTemplateId(templateId)
+    },
+    [multipleSelectionActive],
+  )
   const loadBulkArchivePhrase = useCallback(async () => {
     if (!hasSelection) {
+      setBulkArchivePhrase('')
+      setBulkPhraseError(null)
+      setIsBulkPhraseLoading(false)
+      return
+    }
+    if (bulkArchiveDisabledReason) {
       setBulkArchivePhrase('')
       setBulkPhraseError(null)
       setIsBulkPhraseLoading(false)
@@ -426,9 +533,10 @@ export default function TemplatesPage() {
         setIsBulkPhraseLoading(false)
       }
     }
-  }, [hasSelection, selectedTemplateIds])
+  }, [bulkArchiveDisabledReason, hasSelection, selectedTemplateIds])
   const isBulkArchiveActionDisabled =
     !hasSelection ||
+    Boolean(bulkArchiveDisabledReason) ||
     !bulkArchivePhrase ||
     bulkArchiveInput.trim() !== bulkArchivePhrase ||
     isBatchArchiving ||
@@ -566,7 +674,14 @@ export default function TemplatesPage() {
       setSelectedTemplateMeta((prev) => {
         const next = { ...prev }
         for (const template of pagedTemplates) {
-          next[template.id] = { name: template.name, code: template.code, status: template.status }
+          const actionState = getTemplateActionState(template)
+          next[template.id] = {
+            name: template.name,
+            code: template.code,
+            status: template.status,
+            canArchive: actionState.canArchive,
+            archiveLockMessage: actionState.archiveLockMessage,
+          }
         }
         return next
       })
@@ -587,9 +702,16 @@ export default function TemplatesPage() {
       setSelectedTemplateIds((prev) => (prev.includes(templateId) ? prev : [...prev, templateId]))
       const template = templates.find((item) => item.id === templateId)
       if (template) {
+        const actionState = getTemplateActionState(template)
         setSelectedTemplateMeta((prev) => ({
           ...prev,
-          [templateId]: { name: template.name, code: template.code, status: template.status },
+          [templateId]: {
+            name: template.name,
+            code: template.code,
+            status: template.status,
+            canArchive: actionState.canArchive,
+            archiveLockMessage: actionState.archiveLockMessage,
+          },
         }))
       }
     } else {
@@ -635,6 +757,21 @@ export default function TemplatesPage() {
       }),
       { replace },
     )
+  }
+
+  function openAssignmentUsage(templateId: number) {
+    void router.navigate({
+      to: location.pathname,
+      search: (prev: TemplateFiltersSearch) => ({
+        ...prev,
+        view: 'evaluation_assignment',
+        assignmentTemplateId: String(templateId),
+        assignmentPage: '1',
+      }),
+    } as unknown as {
+      to: string
+      search: (prev: TemplateFiltersSearch) => TemplateFiltersSearch
+    })
   }
 
   async function handleWizardSubmit(payload: TemplateUpsertPayload) {
@@ -689,8 +826,18 @@ export default function TemplatesPage() {
   }
 
   async function handleArchiveConfirm(templateId: number, phrase: string) {
-    await archiveTemplate({ templateId, confirmationPhrase: phrase })
-    setArchiveTemplateId(null)
+    try {
+      await archiveTemplate({ templateId, confirmationPhrase: phrase })
+      setArchiveTemplateId(null)
+    } catch (error) {
+      const { code, message } = getTemplateApiErrorMessage(error)
+      if (code === 'TEMPLATE_LOCKED' && message) {
+        toast.error(message)
+      } else {
+        toast.error('Unable to archive the template. Please try again.')
+      }
+      throw error
+    }
   }
 
   async function handleBulkArchiveConfirm() {
@@ -701,14 +848,19 @@ export default function TemplatesPage() {
     ) {
       return
     }
-    const result = await archiveBatch({
-      template_ids: selectedTemplateIds,
-      confirmation_phrase: bulkArchivePhrase,
-    })
-    setSelectedTemplateIds((prev) => prev.filter((id) => !result.archived.includes(id)))
-    setBulkArchiveInput('')
-    setBulkArchiveOpen(false)
-    setBulkArchiveAcknowledged(false)
+    try {
+      const result = await archiveBatch({
+        template_ids: selectedTemplateIds,
+        confirmation_phrase: bulkArchivePhrase,
+      })
+      setSelectedTemplateIds((prev) => prev.filter((id) => !result.archived.includes(id)))
+      setBulkArchiveInput('')
+      setBulkArchiveOpen(false)
+      setBulkArchiveAcknowledged(false)
+    } catch (error) {
+      const { message } = getTemplateApiErrorMessage(error)
+      toast.error(message || 'Unable to archive the selected templates. Please try again.')
+    }
   }
 
   async function handleBulkUnarchive() {
@@ -778,7 +930,7 @@ export default function TemplatesPage() {
                 hidden={templatesKpisHidden}
                 isPending={saveKpiVisibilityPreference.isPending}
                 onToggle={handleKpiVisibilityChange}
-                className="h-8 px-3 text-xs"
+                className="h-8 px-3"
                 variant="ghost"
               />
             ) : null}
@@ -910,10 +1062,15 @@ export default function TemplatesPage() {
               Selected {selectedTemplateIds.length} template
               {selectedTemplateIds.length === 1 ? '' : 's'}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm leading-5 text-muted-foreground">
               Bulk actions apply to export, archive, and unarchive. Deselect to preview or edit a
               single template.
             </p>
+            {bulkArchiveDisabledReason ? (
+              <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                {bulkArchiveDisabledReason}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <DropdownMenu>
@@ -944,14 +1101,23 @@ export default function TemplatesPage() {
                 {isBatchUnarchiving ? 'Unarchiving…' : 'Bulk unarchive'}
               </Button>
             ) : null}
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={isBatchArchiving}
-              onClick={() => setBulkArchiveOpen(true)}
-            >
-              {isBatchArchiving ? 'Archiving…' : 'Bulk archive'}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={isBatchArchiving || Boolean(bulkArchiveDisabledReason)}
+                    onClick={() => setBulkArchiveOpen(true)}
+                  >
+                    {isBatchArchiving ? 'Archiving…' : 'Bulk archive'}
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top" sideOffset={6}>
+                {bulkArchiveDisabledReason ?? 'Archive the current selection'}
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
       ) : null}
@@ -989,83 +1155,106 @@ export default function TemplatesPage() {
         ) : (
           <>
             <div className="divide-y sm:hidden">
-              {pagedTemplates.map((template) => (
-                <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
-                  <div>
-                    <p className="font-medium">{template.name}</p>
-                    <p className="text-xs text-muted-foreground">Code: {template.code}</p>
-                  </div>
-                  <dl className="space-y-1 text-xs">
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Intended</dt>
-                      <dd>{formatIntendedEvaluator(template.intended_evaluator)}</dd>
-                    </div>
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Status</dt>
-                      <dd>
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
-                            getStatusBadgeClass(template.status),
-                          )}
-                        >
-                          {template.status}
+              {pagedTemplates.map((template) => {
+                const actionState = getTemplateActionState(template)
+
+                return (
+                  <div key={template.id} className="space-y-3 px-4 py-4 text-sm">
+                    <div>
+                      <p className="font-medium">{template.name}</p>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Code: {template.code}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span className="text-xs leading-5 text-muted-foreground">
+                          {formatTemplateUsageLabel(template)}
                         </span>
-                      </dd>
+                        {(template.assigned_counts?.active ?? 0) +
+                          (template.assigned_counts?.scheduled ?? 0) >
+                        0 ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-auto px-0 text-sm font-medium"
+                            onClick={() => openAssignmentUsage(template.id)}
+                          >
+                            Open in Assignment
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
-                    <div className="flex justify-between">
-                      <dt className="text-muted-foreground">Updated</dt>
-                      <dd>{formatUpdatedDate(template.updated_at)}</dd>
-                    </div>
-                  </dl>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setPreviewTemplateId(template.id)}
-                      disabled={multipleSelectionActive}
-                    >
-                      Preview
-                    </Button>
-                    {template.status === 'archived' ? (
+                    <dl className="space-y-1 text-xs leading-5">
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Intended</dt>
+                        <dd>{formatIntendedEvaluator(template.intended_evaluator)}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Status</dt>
+                        <dd>
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
+                              getStatusBadgeClass(template.status),
+                            )}
+                          >
+                            {template.status}
+                          </span>
+                        </dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-muted-foreground">Updated</dt>
+                        <dd>{formatUpdatedDate(template.updated_at)}</dd>
+                      </div>
+                    </dl>
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setUnarchiveTemplateId(template.id)}
+                        onClick={() => openTemplatePreview(template.id)}
                         disabled={multipleSelectionActive}
                       >
-                        Unarchive
+                        Preview
                       </Button>
-                    ) : (
-                      <>
+                      {template.status === 'archived' ? (
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => openEditWizard(template.id)}
+                          onClick={() => setUnarchiveTemplateId(template.id)}
                           disabled={multipleSelectionActive}
                         >
-                          Edit
+                          Unarchive
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive"
-                          onClick={() => setArchiveTemplateId(template.id)}
-                          disabled={multipleSelectionActive}
-                        >
-                          Archive
-                        </Button>
-                      </>
-                    )}
+                      ) : (
+                        <>
+                          <TemplateTextActionButton
+                            label="Edit"
+                            onClick={() => openEditWizard(template.id)}
+                            disabled={multipleSelectionActive}
+                            disabledReason={
+                              !actionState.canEdit ? actionState.editLockMessage : null
+                            }
+                          />
+                          <TemplateTextActionButton
+                            label="Archive"
+                            onClick={() => setArchiveTemplateId(template.id)}
+                            disabled={multipleSelectionActive}
+                            disabledReason={
+                              !actionState.canArchive ? actionState.archiveLockMessage : null
+                            }
+                            className="text-destructive"
+                          />
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
 
             <Table className="hidden table-fixed sm:table" aria-label="Evaluation templates">
               <TableHeader className="bg-muted/40">
                 <TableRow>
-                  <TableHead className="w-[5%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
+                  <TableHead className="w-[5%] px-4 py-3 text-center">
                     <Checkbox
                       aria-label="Select all templates"
                       checked={allVisibleSelected}
@@ -1079,133 +1268,148 @@ export default function TemplatesPage() {
                       className="align-middle"
                     />
                   </TableHead>
-                  <TableHead className="w-[35%] px-4 py-3 text-xs font-semibold uppercase text-primary">
-                    Name
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-                    Intended
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-                    Status
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-right text-xs font-semibold uppercase text-primary">
-                    Updated
-                  </TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center text-xs font-semibold uppercase text-primary">
-                    Action
-                  </TableHead>
+                  <TableHead className="w-[35%] px-4 py-3">Name</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center">Intended</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center">Status</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-right">Updated</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3 text-center">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {pagedTemplates.map((template) => (
-                  <TableRow
-                    key={`desktop-${template.id}`}
-                    data-state={selectedTemplateIds.includes(template.id) ? 'selected' : undefined}
-                    className="hover:bg-muted/40"
-                  >
-                    <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
-                      <Checkbox
-                        aria-label={`Select ${template.name}`}
-                        checked={selectedTemplateIds.includes(template.id)}
-                        onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
-                      />
-                    </TableCell>
-                    <TableCell className="w-[35%] px-4 py-3 align-middle">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium text-foreground">{template.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          Code: {template.code}
-                        </p>
-                      </div>
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
-                      {formatIntendedEvaluator(template.intended_evaluator)}
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
-                      <div className="flex justify-center">
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
-                            getStatusBadgeClass(template.status),
-                          )}
-                        >
-                          {template.status}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
-                      {formatUpdatedDate(template.updated_at)}
-                    </TableCell>
-                    <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-8 text-muted-foreground hover:text-primary"
-                              aria-label={`Preview ${template.name}`}
-                              onClick={() => setPreviewTemplateId(template.id)}
-                              disabled={multipleSelectionActive}
-                            >
-                              <Eye className="size-4" aria-hidden="true" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent side="top" sideOffset={6}>
-                            Preview
-                          </TooltipContent>
-                        </Tooltip>
-                        {template.status === 'archived' ? (
+                {pagedTemplates.map((template) => {
+                  const actionState = getTemplateActionState(template)
+
+                  return (
+                    <TableRow
+                      key={`desktop-${template.id}`}
+                      data-state={
+                        selectedTemplateIds.includes(template.id) ? 'selected' : undefined
+                      }
+                    >
+                      <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
+                        <Checkbox
+                          aria-label={`Select ${template.name}`}
+                          checked={selectedTemplateIds.includes(template.id)}
+                          onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
+                        />
+                      </TableCell>
+                      <TableCell className="w-[35%] px-4 py-3 align-middle">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-foreground">{template.name}</p>
+                          <p className="truncate text-xs leading-5 text-muted-foreground">
+                            Code: {template.code}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <span className="text-xs leading-5 text-muted-foreground">
+                              {formatTemplateUsageLabel(template)}
+                            </span>
+                            {(template.assigned_counts?.active ?? 0) +
+                              (template.assigned_counts?.scheduled ?? 0) >
+                            0 ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-auto px-0 text-sm font-medium"
+                                onClick={() => openAssignmentUsage(template.id)}
+                              >
+                                Open in Assignment
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                        {formatIntendedEvaluator(template.intended_evaluator)}
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                        <div className="flex justify-center">
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-5 capitalize',
+                              getStatusBadgeClass(template.status),
+                            )}
+                          >
+                            {template.status}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
+                        {formatUpdatedDate(template.updated_at)}
+                      </TableCell>
+                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                        <div className="flex items-center justify-center gap-1.5">
                           <Tooltip>
                             <TooltipTrigger asChild>
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 className="size-8 text-muted-foreground hover:text-primary"
-                                aria-label={`Unarchive ${template.name}`}
-                                onClick={() => setUnarchiveTemplateId(template.id)}
+                                aria-label={`Preview ${template.name}`}
+                                onClick={() => openTemplatePreview(template.id)}
                                 disabled={multipleSelectionActive}
                               >
-                                <RotateCcw className="size-4" aria-hidden="true" />
+                                <Eye className="size-4" aria-hidden="true" />
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent side="top" sideOffset={6}>
-                              Unarchive
+                              Preview
                             </TooltipContent>
                           </Tooltip>
-                        ) : (
-                          <>
+                          {template.status === 'archived' ? (
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button
                                   variant="ghost"
                                   size="icon"
                                   className="size-8 text-muted-foreground hover:text-primary"
-                                  aria-label={`Edit ${template.name}`}
-                                  onClick={() => openEditWizard(template.id)}
+                                  aria-label={`Unarchive ${template.name}`}
+                                  onClick={() => setUnarchiveTemplateId(template.id)}
                                   disabled={multipleSelectionActive}
                                 >
-                                  <Pencil className="size-4" aria-hidden="true" />
+                                  <RotateCcw className="size-4" aria-hidden="true" />
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent side="top" sideOffset={6}>
-                                Edit
+                                Unarchive
                               </TooltipContent>
                             </Tooltip>
-                            <RowActionsMenu
-                              template={template}
-                              onExport={handleExport}
-                              onArchive={() => setArchiveTemplateId(template.id)}
-                              exportingTemplateId={exportingTemplateId}
-                              isMutatingExport={exportMutation.isPending}
-                              disabled={multipleSelectionActive}
-                            />
-                          </>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                          ) : (
+                            <>
+                              <TemplateIconActionButton
+                                label={`Edit ${template.name}`}
+                                tooltipLabel="Edit"
+                                onClick={() => openEditWizard(template.id)}
+                                icon={<Pencil className="size-4" aria-hidden="true" />}
+                                disabled={multipleSelectionActive}
+                                disabledReason={
+                                  !actionState.canEdit ? actionState.editLockMessage : null
+                                }
+                              />
+                              <TemplateIconActionButton
+                                label={`Archive ${template.name}`}
+                                tooltipLabel="Archive"
+                                onClick={() => setArchiveTemplateId(template.id)}
+                                icon={<Archive className="size-4" aria-hidden="true" />}
+                                disabled={multipleSelectionActive}
+                                disabledReason={
+                                  !actionState.canArchive ? actionState.archiveLockMessage : null
+                                }
+                                destructive
+                              />
+                              <RowActionsMenu
+                                template={template}
+                                onExport={handleExport}
+                                exportingTemplateId={exportingTemplateId}
+                                isMutatingExport={exportMutation.isPending}
+                                disabled={multipleSelectionActive}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
               </TableBody>
             </Table>
 
@@ -1262,7 +1466,7 @@ export default function TemplatesPage() {
                 <>
                   Type <span className="font-semibold text-foreground">{bulkArchivePhrase}</span> to
                   confirm archiving {selectedTemplateIds.length} template
-                  {selectedTemplateIds.length === 1 ? '' : 's'}. Assigned templates will be skipped.
+                  {selectedTemplateIds.length === 1 ? '' : 's'}.
                 </>
               ) : isBulkPhraseLoading ? (
                 'Loading the confirmation phrase…'
@@ -1278,7 +1482,7 @@ export default function TemplatesPage() {
                 {selectedTemplatesDetails.map((template) => (
                   <li key={`archive-${template.id}`} className="flex justify-between gap-4">
                     <span className="font-medium text-foreground">{template.name}</span>
-                    <span className="text-xs text-muted-foreground">{template.code}</span>
+                    <span className="text-xs leading-5 text-muted-foreground">{template.code}</span>
                   </li>
                 ))}
               </ul>
@@ -1299,11 +1503,11 @@ export default function TemplatesPage() {
               disabled={!bulkArchivePhrase || isBulkPhraseLoading || Boolean(bulkPhraseError)}
               autoFocus
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="text-sm leading-5 text-muted-foreground">
               Archives are soft-deleted for a limited time before permanent removal.
             </p>
             {bulkPhraseError ? (
-              <div className="flex items-center justify-between text-xs text-destructive">
+              <div className="flex items-center justify-between text-sm leading-5 text-destructive">
                 <span>{bulkPhraseError}</span>
                 <Button
                   type="button"
@@ -1337,12 +1541,117 @@ export default function TemplatesPage() {
   )
 }
 
+type TemplateIconActionButtonProps = {
+  label: string
+  tooltipLabel: string
+  icon: ReactNode
+  onClick: () => void
+  disabled?: boolean
+  disabledReason?: string | null
+  destructive?: boolean
+}
+
+function TemplateIconActionButton({
+  label,
+  tooltipLabel,
+  icon,
+  onClick,
+  disabled = false,
+  disabledReason,
+  destructive = false,
+}: TemplateIconActionButtonProps) {
+  const isUnavailable = Boolean(disabledReason)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn(
+              'size-8',
+              destructive
+                ? 'text-destructive hover:text-destructive'
+                : 'text-muted-foreground hover:text-primary',
+              isUnavailable && 'cursor-not-allowed opacity-45 hover:bg-transparent',
+            )}
+            aria-label={label}
+            aria-disabled={isUnavailable ? true : undefined}
+            disabled={disabled}
+            onClick={(event) => {
+              if (disabled || isUnavailable) {
+                event.preventDefault()
+                return
+              }
+              onClick()
+            }}
+          >
+            {icon}
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>
+        {disabledReason ?? tooltipLabel}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+type TemplateTextActionButtonProps = {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  disabledReason?: string | null
+  className?: string
+}
+
+function TemplateTextActionButton({
+  label,
+  onClick,
+  disabled = false,
+  disabledReason,
+  className,
+}: TemplateTextActionButtonProps) {
+  const isUnavailable = Boolean(disabledReason)
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              isUnavailable && 'cursor-not-allowed opacity-45 hover:bg-transparent',
+              className,
+            )}
+            aria-disabled={isUnavailable ? true : undefined}
+            disabled={disabled}
+            onClick={(event) => {
+              if (disabled || isUnavailable) {
+                event.preventDefault()
+                return
+              }
+              onClick()
+            }}
+          >
+            {label}
+          </Button>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>
+        {disabledReason ?? label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 type RowActionsMenuProps = {
   template: TemplateSummary
   exportingTemplateId: number | null
   isMutatingExport: boolean
   onExport: (template: TemplateSummary, format: TemplateExportFormat) => void | Promise<void>
-  onArchive: () => void
   disabled: boolean
 }
 
@@ -1351,7 +1660,6 @@ function RowActionsMenu({
   exportingTemplateId,
   isMutatingExport,
   onExport,
-  onArchive,
   disabled,
 }: RowActionsMenuProps) {
   const isExportingThisTemplate = exportingTemplateId === template.id
@@ -1396,10 +1704,6 @@ function RowActionsMenu({
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={onArchive} disabled={disabled}>
-          Archive
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

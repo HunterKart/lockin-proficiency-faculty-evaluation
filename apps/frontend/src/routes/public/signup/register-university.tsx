@@ -1058,9 +1058,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
     return (
       <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
         <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
-            Register a University
-          </p>
+          <p className="text-sm font-medium text-primary">Register a University</p>
           <h1
             ref={blockingHeadingRef}
             tabIndex={-1}
@@ -1116,9 +1114,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
           )}
           aria-busy={showStatusOverlay}
         >
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
-            Register a University
-          </p>
+          <p className="text-sm font-medium text-primary">Register a University</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Submit your university for review
           </h1>
@@ -1153,9 +1149,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 }`}
                 onClick={() => goToStep(id as WizardStep)}
               >
-                <span className="block text-xs uppercase tracking-[0.2em] text-muted-foreground">
-                  Step {id}
-                </span>
+                <span className="block text-xs font-medium text-muted-foreground">Step {id}</span>
                 {label}
               </button>
             ))}
@@ -1288,7 +1282,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                   role="combobox"
                                   aria-expanded={countryPopoverOpen}
                                   aria-label="Select country"
-                                  className="w-full justify-between"
+                                  className={cn(
+                                    'h-11 w-full justify-between bg-background px-4 text-left text-sm font-normal shadow-sm',
+                                    !selectedCountry && 'text-muted-foreground',
+                                  )}
                                   disabled={countriesQuery.isLoading && !countriesQuery.data}
                                   data-testid="country-combobox-trigger"
                                 >
@@ -1370,7 +1367,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                     role="combobox"
                                     aria-expanded={statePopoverOpen}
                                     aria-label="Select state"
-                                    className="w-full justify-between"
+                                    className={cn(
+                                      'h-11 w-full justify-between bg-background px-4 text-left text-sm font-normal shadow-sm',
+                                      !selectedState && 'text-muted-foreground',
+                                    )}
                                     disabled={!normalizedCountryIso || statesQuery.isLoading}
                                     data-testid="state-combobox-trigger"
                                   >
@@ -1442,7 +1442,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                   role="combobox"
                                   aria-expanded={cityPopoverOpen}
                                   aria-label="Select city"
-                                  className="w-full justify-between"
+                                  className={cn(
+                                    'h-11 w-full justify-between bg-background px-4 text-left text-sm font-normal shadow-sm',
+                                    !selectedCity && 'text-muted-foreground',
+                                  )}
                                   disabled={!canSelectCity}
                                   data-testid="city-combobox-trigger"
                                 >
@@ -1827,9 +1830,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                     </div>
                     <div className="grid gap-6">
                       <div>
-                        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                          University
-                        </h3>
+                        <h3 className="text-sm font-medium text-muted-foreground">University</h3>
                         <dl className="mt-2 space-y-2">
                           <div className={previewRowClass}>
                             <dt className={previewTermClass}>Name</dt>
@@ -1856,9 +1857,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         </dl>
                       </div>
                       <div>
-                        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-                          Registrant
-                        </h3>
+                        <h3 className="text-sm font-medium text-muted-foreground">Registrant</h3>
                         <dl className="mt-2 space-y-2">
                           <div className={previewRowClass}>
                             <dt className={previewTermClass}>Name</dt>
@@ -1905,7 +1904,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         </dl>
                       </div>
                       <div>
-                        <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        <h3 className="text-sm font-medium text-muted-foreground">
                           Supporting documents
                         </h3>
                         {attachments.length === 0 ? (

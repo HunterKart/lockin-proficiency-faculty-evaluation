@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.log
+*.log.*
+.env*
+.git
+.DS_Store

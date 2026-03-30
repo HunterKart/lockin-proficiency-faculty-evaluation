@@ -55,3 +55,18 @@ def test_settings_allows_placeholder_secret_in_local_development(monkeypatch) ->
     settings = Settings(_env_file=None)
 
     assert settings.secret_key == 'change-me-locally'
+
+
+def test_settings_exposes_evaluation_assignment_phase_one_defaults() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.evaluation_min_window_days == 3
+    assert settings.evaluation_max_window_days == 365
+    assert settings.evaluation_allowed_assessment_periods == ('midterm', 'final')
+    assert settings.evaluation_min_start_lead_hours == 2
+    assert settings.evaluation_default_start_time == '06:00'
+    assert settings.evaluation_default_end_time == '23:59'
+    assert settings.evaluation_min_end_offset_days == 3
+    assert settings.evaluation_default_notification_enabled is True
+    assert settings.evaluation_assignment_confirmation_phrase == 'SCHEDULE'
+    assert settings.evaluation_assignment_reminder_lead_days == 3

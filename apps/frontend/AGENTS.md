@@ -38,6 +38,11 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
 - Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token. Project-defined tokens, typography, and visual language outrank generic skill defaults.
+- Keep the shared sans font contract on Satoshi. It is self-hosted from `public/fonts/satoshi/`, declared with `@font-face` in `src/styles/globals.css`, and exposed through `--font-sans`; do not add page-local font loading, runtime CDN font CSS, or parallel sans stacks.
+- Prefer the shared typography owners before screen-level overrides: `PageSectionIntro`, the form primitives in `src/components/ui`, the table/dialog/sheet primitives, `src/components/common/TablePagination.tsx`, and the toast wrapper in `src/components/ui/sonner.tsx`. Avoid reintroducing tiny uppercase + tracking metadata styles unless the content genuinely needs that treatment.
+- Treat the shared text tiers as the default contract: `text-sm` is the main UI/body tier and is tuned to roughly 15px in `src/styles/globals.css`, while `text-xs` is the main metadata tier and is tuned to roughly 14px. Prefer those shared tiers over hardcoded arbitrary font sizes.
+- Single-select field dropdowns should use the shared shadcn/Radix select primitives in `src/components/ui` instead of raw browser `<select>` controls unless a deliberate native-browser behavior is required for that screen.
+- Keep single-select fields on the shared 44px form-field baseline. If a screen needs a searchable combobox, country picker, or other specialized trigger, preserve that behavior but align its size, padding, typography, placeholder tone, and focus/error treatment with the shared field styling instead of inventing a separate visual language.
 - Theme mode is shared application behavior. Reuse `src/lib/theme.ts`, the shared toggle components, and the existing storage keys instead of adding page-local theme state or a second theme controller.
 - Keep initial theme application aligned between `apps/frontend/index.html` and `src/App.tsx`: the supported document contract is the root `.dark` class plus `color-scheme`.
 - Theme-switch motion should stay on the shared lightweight crossfade path with reduced-motion-safe fallback behavior. Do not reintroduce overlay or veil-based theme animations, circular mask reveals, persistent page-level theme-transition selectors, or conflicting page-local implementations.
@@ -45,6 +50,9 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Respect `prefers-reduced-motion` and avoid layout-janky transitions when adding motion.
 - Search inputs should debounce updates and keep a local input state.
 - Reuse shared UI patterns when they fit, especially `src/components/common/StatusFilterDropdown.tsx` and `src/components/common/TablePagination.tsx`.
+- Keep operational tables and matrix-style admin lists on the shared interaction model from `helpful-standards/ui-ux-principles.md`: rows/cards are non-clickable by default, desktop tables use explicit action-column icons for preview/details/edit, primary view actions use the shared eye glyph by default, and mobile card variants use explicit labeled buttons.
+- Keep selection checkboxes, inline toggles, reveal/hide controls, and overflow menus isolated from primary preview/detail actions; interacting with a secondary control must never open the record indirectly.
+- When detail views include audit logs or other timelines that can grow, keep them in a secondary surface such as a sheet or side panel instead of embedding the full feed inside an already dense primary dialog body.
 - Provide loading, empty, error, and success states, plus accessible labels, roles, and keyboard support.
 - Interactive controls should show pointer cursors; disabled states should stay visually consistent.
 - `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for username-only accounts; keep read models and UI resilient to missing email values.

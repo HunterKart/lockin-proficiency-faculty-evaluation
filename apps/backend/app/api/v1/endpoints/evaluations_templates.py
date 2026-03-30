@@ -112,6 +112,10 @@ def _to_summary(row: TemplateSummaryRow) -> TemplateSummary:
             'created_at': row.template.created_at,
             'updated_at': row.template.updated_at,
             'assigned_counts': counts,
+            'can_edit': row.action_state.can_edit,
+            'can_archive': row.action_state.can_archive,
+            'edit_lock_message': row.action_state.edit_lock_message,
+            'archive_lock_message': row.action_state.archive_lock_message,
         }
     )
 
@@ -818,6 +822,13 @@ async def archive_templates_batch(
         return error_response(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code='TEMPLATE_VALIDATION_ERROR',
+            message=str(exc),
+            request_id=request_id,
+        )
+    except TemplateLockedError as exc:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='TEMPLATE_LOCKED',
             message=str(exc),
             request_id=request_id,
         )

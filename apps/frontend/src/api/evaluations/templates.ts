@@ -38,6 +38,10 @@ export type TemplateSummary = {
   created_at: string
   updated_at: string
   assigned_counts?: TemplateAssignedCounts | null
+  can_edit: boolean
+  can_archive: boolean
+  edit_lock_message?: string | null
+  archive_lock_message?: string | null
 }
 
 export type TemplateDetail = TemplateSummary & {

@@ -1,11 +1,22 @@
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from app.models.evaluations import EvaluationTemplate, TemplateStatus
+from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
+from app.models.evaluations import (
+    AssignmentState,
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    EvaluationTemplate,
+    EvaluationTemplateVersion,
+    IntendedEvaluator,
+    PeriodState,
+    TemplateMode,
+    TemplateStatus,
+)
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
@@ -14,6 +25,7 @@ from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from .conftest import AdminContext, login_admin
 
@@ -21,6 +33,7 @@ from .conftest import AdminContext, login_admin
 def build_template_payload(
     name: str = 'Faculty Evaluation',
     *,
+    intended_evaluator: str = 'student',
     criteria_weights: list[float] | None = None,
     likert_counts: list[int] | None = None,
     open_ended_questions: int = 1,
@@ -75,11 +88,147 @@ def build_template_payload(
 
     return {
         'name': name,
-        'intended_evaluator': 'student',
+        'intended_evaluator': intended_evaluator,
         'likert_scale': '5_point',
         'criteria': criteria,
         'questions': questions,
     }
+
+
+async def _ensure_template_version(
+    *,
+    db_session: AsyncSession,
+    template: EvaluationTemplate,
+) -> EvaluationTemplateVersion:
+    version = await db_session.scalar(
+        select(EvaluationTemplateVersion).where(
+            EvaluationTemplateVersion.template_id == template.id,
+            EvaluationTemplateVersion.version_number == template.version,
+        )
+    )
+    if version is not None:
+        return version
+
+    version = EvaluationTemplateVersion(
+        template_id=template.id,
+        version_number=template.version,
+        payload={'template_id': template.id, 'version': template.version},
+    )
+    db_session.add(version)
+    await db_session.flush()
+    return version
+
+
+async def _seed_shared_template_assignment(
+    *,
+    db_session: AsyncSession,
+    admin_context: AdminContext,
+    template_id: int,
+    state: PeriodState = PeriodState.SCHEDULED,
+    start_offset: timedelta = timedelta(days=14),
+    period_version: int = 1,
+) -> tuple[EvaluationTemplate, EvaluationPeriod, EvaluationTemplateVersion]:
+    template = await db_session.get(EvaluationTemplate, template_id)
+    assert template is not None
+
+    template_version = await _ensure_template_version(db_session=db_session, template=template)
+    term_row = (
+        await db_session.execute(
+            select(
+                SchoolYear.year_start,
+                SchoolYear.year_end,
+                SchoolTerm.id,
+                SchoolTerm.semester,
+            )
+            .join(SchoolTerm, SchoolTerm.school_year_id == SchoolYear.id)
+            .where(
+                SchoolYear.university_id == admin_context.university.id,
+                SchoolTerm.university_id == admin_context.university.id,
+                SchoolTerm.semester == TermSemester.FIRST,
+                SchoolYear.year_start == 2025,
+            )
+        )
+    ).first()
+    assert term_row is not None
+    year_start, year_end, term_id, semester = term_row
+
+    modality = await db_session.scalar(
+        select(Modality).where(Modality.name == ModalityName.FACE_TO_FACE)
+    )
+    assert modality is not None
+
+    start_at = datetime.now(tz=UTC) + start_offset
+    end_at = start_at + timedelta(days=7)
+    period = EvaluationPeriod(
+        university_id=admin_context.university.id,
+        term_id=int(term_id),
+        modality_id=modality.id,
+        assessment_period='midterm',
+        state=state,
+        template_mode=TemplateMode.SHARED,
+        notification_enabled=True,
+        version=period_version,
+        start_at=start_at,
+        end_at=end_at,
+        summary_snapshot={
+            'school_year_label': f'AY {year_start} - {year_end}',
+            'semester': semester.value if hasattr(semester, 'value') else str(semester),
+            'modality_label': (
+                modality.name.value if hasattr(modality.name, 'value') else str(modality.name)
+            ),
+            'assessment_period': 'midterm',
+            'assessment_period_label': 'Midterm',
+            'start_at': start_at.isoformat(),
+            'end_at': end_at.isoformat(),
+            'template_mode': 'shared',
+            'notification_enabled': True,
+            'template_setup': {
+                'mode': 'shared',
+                'shared_template': {
+                    'template_id': template.id,
+                    'template_name': template.name,
+                    'intended_evaluator': template.intended_evaluator.value,
+                    'template_version_id': template_version.id,
+                    'template_version_number': int(template_version.version_number),
+                    'legacy_backfill_used': False,
+                },
+            },
+        },
+        created_by=admin_context.user.id,
+        updated_by=admin_context.user.id,
+    )
+    db_session.add(period)
+    await db_session.flush()
+
+    assigned_state = (
+        AssignmentState.ACTIVE if state is PeriodState.ACTIVE else AssignmentState.SCHEDULED
+    )
+    db_session.add_all(
+        [
+            EvaluationPeriodTemplate(
+                period_id=period.id,
+                template_id=template.id,
+                template_version_id=template_version.id,
+                evaluator_role=IntendedEvaluator.STUDENT,
+                assigned_state=assigned_state,
+                assigned_by=admin_context.user.id,
+                assigned_at=start_at - timedelta(days=1),
+            ),
+            EvaluationPeriodTemplate(
+                period_id=period.id,
+                template_id=template.id,
+                template_version_id=template_version.id,
+                evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+                assigned_state=assigned_state,
+                assigned_by=admin_context.user.id,
+                assigned_at=start_at - timedelta(days=1),
+            ),
+        ]
+    )
+    template.status = TemplateStatus.ASSIGNED
+    db_session.add(template)
+    await db_session.commit()
+    return template, period, template_version
 
 
 @pytest.mark.asyncio
@@ -131,6 +280,75 @@ async def test_list_templates_filters_by_status(
         'assigned': 0,
         'archived': 0,
     }
+
+
+@pytest.mark.asyncio
+async def test_imported_active_templates_appear_in_list_and_role_filters(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    imported_student = build_template_payload(
+        name='Imported Student Template',
+        intended_evaluator='student',
+    )
+    imported_student['intent'] = 'activate'
+    imported_student['source'] = 'import'
+
+    imported_department_head = build_template_payload(
+        name='Imported Department Head Template',
+        intended_evaluator='department_head',
+    )
+    imported_department_head['intent'] = 'activate'
+    imported_department_head['source'] = 'import'
+
+    student_response = await api_client.post(
+        '/api/v1/evaluations/templates/import/confirm',
+        json=imported_student,
+    )
+    department_head_response = await api_client.post(
+        '/api/v1/evaluations/templates/import/confirm',
+        json=imported_department_head,
+    )
+
+    assert student_response.status_code == status.HTTP_201_CREATED
+    assert department_head_response.status_code == status.HTTP_201_CREATED
+
+    listed = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'status': 'active', 'page_size': 100},
+    )
+    assert listed.status_code == status.HTTP_200_OK
+    listed_body = listed.json()
+
+    listed_templates = {row['name']: row for row in listed_body['data']}
+    assert listed_templates['Imported Student Template']['intended_evaluator'] == 'student'
+    assert listed_templates['Imported Department Head Template']['intended_evaluator'] == (
+        'department_head'
+    )
+    assert listed_templates['Imported Student Template']['status'] == 'active'
+    assert listed_templates['Imported Department Head Template']['status'] == 'active'
+
+    student_only = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={'intended_evaluator': 'student', 'status': 'active', 'page_size': 100},
+    )
+    department_head_only = await api_client.get(
+        '/api/v1/evaluations/templates',
+        params={
+            'intended_evaluator': 'department_head',
+            'status': 'active',
+            'page_size': 100,
+        },
+    )
+
+    assert student_only.status_code == status.HTTP_200_OK
+    assert department_head_only.status_code == status.HTTP_200_OK
+    assert [row['name'] for row in student_only.json()['data']] == ['Imported Student Template']
+    assert [row['name'] for row in department_head_only.json()['data']] == [
+        'Imported Department Head Template'
+    ]
 
 
 @pytest.mark.asyncio
@@ -517,6 +735,237 @@ async def test_update_template_save_as_draft_allows_missing_question_counts(
 
 
 @pytest.mark.asyncio
+async def test_assigned_template_list_and_detail_expose_action_state(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(
+            name='Shared Assigned Template',
+            intended_evaluator='shared',
+        ),
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=created_body['id'],
+    )
+
+    listed = await api_client.get('/api/v1/evaluations/templates', params={'page_size': 100})
+    assert listed.status_code == status.HTTP_200_OK
+    row = next(item for item in listed.json()['data'] if item['id'] == created_body['id'])
+    assert row['status'] == 'assigned'
+    assert row['can_edit'] is True
+    assert row['can_archive'] is False
+    assert row['edit_lock_message'] is None
+    assert row['archive_lock_message'] == 'Archive unavailable while this template is in use.'
+
+    detail = await api_client.get(f'/api/v1/evaluations/templates/{created_body["id"]}')
+    assert detail.status_code == status.HTTP_200_OK
+    detail_body = detail.json()
+    assert detail_body['can_edit'] is True
+    assert detail_body['can_archive'] is False
+    assert detail_body['edit_lock_message'] is None
+    assert (
+        detail_body['archive_lock_message'] == 'Archive unavailable while this template is in use.'
+    )
+
+
+@pytest.mark.asyncio
+async def test_assigned_template_blocks_edit_when_active_assignments_exist(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(
+            name='Shared Active Editability',
+            intended_evaluator='shared',
+        ),
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=created_body['id'],
+        state=PeriodState.ACTIVE,
+    )
+
+    detail = await api_client.get(f'/api/v1/evaluations/templates/{created_body["id"]}')
+    assert detail.status_code == status.HTTP_200_OK
+    detail_body = detail.json()
+    assert detail_body['can_edit'] is False
+    assert (
+        detail_body['edit_lock_message'] == 'Edit unavailable while a linked assignment is active.'
+    )
+    assert detail_body['can_archive'] is False
+    assert (
+        detail_body['archive_lock_message'] == 'Archive unavailable while this template is in use.'
+    )
+
+    update_payload = build_template_payload(
+        name='Shared Active Editability Updated',
+        intended_evaluator='shared',
+    )
+    update_payload['version'] = created_body['version']
+
+    update_response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=update_payload,
+    )
+    assert update_response.status_code == status.HTTP_409_CONFLICT
+    assert update_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert update_response.json()['error']['message'] == (
+        'Edit unavailable while a linked assignment is active.'
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_scheduled_assigned_template_rejects_locked_changes(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(
+            name='Shared Edit Guardrails',
+            intended_evaluator='shared',
+        ),
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=created_body['id'],
+    )
+
+    draft_payload = build_template_payload(
+        name='Shared Edit Guardrails Draft',
+        intended_evaluator='shared',
+    )
+    draft_payload['version'] = created_body['version']
+    draft_payload['intent'] = 'save_draft'
+
+    draft_response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=draft_payload,
+    )
+    assert draft_response.status_code == status.HTTP_409_CONFLICT
+    assert draft_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert draft_response.json()['error']['message'] == (
+        'Save as draft unavailable while this template is assigned.'
+    )
+
+    audience_payload = build_template_payload(
+        name='Shared Edit Guardrails Updated',
+        intended_evaluator='student',
+    )
+    audience_payload['version'] = created_body['version']
+
+    audience_response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=audience_payload,
+    )
+    assert audience_response.status_code == status.HTTP_409_CONFLICT
+    assert audience_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert audience_response.json()['error']['message'] == (
+        "Audience can't be changed after this template is assigned."
+    )
+
+    likert_payload = build_template_payload(
+        name='Shared Edit Guardrails Likert',
+        intended_evaluator='shared',
+    )
+    likert_payload['version'] = created_body['version']
+    likert_payload['likert_scale'] = '7_point'
+
+    likert_response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=likert_payload,
+    )
+    assert likert_response.status_code == status.HTTP_409_CONFLICT
+    assert likert_response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert likert_response.json()['error']['message'] == (
+        "Likert scale can't be changed after this template is assigned."
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_assigned_template_keep_existing_leaves_assignments_pinned(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(
+            name='Shared Keep Existing',
+            intended_evaluator='shared',
+        ),
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    _, period, original_version = await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=created_body['id'],
+        period_version=3,
+    )
+
+    update_payload = build_template_payload(
+        name='Shared Keep Existing v2',
+        intended_evaluator='shared',
+    )
+    update_payload['version'] = created_body['version']
+
+    response = await api_client.put(
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json=update_payload,
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['status'] == 'assigned'
+    assert body['version'] == 2
+
+    refreshed_period = await db_session.scalar(
+        select(EvaluationPeriod)
+        .options(selectinload(EvaluationPeriod.assignments))
+        .where(EvaluationPeriod.id == period.id)
+    )
+    assert refreshed_period is not None
+    assert refreshed_period.version == 3
+    assert all(
+        binding.template_version_id == original_version.id
+        for binding in refreshed_period.assignments
+    )
+
+    latest_version = await db_session.scalar(
+        select(EvaluationTemplateVersion).where(
+            EvaluationTemplateVersion.template_id == created_body['id'],
+            EvaluationTemplateVersion.version_number == 2,
+        )
+    )
+    assert latest_version is not None
+    assert latest_version.id != original_version.id
+
+
+@pytest.mark.asyncio
 async def test_archive_template_requires_phrase(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -549,6 +998,41 @@ async def test_archive_template_requires_phrase(
     assert record is not None
     assert record.status == TemplateStatus.ARCHIVED
     assert record.soft_delete_expires_at is not None
+
+
+@pytest.mark.asyncio
+async def test_archive_template_blocks_live_assigned_template(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    created = await api_client.post(
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(
+            name='Shared Archive Lock',
+            intended_evaluator='shared',
+        ),
+    )
+    assert created.status_code == status.HTTP_201_CREATED
+    created_body = created.json()
+
+    await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=created_body['id'],
+    )
+
+    response = await api_client.request(
+        'DELETE',
+        f'/api/v1/evaluations/templates/{created_body["id"]}',
+        json={'confirmation_phrase': f'{created_body["code"]}-Archive-Confirm'},
+    )
+    assert response.status_code == status.HTTP_409_CONFLICT
+    assert response.json()['error']['code'] == 'TEMPLATE_LOCKED'
+    assert (
+        response.json()['error']['message'] == 'Archive unavailable while this template is in use.'
+    )
 
 
 @pytest.mark.asyncio
@@ -680,23 +1164,24 @@ async def test_batch_archive_archives_multiple_templates(
 
 
 @pytest.mark.asyncio
-async def test_batch_archive_reports_assigned_templates(
+async def test_batch_archive_rejects_mixed_selection_when_one_template_is_live(
     api_client: AsyncClient, admin_context: AdminContext, db_session: AsyncSession
 ) -> None:
     await login_admin(api_client, admin_context)
     created = await api_client.post('/api/v1/evaluations/templates', json=build_template_payload())
     created_two = await api_client.post(
-        '/api/v1/evaluations/templates', json=build_template_payload(name='Assigned One')
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Assigned One', intended_evaluator='shared'),
     )
     assert created.status_code == status.HTTP_201_CREATED
     assert created_two.status_code == status.HTTP_201_CREATED
 
-    # Force one template into ASSIGNED state to simulate block.
     assigned_template_id = created_two.json()['id']
-    record = await db_session.get(EvaluationTemplate, assigned_template_id)
-    assert record is not None
-    record.status = TemplateStatus.ASSIGNED
-    await db_session.commit()
+    await _seed_shared_template_assignment(
+        db_session=db_session,
+        admin_context=admin_context,
+        template_id=assigned_template_id,
+    )
 
     phrase = 'Archive-Confirm-Two-Templates'
     response = await api_client.post(
@@ -706,10 +1191,17 @@ async def test_batch_archive_reports_assigned_templates(
             'confirmation_phrase': phrase,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_409_CONFLICT
     data = response.json()
-    assert created.json()['id'] in data['archived']
-    assert any(item['id'] == assigned_template_id for item in data['failed'])
+    assert data['error']['code'] == 'TEMPLATE_LOCKED'
+    assert data['error']['message'] == 'Archive unavailable while this template is in use.'
+
+    first_record = await db_session.get(EvaluationTemplate, created.json()['id'])
+    second_record = await db_session.get(EvaluationTemplate, assigned_template_id)
+    assert first_record is not None
+    assert second_record is not None
+    assert first_record.status != TemplateStatus.ARCHIVED
+    assert second_record.status == TemplateStatus.ASSIGNED
 
 
 @pytest.mark.asyncio
@@ -760,13 +1252,9 @@ async def test_batch_archive_respects_tenant_scope(
         '/api/v1/evaluations/templates/archive/batch',
         json={'template_ids': [other_template.id], 'confirmation_phrase': phrase},
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_404_NOT_FOUND
     body = response.json()
-    assert body['archived'] == []
-    assert any(
-        item['id'] == other_template.id and item['reason'] == 'Template not found.'
-        for item in body['failed']
-    )
+    assert body['error']['code'] == 'TEMPLATE_NOT_FOUND'
 
 
 @pytest.mark.asyncio

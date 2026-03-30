@@ -22,14 +22,12 @@ export function UniversitySignupShell({
   return (
     <AuthShell className={className ?? 'max-w-3xl'} backLink={backLink}>
       <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary sm:text-sm">
-          {stepLabel}
-        </p>
+        <p className="text-sm font-medium text-primary">{stepLabel}</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
           {title}
         </h1>
         {description ? (
-          <p className="mt-4 text-base leading-relaxed text-muted-foreground">{description}</p>
+          <p className="mt-4 text-base leading-7 text-muted-foreground">{description}</p>
         ) : null}
         <div className="mt-6">{children}</div>
       </div>

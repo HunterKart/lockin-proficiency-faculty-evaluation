@@ -32,6 +32,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { SelectField } from '@/components/ui/select-field'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
 import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
@@ -545,7 +546,7 @@ export default function EmailVerificationRoute(): JSX.Element {
     <UniversitySignupShell
       className="max-w-3xl"
       backLink={{ label: 'Back to Set Password', onClick: handleBack }}
-      stepLabel="STEP 4 OF 4"
+      stepLabel="Step 4 of 4"
       title="Email Verification"
       description="Enter the verification code sent to your email address."
     >
@@ -763,11 +764,11 @@ export default function EmailVerificationRoute(): JSX.Element {
                 >
                   {resendMutation.isPending ? 'Resending...' : 'Resend Code'}
                 </Button>
-                <p className="text-xs text-muted-foreground">{resendLabel}</p>
+                <p className="text-sm leading-5 text-muted-foreground">{resendLabel}</p>
                 <div className="min-h-4">
                   {resendSuccess ? (
                     <p
-                      className="text-xs text-primary"
+                      className="text-sm leading-5 text-primary"
                       role="status"
                       aria-live="polite"
                       aria-atomic="true"
@@ -778,7 +779,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                 </div>
                 {resendError ? (
                   <p
-                    className="auth-error-in text-xs text-destructive"
+                    className="auth-error-in text-sm leading-5 text-destructive"
                     role="status"
                     aria-live="polite"
                   >
@@ -790,7 +791,7 @@ export default function EmailVerificationRoute(): JSX.Element {
 
             {editDetailsSuccess ? (
               <p
-                className="text-center text-xs font-medium text-primary"
+                className="text-center text-sm font-medium leading-5 text-primary"
                 role="status"
                 aria-live="polite"
               >
@@ -832,16 +833,20 @@ export default function EmailVerificationRoute(): JSX.Element {
                       className="placeholder:text-muted-foreground"
                     />
                     {emailChangeLabel ? (
-                      <p className="text-xs text-muted-foreground">{emailChangeLabel}</p>
+                      <p className="text-sm leading-5 text-muted-foreground">{emailChangeLabel}</p>
                     ) : null}
                     {isChangeEmailDuplicate ? (
-                      <p className="text-xs text-destructive" role="status" aria-live="polite">
+                      <p
+                        className="text-sm leading-5 text-destructive"
+                        role="status"
+                        aria-live="polite"
+                      >
                         New email must be different from your current email.
                       </p>
                     ) : null}
                     {changeError ? (
                       <p
-                        className="auth-error-in text-xs text-destructive"
+                        className="auth-error-in text-sm leading-5 text-destructive"
                         role="status"
                         aria-live="polite"
                       >
@@ -850,7 +855,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                     ) : null}
                     {changeSuccess ? (
                       <p
-                        className="text-xs font-medium text-primary"
+                        className="text-sm font-medium leading-5 text-primary"
                         role="status"
                         aria-live="polite"
                       >
@@ -878,7 +883,7 @@ export default function EmailVerificationRoute(): JSX.Element {
                       sensitive
                     />
                     {isChangeEmailPasswordTooShort ? (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm leading-5 text-muted-foreground">
                         Enter at least {CHANGE_EMAIL_PASSWORD_MIN_LENGTH} characters so we can show
                         the verification challenge.
                       </p>
@@ -1093,62 +1098,47 @@ export default function EmailVerificationRoute(): JSX.Element {
                         className={`grid gap-4 ${editIsStudent ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}
                       >
                         <div className="space-y-2">
-                          <label
-                            htmlFor="edit-department"
-                            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                          >
-                            Department
-                          </label>
-                          <select
+                          <SelectField
                             id="edit-department"
-                            className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-                            value={editDepartmentId}
-                            onChange={(event) => {
-                              const value = event.target.value
+                            label="Department"
+                            value={
+                              typeof editDepartmentId === 'number' ? String(editDepartmentId) : ''
+                            }
+                            onValueChange={(value) => {
                               setEditDepartmentId(value ? Number(value) : '')
                               setEditProgramId('')
                               setEditDetailsError(null)
                             }}
-                          >
-                            <option value="">Select department</option>
-                            {(pendingDetailsQuery.data?.departments ?? []).map((department) => (
-                              <option key={department.id} value={department.id}>
-                                {department.name}
-                              </option>
-                            ))}
-                          </select>
+                            options={(pendingDetailsQuery.data?.departments ?? []).map(
+                              (department) => ({
+                                value: String(department.id),
+                                label: department.name,
+                              }),
+                            )}
+                            placeholder="Select department"
+                          />
                         </div>
 
                         {editIsStudent ? (
                           <div className="space-y-2">
-                            <label
-                              htmlFor="edit-program"
-                              className="text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                            >
-                              Program
-                            </label>
-                            <select
+                            <SelectField
                               id="edit-program"
-                              className="w-full cursor-pointer rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed"
-                              value={editProgramId}
-                              onChange={(event) => {
-                                setEditProgramId(
-                                  event.target.value ? Number(event.target.value) : '',
-                                )
+                              label="Program"
+                              value={typeof editProgramId === 'number' ? String(editProgramId) : ''}
+                              onValueChange={(value) => {
+                                setEditProgramId(value ? Number(value) : '')
                                 setEditDetailsError(null)
                               }}
+                              options={editPrograms.map((program) => ({
+                                value: String(program.id),
+                                label: `${program.programCode} · ${program.name}`,
+                              }))}
+                              placeholder="Select program"
                               disabled={
                                 typeof editDepartmentId !== 'number' ||
                                 pendingProgramsQuery.isLoading
                               }
-                            >
-                              <option value="">Select program</option>
-                              {editPrograms.map((program) => (
-                                <option key={program.id} value={program.id}>
-                                  {program.programCode} · {program.name}
-                                </option>
-                              ))}
-                            </select>
+                            />
                           </div>
                         ) : null}
                       </div>

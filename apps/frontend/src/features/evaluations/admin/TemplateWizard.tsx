@@ -44,6 +44,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
+import { SelectField } from '@/components/ui/select-field'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -231,6 +232,14 @@ type ApiErrorResponse = {
     code?: string
     message?: string
   }
+}
+
+type SubmitResult = {
+  success: boolean
+  detail?: TemplateDetail | void
+  blockedByBlankPrompts?: boolean
+  nameConflict?: boolean
+  handledError?: boolean
 }
 
 const CRITERIA_ERROR_PATTERNS = [
@@ -689,7 +698,7 @@ function ImportWarningList({
         >
           <span
             className={cn(
-              'w-16 shrink-0 text-left text-[11px] font-semibold uppercase tracking-wide',
+              'w-16 shrink-0 text-left text-xs font-medium leading-5',
               warningSeverityClass(warning.severity),
               labelClassName,
             )}
@@ -759,14 +768,14 @@ function ImportWarningPanel({
             >
               {heading}
             </p>
-            <p className="text-xs text-muted-foreground">{description}</p>
+            <p className="text-sm leading-5 text-muted-foreground">{description}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {counts.high > 0 ? (
             <span
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
+                'rounded-full border px-2 py-0.5 text-xs font-medium leading-5',
                 warningPanelTone('high').badge,
               )}
             >
@@ -776,7 +785,7 @@ function ImportWarningPanel({
           {counts.medium > 0 ? (
             <span
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
+                'rounded-full border px-2 py-0.5 text-xs font-medium leading-5',
                 warningPanelTone('medium').badge,
               )}
             >
@@ -786,7 +795,7 @@ function ImportWarningPanel({
           {counts.info > 0 ? (
             <span
               className={cn(
-                'rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide',
+                'rounded-full border px-2 py-0.5 text-xs font-medium leading-5',
                 warningPanelTone('info').badge,
               )}
             >
@@ -801,7 +810,7 @@ function ImportWarningPanel({
           <li key={item.key} className="flex items-start gap-3">
             <span
               className={cn(
-                'mt-0.5 w-16 shrink-0 text-left text-[11px] font-semibold uppercase tracking-wide',
+                'mt-0.5 w-16 shrink-0 text-left text-xs font-medium leading-5',
                 warningSeverityClass(item.severity),
               )}
             >
@@ -812,8 +821,10 @@ function ImportWarningPanel({
                 {item.title}
                 {item.count > 1 ? ` (${item.count})` : ''}
               </p>
-              <p className="text-xs text-muted-foreground">{item.summary}</p>
-              {item.action ? <p className="text-xs text-muted-foreground">{item.action}</p> : null}
+              <p className="text-xs leading-5 text-muted-foreground">{item.summary}</p>
+              {item.action ? (
+                <p className="text-xs leading-5 text-muted-foreground">{item.action}</p>
+              ) : null}
             </div>
           </li>
         ))}
@@ -823,7 +834,7 @@ function ImportWarningPanel({
         <CollapsibleTrigger
           type="button"
           className={cn(
-            'inline-flex items-center gap-2 text-xs font-medium transition',
+            'inline-flex items-center gap-2 text-sm font-medium transition',
             warningSeverityClass(resolvedTone),
           )}
         >
@@ -835,16 +846,14 @@ function ImportWarningPanel({
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-3">
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Detailed notes
-            </p>
+            <p className="text-xs font-medium leading-5 text-muted-foreground">Detailed notes</p>
             <ImportWarningList
               warnings={warnings}
               itemKeyPrefix={`${listId ?? 'warning'}-detail`}
               listId={listId}
               ariaLive={ariaLive}
               className="mt-3 space-y-2"
-              messageClassName="text-xs text-muted-foreground"
+              messageClassName="text-sm leading-5 text-muted-foreground"
             />
           </div>
         </CollapsibleContent>
@@ -858,7 +867,7 @@ function ImportWarningPanel({
             onChange={(event) => onAcknowledgeChange?.(event.target.checked)}
             aria-describedby={listId}
           />
-          <Label htmlFor="acknowledge-warnings" className="text-xs font-medium text-foreground">
+          <Label htmlFor="acknowledge-warnings" className="text-sm text-foreground">
             I have reviewed these items and accept the imported structure.
           </Label>
         </div>
@@ -1034,6 +1043,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const baselineSnapshotRef = useRef<string>('')
     const [guidelinesOpen, setGuidelinesOpen] = useState(false)
     const [startingPointOpen, setStartingPointOpen] = useState(false)
+
+    const isAssignedTemplate = mode === 'edit' && initialTemplate?.status === 'assigned'
+    const assignedLikertLockMessage =
+      "Likert scale can't be changed after this template is assigned."
     const nameInputRef = useRef<HTMLInputElement | null>(null)
     const nameCheckRequestIdRef = useRef(0)
     const lastNameCheckedRef = useRef('')
@@ -1372,6 +1385,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const hasDraftName = name.trim().length > 0
     const hasImportFile = Boolean(importFile)
     const canSaveDraft =
+      !isAssignedTemplate &&
       hasDraftName &&
       hasUnsavedChanges &&
       (!isImportMode || (isImportMode && hasImportFile && step1Status === 'analyzed'))
@@ -1784,7 +1798,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const buildPayload = useCallback(
       (
         intent: WizardIntent,
-        overrides?: { name?: string; questions?: DraftQuestion[] },
+        overrides?: {
+          name?: string
+          questions?: DraftQuestion[]
+        },
       ): TemplateUpsertPayload => {
         const sourceQuestions = overrides?.questions ?? questions
         const criteriaPayload = criteria.map((criterion, index) => ({
@@ -1827,7 +1844,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     )
 
     const handleSubmit = useCallback(
-      async (intent: WizardIntent = 'activate', options?: SubmitOptions) => {
+      async (intent: WizardIntent = 'activate', options?: SubmitOptions): Promise<SubmitResult> => {
         try {
           setFormError(null)
           setServerCriteriaErrors([])
@@ -1919,6 +1936,14 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 setStepIndex(/open[- ]ended/i.test(message) ? openEndedStepIndex : likertStepIndex)
               }
               return { success: false }
+            }
+            if (
+              apiError?.code === 'TEMPLATE_LOCKED' ||
+              apiError?.code === 'TEMPLATE_CASCADE_STALE_SELECTION' ||
+              apiError?.code === 'TEMPLATE_CASCADE_TARGET_LOCKED'
+            ) {
+              setFormError(apiError.message || 'Template edits are not available right now.')
+              return { success: false, handledError: true }
             }
           }
           setFormError('Something went wrong while saving the template. Please try again.')
@@ -2141,19 +2166,22 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       const result = await handleSubmit('activate', { context: 'activate', ...options })
       if (!result.success) {
         if (result.blockedByBlankPrompts) {
-          return
+          return false
         }
-        toast.error('Unable to save the template. Review the errors and try again.')
-        return
+        if (!result.handledError) {
+          toast.error('Unable to save the template. Review the errors and try again.')
+        }
+        return false
       }
       const detail = result.detail
-      if (detail && 'status' in detail && detail.status !== 'active') {
+      if (detail && 'status' in detail && detail.status === 'draft') {
         toast.error('Template saved as Draft. Resolve the blockers before activating.')
-        return
+        return false
       }
       const actionLabel = mode === 'create' ? 'created' : mode === 'import' ? 'imported' : 'updated'
       toast.success(`Evaluation form template ${actionLabel}.`)
       allowNavigationOnce(onCancel)
+      return true
     }
 
     async function handleBlankPromptDialogRemoveAndContinue() {
@@ -2208,10 +2236,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         <div className="rounded-2xl border bg-card p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-sm uppercase tracking-wide text-muted-foreground">
+              <p className="text-xs font-medium leading-5 text-muted-foreground">
                 Step {stepIndex + 1} of {totalStepsLabel}
               </p>
-              <h2 className="text-2xl font-semibold">
+              <h2 className="text-3xl font-semibold tracking-tight">
                 {mode === 'import' && stepIndex === 0
                   ? 'Upload Template'
                   : mode === 'import' && stepIndex === 1
@@ -2283,7 +2311,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     variant="ghost"
                     size="sm"
                     className={cn(
-                      'h-auto gap-2 rounded-full px-3 py-2 text-xs font-medium',
+                      'h-auto gap-2 rounded-full px-3 py-2 text-sm font-medium',
                       isActive
                         ? 'bg-primary/10 text-primary hover:bg-primary/15'
                         : 'text-muted-foreground hover:text-foreground',
@@ -2295,7 +2323,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   >
                     <span
                       className={cn(
-                        'flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-semibold',
+                        'flex h-6 w-6 items-center justify-center rounded-full border text-xs font-semibold',
                         isActive
                           ? 'border-primary/30 bg-primary/15 text-primary'
                           : 'border-border/70 bg-background text-muted-foreground',
@@ -2343,7 +2371,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               <p className="truncate text-sm font-medium text-foreground">
                                 {importFile.name}
                               </p>
-                              <p className="text-xs text-muted-foreground">
+                              <p className="text-xs leading-5 text-muted-foreground">
                                 {formatFileSize(importFile.size)}
                                 {importFileExtension
                                   ? ` · ${importFileExtension.toUpperCase()}`
@@ -2368,7 +2396,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <p
                           id={importErrorId}
                           role="alert"
-                          className="text-xs text-destructive"
+                          className="text-sm leading-5 text-destructive"
                           aria-live="assertive"
                         >
                           {importError.message}
@@ -2377,7 +2405,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </div>
                     {isStep1Analyzing ? (
                       <div className="mt-10 mx-auto w-full max-w-sm space-y-2">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <div className="flex items-center justify-between text-sm text-muted-foreground">
                           <span>{analysisStepLabel ?? 'Analyzing…'}</span>
                           <span>{analysisProgress}%</span>
                         </div>
@@ -2407,7 +2435,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           'Analyze File'
                         )}
                       </Button>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-sm leading-5 text-muted-foreground">
                         {step1Status === 'analyzed'
                           ? 'Review the detected fields, adjust if needed, then continue to the next step.'
                           : step1Status === 'fileSelected'
@@ -2467,8 +2495,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <FileText className="h-4 w-4" aria-hidden />
                               </span>
                               <span className="text-left leading-tight">
-                                <span className="block text-xs font-semibold">XLSX</span>
-                                <span className="block text-[10px] text-muted-foreground">
+                                <span className="block text-sm font-semibold">XLSX</span>
+                                <span className="block text-xs leading-4 text-muted-foreground">
                                   Excel format
                                 </span>
                               </span>
@@ -2485,8 +2513,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <FileText className="h-4 w-4" aria-hidden />
                               </span>
                               <span className="text-left leading-tight">
-                                <span className="block text-xs font-semibold">CSV</span>
-                                <span className="block text-[10px] text-muted-foreground">
+                                <span className="block text-sm font-semibold">CSV</span>
+                                <span className="block text-xs leading-4 text-muted-foreground">
                                   Comma-separated
                                 </span>
                               </span>
@@ -2503,8 +2531,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <FileText className="h-4 w-4" aria-hidden />
                               </span>
                               <span className="text-left leading-tight">
-                                <span className="block text-xs font-semibold">DOCX</span>
-                                <span className="block text-[10px] text-muted-foreground">
+                                <span className="block text-sm font-semibold">DOCX</span>
+                                <span className="block text-xs leading-4 text-muted-foreground">
                                   Word format
                                 </span>
                               </span>
@@ -2521,8 +2549,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 <FileText className="h-4 w-4" aria-hidden />
                               </span>
                               <span className="text-left leading-tight">
-                                <span className="block text-xs font-semibold">PDF</span>
-                                <span className="block text-[10px] text-muted-foreground">
+                                <span className="block text-sm font-semibold">PDF</span>
+                                <span className="block text-xs leading-4 text-muted-foreground">
                                   Fixed layout
                                 </span>
                               </span>
@@ -2537,7 +2565,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-xl font-bold">Verify & Adjust</h3>
                           {step1Status === 'analyzed' ? (
-                            <span className="text-xs font-medium text-emerald-700">
+                            <span className="text-sm font-medium text-emerald-700">
                               Analysis complete
                             </span>
                           ) : null}
@@ -2562,42 +2590,43 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   aria-invalid={Boolean(nameError)}
                                 />
                                 {nameError ? (
-                                  <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                                  <p className="mt-2 text-sm leading-5 text-destructive">
+                                    {nameError}
+                                  </p>
                                 ) : null}
                               </div>
                               <div>
-                                <Label htmlFor="verify-intended-evaluator">
-                                  Intended Evaluator
-                                </Label>
-                                <select
+                                <SelectField
                                   id="verify-intended-evaluator"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  label="Intended Evaluator"
                                   value={intendedEvaluator}
-                                  onChange={(event) =>
-                                    setIntendedEvaluator(
-                                      event.target.value as typeof intendedEvaluator,
-                                    )
+                                  onValueChange={(value) =>
+                                    setIntendedEvaluator(value as typeof intendedEvaluator)
                                   }
-                                >
-                                  <option value="student">Students</option>
-                                  <option value="department_head">Department Heads</option>
-                                  <option value="shared">Shared</option>
-                                </select>
+                                  disabled={isAssignedTemplate}
+                                  options={[
+                                    { value: 'student', label: 'Students' },
+                                    { value: 'department_head', label: 'Department Heads' },
+                                    { value: 'shared', label: 'Shared' },
+                                  ]}
+                                  placeholder="Select an evaluator"
+                                />
                               </div>
                               <div>
-                                <Label htmlFor="verify-likert-scale">Likert Scale</Label>
-                                <select
+                                <SelectField
                                   id="verify-likert-scale"
-                                  className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                                  label="Likert Scale"
                                   value={likertScale}
-                                  onChange={(event) =>
-                                    setLikertScale(event.target.value as typeof likertScale)
+                                  onValueChange={(value) =>
+                                    setLikertScale(value as typeof likertScale)
                                   }
-                                >
-                                  <option value="4_point">4</option>
-                                  <option value="5_point">5</option>
-                                  <option value="7_point">7</option>
-                                </select>
+                                  options={[
+                                    { value: '4_point', label: '4' },
+                                    { value: '5_point', label: '5' },
+                                    { value: '7_point', label: '7' },
+                                  ]}
+                                  placeholder="Select a scale"
+                                />
                               </div>
                             </div>
 
@@ -2633,7 +2662,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         aria-invalid={Boolean(nameError)}
                       />
                       {nameError ? (
-                        <p className="mt-2 text-xs text-destructive">{nameError}</p>
+                        <p className="mt-2 text-sm leading-5 text-destructive">{nameError}</p>
                       ) : null}
                     </div>
                     {hasReviewWarnings ? (
@@ -2648,34 +2677,46 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ) : null}
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
-                        <Label htmlFor="intended-evaluator">Intended evaluator</Label>
-                        <select
+                        <SelectField
                           id="intended-evaluator"
-                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          label="Intended evaluator"
                           value={intendedEvaluator}
-                          onChange={(event) =>
-                            setIntendedEvaluator(event.target.value as typeof intendedEvaluator)
+                          onValueChange={(value) =>
+                            setIntendedEvaluator(value as typeof intendedEvaluator)
                           }
-                        >
-                          <option value="student">Students</option>
-                          <option value="department_head">Department Heads</option>
-                          <option value="shared">Shared</option>
-                        </select>
+                          disabled={isAssignedTemplate}
+                          options={[
+                            { value: 'student', label: 'Students' },
+                            { value: 'department_head', label: 'Department Heads' },
+                            { value: 'shared', label: 'Shared' },
+                          ]}
+                          placeholder="Select an evaluator"
+                        />
+                        {isAssignedTemplate ? (
+                          <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                            Audience can&apos;t be changed after this template is assigned.
+                          </p>
+                        ) : null}
                       </div>
                       <div>
-                        <Label htmlFor="likert-scale">Likert scale</Label>
-                        <select
+                        <SelectField
                           id="likert-scale"
-                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          label="Likert scale"
                           value={likertScale}
-                          onChange={(event) =>
-                            setLikertScale(event.target.value as typeof likertScale)
-                          }
-                        >
-                          <option value="4_point">4-point</option>
-                          <option value="5_point">5-point</option>
-                          <option value="7_point">7-point</option>
-                        </select>
+                          onValueChange={(value) => setLikertScale(value as typeof likertScale)}
+                          disabled={isAssignedTemplate}
+                          options={[
+                            { value: '4_point', label: '4-point' },
+                            { value: '5_point', label: '5-point' },
+                            { value: '7_point', label: '7-point' },
+                          ]}
+                          placeholder="Select a scale"
+                        />
+                        {isAssignedTemplate ? (
+                          <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                            {assignedLikertLockMessage}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
                   </>
@@ -2702,7 +2743,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </Button>
                 </div>
                 {criteriaCount >= MAX_CRITERIA ? (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-sm leading-5 text-muted-foreground">
                     Maximum of {MAX_CRITERIA} criteria reached.
                   </p>
                 ) : null}
@@ -2748,7 +2789,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   className="mt-2"
                                 />
                                 {showLowWeightWarning ? (
-                                  <p className="mt-2 text-xs text-amber-700">
+                                  <p className="mt-2 text-sm leading-5 text-amber-700">
                                     Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
                                     still allowed.
                                   </p>
@@ -2825,7 +2866,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-sm leading-5 text-muted-foreground">
                       Looks good. You can proceed once weights total 100%.
                     </p>
                   )}
@@ -2877,7 +2918,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               Add Questions
                             </Button>
                             {likertLimitReached ? (
-                              <p className="text-xs text-muted-foreground">
+                              <p className="text-sm leading-5 text-muted-foreground">
                                 Maximum of {MAX_LIKERT_QUESTIONS} questions reached.
                               </p>
                             ) : null}
@@ -2892,7 +2933,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             return (
                               <div key={question.key} className="py-2">
                                 <div className="flex items-start justify-between gap-3">
-                                  <Label htmlFor={`${question.key}-prompt`} className="text-xs">
+                                  <Label htmlFor={`${question.key}-prompt`} className="text-sm">
                                     Likert question {index + 1}
                                   </Label>
                                   <Button
@@ -2922,7 +2963,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                   aria-invalid={promptHasError}
                                 />
                                 {promptHasError ? (
-                                  <p className="mt-1 text-xs text-destructive">
+                                  <p className="mt-1 text-sm leading-5 text-destructive">
                                     Question prompt is required.
                                   </p>
                                 ) : null}
@@ -2937,7 +2978,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                       )
                                     }
                                   />
-                                  <Label htmlFor={`${question.key}-required`} className="text-xs">
+                                  <Label htmlFor={`${question.key}-required`} className="text-sm">
                                     Required
                                   </Label>
                                 </div>
@@ -2974,7 +3015,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <h3 className="text-base font-semibold">Open-ended questions</h3>
-                        <p className="text-xs text-muted-foreground">Optional follow-up prompts</p>
+                        <p className="text-sm leading-5 text-muted-foreground">
+                          Optional follow-up prompts
+                        </p>
                       </div>
                       <Button
                         type="button"
@@ -2989,7 +3032,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     </div>
 
                     {openEndedLimitReached ? (
-                      <p className="border-b border-border/60 px-4 py-2 text-xs text-muted-foreground">
+                      <p className="border-b border-border/60 px-4 py-2 text-sm leading-5 text-muted-foreground">
                         Maximum of {MAX_OPEN_ENDED} open-ended questions reached.
                       </p>
                     ) : null}
@@ -3001,10 +3044,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
                         >
                           <div className="flex items-start justify-between gap-3">
-                            <Label
-                              htmlFor={`${question.key}-prompt`}
-                              className="text-xs font-medium"
-                            >
+                            <Label htmlFor={`${question.key}-prompt`} className="text-sm">
                               Open question {index + 1}
                             </Label>
                             <Button
@@ -3042,7 +3082,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 )
                               }
                             />
-                            <Label htmlFor={`${question.key}-required`} className="text-xs">
+                            <Label htmlFor={`${question.key}-required`} className="text-sm">
                               Required
                             </Label>
                           </div>
@@ -3076,13 +3116,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
                     <div className="flex items-center gap-2 border-b border-border/50 bg-muted/30 px-4 py-2">
                       <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
-                      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <h3 className="text-xs font-medium leading-5 text-muted-foreground">
                         Template summary
                       </h3>
                     </div>
                     <dl className="grid gap-4 px-4 py-4 sm:grid-cols-3">
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <dt className="text-xs font-medium leading-5 text-muted-foreground">
                           Template name
                         </dt>
                         <dd className="mt-1 text-sm text-foreground">
@@ -3090,7 +3130,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <dt className="text-xs font-medium leading-5 text-muted-foreground">
                           Intended evaluator
                         </dt>
                         <dd className="mt-1 text-sm capitalize text-foreground">
@@ -3098,7 +3138,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <dt className="text-xs font-medium leading-5 text-muted-foreground">
                           Likert scale
                         </dt>
                         <dd className="mt-1 text-sm text-foreground">
@@ -3134,13 +3174,13 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         aria-label={criterionTitle}
                       >
                         <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
-                          <h3 className="text-sm font-semibold text-foreground">
+                          <h3 className="text-base font-semibold tracking-tight text-foreground">
                             <span>{romanIndex}. </span>
-                            <span className="uppercase">{criterionTitle}</span>
+                            <span>{criterionTitle}</span>
                             <span> ({criterion.weight}%)</span>
                           </h3>
                           {criterion.description ? (
-                            <p className="mt-1 text-xs text-muted-foreground">
+                            <p className="mt-1 text-sm leading-5 text-muted-foreground">
                               {criterion.description}
                             </p>
                           ) : null}
@@ -3181,7 +3221,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                         <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
                                           {option.value}
                                         </div>
-                                        <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
+                                        <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
                                           {option.label}
                                         </p>
                                       </div>
@@ -3192,7 +3232,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                             })
                           ) : (
                             <div className="px-4 py-4">
-                              <p className="text-xs text-muted-foreground">
+                              <p className="text-sm leading-5 text-muted-foreground">
                                 No questions added for this criterion yet.
                               </p>
                             </div>
@@ -3206,10 +3246,10 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <section className="space-y-4">
                   <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
                     <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
-                      <h3 className="text-base font-semibold uppercase tracking-wide text-foreground">
+                      <h3 className="text-base font-semibold tracking-tight text-foreground">
                         Open-Ended Questions
                       </h3>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs leading-5 text-muted-foreground">
                         1–{MAX_OPEN_ENDED} Questions
                       </span>
                     </div>
@@ -3226,7 +3266,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                                 ) : null}
                               </p>
                               {!question.isRequired ? (
-                                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                <span className="text-xs font-medium leading-5 text-muted-foreground">
                                   Optional
                                 </span>
                               ) : null}
@@ -3243,7 +3283,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         ))
                       ) : (
                         <div className="px-4 py-4">
-                          <p className="text-xs text-muted-foreground">
+                          <p className="text-sm leading-5 text-muted-foreground">
                             No open-ended prompts yet.
                           </p>
                         </div>
@@ -3266,7 +3306,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     />
                     {hasOpenEndedWarning ? (
                       <p
-                        className="text-xs font-medium text-muted-foreground"
+                        className="text-sm leading-5 text-muted-foreground"
                         data-testid="open-ended-warning-helper"
                       >
                         Some items reference open-ended prompts. Review the “Open-ended questions”
@@ -3275,7 +3315,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                     ) : null}
                     {hasGeneralGroupingWarning ? (
                       <p
-                        className="text-xs font-medium text-muted-foreground"
+                        className="text-sm leading-5 text-muted-foreground"
                         data-testid="general-warning-helper-review"
                       >
                         Some items mention questions grouped under “General”. Review that section in
@@ -3380,7 +3420,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
             <div className="space-y-5 text-sm">
               <section className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <p className="text-xs font-medium leading-5 text-muted-foreground">
                   Format Guidance
                 </p>
                 <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
@@ -3394,7 +3434,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </section>
 
               <section className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <p className="text-xs font-medium leading-5 text-muted-foreground">
                   DOCX / PDF Parsing Tips
                 </p>
                 <ul className="space-y-2 text-sm text-muted-foreground">
@@ -3525,9 +3565,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               </DialogDescription>
             </DialogHeader>
             <div className="rounded-lg border border-border/70 bg-muted/30 p-3 text-sm text-foreground">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                Suggested name
-              </p>
+              <p className="text-xs font-medium leading-5 text-muted-foreground">Suggested name</p>
               <p className="mt-1 font-semibold">{nameConflictSuggestion}</p>
             </div>
             <DialogFooter>

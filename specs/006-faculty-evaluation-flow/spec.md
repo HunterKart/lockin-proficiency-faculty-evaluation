@@ -88,6 +88,8 @@ Given a University Admin who creates a new template, when they enter a name, eva
 
 Given at least one active template, when an admin creates a Period Assignment with a future start date-time, a later end date-time, selects an active template labeled “For Students” as the primary student form, and selects a template labeled “For Department Heads” as the optional department head form, and confirms via the summary view, then the assignment is created, both templates move to assigned status, and dependent resources cannot be edited. If the admin selects a template labeled for the “wrong” evaluator group, the system shows a warning modal; if they confirm, the assignment still succeeds. After the period ends, both templates automatically update back to active status.
 
+Supersede note: the blanket assigned-template edit lock described above is now refined by `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`. Treat this paragraph as historical baseline behavior; current code keeps assigned-template archive protection but allows some assigned-template edits while every live linked assignment is still scheduled and outside the action-lock window.
+
 Given a student with pending evaluations listed on their Dashboard, when they start an evaluation, see the thoughtful response guidance and countdown, fill out the form, possibly triggering non-blocking nudges, and submit within the defined window, then the evaluation is accepted, removed from the pending list, and appears in Evaluation History with accurate term and submission date, and the detail view shows their exact responses in read-only form. If they attempt to revisit or re-submit the same evaluation, the system must prevent it and clarify that the evaluation has already been submitted. Given a department head who submits an evaluation with zero variance scores and no qualitative responses, the evaluation is accepted, recorded, and flagged on the server side without changing their experience.
 
 Assumptions
@@ -130,6 +132,8 @@ University Admins can configure evaluation periods by selecting a school term, a
 **Why this priority**: Period assignments tie templates to real academic cycles; without them, evaluators never receive concrete tasks and the evaluation program cannot run.
 
 **Independent Test**: From the Evaluation Assignment page, create a Period Assignment with valid timing and templates, verify that templates move to assigned status and become locked, and confirm that attempting invalid assignments or edits yields clear blocking messages.
+
+Supersede note: the blanket assigned-template edit lock described here is now refined by `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`. Keep using this paragraph as historical context, but use the follow-up plan as the execution source for the current assigned-template edit/archive behavior.
 
 **Acceptance Scenarios**:
 
@@ -256,6 +260,7 @@ Evaluators can browse, filter, and search their own Evaluation History to confir
 - **FR-009**: The system MUST provide an Evaluation Assignment page where Admins can configure a Period Assignment by selecting school term, assessment period, and a start and end date-time with the rule that the start must not be in the past and the end must be after the start.
 - **FR-010**: The system MUST allow Admins to assign one active template for students and, optionally, a different active template for Department Heads, and MUST warn but not block if the template’s intended evaluator label differs from the target group.
 - **FR-011**: The system MUST consider a template assigned whenever there exists at least one non-ended Period Assignment that references it (that is, any referencing period whose state is scheduled or active), MUST keep the template read-only for the duration of any such periods, and MUST revert the template back to active only after all referencing periods have ended.
+- **Supersede note for FR-008 / FR-011**: The blanket assigned-template read-only rule is now refined by `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`. Use that plan as the decision source for current assigned-template edit/archive behavior and treat the older blanket rule here as historical context.
 - **FR-011a**: The system MUST provide, for each template, a Usage or Assignments view listing all associated evaluation periods with period name, term, start and end dates, current state (for example, Scheduled, Active, Ended), evaluator role, and summary counts such as how many assignments are active versus scheduled.
 - **FR-011b**: The system MUST provide an Evaluation Periods list where Admins can see all periods (past, present, and future) along with their assigned template or templates for each evaluator group.
 - **FR-011c**: The system MUST allow Admins to unassign a template only from scheduled (not-yet-started) periods, MUST prevent unassigning from Active or Ended periods, and MUST update template status to active when unassigning causes no non-ended periods to reference that template.

@@ -1,9 +1,55 @@
 import * as React from 'react'
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
-import { DayPicker, getDefaultClassNames, type DayButton } from 'react-day-picker'
+import {
+  DayPicker,
+  getDefaultClassNames,
+  type DayButton,
+  type DropdownProps,
+} from 'react-day-picker'
 
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
+
+function CalendarDropdown(props: DropdownProps) {
+  const { options, value, onChange, disabled, className, style, 'aria-label': ariaLabel } = props
+
+  const handleValueChange = (nextValue: string) => {
+    if (!onChange) return
+    onChange({
+      target: {
+        value: nextValue,
+      },
+    } as React.ChangeEvent<HTMLSelectElement>)
+  }
+
+  return (
+    <Select value={value?.toString() ?? ''} onValueChange={handleValueChange} disabled={disabled}>
+      <SelectTrigger
+        aria-label={ariaLabel}
+        size="sm"
+        className={cn('w-auto min-w-[7rem] gap-1 text-sm font-medium shadow-sm', className)}
+        style={style}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper" className="w-[var(--radix-select-trigger-width)]">
+        {options?.map((option) => (
+          <SelectItem key={option.value} value={option.value.toString()} disabled={option.disabled}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 function Calendar({
   className,
@@ -35,17 +81,17 @@ function Calendar({
         months: cn('flex gap-4 flex-col md:flex-row relative', defaultClassNames.months),
         month: cn('flex flex-col w-full gap-4', defaultClassNames.month),
         nav: cn(
-          'flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between',
+          'pointer-events-none flex items-center gap-1 w-full absolute top-0 inset-x-0 justify-between',
           defaultClassNames.nav,
         ),
         button_previous: cn(
           'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-muted hover:text-foreground',
-          'size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
+          'pointer-events-auto size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
           defaultClassNames.button_previous,
         ),
         button_next: cn(
           'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-muted hover:text-foreground',
-          'size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
+          'pointer-events-auto size-(--cell-size) aria-disabled:opacity-50 p-0 select-none',
           defaultClassNames.button_next,
         ),
         month_caption: cn(
@@ -91,7 +137,7 @@ function Calendar({
         range_middle: cn('rounded-none', defaultClassNames.range_middle),
         range_end: cn('rounded-r-md bg-accent', defaultClassNames.range_end),
         today: cn(
-          'bg-accent text-accent-foreground rounded-md data-[selected=true]:rounded-none',
+          'rounded-md border border-dashed border-border/70 data-[selected=true]:border-transparent',
           defaultClassNames.today,
         ),
         outside: cn(
@@ -127,6 +173,7 @@ function Calendar({
             </td>
           )
         },
+        Dropdown: CalendarDropdown,
         ...components,
       }}
       {...props}
@@ -147,7 +194,7 @@ function CalendarDayButton({
     if (modifiers.focused) ref.current?.focus()
   }, [modifiers.focused])
 
-  return (
+  const button = (
     <Button
       ref={ref}
       variant="ghost"
@@ -169,6 +216,32 @@ function CalendarDayButton({
       )}
       {...props}
     />
+  )
+
+  if (!modifiers.today || modifiers.selected) {
+    return button
+  }
+
+  if (modifiers.disabled) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="block h-full w-full">{button}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6}>
+          Today
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="top" sideOffset={6}>
+        Today
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

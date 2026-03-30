@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 from app.services.auth.email import AuthEmailSender
+from app.services.evaluations.email import get_evaluation_assignment_email_sender
 from app.services.registration.email import get_registration_email_sender
 
 logger = logging.getLogger(__name__)
@@ -199,8 +200,41 @@ def send_registration_rejection_email_job(
     )
 
 
+def send_evaluation_assignment_notification_email_job(
+    *,
+    recipient_email: str,
+    subject: str,
+    content: str,
+    request_id: str | None = None,
+) -> None:
+    logger.info(
+        'email_job.evaluation_assignment_started',
+        extra={'request_id': request_id, 'recipient': recipient_email},
+    )
+    sender = get_evaluation_assignment_email_sender()
+    try:
+        asyncio.run(
+            sender.send_assignment_notification_email(
+                recipient_email=recipient_email,
+                subject=subject,
+                content=content,
+            )
+        )
+    except Exception:
+        logger.exception(
+            'email_job.evaluation_assignment_failed',
+            extra={'request_id': request_id, 'recipient': recipient_email},
+        )
+        raise
+    logger.info(
+        'email_job.evaluation_assignment_sent',
+        extra={'request_id': request_id, 'recipient': recipient_email},
+    )
+
+
 __all__ = [
     'send_email_change_verification_job',
+    'send_evaluation_assignment_notification_email_job',
     'send_email_healthcheck_job',
     'send_manual_signup_otp_job',
     'send_registration_approval_email_job',

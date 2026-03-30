@@ -51,6 +51,17 @@ function TemplateWizardPage({
   const loadError = templateDetailQuery.error as Error | null
   const hydratedTemplate =
     lastSubmittedTemplate ?? (mode === 'edit' ? (templateDetailQuery.data ?? null) : null)
+  const canEditTemplate = hydratedTemplate
+    ? (hydratedTemplate.can_edit ??
+      (hydratedTemplate.status !== 'assigned' && hydratedTemplate.status !== 'archived'))
+    : true
+  const blockedEditMessage =
+    mode === 'edit' && hydratedTemplate && !canEditTemplate
+      ? (hydratedTemplate.edit_lock_message ??
+        (hydratedTemplate.status === 'archived'
+          ? 'Edit unavailable while this template is archived. Restore it first.'
+          : 'This template cannot be edited right now.'))
+      : null
 
   function handleBackToTemplates() {
     if (wizardRef.current) {
@@ -64,15 +75,15 @@ function TemplateWizardPage({
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-sm uppercase tracking-wide text-muted-foreground">Evaluations</p>
-          <h2 className="text-2xl font-semibold">
+          <p className="text-xs font-medium leading-5 text-muted-foreground">Evaluations</p>
+          <h2 className="text-3xl font-semibold tracking-tight">
             {mode === 'create'
               ? 'New evaluation template'
               : mode === 'import'
                 ? 'Import Evaluation Template'
                 : 'Edit evaluation template'}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-base leading-7 text-muted-foreground">
             Use the multi-step builder to configure criteria, questions, and preview before saving.
           </p>
         </div>
@@ -99,7 +110,15 @@ function TemplateWizardPage({
         </div>
       ) : null}
 
-      {mode === 'create' || mode === 'import' || (templateId && templateDetailQuery.data) ? (
+      {blockedEditMessage ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-sm text-amber-950">
+          <p className="leading-6">{blockedEditMessage}</p>
+        </div>
+      ) : null}
+
+      {mode === 'create' ||
+      mode === 'import' ||
+      (templateId && templateDetailQuery.data && !blockedEditMessage) ? (
         <TemplateWizard
           ref={wizardRef}
           mode={mode}

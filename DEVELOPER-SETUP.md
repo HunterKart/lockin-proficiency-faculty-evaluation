@@ -246,7 +246,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
      - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
-     - Install frontend dependencies with `npm ci` + `npm install`.
+     - Install frontend dependencies from the committed `package-lock.json` via `npm ci`.
 
 4. **Start the Docker dev stack (databases + backend + optional frontend)**
 
@@ -364,6 +364,7 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
 
    - This will:
      - Build and start MySQL, Redis, worker, backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+     - Start the checked-in RQ worker with scheduler support (`rq worker --with-scheduler email default`), which is required for Evaluation Assignment lifecycle automation.
 
 2. **Apply DB migrations inside Docker**
    - After the containers are up, in another PowerShell window:
@@ -749,16 +750,28 @@ From the project root:
 
   - Runs backend pytest plus frontend `test:unit` and `test:integration`.
 
+- **Backend tests only:**
+
+  ```bash
+  make test-backend
+  ```
+
 - **Frontend unit tests only (fast tier):**
 
   ```bash
-  npm --prefix apps/frontend run test:unit -- --run
+  make test-frontend-unit
   ```
 
 - **Frontend integration tests only (route/app-shell/MSW tier):**
 
   ```bash
-  npm --prefix apps/frontend run test:integration -- --run
+  make test-frontend-integration
+  ```
+
+- **Frontend production build from the repo root:**
+
+  ```bash
+  make build-frontend
   ```
 
 - **Full CI suite locally:**
@@ -768,6 +781,7 @@ From the project root:
   ```
 
   - Mirrors the main local quality gate and includes both frontend test tiers.
+  - If a long-running shell or agent session is interrupted, resume from the smallest unfinished checkpoint instead of restarting `make ci` from zero.
 
 ---
 

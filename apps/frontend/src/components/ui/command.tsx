@@ -26,7 +26,7 @@ const CommandInput = React.forwardRef<
     <CommandPrimitive.Input
       ref={ref}
       className={cn(
-        'flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground',
+        'flex h-11 w-full rounded-md bg-transparent py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground',
         className,
       )}
       {...props}
@@ -53,7 +53,7 @@ const CommandEmpty = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <CommandPrimitive.Empty
     ref={ref}
-    className={cn('py-6 text-center text-sm text-muted-foreground', className)}
+    className={cn('py-6 text-center text-sm leading-6 text-muted-foreground', className)}
     {...props}
   />
 ))
@@ -66,7 +66,7 @@ const CommandGroup = React.forwardRef<
   <CommandPrimitive.Group
     ref={ref}
     className={cn(
-      'overflow-hidden py-1.5 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground',
+      'overflow-hidden py-1.5 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:leading-5 [&_[cmdk-group-heading]]:text-muted-foreground',
       className,
     )}
     {...props}
@@ -93,7 +93,7 @@ const CommandItem = React.forwardRef<
   <CommandPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-2 text-sm outline-none aria-selected:bg-accent aria-selected:text-accent-foreground',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-2 text-sm leading-6 outline-none aria-selected:bg-accent aria-selected:text-accent-foreground',
       className,
     )}
     {...props}
