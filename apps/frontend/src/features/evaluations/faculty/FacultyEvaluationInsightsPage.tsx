@@ -1632,16 +1632,17 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
 
   function renderListView(): JSX.Element {
     return (
-      <div aria-busy={isNavigating} className="mx-auto max-w-[1440px] space-y-6 pb-8">
+      <div aria-busy={isNavigating} className="space-y-6 pb-8">
         <PageSectionIntro
-          title="Evaluation Insights"
+          eyebrow="Evaluation Analytics"
+          title="Evaluation Result"
           description="Analyze evaluation results to identify strengths, improvement areas, and performance patterns."
-          titleClassName="text-4xl font-semibold tracking-tight sm:text-[2.8rem]"
+          titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
           descriptionClassName="max-w-4xl text-base text-muted-foreground sm:text-lg"
           className="space-y-2"
         />
 
-        <section className={cn(dashboardControlBarContainerClassName, 'rounded-[1.5rem] px-4 py-4 sm:px-5')}>
+        <section className={dashboardControlBarContainerClassName}>
           <div className={dashboardControlBarContentClassName}>
             <div className="w-full min-[1280px]:max-w-[26rem]">
               <label htmlFor="faculty-evaluation-insights-search" className="sr-only">
@@ -1697,10 +1698,10 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-[1.5rem] border border-border bg-card shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           <div className="overflow-x-auto">
             <Table className="min-w-[960px]">
-              <TableHeader>
+              <TableHeader className="bg-muted/40">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-12 px-5 py-4 text-primary">
                     <Checkbox

@@ -25,7 +25,7 @@ function setupRouter(initial: string) {
 }
 
 describe('Faculty AI Suggestions view routing', () => {
-  it('renders the faculty AI Suggestions page for the ai_suggestions view', async () => {
+  function mockFacultySession() {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
@@ -57,6 +57,10 @@ describe('Faculty AI Suggestions view routing', () => {
         ),
       ),
     )
+  }
+
+  it('renders the faculty AI Suggestions page for the ai_suggestions view', async () => {
+    mockFacultySession()
 
     setupRouter('/faculty/dashboard?view=ai_suggestions')
 
@@ -64,5 +68,16 @@ describe('Faculty AI Suggestions view routing', () => {
       await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
     ).toBeInTheDocument()
     expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
+  })
+
+  it('renders the reports center for the reports_center view', async () => {
+    mockFacultySession()
+
+    setupRouter('/faculty/dashboard?view=reports_center')
+
+    expect(await screen.findByRole('heading', { name: 'Report Center', level: 2 })).toBeInTheDocument()
+    expect(
+      screen.getByText('Generate and export academic performance reports.'),
+    ).toBeInTheDocument()
   })
 })

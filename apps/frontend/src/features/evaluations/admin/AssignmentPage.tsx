@@ -1837,7 +1837,7 @@ function AssignmentTable({
   if (isLoading) {
     return (
       <Table className="table-fixed" aria-hidden="true">
-        <TableHeader className="bg-muted/35">
+        <TableHeader className="bg-muted/40">
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
             <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
@@ -1906,7 +1906,7 @@ function AssignmentTable({
 
   return (
     <Table className="table-fixed min-w-[1040px]" aria-label="Evaluation assignments">
-      <TableHeader className="bg-muted/35">
+      <TableHeader className="bg-muted/40">
         <TableRow className="hover:bg-transparent">
           <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
           <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
@@ -2145,7 +2145,7 @@ function SchoolYearManagerTable({
   if (isLoading) {
     return (
       <Table className="table-fixed" aria-hidden="true">
-        <TableHeader className="bg-muted/35">
+        <TableHeader className="bg-muted/40">
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
             <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
@@ -2256,7 +2256,7 @@ function SchoolYearManagerTable({
 
       <div className="hidden md:block">
         <Table className="table-fixed min-w-[760px]" aria-label="School year manager">
-          <TableHeader className="bg-muted/35">
+          <TableHeader className="bg-muted/40">
             <TableRow className="hover:bg-transparent">
               <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
               <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
@@ -5209,7 +5209,7 @@ export default function AssignmentPage() {
   return (
     <section className="space-y-6">
       <PageSectionIntro
-        eyebrow="Evaluations Management"
+        eyebrow="Evaluation Management"
         title="Evaluation Assignment"
         description="Schedule one-off evaluation assignments and keep the workspace synced with live backend data."
         actions={

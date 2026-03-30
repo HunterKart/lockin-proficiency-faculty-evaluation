@@ -38,6 +38,7 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
     expect(
       screen.getByRole('heading', { name: 'Evaluation Results', level: 2 }),
     ).toBeInTheDocument()
+    expect(screen.getByText('Dashboard')).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'University' })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -67,7 +68,7 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
       'aria-checked',
       'true',
     )
-    expect(screen.getByRole('combobox', { name: 'Select Department' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: /Select Department/i })).not.toBeDisabled()
     expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
@@ -117,7 +118,7 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
       'aria-checked',
       'true',
     )
-    expect(screen.getByRole('combobox', { name: 'Select Department' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: /Select Department/i })).not.toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()

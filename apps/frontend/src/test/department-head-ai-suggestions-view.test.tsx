@@ -25,7 +25,7 @@ function setupRouter(initial: string) {
 }
 
 describe('Department Head AI Suggestions view routing', () => {
-  it('renders the department head AI Suggestions page for the ai_suggestions view', async () => {
+  function mockDepartmentHeadSession() {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
@@ -57,6 +57,10 @@ describe('Department Head AI Suggestions view routing', () => {
         ),
       ),
     )
+  }
+
+  it('renders the department head AI Suggestions page for the ai_suggestions view', async () => {
+    mockDepartmentHeadSession()
 
     setupRouter('/department-head/dashboard?view=ai_suggestions')
 
@@ -68,5 +72,16 @@ describe('Department Head AI Suggestions view routing', () => {
       'aria-checked',
       'true',
     )
+  })
+
+  it('renders the reports center for the reports_center view', async () => {
+    mockDepartmentHeadSession()
+
+    setupRouter('/department-head/dashboard?view=reports_center')
+
+    expect(await screen.findByRole('heading', { name: 'Report Center', level: 2 })).toBeInTheDocument()
+    expect(
+      screen.getByText('Generate and export academic performance reports.'),
+    ).toBeInTheDocument()
   })
 })

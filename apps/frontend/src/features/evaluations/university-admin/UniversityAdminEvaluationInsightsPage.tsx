@@ -132,7 +132,7 @@ const DEFAULT_PAGE_SIZE = 5
 const REPORT_SCORE_COLUMN_CLASS_NAME = 'w-28'
 const REPORT_RATING_COLUMN_CLASS_NAME = 'w-44'
 const DEPARTMENT_PICKER_WIDTH_CLASS_NAME = 'w-full min-w-0 sm:w-[22rem]'
-const REPORT_FILTER_WIDTH_CLASS_NAME = 'w-full min-w-0 lg:w-[22rem] lg:justify-self-center'
+const REPORT_FILTER_WIDTH_CLASS_NAME = 'w-full min-w-0 sm:w-[22rem]'
 
 const RATING_SCALE_LEGEND_ITEMS = [
   { label: 'Excellence', range: '4.20 - 5.00' },
@@ -2064,16 +2064,17 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
 
   function renderListView(): JSX.Element {
     return (
-      <div aria-busy={isNavigating} className="mx-auto max-w-[1440px] space-y-6 pb-8">
+      <div aria-busy={isNavigating} className="space-y-6 pb-8">
         <PageSectionIntro
-          title="Evaluation Insights"
+          eyebrow="Evaluation Analytics"
+          title="Evaluation Result"
           description="Analyze evaluation results to identify strengths, improvement areas, and performance patterns."
-          titleClassName="text-4xl font-semibold tracking-tight sm:text-[2.8rem]"
+          titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
           descriptionClassName="max-w-4xl text-base text-muted-foreground sm:text-lg"
           className="space-y-2"
         />
 
-        <section className={cn(dashboardControlBarContainerClassName, 'rounded-[1.5rem] px-4 py-4 sm:px-5')}>
+        <section className={dashboardControlBarContainerClassName}>
           <div className={dashboardControlBarContentClassName}>
             <div className="w-full min-[1280px]:max-w-[26rem]">
               <label htmlFor="university-admin-evaluation-insights-search" className="sr-only">
@@ -2129,10 +2130,10 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-[1.5rem] border border-border bg-card shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           <div className="overflow-x-auto">
             <Table className="min-w-[920px]">
-              <TableHeader>
+              <TableHeader className="bg-muted/40">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-12 px-5 py-4 text-primary">
                     <Checkbox
@@ -2413,27 +2414,34 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
           </header>
 
           <section className="mt-8 rounded-[1.25rem] border border-border bg-card p-5 shadow-sm sm:p-6">
-            <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-end lg:gap-6">
-              <div className="rounded-2xl border border-border/80 bg-muted/25 px-4 py-3 shadow-sm sm:min-w-[11.5rem]">
-                <p className="text-xs font-medium text-muted-foreground">Respondents</p>
-                <p className="mt-1 text-[1.65rem] font-semibold tracking-tight text-foreground">
-                  {reportDataset?.respondentsCount ?? '--'}
-                </p>
+            <div className="grid gap-4 min-[1280px]:grid-cols-[auto_minmax(0,1fr)_auto] min-[1280px]:items-end min-[1280px]:gap-6">
+              <div className="sm:min-w-[11.5rem]">
+                <div className="flex h-11 items-center rounded-xl border border-border bg-background/70 px-4">
+                  <span className="text-sm text-muted-foreground">Respondents:</span>
+                  <span className="ml-2 text-lg font-semibold tracking-tight text-foreground">
+                    {reportDataset?.respondentsCount ?? '--'}
+                  </span>
+                </div>
               </div>
 
-              <SelectField
-                id="university-admin-evaluation-insights-report-source"
-                label="Evaluation Source"
-                value={evaluationSource}
-                onValueChange={(value) => handleEvaluationSourceChange(value as EvaluationSource)}
-                options={EVALUATION_SOURCE_OPTIONS}
-                placeholder="Select Evaluation Source"
-                containerClassName={REPORT_FILTER_WIDTH_CLASS_NAME}
-                labelClassName="text-muted-foreground"
-                triggerClassName={cn(dashboardEnabledTriggerClassName, 'rounded-xl')}
-              />
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3 min-[1280px]:justify-center">
+                <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">
+                  Evaluation Source
+                </span>
+                <SelectField
+                  id="university-admin-evaluation-insights-report-source"
+                  label="Evaluation Source"
+                  value={evaluationSource}
+                  onValueChange={(value) => handleEvaluationSourceChange(value as EvaluationSource)}
+                  options={EVALUATION_SOURCE_OPTIONS}
+                  placeholder="Select Evaluation Source"
+                  containerClassName={cn(REPORT_FILTER_WIDTH_CLASS_NAME, 'space-y-0')}
+                  labelClassName="sr-only"
+                  triggerClassName={cn(dashboardEnabledTriggerClassName, 'rounded-xl')}
+                />
+              </div>
 
-              <div className="flex w-full justify-start lg:w-auto lg:justify-end">
+              <div className="flex w-full justify-start min-[1280px]:w-auto min-[1280px]:justify-end">
                 <ScopeControl
                   scope={scope}
                   onChange={handleScopeChange}

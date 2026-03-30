@@ -1558,13 +1558,21 @@ function ScopeControl({
   scope,
   onChange,
   groupLabel,
+  className,
+  buttonClassName,
 }: {
   scope: EvaluationScope
   onChange: (scope: EvaluationScope) => void
   groupLabel: string
+  className?: string
+  buttonClassName?: string
 }): JSX.Element {
   return (
-    <div role="radiogroup" aria-label={groupLabel} className={dashboardSegmentedControlClassName}>
+    <div
+      role="radiogroup"
+      aria-label={groupLabel}
+      className={cn(dashboardSegmentedControlClassName, className)}
+    >
       {SCOPE_OPTIONS.map((option) => {
         const isActive = option.value === scope
 
@@ -1579,6 +1587,7 @@ function ScopeControl({
             onClick={() => onChange(option.value)}
             className={cn(
               dashboardSegmentedControlButtonClassName,
+              buttonClassName,
               isActive
                 ? 'bg-primary text-primary-foreground hover:bg-primary/95'
                 : 'text-primary hover:bg-primary/10 hover:text-primary',
@@ -1875,16 +1884,17 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   function renderListView(): JSX.Element {
     return (
-      <div aria-busy={isNavigating} className="mx-auto max-w-[1440px] space-y-6 pb-8">
+      <div aria-busy={isNavigating} className="space-y-6 pb-8">
         <PageSectionIntro
-          title="Evaluation Insights"
+          eyebrow="Evaluation Analytics"
+          title="Evaluation Result"
           description="Analyze evaluation results to identify strengths, improvement areas, and performance patterns."
-          titleClassName="text-4xl font-semibold tracking-tight sm:text-[2.8rem]"
+          titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
           descriptionClassName="max-w-4xl text-base text-muted-foreground sm:text-lg"
           className="space-y-2"
         />
 
-        <section className={cn(dashboardControlBarContainerClassName, 'rounded-[1.5rem] px-4 py-4 sm:px-5')}>
+        <section className={dashboardControlBarContainerClassName}>
           <div className={dashboardControlBarContentClassName}>
             <div className="w-full min-[1280px]:max-w-[26rem]">
               <label htmlFor="department-head-evaluation-insights-search" className="sr-only">
@@ -1940,10 +1950,10 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-[1.5rem] border border-border bg-card shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           <div className="overflow-x-auto">
             <Table className="min-w-[920px]">
-              <TableHeader>
+              <TableHeader className="bg-muted/40">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-12 px-5 py-4 text-primary">
                     <Checkbox
@@ -2371,8 +2381,8 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           </header>
 
           <section className="mt-8 rounded-[1.25rem] border border-border bg-card p-5 shadow-sm">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="lg:min-w-[12rem]">
+            <div className="grid gap-4 min-[1280px]:grid-cols-[auto_minmax(0,1fr)_auto] min-[1280px]:items-end min-[1280px]:gap-6">
+              <div className="sm:min-w-[11.5rem]">
                 <div className="flex h-11 items-center rounded-xl border border-border bg-background/70 px-4">
                   <span className="text-sm text-muted-foreground">Respondents:</span>
                   <span className="ml-2 text-lg font-semibold tracking-tight text-foreground">
@@ -2381,7 +2391,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center lg:ml-auto lg:justify-end">
+              <div className="flex flex-col gap-4 min-[1280px]:items-center min-[1280px]:justify-center">
                 {scope === 'department' ? (
                   <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
                     <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">
@@ -2414,14 +2424,19 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                       labelClassName="sr-only"
                     />
                   </div>
-                ) : null}
-                <div className="flex items-end sm:justify-end">
-                  <ScopeControl
-                    scope={scope}
-                    onChange={handleScopeChange}
-                    groupLabel="Evaluation Scope"
-                  />
-                </div>
+                ) : (
+                  <div className="hidden min-[1280px]:block" />
+                )}
+              </div>
+
+              <div className="flex w-full justify-start min-[1280px]:w-auto min-[1280px]:justify-end">
+                <ScopeControl
+                  scope={scope}
+                  onChange={handleScopeChange}
+                  groupLabel="Evaluation Scope"
+                  className="h-12 w-full sm:w-auto"
+                  buttonClassName="h-10 px-5"
+                />
               </div>
             </div>
           </section>

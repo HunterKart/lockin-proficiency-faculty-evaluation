@@ -19,13 +19,13 @@ describe('FacultyDirectoryPage', () => {
 
     render(<FacultyDirectoryPage />)
 
-    expect(screen.getByText('EVALUATION RESULTS')).toBeInTheDocument()
+    expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Faculty Directory', level: 2 })).toBeInTheDocument()
     expect(screen.getByPlaceholderText("Search teacher's name...")).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /Filter by Department/i })).toBeInTheDocument()
     expect(screen.queryByText('Department')).not.toBeInTheDocument()
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
-    expect(screen.getByText('AY 2025 - 2026 • 2nd Semester')).toBeInTheDocument()
+    expect(screen.getAllByText('AY 2025 - 2026 • 2nd Semester').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Final').length).toBeGreaterThan(0)
 
     await user.type(screen.getByPlaceholderText("Search teacher's name..."), 'UCLM-FAC-007')

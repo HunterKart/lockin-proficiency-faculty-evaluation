@@ -18,8 +18,9 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     render(<DepartmentHeadEvaluationInsightsPage />)
 
     expect(
-      screen.getByRole('heading', { name: 'Evaluation Insights', level: 2 }),
+      screen.getByRole('heading', { name: 'Evaluation Result', level: 2 }),
     ).toBeInTheDocument()
+    expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
     expect(
       screen.getByPlaceholderText('Search Evaluation Insights...'),
     ).toBeInTheDocument()

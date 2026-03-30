@@ -376,13 +376,14 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[11.25rem]'
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 pb-8">
+    <div className="space-y-6 pb-8">
       <PageSectionIntro
+        eyebrow="Evaluation Analytics"
         title="AI Suggestions"
         description="Select evaluation data to generate AI-driven insights and actionable suggestions to improve your courses and teaching methodologies."
         titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
         descriptionClassName="max-w-5xl text-base text-muted-foreground sm:text-lg"
-        className="space-y-4"
+        className="space-y-2"
         actions={
           hasResults ? (
             <Button

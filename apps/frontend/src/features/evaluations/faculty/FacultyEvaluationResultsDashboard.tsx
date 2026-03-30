@@ -825,12 +825,11 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
   }, [])
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 pb-8">
+    <div className="space-y-6 pb-8">
       <PageSectionIntro
         eyebrow="Dashboard"
         title="Evaluation Results"
         description="A concise overview of instructional performance, student feedback, and evaluation insights."
-        eyebrowClassName="font-semibold uppercase tracking-[0.18em] text-primary"
         titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
         descriptionClassName="max-w-4xl text-base text-muted-foreground sm:text-lg"
         className="space-y-4"

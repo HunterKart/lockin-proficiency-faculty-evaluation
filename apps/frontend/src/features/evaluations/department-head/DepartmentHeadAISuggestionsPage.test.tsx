@@ -8,6 +8,7 @@ describe('DepartmentHeadAISuggestionsPage', () => {
   it('renders the empty state with Department selected by default', () => {
     render(<DepartmentHeadAISuggestionsPage />)
 
+    expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'AI Suggestions', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
       'aria-checked',

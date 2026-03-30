@@ -916,7 +916,7 @@ export default function TemplatesPage() {
   return (
     <section className="space-y-6">
       <PageSectionIntro
-        eyebrow="Evaluations"
+        eyebrow="Evaluation Management"
         title="Evaluation Templates"
         description="Create reusable forms, keep assignments in sync, and archive templates safely."
         actions={

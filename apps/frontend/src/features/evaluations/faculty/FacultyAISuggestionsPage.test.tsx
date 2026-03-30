@@ -8,6 +8,7 @@ describe('FacultyAISuggestionsPage', () => {
   it('renders the empty state before suggestions are generated', () => {
     render(<FacultyAISuggestionsPage />)
 
+    expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'AI Suggestions', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
       'aria-checked',

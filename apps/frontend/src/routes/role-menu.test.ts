@@ -45,6 +45,7 @@ describe('role-menu', () => {
     ])
 
     expect(allowedViewsForRole('department_head')).toContain('faculty_directory')
+    expect(allowedViewsForRole('department_head')).toContain('reports_center')
     expect(allowedViewsForRole('department_head')).not.toContain('performance_trends')
   })
 
@@ -63,6 +64,7 @@ describe('role-menu', () => {
     const allowedViews = allowedViewsForRole('university_admin')
 
     expect(allowedViews).toContain('faculty_directory')
+    expect(allowedViews).toContain('reports_center')
     expect(allowedViews).not.toContain('ai_suggestions')
     expect(allowedViews).not.toContain('performance_trends')
   })

@@ -38,6 +38,7 @@ type DepartmentFilterDropdownProps = {
   labelClassName?: string
   triggerClassName?: string
   popoverContentClassName?: string
+  showDepartmentHead?: boolean
 }
 
 function DepartmentFilterDropdown({
@@ -56,6 +57,7 @@ function DepartmentFilterDropdown({
   labelClassName,
   triggerClassName,
   popoverContentClassName,
+  showDepartmentHead = true,
 }: DepartmentFilterDropdownProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const labelId = `${id}-label`
@@ -129,13 +131,19 @@ function DepartmentFilterDropdown({
               <CommandGroup>
                 {sortedOptions.map((option) => {
                   const isSelected = option.value === value
+                  const optionSearchValue = showDepartmentHead
+                    ? `${option.label} ${option.departmentHead} ${option.code ?? ''}`
+                    : `${option.label} ${option.code ?? ''}`
+                  const optionAriaLabel = showDepartmentHead
+                    ? `${option.label} — ${option.departmentHead}`
+                    : option.label
 
                   return (
                     <CommandItem
                       key={option.value}
-                      value={`${option.label} ${option.departmentHead} ${option.code ?? ''}`}
+                      value={optionSearchValue}
                       role="option"
-                      aria-label={`${option.label} — ${option.departmentHead}`}
+                      aria-label={optionAriaLabel}
                       aria-selected={isSelected}
                       onSelect={() => {
                         onValueChange(option.value)
@@ -149,13 +157,15 @@ function DepartmentFilterDropdown({
                           isSelected ? 'opacity-100' : 'opacity-0',
                         )}
                       />
-                      <div className="min-w-0 space-y-1">
+                      <div className={cn('min-w-0', showDepartmentHead ? 'space-y-1' : '')}>
                         <p className="truncate text-sm font-medium leading-6 text-foreground">
                           {option.label}
                         </p>
-                        <p className="truncate text-xs font-medium leading-5 text-muted-foreground">
-                          {option.departmentHead}
-                        </p>
+                        {showDepartmentHead ? (
+                          <p className="truncate text-xs font-medium leading-5 text-muted-foreground">
+                            {option.departmentHead}
+                          </p>
+                        ) : null}
                       </div>
                     </CommandItem>
                   )

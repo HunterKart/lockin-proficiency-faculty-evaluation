@@ -1515,23 +1515,17 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
 
   function renderDirectoryView(): JSX.Element {
     return (
-      <div className="mx-auto max-w-[1440px] space-y-6 pb-8">
+      <div className="space-y-6 pb-8">
         <PageSectionIntro
-          eyebrow="EVALUATION RESULTS"
+          eyebrow="Evaluation Analytics"
           title="Faculty Directory"
           description="View and manage the directory of faculty members and their evaluation results history."
-          eyebrowClassName="font-semibold uppercase tracking-[0.14em] text-primary"
-          titleClassName="text-4xl font-semibold tracking-tight sm:text-[2.8rem]"
+          titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
           descriptionClassName="max-w-4xl text-base text-muted-foreground sm:text-lg"
           className="space-y-2"
         />
 
-        <section
-          className={cn(
-            dashboardControlBarContainerClassName,
-            'rounded-[1.5rem] px-4 py-4 sm:px-5',
-          )}
-        >
+        <section className={dashboardControlBarContainerClassName}>
           <div className={dashboardControlBarContentClassName}>
             <div className="w-full min-[1280px]:max-w-[26rem]">
               <label htmlFor="department-head-faculty-directory-search" className="sr-only">
@@ -1551,10 +1545,10 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-[1.5rem] border border-border bg-card shadow-sm">
+        <section className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           <div className="overflow-x-auto">
             <Table className="min-w-[1080px]">
-              <TableHeader>
+              <TableHeader className="bg-muted/40">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-12 px-5 py-4 text-primary">
                     <Checkbox
