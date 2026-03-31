@@ -45,6 +45,7 @@ Guide ownership rule:
 - **Storage and imports:** `docs/storage-and-imports.md`
 - **Database schema notes:** `docs/database-schema.md`
 - **Manual QA:** `docs/manual-qa/`
+- **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - **Security audit report:** `docs/security-audit-report.md`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

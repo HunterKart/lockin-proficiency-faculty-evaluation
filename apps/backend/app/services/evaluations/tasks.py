@@ -68,20 +68,20 @@ class AssignmentTaskService(BaseEvaluationService):
                     EvaluationTask.evaluator_role,
                     EvaluationTask.evaluator_id,
                     EvaluationTask.faculty_id,
-                    EvaluationTask.subject_id,
+                    EvaluationTask.identity_key,
                 ).where(EvaluationTask.period_id == period.id)
             )
         ).all()
 
-        existing_student_keys: set[tuple[int, int, int]] = set()
+        existing_student_keys: set[tuple[int, int, str]] = set()
         existing_department_head_keys: set[tuple[int, int]] = set()
-        for evaluator_role, evaluator_id, faculty_id, subject_id in existing_rows:
+        for evaluator_role, evaluator_id, faculty_id, identity_key in existing_rows:
             if evaluator_role is IntendedEvaluator.DEPARTMENT_HEAD:
                 existing_department_head_keys.add((int(evaluator_id), int(faculty_id)))
                 continue
-            if subject_id is None:
+            if identity_key is None:
                 continue
-            existing_student_keys.add((int(evaluator_id), int(faculty_id), int(subject_id)))
+            existing_student_keys.add((int(evaluator_id), int(faculty_id), str(identity_key)))
 
         due_at = normalize_assignment_record_datetime(period.end_at)
         created_tasks: list[EvaluationTask] = []
@@ -89,7 +89,8 @@ class AssignmentTaskService(BaseEvaluationService):
         created_department_head_task_count = 0
 
         for match in resolved.student_matches:
-            student_key = (match.evaluator_id, match.faculty_id, match.subject_id)
+            identity_key = f'subject_offering:{match.subject_offering_id}'
+            student_key = (match.evaluator_id, match.faculty_id, identity_key)
             if student_key in existing_student_keys:
                 continue
             task = EvaluationTask(
@@ -100,6 +101,8 @@ class AssignmentTaskService(BaseEvaluationService):
                 evaluator_role=IntendedEvaluator.STUDENT,
                 faculty_id=match.faculty_id,
                 subject_id=match.subject_id,
+                subject_offering_id=match.subject_offering_id,
+                identity_key=identity_key,
                 due_at=due_at,
             )
             self.session.add(task)
@@ -118,7 +121,9 @@ class AssignmentTaskService(BaseEvaluationService):
                 evaluator_id=match.evaluator_id,
                 evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
                 faculty_id=match.faculty_id,
+                identity_key=f'faculty:{match.faculty_id}',
                 subject_id=None,
+                subject_offering_id=None,
                 due_at=due_at,
             )
             self.session.add(task)

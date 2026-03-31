@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionResponse } from '@/api/auth'
 import { SESSION_QUERY_KEY } from '@/api/auth'
+import { isRememberMeEnabled, markRememberMeEnabled } from '@/lib/auth-cache'
 import LoginRoute from '@/routes/public/login'
 import { getTestApiBase } from '@/test/api'
 
@@ -36,7 +37,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
-describe('LoginRoute authentication flow', { timeout: 45000 }, () => {
+describe('LoginRoute authentication flow', () => {
   beforeEach(() => {
     navigateMock.mockReset()
     invalidateMock.mockClear()
@@ -119,6 +120,76 @@ describe('LoginRoute authentication flow', { timeout: 45000 }, () => {
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/student', replace: true }),
     )
+  })
+
+  it('persists the remembered-session hint after a remember-me login succeeds', async () => {
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
+        HttpResponse.json(
+          { role: 'student', tenantId: 1, redirectPath: '/dashboard/student' },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, async () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'student',
+            tenantId: 1,
+            redirectPath: '/dashboard/student',
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.click(screen.getByLabelText(/Remember me/i))
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/student', replace: true }),
+    )
+    expect(isRememberMeEnabled()).toBe(true)
+  })
+
+  it('clears a stale remembered-session hint when the new login is session-only', async () => {
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/auth/login`, async () =>
+        HttpResponse.json(
+          { role: 'student', tenantId: 1, redirectPath: '/dashboard/student' },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, async () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'student',
+            tenantId: 1,
+            redirectPath: '/dashboard/student',
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    markRememberMeEnabled()
+    const user = userEvent.setup()
+    renderWithQueryClient(<LoginRoute />)
+
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.click(screen.getByRole('button', { name: /Log in/i }))
+
+    await waitFor(() =>
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/student', replace: true }),
+    )
+    expect(isRememberMeEnabled()).toBe(false)
   })
 
   it('disables browser autofill on login inputs', () => {

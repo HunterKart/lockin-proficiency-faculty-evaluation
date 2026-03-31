@@ -40,21 +40,6 @@ export default function AppShell() {
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const sessionQuery = useQuery({
-    ...sessionQueryOptions(),
-    refetchOnMount: true,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-  })
-  const refreshSession = sessionQuery.refetch
-
-  const authStatus: 'checking' | 'authenticated' | 'unauthenticated' =
-    sessionQuery.status === 'success'
-      ? 'authenticated'
-      : sessionQuery.error instanceof UnauthorizedError
-        ? 'unauthenticated'
-        : 'checking'
-
   const authPrefixes = useMemo(
     () => ['/login', '/signup', '/forgot-password', '/reset-password'],
     [],
@@ -63,9 +48,26 @@ export default function AppShell() {
     () => ['/dashboard', ...Object.values(ROLE_ROUTE_SEGMENTS).map((seg) => `/${seg}/dashboard`)],
     [],
   )
+  const isAuthLocation = authPrefixes.some((prefix) => location.pathname.startsWith(prefix))
   const isDashboardLocation = dashboardPrefixes.some((prefix) =>
     location.pathname.startsWith(prefix),
   )
+  const shouldProbeSession = isAuthLocation || isDashboardLocation || sessionLikelyActive
+  const sessionQuery = useQuery({
+    ...sessionQueryOptions(),
+    enabled: shouldProbeSession,
+    refetchOnMount: true,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  })
+  const refreshSession = sessionQuery.refetch
+  const authStatus: 'checking' | 'authenticated' | 'unauthenticated' = !shouldProbeSession
+    ? 'unauthenticated'
+    : sessionQuery.status === 'success'
+      ? 'authenticated'
+      : sessionQuery.error instanceof UnauthorizedError
+        ? 'unauthenticated'
+        : 'checking'
   const resolvedPathname = resolvedLocation?.pathname ?? ''
   const resolvedIsAuthRoute = resolvedPathname
     ? authPrefixes.some((prefix) => resolvedPathname.startsWith(prefix))
@@ -159,22 +161,26 @@ export default function AppShell() {
       return
     }
 
+    const rememberMeEnabled = isRememberMeEnabled()
+    if (!rememberMeEnabled) {
+      return
+    }
+
+    clearRememberMeEnabled()
+    setSessionLikelyActive(false)
     const onHomeRoute = location.pathname === publicPaths.home
     const onDashboardRoute = isDashboardLocation
     if (!onHomeRoute && !onDashboardRoute) {
       return
     }
 
-    if (!isRememberMeEnabled() || sessionEndedNoticeRef.current) {
+    if (sessionEndedNoticeRef.current) {
       return
     }
 
     sessionEndedNoticeRef.current = true
-    clearRememberMeEnabled()
-    setSessionLikelyActive(false)
     markSessionEndedNotice()
     toast.error(SESSION_ENDED_MESSAGE)
-
     if (onHomeRoute) {
       void navigate({ to: publicPaths.login, replace: true })
     }

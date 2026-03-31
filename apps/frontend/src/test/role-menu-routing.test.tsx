@@ -12,6 +12,7 @@ import { getTestApiBase } from '@/test/api'
 import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
 function getSearchObject(search: unknown): Record<string, unknown> {
   if (!search) return {}
@@ -75,7 +76,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
     )
 
     await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     const user = userEvent.setup()
 

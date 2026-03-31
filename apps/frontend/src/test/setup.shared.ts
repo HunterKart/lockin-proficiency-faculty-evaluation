@@ -41,6 +41,20 @@ function clearThemeTransitionArtifacts() {
   Reflect.deleteProperty(document, 'startViewTransition')
 }
 
+function clearBrowserStorage() {
+  try {
+    window.localStorage.clear()
+  } catch {
+    // Ignore storage access failures in constrained test environments.
+  }
+
+  try {
+    window.sessionStorage.clear()
+  } catch {
+    // Ignore storage access failures in constrained test environments.
+  }
+}
+
 export function installCommonJsdomTestSetup({
   beforeAllHook,
   afterEachHook,
@@ -72,6 +86,7 @@ export function installCommonJsdomTestSetup({
     vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
+    clearBrowserStorage()
     clearThemeTransitionArtifacts()
   })
 

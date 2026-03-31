@@ -33,7 +33,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
 }))
 
-describe('ResetPasswordRoute', { timeout: 45000 }, () => {
+describe('ResetPasswordRoute', () => {
   beforeEach(() => {
     navigateMock.mockReset()
     invalidateMock.mockClear()

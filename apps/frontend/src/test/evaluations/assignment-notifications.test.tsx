@@ -12,6 +12,7 @@ import { server } from '@/test/msw/server'
 import { createTestQueryClient } from '@/test/utils'
 
 const API_BASE_URL = getTestApiBase()
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
 function setupRouter(initial: string) {
   const queryClient = createTestQueryClient()
@@ -64,7 +65,7 @@ describe('Assignment notifications inbox', () => {
 
     setupRouter('/student/dashboard?view=home')
 
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING })
 
     const user = userEvent.setup()
     const bellButton = await screen.findByRole('button', {

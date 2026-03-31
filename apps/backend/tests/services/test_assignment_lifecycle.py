@@ -442,9 +442,11 @@ async def test_ensure_restore_allowed_blocks_when_tasks_exist(
             template_id=template.id,
             template_version_id=template_version.id,
             evaluator_id=evaluator.id,
-            evaluator_role=IntendedEvaluator.STUDENT,
+            evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
             faculty_id=actor.id,
-            subject_id=11,
+            identity_key=f'faculty:{actor.id}',
+            subject_id=None,
+            subject_offering_id=None,
             due_at=period.end_at,
         )
     )
@@ -491,9 +493,11 @@ async def test_ensure_restore_allowed_blocks_when_submissions_exist(
         template_id=template.id,
         template_version_id=template_version.id,
         evaluator_id=evaluator.id,
-        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
         faculty_id=actor.id,
-        subject_id=12,
+        identity_key=f'faculty:{actor.id}',
+        subject_id=None,
+        subject_offering_id=None,
         due_at=period.end_at,
     )
     db_session.add(task)
@@ -504,9 +508,10 @@ async def test_ensure_restore_allowed_blocks_when_submissions_exist(
             template_version_id=template_version.id,
             period_id=period.id,
             evaluator_id=evaluator.id,
-            evaluator_role=IntendedEvaluator.STUDENT,
+            evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
             faculty_id=actor.id,
-            subject_id=12,
+            subject_id=None,
+            subject_offering_id=None,
         )
     )
     await db_session.commit()

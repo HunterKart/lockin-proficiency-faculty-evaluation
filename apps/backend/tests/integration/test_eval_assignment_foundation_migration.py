@@ -373,6 +373,219 @@ def _create_post_0030_schema(engine: sa.Engine) -> None:
     metadata.create_all(engine)
 
 
+def _create_pre_0033_execution_schema(engine: sa.Engine) -> None:
+    metadata = sa.MetaData()
+    sql_big_int = sa.BigInteger().with_variant(sa.Integer(), 'sqlite')
+
+    sa.Table('universities', metadata, sa.Column('id', sa.Integer(), primary_key=True))
+    sa.Table('departments', metadata, sa.Column('id', sa.Integer(), primary_key=True))
+    sa.Table('users', metadata, sa.Column('id', sa.Integer(), primary_key=True))
+    sa.Table('modalities', metadata, sa.Column('id', sql_big_int, primary_key=True))
+    sa.Table('school_years', metadata, sa.Column('id', sql_big_int, primary_key=True))
+    sa.Table(
+        'school_terms',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('school_year_id', sql_big_int, nullable=False),
+        sa.Column('university_id', sa.Integer(), nullable=True),
+        sa.Column('semester', sa.String(length=32), nullable=False),
+    )
+    sa.Table(
+        'subjects',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('university_id', sa.Integer(), nullable=False),
+        sa.Column('department_id', sa.Integer(), nullable=False),
+        sa.Column('edp_code', sa.String(length=50), nullable=False),
+        sa.Column('subject_name_abbreviated', sa.String(length=50), nullable=False),
+        sa.Column('subject_full_name', sa.String(length=255), nullable=True),
+        sa.Column('subject_type', sa.String(length=32), nullable=False),
+        sa.UniqueConstraint(
+            'university_id',
+            'edp_code',
+            name='uq_subjects_university_edp_code',
+        ),
+    )
+    sa.Table(
+        'subject_offerings',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('university_id', sa.Integer(), nullable=False),
+        sa.Column('subject_id', sql_big_int, nullable=False),
+        sa.Column('faculty_id', sa.Integer(), nullable=False),
+        sa.Column('school_term_id', sql_big_int, nullable=False),
+        sa.Column('modality_id', sql_big_int, nullable=True),
+    )
+    sa.Table(
+        'enrollments',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('university_id', sa.Integer(), nullable=False),
+        sa.Column('student_id', sa.Integer(), nullable=False),
+        sa.Column('subject_offering_id', sql_big_int, nullable=False),
+    )
+    sa.Table(
+        'evaluation_periods',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('university_id', sa.Integer(), nullable=False),
+        sa.Column('term_id', sql_big_int, nullable=False),
+        sa.Column('modality_id', sql_big_int, nullable=False),
+    )
+    sa.Table(
+        'evaluation_tasks',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('period_id', sql_big_int, nullable=False),
+        sa.Column('template_id', sql_big_int, nullable=False),
+        sa.Column('template_version_id', sql_big_int, nullable=False),
+        sa.Column('evaluator_id', sa.Integer(), nullable=False),
+        sa.Column('evaluator_role', sa.String(length=32), nullable=False),
+        sa.Column('faculty_id', sql_big_int, nullable=False),
+        sa.Column('subject_id', sql_big_int, nullable=True),
+        sa.Column('status', sa.String(length=32), nullable=False),
+        sa.Column('due_at', sa.DateTime(timezone=True), nullable=False),
+        sa.Column('started_at', sa.DateTime(timezone=True), nullable=True),
+        sa.Column('submitted_at', sa.DateTime(timezone=True), nullable=True),
+        sa.UniqueConstraint(
+            'period_id',
+            'evaluator_id',
+            'faculty_id',
+            'subject_id',
+            'evaluator_role',
+            name='uq_evaluation_tasks_assignment',
+        ),
+    )
+    sa.Table(
+        'evaluation_submissions',
+        metadata,
+        sa.Column('id', sql_big_int, primary_key=True),
+        sa.Column('task_id', sql_big_int, nullable=False),
+        sa.Column('template_version_id', sql_big_int, nullable=False),
+        sa.Column('period_id', sql_big_int, nullable=False),
+        sa.Column('evaluator_id', sa.Integer(), nullable=False),
+        sa.Column('evaluator_role', sa.String(length=32), nullable=False),
+        sa.Column('faculty_id', sql_big_int, nullable=False),
+        sa.Column('subject_id', sql_big_int, nullable=True),
+        sa.Column('submitted_at', sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint('task_id', name='uq_evaluation_submissions_task'),
+    )
+
+    metadata.create_all(engine)
+
+
+def _seed_pre_0033_execution_state(engine: sa.Engine) -> None:
+    current_time = datetime.now(tz=UTC)
+
+    with engine.begin() as connection:
+        connection.execute(sa.text('INSERT INTO universities (id) VALUES (1)'))
+        connection.execute(sa.text('INSERT INTO departments (id) VALUES (1)'))
+        connection.execute(sa.text('INSERT INTO users (id) VALUES (101), (102), (103)'))
+        connection.execute(sa.text('INSERT INTO modalities (id) VALUES (1)'))
+        connection.execute(sa.text('INSERT INTO school_years (id) VALUES (1)'))
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO school_terms (id, school_year_id, university_id, semester)
+                VALUES (1, 1, 1, '1st Semester')
+                """
+            )
+        )
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO subjects (
+                    id,
+                    university_id,
+                    department_id,
+                    edp_code,
+                    subject_name_abbreviated,
+                    subject_full_name,
+                    subject_type
+                )
+                VALUES
+                    (201, 1, 1, 'SINGLE-101', 'SINGLE101', 'Single Offering Subject', 'Standard'),
+                    (202, 1, 1, 'MULTI-201', 'MULTI201', 'Multi Offering Subject', 'Lab')
+                """
+            )
+        )
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO subject_offerings (
+                    id,
+                    university_id,
+                    subject_id,
+                    faculty_id,
+                    school_term_id,
+                    modality_id
+                )
+                VALUES
+                    (301, 1, 201, 101, 1, 1),
+                    (302, 1, 202, 101, 1, 1),
+                    (303, 1, 202, 101, 1, 1)
+                """
+            )
+        )
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO enrollments (id, university_id, student_id, subject_offering_id)
+                VALUES (401, 1, 102, 301)
+                """
+            )
+        )
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO evaluation_periods (id, university_id, term_id, modality_id)
+                VALUES (501, 1, 1, 1)
+                """
+            )
+        )
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO evaluation_tasks (
+                    id,
+                    period_id,
+                    template_id,
+                    template_version_id,
+                    evaluator_id,
+                    evaluator_role,
+                    faculty_id,
+                    subject_id,
+                    status,
+                    due_at
+                )
+                VALUES
+                    (601, 501, 1, 1, 102, 'student', 101, 201, 'pending', :due_at),
+                    (602, 501, 1, 1, 103, 'department_head', 101, NULL, 'pending', :due_at)
+                """
+            ),
+            {'due_at': _sqlite_datetime(current_time + timedelta(days=7))},
+        )
+        connection.execute(
+            sa.text(
+                """
+                INSERT INTO evaluation_submissions (
+                    id,
+                    task_id,
+                    template_version_id,
+                    period_id,
+                    evaluator_id,
+                    evaluator_role,
+                    faculty_id,
+                    subject_id,
+                    submitted_at
+                )
+                VALUES (701, 601, 1, 501, 102, 'student', 101, 201, :submitted_at)
+                """
+            ),
+            {'submitted_at': _sqlite_datetime(current_time)},
+        )
+
+
 def _seed_post_0030_state(
     engine: sa.Engine,
     *,
@@ -857,3 +1070,152 @@ def test_eval_assignment_guardrails_preserves_inactive_current_tenant_years(tmp_
         11: False,
         12: False,
     }
+
+
+def test_eval_execution_foundation_upgrade_backfills_offering_subject_metadata(tmp_path) -> None:
+    db_url = f'sqlite:///{tmp_path / "eval_execution_foundation.db"}'
+    engine = sa.create_engine(db_url)
+    _create_pre_0033_execution_schema(engine)
+    _seed_pre_0033_execution_state(engine)
+
+    _run_upgrade(
+        engine,
+        'apps.backend.alembic.versions.0033_eval_execution_foundation',
+    )
+
+    with engine.connect() as connection:
+        offering_rows = (
+            connection.execute(
+                sa.text(
+                    """
+                    SELECT id, subject_id, edp_code, subject_type
+                    FROM subject_offerings
+                    ORDER BY id
+                    """
+                )
+            )
+            .mappings()
+            .all()
+        )
+        task_row = (
+            connection.execute(
+                sa.text(
+                    """
+                    SELECT identity_key, subject_offering_id
+                    FROM evaluation_tasks
+                    WHERE id = 601
+                    """
+                )
+            )
+            .mappings()
+            .one()
+        )
+        submission_row = (
+            connection.execute(
+                sa.text(
+                    """
+                    SELECT subject_offering_id
+                    FROM evaluation_submissions
+                    WHERE id = 701
+                    """
+                )
+            )
+            .mappings()
+            .one()
+        )
+
+    assert offering_rows == [
+        {
+            'id': 301,
+            'subject_id': 201,
+            'edp_code': 'SINGLE-101',
+            'subject_type': 'Standard',
+        },
+        {
+            'id': 302,
+            'subject_id': 202,
+            'edp_code': None,
+            'subject_type': 'Lab',
+        },
+        {
+            'id': 303,
+            'subject_id': 202,
+            'edp_code': None,
+            'subject_type': 'Lab',
+        },
+    ]
+    assert task_row == {
+        'identity_key': 'subject_offering:301',
+        'subject_offering_id': 301,
+    }
+    assert submission_row == {'subject_offering_id': 301}
+
+
+def test_subject_offering_cutover_upgrade_requires_complete_offering_owned_metadata(
+    tmp_path,
+) -> None:
+    db_url = f'sqlite:///{tmp_path / "subject_offering_cutover_blocked.db"}'
+    engine = sa.create_engine(db_url)
+    _create_pre_0033_execution_schema(engine)
+    _seed_pre_0033_execution_state(engine)
+
+    _run_upgrade(
+        engine,
+        'apps.backend.alembic.versions.0033_eval_execution_foundation',
+    )
+
+    with pytest.raises(RuntimeError, match='requires offering-owned edp_code and subject_type'):
+        _run_upgrade(
+            engine,
+            'apps.backend.alembic.versions.0034_subject_offering_cutover',
+        )
+
+
+def test_subject_offering_cutover_upgrade_drops_legacy_subject_owned_fields(tmp_path) -> None:
+    db_url = f'sqlite:///{tmp_path / "subject_offering_cutover_ready.db"}'
+    engine = sa.create_engine(db_url)
+    _create_pre_0033_execution_schema(engine)
+    _seed_pre_0033_execution_state(engine)
+
+    _run_upgrade(
+        engine,
+        'apps.backend.alembic.versions.0033_eval_execution_foundation',
+    )
+
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                """
+                UPDATE subject_offerings
+                SET edp_code = CASE id
+                    WHEN 302 THEN 'MULTI-202-A'
+                    WHEN 303 THEN 'MULTI-202-B'
+                    ELSE edp_code
+                END
+                WHERE id IN (302, 303)
+                """
+            )
+        )
+
+    _run_upgrade(
+        engine,
+        'apps.backend.alembic.versions.0034_subject_offering_cutover',
+    )
+
+    inspector = sa.inspect(engine)
+    subject_columns = {column['name'] for column in inspector.get_columns('subjects')}
+    offering_columns = {
+        column['name']: column for column in inspector.get_columns('subject_offerings')
+    }
+    offering_unique_constraints = {
+        constraint['name']
+        for constraint in inspector.get_unique_constraints('subject_offerings')
+        if constraint.get('name')
+    }
+
+    assert 'department_id' not in subject_columns
+    assert 'edp_code' not in subject_columns
+    assert 'subject_type' not in subject_columns
+    assert offering_columns['edp_code']['nullable'] is False
+    assert offering_columns['subject_type']['nullable'] is False
+    assert 'uq_subject_offerings_university_edp_code' in offering_unique_constraints

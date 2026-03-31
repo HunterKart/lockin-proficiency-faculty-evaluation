@@ -16,6 +16,7 @@ const RequestsWorkbench = lazy(
 const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
+const StudentDashboard = lazy(() => import('@/features/evaluations/student/StudentDashboard'))
 
 type DashboardViewSwitchProps = {
   role: RoleName
@@ -45,6 +46,13 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   ).toString()
 
   if (view === 'home') {
+    if (role === 'student') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('student dashboard')}>
+          <StudentDashboard />
+        </Suspense>
+      )
+    }
     return (
       <div className="space-y-2">
         <h2 className="text-xl font-semibold text-foreground">Overview</h2>
@@ -107,7 +115,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
         </div>
       )
     }
-    return renderEvaluationView(view)
+    return renderEvaluationView(view, role)
   }
 
   return (

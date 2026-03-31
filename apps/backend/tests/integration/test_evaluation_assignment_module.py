@@ -75,6 +75,7 @@ class AssignmentLifecycleRoster:
     faculty_without_department_id: int
     matched_student_id: int
     matched_subject_ids: tuple[int, int]
+    matched_subject_offering_ids: tuple[int, int, int]
 
 
 async def login_assignment_admin(
@@ -227,27 +228,18 @@ async def seed_assignment_lifecycle_roster(
 
     first_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='SUBJ-701',
         subject_name_abbreviated='ALC1',
         subject_full_name='Assignment Lifecycle Subject 1',
-        subject_type=SubjectType.STANDARD,
     )
     second_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='SUBJ-702',
         subject_name_abbreviated='ALC2',
         subject_full_name='Assignment Lifecycle Subject 2',
-        subject_type=SubjectType.LAB,
     )
     third_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='SUBJ-703',
         subject_name_abbreviated='ALC3',
         subject_full_name='Assignment Lifecycle Excluded Subject',
-        subject_type=SubjectType.STANDARD,
     )
     db_session.add_all([first_subject, second_subject, third_subject])
     await db_session.flush()
@@ -259,6 +251,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='SUBJ-701-A',
+            subject_type=SubjectType.STANDARD,
         ),
         SubjectOffering(
             university_id=workflow.university.id,
@@ -266,6 +260,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='SUBJ-701-B',
+            subject_type=SubjectType.STANDARD,
         ),
         SubjectOffering(
             university_id=workflow.university.id,
@@ -273,6 +269,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='SUBJ-702-A',
+            subject_type=SubjectType.LAB,
         ),
         SubjectOffering(
             university_id=workflow.university.id,
@@ -280,6 +278,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty_without_role.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='SUBJ-703-A',
+            subject_type=SubjectType.STANDARD,
         ),
     ]
     db_session.add_all(offerings)
@@ -324,6 +324,7 @@ async def seed_assignment_lifecycle_roster(
         faculty_without_department_id=faculty_without_department.id,
         matched_student_id=matched_student.id,
         matched_subject_ids=(first_subject.id, second_subject.id),
+        matched_subject_offering_ids=(offerings[0].id, offerings[1].id, offerings[2].id),
     )
 
 
@@ -795,9 +796,11 @@ async def test_assignment_replace_detects_stale_writes_and_restore_blocks_downst
             template_id=binding.template_id,
             template_version_id=binding.template_version_id,
             evaluator_id=evaluation_assignment_workflow.admin_user.id,
-            evaluator_role=IntendedEvaluator.STUDENT,
+            evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
             faculty_id=evaluation_assignment_workflow.admin_user.id,
+            identity_key=f'faculty:{evaluation_assignment_workflow.admin_user.id}',
             subject_id=None,
+            subject_offering_id=None,
             due_at=now() + timedelta(days=30),
         )
     )
@@ -1063,7 +1066,7 @@ async def test_assignment_activation_materializes_tasks_and_end_job_is_replay_sa
         reference_time=start_at + timedelta(minutes=5),
     )
     assert activation_result.action == 'activated'
-    assert activation_result.created_student_task_count == 2
+    assert activation_result.created_student_task_count == 3
     assert activation_result.created_department_head_task_count == 1
 
     activated_period = await db_session.get(EvaluationPeriod, assignment_id)
@@ -1079,14 +1082,14 @@ async def test_assignment_activation_materializes_tasks_and_end_job_is_replay_sa
                     EvaluationTask.evaluator_role,
                     EvaluationTask.evaluator_id,
                     EvaluationTask.faculty_id,
-                    EvaluationTask.subject_id,
+                    EvaluationTask.identity_key,
                 )
             )
         )
         .scalars()
         .all()
     )
-    assert len(tasks) == 3
+    assert len(tasks) == 4
 
     student_tasks = [task for task in tasks if task.evaluator_role is IntendedEvaluator.STUDENT]
     department_head_tasks = [
@@ -1095,10 +1098,19 @@ async def test_assignment_activation_materializes_tasks_and_end_job_is_replay_sa
     assert {task.evaluator_id for task in student_tasks} == {roster.matched_student_id}
     assert {task.faculty_id for task in student_tasks} == {roster.faculty_id}
     assert {task.subject_id for task in student_tasks} == set(roster.matched_subject_ids)
+    assert {task.subject_offering_id for task in student_tasks} == set(
+        roster.matched_subject_offering_ids
+    )
     assert all(task.subject_id is not None for task in student_tasks)
+    assert all(task.subject_offering_id is not None for task in student_tasks)
+    assert {task.identity_key for task in student_tasks} == {
+        f'subject_offering:{offering_id}' for offering_id in roster.matched_subject_offering_ids
+    }
     assert {task.evaluator_id for task in department_head_tasks} == {roster.department_head_id}
     assert {task.faculty_id for task in department_head_tasks} == {roster.faculty_id}
     assert all(task.subject_id is None for task in department_head_tasks)
+    assert all(task.subject_offering_id is None for task in department_head_tasks)
+    assert {task.identity_key for task in department_head_tasks} == {f'faculty:{roster.faculty_id}'}
     assert all(task.faculty_id != roster.faculty_without_role_id for task in tasks)
     assert all(task.faculty_id != roster.faculty_without_department_id for task in tasks)
     assert all(task.evaluator_id != task.faculty_id for task in department_head_tasks)
@@ -1112,7 +1124,7 @@ async def test_assignment_activation_materializes_tasks_and_end_job_is_replay_sa
     replay_task_count = await db_session.scalar(
         select(func.count(EvaluationTask.id)).where(EvaluationTask.period_id == assignment_id)
     )
-    assert replay_task_count == 3
+    assert replay_task_count == 4
 
     end_result = await run_end_job(
         session=db_session,
@@ -1181,7 +1193,7 @@ async def test_assignment_restore_stays_blocked_after_activation_created_tasks_e
         period_id=assignment_id,
         reference_time=start_at + timedelta(minutes=5),
     )
-    assert activation_result.total_created_task_count == 3
+    assert activation_result.total_created_task_count == 4
 
     archived_period = await db_session.get(EvaluationPeriod, assignment_id)
     assert archived_period is not None
