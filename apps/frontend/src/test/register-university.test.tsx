@@ -718,7 +718,7 @@ describe('Public university registration wizard', { timeout: 30000 }, () => {
     ).toBeInTheDocument()
   }, 25000)
 
-  it('validates the contact phone input and allows clearing it', async () => {
+  it('keeps partial contact phone input non-blocking and allows clearing it', async () => {
     const user = userEvent.setup()
     renderWithQueryClient(<RegisterUniversityRoute />)
 
@@ -728,17 +728,9 @@ describe('Public university registration wizard', { timeout: 30000 }, () => {
     await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
 
     const phoneField = screen.getByLabelText(/Contact phone/i)
-    const jobField = screen.getByLabelText(/Job title/i)
     await user.type(phoneField, '917')
-    await user.click(jobField)
+    fireEvent.blur(phoneField)
 
-    expect(
-      await screen.findByText(/Enter a valid phone number including country code/i),
-    ).toBeInTheDocument()
-
-    await user.click(phoneField)
-    await user.clear(phoneField)
-    await user.click(jobField)
     await waitFor(() =>
       expect(
         screen.queryByText(/Enter a valid phone number including country code/i),
@@ -746,8 +738,16 @@ describe('Public university registration wizard', { timeout: 30000 }, () => {
     )
 
     await user.click(phoneField)
+    await user.keyboard('{Control>}a{/Control}{Backspace}')
+    fireEvent.blur(phoneField)
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Enter a valid phone number including country code/i),
+      ).not.toBeInTheDocument(),
+    )
+
     await user.type(phoneField, '9171234567')
-    await user.click(jobField)
+    fireEvent.blur(phoneField)
     await waitFor(() =>
       expect(
         screen.queryByText(/Enter a valid phone number including country code/i),

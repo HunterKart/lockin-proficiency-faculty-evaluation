@@ -8,11 +8,14 @@ import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus
 import { formatSavedTimestamp } from '@/features/evaluations/components/autosave-time'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
 
-function AutosaveHarness() {
-  const { phase, lastSavedAt, errorReason, markDirty, retrySave } = useAutosaveStatus({
-    debounceMs: 300,
-    saveDelayMs: 400,
-  })
+function AutosaveHarness({ onSave }: { onSave?: () => Promise<number | string | Date | void> }) {
+  const { phase, lastSavedAt, errorReason, errorMessage, markDirty, retrySave } = useAutosaveStatus(
+    {
+      debounceMs: 300,
+      saveDelayMs: 400,
+      onSave,
+    },
+  )
 
   return (
     <div>
@@ -23,6 +26,7 @@ function AutosaveHarness() {
         phase={phase}
         lastSavedAt={lastSavedAt}
         errorReason={errorReason}
+        errorMessage={errorMessage}
         onRetry={() => {
           void retrySave()
         }}
@@ -112,5 +116,41 @@ describe('autosave status', () => {
 
     await user.click(retryButton)
     expect(retrySpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('surfaces non-retryable autosave validation failures distinctly', async () => {
+    vi.useFakeTimers()
+
+    render(
+      <AutosaveHarness
+        onSave={() =>
+          Promise.reject({
+            status: 422,
+            message: 'Open-ended response for question 13 must be between 30 and 2000 characters.',
+            requestId: 'autosave-422',
+          })
+        }
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate Typing' }))
+
+    await act(async () => {
+      vi.advanceTimersByTime(300)
+    })
+    expect(screen.getByText('Saving...')).toBeVisible()
+
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('Autosave paused')).toBeVisible()
+    expect(
+      screen.getByText(
+        /Open-ended response for question 13 must be between 30 and 2000 characters\./i,
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: /save failed\. retry/i })).not.toBeInTheDocument()
   })
 })

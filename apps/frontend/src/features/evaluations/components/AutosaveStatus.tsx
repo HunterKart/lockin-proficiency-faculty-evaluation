@@ -10,6 +10,7 @@ type AutosaveStatusProps = {
   phase: AutosavePhase
   lastSavedAt: number | null
   errorReason?: AutosaveErrorReason | null
+  errorMessage?: string | null
   onRetry?: () => void
   className?: string
 }
@@ -18,6 +19,7 @@ export function AutosaveStatus({
   phase,
   lastSavedAt,
   errorReason = null,
+  errorMessage = null,
   onRetry,
   className,
 }: AutosaveStatusProps) {
@@ -58,6 +60,15 @@ export function AutosaveStatus({
     }
 
     if (phase === 'error') {
+      if (errorReason === 'blocked') {
+        return {
+          icon: <CircleAlert className="h-3.5 w-3.5" />,
+          iconTone: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
+          label: 'Autosave paused',
+          extra: errorMessage ?? 'Resolve the current draft issue before autosave can continue.',
+        }
+      }
+
       return {
         icon: <CircleAlert className="h-3.5 w-3.5" />,
         iconTone:
@@ -75,7 +86,9 @@ export function AutosaveStatus({
       label: formatSavedTimestamp(lastSavedAt, nowTs),
       extra: null as string | null,
     }
-  }, [errorReason, lastSavedAt, nowTs, phase])
+  }, [errorMessage, errorReason, lastSavedAt, nowTs, phase])
+
+  const isRetryableError = phase === 'error' && errorReason !== 'blocked'
 
   return (
     <div
@@ -95,7 +108,7 @@ export function AutosaveStatus({
         {content.icon}
       </span>
       <div className="min-w-0 text-left">
-        {phase === 'error' ? (
+        {isRetryableError ? (
           <button
             type="button"
             onClick={onRetry}

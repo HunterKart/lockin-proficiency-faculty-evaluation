@@ -82,16 +82,12 @@ async def _create_subject(
     db_session: AsyncSession,
     *,
     university: University,
-    department: Department,
     edp_code: str,
 ) -> Subject:
     subject = Subject(
         university_id=university.id,
-        department_id=department.id,
-        edp_code=edp_code,
         subject_name_abbreviated=edp_code,
         subject_full_name=f'Subject {edp_code}',
-        subject_type=SubjectType.STANDARD,
     )
     db_session.add(subject)
     await db_session.flush()
@@ -106,6 +102,8 @@ async def _create_subject_offering(
     faculty: User,
     term_id: int,
     modality_id: int,
+    edp_code: str,
+    subject_type: SubjectType = SubjectType.STANDARD,
 ) -> SubjectOffering:
     offering = SubjectOffering(
         university_id=university.id,
@@ -113,6 +111,8 @@ async def _create_subject_offering(
         faculty_id=faculty.id,
         school_term_id=term_id,
         modality_id=modality_id,
+        edp_code=edp_code,
+        subject_type=subject_type,
     )
     db_session.add(offering)
     await db_session.flush()
@@ -215,31 +215,26 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
     valid_subject = await _create_subject(
         db_session,
         university=university,
-        department=department,
         edp_code='STU-001',
     )
     wrong_role_student_subject = await _create_subject(
         db_session,
         university=university,
-        department=department,
         edp_code='STU-002',
     )
     wrong_role_faculty_subject = await _create_subject(
         db_session,
         university=university,
-        department=department,
         edp_code='STU-003',
     )
     null_department_subject = await _create_subject(
         db_session,
         university=university,
-        department=department,
         edp_code='STU-004',
     )
     other_subject = await _create_subject(
         db_session,
         university=other_university,
-        department=other_department,
         edp_code='OTH-001',
     )
 
@@ -250,6 +245,7 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         faculty=valid_faculty,
         term_id=1,
         modality_id=1,
+        edp_code='STU-001',
     )
     wrong_role_student_offering = await _create_subject_offering(
         db_session,
@@ -258,6 +254,7 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         faculty=valid_faculty,
         term_id=1,
         modality_id=1,
+        edp_code='STU-002',
     )
     wrong_role_faculty_offering = await _create_subject_offering(
         db_session,
@@ -266,6 +263,7 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         faculty=wrong_role_faculty,
         term_id=1,
         modality_id=1,
+        edp_code='STU-003',
     )
     null_department_offering = await _create_subject_offering(
         db_session,
@@ -274,6 +272,7 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         faculty=null_department_faculty,
         term_id=1,
         modality_id=1,
+        edp_code='STU-004',
     )
     other_offering = await _create_subject_offering(
         db_session,
@@ -282,6 +281,7 @@ async def test_resolve_student_matches_excludes_cross_university_and_wrong_role_
         faculty=other_faculty,
         term_id=1,
         modality_id=1,
+        edp_code='OTH-001',
     )
 
     await _create_enrollment(
@@ -491,7 +491,6 @@ async def test_resolve_for_period_returns_student_and_department_head_matches(
     subject = await _create_subject(
         db_session,
         university=university,
-        department=department,
         edp_code='PER-001',
     )
     offering = await _create_subject_offering(
@@ -501,6 +500,7 @@ async def test_resolve_for_period_returns_student_and_department_head_matches(
         faculty=faculty,
         term_id=1,
         modality_id=1,
+        edp_code='PER-001',
     )
     await _create_enrollment(
         db_session,
@@ -589,7 +589,6 @@ async def test_resolve_for_period_preserves_eligible_recipients_with_null_email(
     subject = await _create_subject(
         db_session,
         university=university,
-        department=department,
         edp_code='NULL-001',
     )
     offering = await _create_subject_offering(
@@ -599,6 +598,7 @@ async def test_resolve_for_period_preserves_eligible_recipients_with_null_email(
         faculty=faculty,
         term_id=1,
         modality_id=1,
+        edp_code='NULL-001',
     )
     await _create_enrollment(
         db_session,

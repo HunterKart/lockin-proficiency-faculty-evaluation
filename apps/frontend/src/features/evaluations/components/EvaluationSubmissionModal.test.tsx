@@ -13,6 +13,24 @@ describe('EvaluationSubmissionModal', () => {
         open
         onClose={vi.fn()}
         submittedDate="Oct 15, 2025"
+        template={{
+          template_id: 1,
+          template_version_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          intended_evaluator: 'student',
+          likert_scale: '5_point',
+          questions: [],
+        }}
+        itemsDetail={[
+          {
+            question_id: 1,
+            question_prompt:
+              'Provides a copy of the syllabus/course guide/lesson guide and relevant instructional materials beforehand for the students to prepare and study in advance.',
+            criterion_title: 'Preparation',
+            response_type: 'likert',
+            likert_value: 4,
+          },
+        ]}
         profileFields={[
           { label: 'Teacher Name', value: 'Dr. Alexander Y. Bucol' },
           { label: 'EDP Code', value: '44760' },

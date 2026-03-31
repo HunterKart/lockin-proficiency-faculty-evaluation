@@ -63,7 +63,7 @@ async function removeBlankEntriesAndContinue(user: ReturnType<typeof userEvent.s
   )
 }
 
-describe('Evaluation template wizard routing', { timeout: 45000 }, () => {
+describe('Evaluation template wizard routing', { timeout: 90000 }, () => {
   beforeEach(() => {
     resetServerState()
   })

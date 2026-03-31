@@ -4,7 +4,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -70,7 +70,12 @@ function mockStudentSession() {
 }
 
 describe('Faculty evaluation navigation warning', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   afterEach(() => {
+    window.localStorage.clear()
     vi.unstubAllGlobals()
     resetServerState()
   })
@@ -78,6 +83,22 @@ describe('Faculty evaluation navigation warning', () => {
   it('blocks sidebar navigation when evaluation answers have unsaved changes', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockStudentSession()
+    const discardSpy = vi.fn()
+    server.use(
+      http.delete(
+        `${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`,
+        ({ params }) => {
+          discardSpy(params.evaluationId)
+          return HttpResponse.json(
+            {
+              task_id: Number(params.evaluationId),
+              discarded: true,
+            },
+            { status: 200 },
+          )
+        },
+      ),
+    )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createBrowserHistoryWithEntry('/student/dashboard?view=home')
@@ -92,7 +113,7 @@ describe('Faculty evaluation navigation warning', () => {
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: /welcome back/i }, { timeout: 5000 })
 
-    await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
+    await user.click((await screen.findAllByRole('button', { name: /^evaluate$/i }))[0])
     await screen.findByRole('heading', { name: /faculty evaluation/i }, { timeout: 5000 })
 
     fireEvent.click(screen.getAllByRole('radio')[0])
@@ -127,6 +148,7 @@ describe('Faculty evaluation navigation warning', () => {
         view: 'evaluation_history',
       })
     })
+    expect(discardSpy).toHaveBeenCalledTimes(1)
   }, 60_000)
 
   it('allows navigation when autosave has already completed', async () => {
@@ -146,7 +168,7 @@ describe('Faculty evaluation navigation warning', () => {
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: /welcome back/i }, { timeout: 5000 })
 
-    await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
+    await user.click((await screen.findAllByRole('button', { name: /^evaluate$/i }))[0])
     await screen.findByRole('heading', { name: /faculty evaluation/i }, { timeout: 5000 })
 
     await user.click(screen.getAllByRole('radio')[0])

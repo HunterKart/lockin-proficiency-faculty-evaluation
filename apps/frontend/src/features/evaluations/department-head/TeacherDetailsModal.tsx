@@ -9,12 +9,19 @@ import {
 } from '@/components/ui/dialog'
 import { EvaluationStatusPill } from '@/features/evaluations/components/evaluation-list-shared'
 
-import type { DepartmentHeadTeacher } from './data'
+export type DepartmentHeadTeacherPreview = {
+  facultyName: string
+  edpCode?: string
+  status: 'Pending' | 'Completed'
+  department?: string
+  email?: string
+  employmentType?: string
+}
 
 type TeacherDetailsModalProps = {
   isOpen: boolean
   onClose: () => void
-  teacher: DepartmentHeadTeacher | null
+  teacher: DepartmentHeadTeacherPreview | null
   onProceed: () => void
 }
 
@@ -58,19 +65,27 @@ export default function TeacherDetailsModal({
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">Department</p>
-              <p className="mt-1 text-sm font-medium text-foreground">{teacher.department}</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {teacher.department ?? 'Not provided'}
+              </p>
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">Faculty ID / EDP</p>
-              <p className="mt-1 text-sm font-medium text-foreground">{teacher.edpCode}</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {teacher.edpCode ?? 'Not provided'}
+              </p>
             </div>
             <div>
               <p className="text-xs font-medium text-muted-foreground">Employment Type</p>
-              <p className="mt-1 text-sm font-medium text-foreground">{teacher.employmentType}</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {teacher.employmentType ?? 'Not provided'}
+              </p>
             </div>
             <div className="sm:col-span-2">
               <p className="text-xs font-medium text-muted-foreground">Email</p>
-              <p className="mt-1 text-sm font-medium text-foreground">{teacher.email}</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {teacher.email ?? 'Not provided'}
+              </p>
             </div>
           </div>
         </div>

@@ -3153,8 +3153,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                 <TooltipProvider>
                   <div className="space-y-6">
                     {criteria.map((criterion, criterionIndex) => {
-                      const criterionQuestions =
-                        likertQuestionsByCriterion.get(criterion.key) ?? []
+                      const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                       const criterionTitle = criterion.title || 'Untitled criterion'
                       const romanNumerals = [
                         'I',
@@ -3168,8 +3167,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                         'IX',
                         'X',
                       ]
-                      const romanIndex =
-                        romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
+                      const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
 
                       return (
                         <section

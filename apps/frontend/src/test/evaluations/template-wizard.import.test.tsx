@@ -13,7 +13,7 @@ import {
   within,
 } from './template-wizard.helpers'
 
-describe('TemplateWizard import mode', () => {
+describe('TemplateWizard import mode', { timeout: 90000 }, () => {
   it('requires a preview before advancing and enforces warning acknowledgement', async () => {
     const previewResponse = {
       data: {

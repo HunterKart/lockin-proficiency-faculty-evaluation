@@ -30,7 +30,7 @@ from app.db.base import Base
 SQLBigInt = BigInteger().with_variant(Integer, 'sqlite')
 
 if TYPE_CHECKING:
-    from app.models.academic import Modality, SchoolTerm  # pragma: no cover
+    from app.models.academic import Modality, SchoolTerm, SubjectOffering  # pragma: no cover
     from app.models.user import User  # pragma: no cover
 
 
@@ -433,11 +433,24 @@ class EvaluationTask(Base):
     __table_args__ = (
         UniqueConstraint(
             'period_id',
-            'evaluator_id',
-            'faculty_id',
-            'subject_id',
             'evaluator_role',
-            name='uq_evaluation_tasks_assignment',
+            'evaluator_id',
+            'identity_key',
+            name='uq_evaluation_tasks_identity',
+        ),
+        CheckConstraint(
+            "(evaluator_role = 'student' AND subject_id IS NOT NULL "
+            'AND subject_offering_id IS NOT NULL) '
+            "OR (evaluator_role = 'department_head' AND subject_id IS NULL "
+            'AND subject_offering_id IS NULL)',
+            name='ck_evaluation_tasks_role_offering',
+        ),
+        Index(
+            'ix_evaluation_tasks_evaluator_status_due',
+            'evaluator_role',
+            'evaluator_id',
+            'status',
+            'due_at',
         ),
     )
 
@@ -473,10 +486,18 @@ class EvaluationTask(Base):
         nullable=False,
         comment='FK to faculty/user profile when available',
     )
+    identity_key: Mapped[str] = mapped_column(String(128), nullable=False)
     subject_id: Mapped[int | None] = mapped_column(
         SQLBigInt,
         nullable=True,
         comment='FK to subjects when available',
+    )
+    subject_offering_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        ForeignKey('subject_offerings.id', ondelete='RESTRICT'),
+        nullable=True,
+        index=True,
+        comment='FK to subject_offerings for student-owned evaluation tasks',
     )
     status: Mapped[TaskStatus] = mapped_column(
         SAEnum(
@@ -497,6 +518,13 @@ class EvaluationTask(Base):
 
     period: Mapped[EvaluationPeriod] = relationship()
     template_version: Mapped[EvaluationTemplateVersion] = relationship()
+    subject_offering: Mapped[SubjectOffering | None] = relationship(
+        back_populates='evaluation_tasks'
+    )
+    draft: Mapped[EvaluationTaskDraft | None] = relationship(
+        back_populates='task',
+        uselist=False,
+    )
     submission: Mapped[EvaluationSubmission | None] = relationship(
         back_populates='task',
         uselist=False,
@@ -507,7 +535,22 @@ class EvaluationSubmission(Base):
     """Stored evaluator responses linked to a task snapshot."""
 
     __tablename__ = 'evaluation_submissions'
-    __table_args__ = (UniqueConstraint('task_id', name='uq_evaluation_submissions_task'),)
+    __table_args__ = (
+        UniqueConstraint('task_id', name='uq_evaluation_submissions_task'),
+        CheckConstraint(
+            "(evaluator_role = 'student' AND subject_id IS NOT NULL "
+            'AND subject_offering_id IS NOT NULL) '
+            "OR (evaluator_role = 'department_head' AND subject_id IS NULL "
+            'AND subject_offering_id IS NULL)',
+            name='ck_evaluation_submissions_role_offering',
+        ),
+        Index(
+            'ix_evaluation_submissions_evaluator_submitted',
+            'evaluator_role',
+            'evaluator_id',
+            'submitted_at',
+        ),
+    )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     task_id: Mapped[int] = mapped_column(
@@ -544,6 +587,13 @@ class EvaluationSubmission(Base):
         nullable=True,
         comment='FK to subjects when available',
     )
+    subject_offering_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        ForeignKey('subject_offerings.id', ondelete='RESTRICT'),
+        nullable=True,
+        index=True,
+        comment='FK to subject_offerings for student-owned evaluation submissions',
+    )
     overall_score: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     nudges_triggered: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     low_confidence: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -561,6 +611,11 @@ class EvaluationSubmission(Base):
     )
 
     task: Mapped[EvaluationTask] = relationship(back_populates='submission')
+    period: Mapped[EvaluationPeriod] = relationship()
+    template_version: Mapped[EvaluationTemplateVersion] = relationship()
+    subject_offering: Mapped[SubjectOffering | None] = relationship(
+        back_populates='evaluation_submissions'
+    )
     items: Mapped[list[EvaluationSubmissionItem]] = relationship(
         back_populates='submission',
         cascade='all, delete-orphan',
@@ -603,6 +658,94 @@ class EvaluationSubmissionItem(Base):
     )
 
     submission: Mapped[EvaluationSubmission] = relationship(back_populates='items')
+
+
+class EvaluationTaskDraft(Base):
+    """Mutable in-progress evaluator answers for a pending task."""
+
+    __tablename__ = 'evaluation_task_drafts'
+    __table_args__ = (
+        UniqueConstraint('task_id', name='uq_evaluation_task_drafts_task'),
+        CheckConstraint(
+            'progress_pct >= 0 AND progress_pct <= 100',
+            name='ck_evaluation_task_drafts_progress',
+        ),
+        CheckConstraint(
+            "(evaluator_role = 'student' AND subject_id IS NOT NULL "
+            'AND subject_offering_id IS NOT NULL) '
+            "OR (evaluator_role = 'department_head' AND subject_id IS NULL "
+            'AND subject_offering_id IS NULL)',
+            name='ck_evaluation_task_drafts_role_offering',
+        ),
+        Index(
+            'ix_evaluation_task_drafts_evaluator_saved',
+            'evaluator_role',
+            'evaluator_id',
+            'last_saved_at',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    task_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_tasks.id', ondelete='RESTRICT'),
+        nullable=False,
+    )
+    evaluator_id: Mapped[int] = mapped_column(
+        ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    evaluator_role: Mapped[IntendedEvaluator] = mapped_column(
+        SAEnum(
+            IntendedEvaluator,
+            name='evaluation_task_draft_role',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    faculty_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        nullable=False,
+        comment='FK to faculty/user profile when available',
+    )
+    subject_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        nullable=True,
+        comment='FK to subjects when available',
+    )
+    subject_offering_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        ForeignKey('subject_offerings.id', ondelete='RESTRICT'),
+        nullable=True,
+        index=True,
+        comment='FK to subject_offerings for student-owned evaluation drafts',
+    )
+    draft_payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    progress_pct: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default='0',
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_saved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    task: Mapped[EvaluationTask] = relationship(back_populates='draft')
+    subject_offering: Mapped[SubjectOffering | None] = relationship(
+        back_populates='evaluation_task_drafts'
+    )
 
 
 class EvaluationSubmissionFlag(Base):
@@ -651,6 +794,7 @@ __all__ = [
     'EvaluationSubmissionFlag',
     'EvaluationSubmissionItem',
     'EvaluationTask',
+    'EvaluationTaskDraft',
     'EvaluationTemplate',
     'EvaluationTemplateVersion',
     'IntendedEvaluator',

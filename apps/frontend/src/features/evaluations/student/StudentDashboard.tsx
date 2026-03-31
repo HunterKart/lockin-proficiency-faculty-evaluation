@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, FileText, Lock, Search } from 'lucide-react'
+import { toast } from 'sonner'
 
+import { fetchCurrentUserProfile } from '@/api/auth'
+import type { EvaluationPendingListItem } from '@/api/evaluations/execution'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import {
@@ -16,6 +20,7 @@ import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
+import { clearDraftShadow } from '@/features/evaluations/components/draft-shadow'
 import {
   ActiveEvaluationPeriodBanner,
   EvaluationAction,
@@ -23,22 +28,32 @@ import {
   EvaluationStatusPill,
   type EvaluationStatusFilter,
 } from '@/features/evaluations/components/evaluation-list-shared'
+import { formatEvaluationExecutionError } from '@/features/evaluations/components/execution-error'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import {
+  useEvaluationExecutionMutations,
+  useEvaluationHistoryList,
+  useEvaluationPendingDetail,
+  useEvaluationPendingList,
+} from '@/hooks/useEvaluationExecution'
 
 import EvaluateFacultyForm from './EvaluateFacultyForm'
-import {
-  STUDENT_DASHBOARD_EVALUATIONS,
-  STUDENT_EVALUATION_PERIOD,
-  STUDENT_PROFILE,
-  type StudentDashboardEvaluation,
-} from './data'
 import ViewEvaluationModal from './ViewEvaluationModal'
 
 const STATUS_OPTIONS = [
   { value: 'All', label: 'All statuses' },
   { value: 'Pending', label: 'Pending' },
-  { value: 'Completed', label: 'Completed' },
 ] as const
+
+type StudentDashboardRow = {
+  key: string
+  evaluationId?: number
+  edpCode: string
+  courseCode: string
+  facultyName: string
+  facultyAvatar: string
+  status: 'Pending'
+}
 
 function getInitials(name: string): string {
   const parts = name
@@ -54,33 +69,64 @@ function getInitials(name: string): string {
   return 'F'
 }
 
+function formatShortDate(value?: string | null): string {
+  if (!value) {
+    return 'N/A'
+  }
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return 'N/A'
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  }).format(parsed)
+}
+
+function pendingRowFromItem(item: EvaluationPendingListItem): StudentDashboardRow {
+  return {
+    key: `pending-${item.evaluation_id}`,
+    evaluationId: item.evaluation_id,
+    edpCode: item.subject_offering?.edp_code ?? 'Not assigned',
+    courseCode: item.subject?.subject_name_abbreviated ?? 'Unknown course',
+    facultyName: item.faculty.display_name,
+    facultyAvatar: '',
+    status: 'Pending',
+  }
+}
+
 export default function StudentDashboard() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<EvaluationStatusFilter>('All')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [selectedEvaluation, setSelectedEvaluation] = useState<StudentDashboardEvaluation | null>(
-    null,
-  )
-  const [viewingEvaluation, setViewingEvaluation] = useState<StudentDashboardEvaluation | null>(
-    null,
-  )
+  const [selectedEvaluationId, setSelectedEvaluationId] = useState<number | null>(null)
+  const [viewingEvaluation, setViewingEvaluation] = useState<StudentDashboardRow | null>(null)
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false)
   const [evaluationHasPendingChanges, setEvaluationHasPendingChanges] = useState(false)
   const pendingLeaveActionRef = useRef<(() => void) | null>(null)
   const evaluationNavigationGuard = useNavigationGuard({
-    isDirty: Boolean(selectedEvaluation) && evaluationHasPendingChanges,
+    isDirty: selectedEvaluationId != null && evaluationHasPendingChanges,
   })
 
-  const totalRequired = STUDENT_DASHBOARD_EVALUATIONS.length
-  const completedCount = STUDENT_DASHBOARD_EVALUATIONS.filter(
-    (item) => item.status === 'Completed',
-  ).length
+  const profileQuery = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
+  const pendingQuery = useEvaluationPendingList({ role: 'student', page: 1, page_size: 100 })
+  const historyQuery = useEvaluationHistoryList({ role: 'student', page: 1, page_size: 100 })
+  const selectedDetailQuery = useEvaluationPendingDetail(selectedEvaluationId)
+  const executionMutations = useEvaluationExecutionMutations()
+
+  const pendingRows = useMemo(
+    () => pendingQuery.data?.items.map(pendingRowFromItem) ?? [],
+    [pendingQuery.data?.items],
+  )
+  const completedCount = historyQuery.data?.items.length ?? 0
+  const totalRequired = pendingRows.length + completedCount
 
   const filteredEvaluations = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
 
-    return STUDENT_DASHBOARD_EVALUATIONS.filter((item) => {
+    return pendingRows.filter((item) => {
       const matchesSearch =
         item.facultyName.toLowerCase().includes(normalizedQuery) ||
         item.courseCode.toLowerCase().includes(normalizedQuery) ||
@@ -88,7 +134,7 @@ export default function StudentDashboard() {
       const matchesStatus = statusFilter === 'All' || item.status === statusFilter
       return matchesSearch && matchesStatus
     })
-  }, [searchQuery, statusFilter])
+  }, [pendingRows, searchQuery, statusFilter])
 
   const totalPages =
     filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
@@ -116,6 +162,8 @@ export default function StudentDashboard() {
     totalPages,
   }
 
+  const activePeriod = pendingQuery.data?.items[0] ?? historyQuery.data?.items[0]
+
   const handleStayOnEvaluation = useCallback(() => {
     pendingLeaveActionRef.current = null
     if (evaluationNavigationGuard.isBlocked) {
@@ -124,9 +172,23 @@ export default function StudentDashboard() {
     setShowUnsavedDialog(false)
   }, [evaluationNavigationGuard])
 
-  const handleLeaveEvaluation = useCallback(() => {
+  const handleLeaveEvaluation = useCallback(async () => {
     const pendingLeaveAction = pendingLeaveActionRef.current
     pendingLeaveActionRef.current = null
+
+    if (selectedEvaluationId != null && evaluationHasPendingChanges) {
+      try {
+        await executionMutations.discardDraft({ evaluationId: selectedEvaluationId })
+        clearDraftShadow('student', selectedEvaluationId)
+        setEvaluationHasPendingChanges(false)
+      } catch (error) {
+        pendingLeaveActionRef.current = pendingLeaveAction
+        toast.error(
+          formatEvaluationExecutionError(error, 'Unable to discard this draft right now.'),
+        )
+        return
+      }
+    }
 
     if (evaluationNavigationGuard.isBlocked) {
       evaluationNavigationGuard.proceed?.()
@@ -136,7 +198,12 @@ export default function StudentDashboard() {
 
     setShowUnsavedDialog(false)
     pendingLeaveAction?.()
-  }, [evaluationNavigationGuard])
+  }, [
+    evaluationHasPendingChanges,
+    evaluationNavigationGuard,
+    executionMutations,
+    selectedEvaluationId,
+  ])
 
   const handleUnsavedDialogOpenChange = useCallback(
     (open: boolean) => {
@@ -169,24 +236,68 @@ export default function StudentDashboard() {
   }, [evaluationNavigationGuard.isBlocked])
 
   useEffect(() => {
-    if (!selectedEvaluation) {
+    if (!selectedEvaluationId) {
       setEvaluationHasPendingChanges(false)
       setShowUnsavedDialog(false)
       pendingLeaveActionRef.current = null
     }
-  }, [selectedEvaluation])
+  }, [selectedEvaluationId])
 
-  if (selectedEvaluation) {
+  if (selectedEvaluationId) {
+    if (selectedDetailQuery.isLoading) {
+      return (
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => requestLeaveEvaluation(() => setSelectedEvaluationId(null))}
+            className="text-sm font-medium text-primary"
+          >
+            Back
+          </button>
+          <div className="rounded-xl border border-border bg-background p-6 text-sm text-muted-foreground shadow-sm">
+            Loading evaluation form…
+          </div>
+        </div>
+      )
+    }
+
+    if (selectedDetailQuery.isError || !selectedDetailQuery.data) {
+      return (
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => requestLeaveEvaluation(() => setSelectedEvaluationId(null))}
+            className="text-sm font-medium text-primary"
+          >
+            Back
+          </button>
+          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-6 text-sm text-destructive shadow-sm">
+            Unable to load this evaluation right now.
+          </div>
+        </div>
+      )
+    }
+
     return (
       <>
         <EvaluateFacultyForm
-          facultyName={selectedEvaluation.facultyName}
-          edpCode={selectedEvaluation.edpCode}
-          courseCode={selectedEvaluation.courseCode}
-          onBack={() => requestLeaveEvaluation(() => setSelectedEvaluation(null))}
-          onSubmit={() => {
+          detail={selectedDetailQuery.data}
+          onBack={() => requestLeaveEvaluation(() => setSelectedEvaluationId(null))}
+          onSubmitSuccess={() => {
             setEvaluationHasPendingChanges(false)
-            setSelectedEvaluation(null)
+            setSelectedEvaluationId(null)
+          }}
+          onSaveDraft={(payload) =>
+            executionMutations.saveDraft({
+              evaluationId: selectedEvaluationId,
+              payload,
+            })
+          }
+          onSubmitEvaluation={async (payload) => {
+            await executionMutations.submitEvaluation({
+              evaluationId: selectedEvaluationId,
+              payload,
+            })
           }}
           onPendingChangesChange={setEvaluationHasPendingChanges}
         />
@@ -195,6 +306,7 @@ export default function StudentDashboard() {
           onOpenChange={handleUnsavedDialogOpenChange}
           onStay={handleStayOnEvaluation}
           onLeave={handleLeaveEvaluation}
+          isLeaving={executionMutations.isDiscardingDraft}
         />
       </>
     )
@@ -203,23 +315,28 @@ export default function StudentDashboard() {
   return (
     <div className="space-y-6">
       <EvaluationPageHeader
-        title={`Welcome back, ${STUDENT_PROFILE.firstName}`}
-        subtitle={`Here is your evaluation progress for ${STUDENT_PROFILE.semester} ${STUDENT_PROFILE.academicYear}.`}
+        title={`Welcome back, ${profileQuery.data?.first_name ?? 'Student'}`}
+        subtitle={
+          activePeriod
+            ? `Here is your evaluation progress for ${activePeriod.period.semester} ${activePeriod.period.school_year_label ?? ''}.`
+            : 'Here is your evaluation progress for the active term.'
+        }
         completedCount={completedCount}
         totalRequired={totalRequired}
       />
 
       <ActiveEvaluationPeriodBanner
-        semester={STUDENT_EVALUATION_PERIOD.semester}
-        academicYear={STUDENT_EVALUATION_PERIOD.academicYear}
-        endDate={STUDENT_EVALUATION_PERIOD.endDate}
+        semester={activePeriod?.period.semester ?? 'Current semester'}
+        academicYear={activePeriod?.period.school_year_label ?? 'Current academic year'}
+        endDate={formatShortDate(activePeriod?.period.end_at)}
         scope="Only evaluations tied to your enrolled classes are shown here."
         detailsContent={
           <div className="space-y-5 py-2">
             <div className="rounded-lg border border-sky-200/70 bg-sky-50/70 p-4 text-sm leading-6 text-sky-950 dark:border-sky-900/40 dark:bg-sky-900/20 dark:text-sky-100">
               <p className="font-medium">Evaluation window</p>
               <p>
-                {STUDENT_EVALUATION_PERIOD.startDate} to {STUDENT_EVALUATION_PERIOD.endDate}
+                {formatShortDate(activePeriod?.period.start_at)} to{' '}
+                {formatShortDate(activePeriod?.period.end_at)}
               </p>
             </div>
             <div className="space-y-2 text-sm">
@@ -309,7 +426,7 @@ export default function StudentDashboard() {
               </TableHeader>
               <TableBody>
                 {paginatedEvaluations.map((item) => (
-                  <TableRow key={item.id}>
+                  <TableRow key={item.key}>
                     <TableCell className="font-medium text-muted-foreground">
                       {item.edpCode}
                     </TableCell>
@@ -333,8 +450,12 @@ export default function StudentDashboard() {
                     <TableCell className="text-right">
                       <EvaluationAction
                         status={item.status}
-                        canEvaluate={STUDENT_EVALUATION_PERIOD.isActive}
-                        onEvaluate={() => setSelectedEvaluation(item)}
+                        canEvaluate={true}
+                        onEvaluate={() => {
+                          if (item.evaluationId != null) {
+                            setSelectedEvaluationId(item.evaluationId)
+                          }
+                        }}
                         onView={() => setViewingEvaluation(item)}
                       />
                     </TableCell>

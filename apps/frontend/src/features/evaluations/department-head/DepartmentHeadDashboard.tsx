@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Lock, Search, Users } from 'lucide-react'
+import { toast } from 'sonner'
 
+import type { EvaluationPendingListItem } from '@/api/evaluations/execution'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import {
@@ -16,6 +18,7 @@ import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
+import { clearDraftShadow } from '@/features/evaluations/components/draft-shadow'
 import {
   ActiveEvaluationPeriodBanner,
   EvaluationAction,
@@ -23,22 +26,29 @@ import {
   EvaluationStatusPill,
   type EvaluationStatusFilter,
 } from '@/features/evaluations/components/evaluation-list-shared'
+import { formatEvaluationExecutionError } from '@/features/evaluations/components/execution-error'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
-
 import {
-  DEPARTMENT_HEAD_EVALUATIONS,
-  DEPARTMENT_HEAD_EVALUATION_PERIOD,
-  type DepartmentHeadTeacher,
-} from './data'
+  useEvaluationExecutionMutations,
+  useEvaluationHistoryList,
+  useEvaluationPendingDetail,
+  useEvaluationPendingList,
+} from '@/hooks/useEvaluationExecution'
+
 import DepartmentHeadEvaluateFacultyForm from './DepartmentHeadEvaluateFacultyForm'
 import DHViewEvaluationModal from './DHViewEvaluationModal'
-import TeacherDetailsModal from './TeacherDetailsModal'
+import TeacherDetailsModal, { type DepartmentHeadTeacherPreview } from './TeacherDetailsModal'
 
 const STATUS_OPTIONS = [
   { value: 'All', label: 'All statuses' },
   { value: 'Pending', label: 'Pending' },
-  { value: 'Completed', label: 'Completed' },
 ] as const
+
+type DepartmentHeadRow = DepartmentHeadTeacherPreview & {
+  key: string
+  evaluationId?: number
+  facultyAvatar: string
+}
 
 function getInitials(name: string): string {
   const parts = name
@@ -54,40 +64,84 @@ function getInitials(name: string): string {
   return 'D'
 }
 
+function formatShortDate(value?: string | null): string {
+  if (!value) {
+    return 'N/A'
+  }
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return 'N/A'
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  }).format(parsed)
+}
+
+function pendingRowFromItem(item: EvaluationPendingListItem): DepartmentHeadRow {
+  return {
+    key: `pending-${item.evaluation_id}`,
+    evaluationId: item.evaluation_id,
+    facultyName: item.faculty.display_name,
+    edpCode: item.subject_offering?.edp_code ?? undefined,
+    facultyAvatar: '',
+    status: 'Pending',
+    department: item.faculty.department_name ?? undefined,
+    email: undefined,
+    employmentType: undefined,
+  }
+}
+
 export default function DepartmentHeadDashboard() {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<EvaluationStatusFilter>('All')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [selectedTeacherForDetails, setSelectedTeacherForDetails] =
-    useState<DepartmentHeadTeacher | null>(null)
-  const [evaluatingTeacher, setEvaluatingTeacher] = useState<DepartmentHeadTeacher | null>(null)
-  const [viewingEvaluation, setViewingEvaluation] = useState<DepartmentHeadTeacher | null>(null)
+    useState<DepartmentHeadRow | null>(null)
+  const [evaluatingTeacherId, setEvaluatingTeacherId] = useState<number | null>(null)
+  const [viewingEvaluation, setViewingEvaluation] = useState<DepartmentHeadRow | null>(null)
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false)
   const [hasStartedEvaluationInputs, setHasStartedEvaluationInputs] = useState(false)
   const pendingLeaveActionRef = useRef<(() => void) | null>(null)
-  const shouldWarnBeforeLeaving = Boolean(evaluatingTeacher) && hasStartedEvaluationInputs
+  const shouldWarnBeforeLeaving = evaluatingTeacherId != null && hasStartedEvaluationInputs
   const evaluationNavigationGuard = useNavigationGuard({
     isDirty: shouldWarnBeforeLeaving,
   })
 
-  const totalRequired = DEPARTMENT_HEAD_EVALUATIONS.length
-  const completedCount = DEPARTMENT_HEAD_EVALUATIONS.filter(
-    (item) => item.status === 'Completed',
-  ).length
+  const pendingQuery = useEvaluationPendingList({
+    role: 'department_head',
+    page: 1,
+    page_size: 100,
+  })
+  const historyQuery = useEvaluationHistoryList({
+    role: 'department_head',
+    page: 1,
+    page_size: 100,
+  })
+  const selectedDetailQuery = useEvaluationPendingDetail(evaluatingTeacherId)
+  const executionMutations = useEvaluationExecutionMutations()
+
+  const pendingRows = useMemo(
+    () => pendingQuery.data?.items.map(pendingRowFromItem) ?? [],
+    [pendingQuery.data?.items],
+  )
+  const completedCount = historyQuery.data?.items.length ?? 0
+  const totalRequired = pendingRows.length + completedCount
 
   const filteredEvaluations = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase()
 
-    return DEPARTMENT_HEAD_EVALUATIONS.filter((item) => {
+    return pendingRows.filter((item) => {
       const matchesSearch =
         item.facultyName.toLowerCase().includes(normalizedQuery) ||
-        item.department.toLowerCase().includes(normalizedQuery) ||
-        item.edpCode.toLowerCase().includes(normalizedQuery)
+        (item.department ?? '').toLowerCase().includes(normalizedQuery) ||
+        (item.edpCode ?? '').toLowerCase().includes(normalizedQuery)
       const matchesStatus = statusFilter === 'All' || item.status === statusFilter
       return matchesSearch && matchesStatus
     })
-  }, [searchQuery, statusFilter])
+  }, [pendingRows, searchQuery, statusFilter])
 
   const totalPages =
     filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
@@ -115,6 +169,8 @@ export default function DepartmentHeadDashboard() {
     totalPages,
   }
 
+  const activePeriod = pendingQuery.data?.items[0] ?? historyQuery.data?.items[0]
+
   const handleStayOnEvaluation = useCallback(() => {
     pendingLeaveActionRef.current = null
     if (evaluationNavigationGuard.isBlocked) {
@@ -123,9 +179,23 @@ export default function DepartmentHeadDashboard() {
     setShowUnsavedDialog(false)
   }, [evaluationNavigationGuard])
 
-  const handleLeaveEvaluation = useCallback(() => {
+  const handleLeaveEvaluation = useCallback(async () => {
     const pendingLeaveAction = pendingLeaveActionRef.current
     pendingLeaveActionRef.current = null
+
+    if (evaluatingTeacherId != null && hasStartedEvaluationInputs) {
+      try {
+        await executionMutations.discardDraft({ evaluationId: evaluatingTeacherId })
+        clearDraftShadow('department_head', evaluatingTeacherId)
+        setHasStartedEvaluationInputs(false)
+      } catch (error) {
+        pendingLeaveActionRef.current = pendingLeaveAction
+        toast.error(
+          formatEvaluationExecutionError(error, 'Unable to discard this draft right now.'),
+        )
+        return
+      }
+    }
 
     if (evaluationNavigationGuard.isBlocked) {
       evaluationNavigationGuard.proceed?.()
@@ -135,7 +205,12 @@ export default function DepartmentHeadDashboard() {
 
     setShowUnsavedDialog(false)
     pendingLeaveAction?.()
-  }, [evaluationNavigationGuard])
+  }, [
+    evaluatingTeacherId,
+    evaluationNavigationGuard,
+    executionMutations,
+    hasStartedEvaluationInputs,
+  ])
 
   const handleUnsavedDialogOpenChange = useCallback(
     (open: boolean) => {
@@ -168,12 +243,12 @@ export default function DepartmentHeadDashboard() {
   }, [evaluationNavigationGuard.isBlocked])
 
   useEffect(() => {
-    if (!evaluatingTeacher) {
+    if (!evaluatingTeacherId) {
       setHasStartedEvaluationInputs(false)
       setShowUnsavedDialog(false)
       pendingLeaveActionRef.current = null
     }
-  }, [evaluatingTeacher])
+  }, [evaluatingTeacherId])
 
   const handlePendingChangesChange = useCallback((hasPendingChanges: boolean) => {
     if (hasPendingChanges) {
@@ -181,17 +256,61 @@ export default function DepartmentHeadDashboard() {
     }
   }, [])
 
-  if (evaluatingTeacher) {
+  if (evaluatingTeacherId) {
+    if (selectedDetailQuery.isLoading) {
+      return (
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => requestLeaveEvaluation(() => setEvaluatingTeacherId(null))}
+            className="text-sm font-medium text-primary"
+          >
+            Back
+          </button>
+          <div className="rounded-xl border border-border bg-background p-6 text-sm text-muted-foreground shadow-sm">
+            Loading evaluation form…
+          </div>
+        </div>
+      )
+    }
+
+    if (selectedDetailQuery.isError || !selectedDetailQuery.data) {
+      return (
+        <div className="space-y-4">
+          <button
+            type="button"
+            onClick={() => requestLeaveEvaluation(() => setEvaluatingTeacherId(null))}
+            className="text-sm font-medium text-primary"
+          >
+            Back
+          </button>
+          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-6 text-sm text-destructive shadow-sm">
+            Unable to load this evaluation right now.
+          </div>
+        </div>
+      )
+    }
+
     return (
       <>
         <DepartmentHeadEvaluateFacultyForm
-          facultyName={evaluatingTeacher.facultyName}
-          edpCode={evaluatingTeacher.edpCode}
-          department={evaluatingTeacher.department}
-          onBack={() => requestLeaveEvaluation(() => setEvaluatingTeacher(null))}
-          onSubmit={() => {
+          detail={selectedDetailQuery.data}
+          onBack={() => requestLeaveEvaluation(() => setEvaluatingTeacherId(null))}
+          onSubmitSuccess={() => {
             setHasStartedEvaluationInputs(false)
-            setEvaluatingTeacher(null)
+            setEvaluatingTeacherId(null)
+          }}
+          onSaveDraft={(payload) =>
+            executionMutations.saveDraft({
+              evaluationId: evaluatingTeacherId,
+              payload,
+            })
+          }
+          onSubmitEvaluation={async (payload) => {
+            await executionMutations.submitEvaluation({
+              evaluationId: evaluatingTeacherId,
+              payload,
+            })
           }}
           onPendingChangesChange={handlePendingChangesChange}
         />
@@ -200,6 +319,7 @@ export default function DepartmentHeadDashboard() {
           onOpenChange={handleUnsavedDialogOpenChange}
           onStay={handleStayOnEvaluation}
           onLeave={handleLeaveEvaluation}
+          isLeaving={executionMutations.isDiscardingDraft}
         />
       </>
     )
@@ -215,17 +335,17 @@ export default function DepartmentHeadDashboard() {
       />
 
       <ActiveEvaluationPeriodBanner
-        semester={DEPARTMENT_HEAD_EVALUATION_PERIOD.semester}
-        academicYear={DEPARTMENT_HEAD_EVALUATION_PERIOD.academicYear}
-        endDate={DEPARTMENT_HEAD_EVALUATION_PERIOD.endDate}
+        semester={activePeriod?.period.semester ?? 'Current semester'}
+        academicYear={activePeriod?.period.school_year_label ?? 'Current academic year'}
+        endDate={formatShortDate(activePeriod?.period.end_at)}
         scope="Use this queue to track which faculty members in your department still require evaluation."
         detailsContent={
           <div className="space-y-5 py-2">
             <div className="rounded-lg border border-sky-200/70 bg-sky-50/70 p-4 text-sm leading-6 text-sky-950 dark:border-sky-900/40 dark:bg-sky-900/20 dark:text-sky-100">
               <p className="font-medium">Evaluation window</p>
               <p>
-                {DEPARTMENT_HEAD_EVALUATION_PERIOD.startDate} to{' '}
-                {DEPARTMENT_HEAD_EVALUATION_PERIOD.endDate}
+                {formatShortDate(activePeriod?.period.start_at)} to{' '}
+                {formatShortDate(activePeriod?.period.end_at)}
               </p>
             </div>
             <div className="space-y-2 text-sm">
@@ -315,7 +435,7 @@ export default function DepartmentHeadDashboard() {
               </TableHeader>
               <TableBody>
                 {paginatedEvaluations.map((item) => (
-                  <TableRow key={item.id}>
+                  <TableRow key={item.key}>
                     <TableCell>
                       <div className="flex items-center gap-3">
                         <Avatar className="h-9 w-9 border border-border/60">
@@ -327,9 +447,11 @@ export default function DepartmentHeadDashboard() {
                         <span className="font-medium text-foreground">{item.facultyName}</span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{item.department}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {item.department ?? 'Not provided'}
+                    </TableCell>
                     <TableCell className="font-medium text-muted-foreground">
-                      {item.edpCode}
+                      {item.edpCode ?? 'Not provided'}
                     </TableCell>
                     <TableCell>
                       <EvaluationStatusPill status={item.status} />
@@ -337,7 +459,7 @@ export default function DepartmentHeadDashboard() {
                     <TableCell className="text-right">
                       <EvaluationAction
                         status={item.status}
-                        canEvaluate={DEPARTMENT_HEAD_EVALUATION_PERIOD.isActive}
+                        canEvaluate={true}
                         onEvaluate={() => setSelectedTeacherForDetails(item)}
                         onView={() => setViewingEvaluation(item)}
                       />
@@ -370,8 +492,8 @@ export default function DepartmentHeadDashboard() {
         onClose={() => setSelectedTeacherForDetails(null)}
         teacher={selectedTeacherForDetails}
         onProceed={() => {
-          if (selectedTeacherForDetails) {
-            setEvaluatingTeacher(selectedTeacherForDetails)
+          if (selectedTeacherForDetails?.evaluationId != null) {
+            setEvaluatingTeacherId(selectedTeacherForDetails.evaluationId)
             setSelectedTeacherForDetails(null)
           }
         }}

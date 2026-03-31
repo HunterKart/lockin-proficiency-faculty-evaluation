@@ -1,3 +1,5 @@
+import type { ReactElement } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +18,11 @@ import DepartmentHeadEvaluationHistory from '@/features/evaluations/department-h
 import StudentEvaluationHistory from '@/features/evaluations/student/EvaluationHistory'
 import StudentDashboard from '@/features/evaluations/student/StudentDashboard'
 
+function renderWithQueryClient(ui: ReactElement) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+}
+
 function expectAdminTableSurface(searchLabel: string) {
   const searchField = screen.getByLabelText(searchLabel)
   const table = screen.getByRole('table')
@@ -31,28 +38,28 @@ function expectAdminTableSurface(searchLabel: string) {
 
 describe('Evaluator table layout alignment', () => {
   it('keeps the student dashboard toolbar outside the table surface', () => {
-    render(<StudentDashboard />)
+    renderWithQueryClient(<StudentDashboard />)
 
     expectAdminTableSurface('Search evaluations')
     expect(screen.getByRole('heading', { name: 'Assigned Evaluations' })).toBeInTheDocument()
   })
 
   it('keeps the student history toolbar outside the table surface', () => {
-    render(<StudentEvaluationHistory />)
+    renderWithQueryClient(<StudentEvaluationHistory />)
 
     expectAdminTableSurface('Search evaluation history')
     expect(screen.getByRole('heading', { name: 'Evaluation History' })).toBeInTheDocument()
   })
 
   it('keeps the department-head queue toolbar outside the table surface', () => {
-    render(<DepartmentHeadDashboard />)
+    renderWithQueryClient(<DepartmentHeadDashboard />)
 
     expectAdminTableSurface('Search faculty queue')
     expect(screen.getByRole('heading', { name: 'Department Faculty Queue' })).toBeInTheDocument()
   })
 
   it('keeps the department-head history toolbar outside the table surface', () => {
-    render(<DepartmentHeadEvaluationHistory />)
+    renderWithQueryClient(<DepartmentHeadEvaluationHistory />)
 
     expectAdminTableSurface('Search department head evaluation history')
     expect(screen.getByRole('heading', { name: 'Faculty Evaluation History' })).toBeInTheDocument()

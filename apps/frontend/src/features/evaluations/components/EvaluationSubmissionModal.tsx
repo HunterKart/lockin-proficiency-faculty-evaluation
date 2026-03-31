@@ -1,6 +1,10 @@
 import type { ComponentProps, ReactNode } from 'react'
 import { Info, X } from 'lucide-react'
 
+import type {
+  EvaluationSubmissionItemRead,
+  EvaluationTemplateSnapshot,
+} from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -8,11 +12,7 @@ import {
   EvaluationLikertChoiceGrid,
   EvaluationLikertScaleHeader,
 } from '@/features/evaluations/components/EvaluationLikertMatrix'
-import {
-  FACULTY_EVALUATION_SECTIONS,
-  LIKERT_SCALE_OPTIONS,
-  REQUIRED_OPEN_ENDED_QUESTION,
-} from '@/features/evaluations/components/faculty-evaluation-content'
+import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { cn } from '@/lib/utils'
 
 type EvaluationSubmissionField = {
@@ -28,31 +28,55 @@ type EvaluationSubmissionModalProps = {
   closeLabel?: string
   closeVariant?: ComponentProps<typeof Button>['variant']
   closeIcon?: ReactNode
+  template?: EvaluationTemplateSnapshot | null
+  itemsDetail?: EvaluationSubmissionItemRead[] | null
+  isLoading?: boolean
+  errorMessage?: string | null
 }
 
-const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'] as const
-const MOCK_RATING_CYCLE = [4, 4, 5, 3, 4, 5, 4, 3, 4, 5, 4, 3, 5]
+type SubmissionLikertGroup = {
+  key: string
+  title: string
+  items: EvaluationSubmissionItemRead[]
+}
 
-const MOCK_OPEN_QUESTIONS = [
-  {
-    id: 1,
-    text: REQUIRED_OPEN_ENDED_QUESTION,
-    answer:
-      'The instructor consistently explains lessons clearly, gives timely feedback, and keeps class activities aligned with the learning outcomes. The practical examples and structured assessments helped me understand the course better throughout the term.',
-    required: true,
-  },
-  {
-    id: 2,
-    text: 'What teaching practices worked best for you?',
-    answer:
-      'The guided examples and activity-based discussions were the most effective for me because they made difficult concepts easier to apply.',
-    required: false,
-  },
-] as const
+type SubmissionOpenQuestion = {
+  key: string
+  prompt: string
+  answer: string
+}
 
-function getMockRating(sectionIndex: number, criterionIndex: number): number {
-  const seed = sectionIndex * 11 + criterionIndex * 7
-  return MOCK_RATING_CYCLE[seed % MOCK_RATING_CYCLE.length] ?? 4
+function buildLikertGroups(itemsDetail: EvaluationSubmissionItemRead[]): SubmissionLikertGroup[] {
+  const groups = new Map<string, SubmissionLikertGroup>()
+
+  itemsDetail
+    .filter((item) => item.response_type === 'likert')
+    .forEach((item, index) => {
+      const key = item.criterion_title?.trim() || `criterion-${index + 1}`
+      const existing = groups.get(key)
+      if (existing) {
+        existing.items.push(item)
+        return
+      }
+
+      groups.set(key, {
+        key,
+        title: item.criterion_title?.trim() || `Criterion ${groups.size + 1}`,
+        items: [item],
+      })
+    })
+
+  return Array.from(groups.values())
+}
+
+function buildOpenQuestions(itemsDetail: EvaluationSubmissionItemRead[]): SubmissionOpenQuestion[] {
+  return itemsDetail
+    .filter((item) => item.response_type === 'open_ended')
+    .map((item, index) => ({
+      key: String(item.question_id ?? `open-${index + 1}`),
+      prompt: item.question_prompt,
+      answer: item.text_value?.trim() || 'No response recorded.',
+    }))
 }
 
 export function EvaluationSubmissionModal({
@@ -63,6 +87,10 @@ export function EvaluationSubmissionModal({
   closeLabel = 'Close',
   closeVariant = 'default',
   closeIcon,
+  template = null,
+  itemsDetail = null,
+  isLoading = false,
+  errorMessage = null,
 }: EvaluationSubmissionModalProps) {
   const profileGridColumnsClass =
     profileFields.length >= 4
@@ -72,6 +100,10 @@ export function EvaluationSubmissionModal({
         : profileFields.length === 2
           ? 'md:grid-cols-2'
           : 'md:grid-cols-1'
+
+  const likertOptions = getLikertScaleOptions(template?.likert_scale ?? '5_point')
+  const likertGroups = buildLikertGroups(itemsDetail ?? [])
+  const openQuestions = buildOpenQuestions(itemsDetail ?? [])
 
   return (
     <Dialog
@@ -131,89 +163,90 @@ export function EvaluationSubmissionModal({
                 <p className="font-semibold">Read-Only View</p>
                 <p>
                   This evaluation has already been submitted on{' '}
-                  <span className="font-medium">{submittedDate ?? 'Oct 15, 2025'}</span> and can no
-                  longer be edited.
+                  <span className="font-medium">{submittedDate ?? 'Submission recorded'}</span> and
+                  can no longer be edited.
                 </p>
               </div>
             </div>
           </section>
 
-          <TooltipProvider>
-            <div className="space-y-5">
-              {FACULTY_EVALUATION_SECTIONS.map((section, sectionIndex) => {
-                const sectionNumber = ROMAN_NUMERALS[sectionIndex] ?? String(sectionIndex + 1)
-
-                return (
-                  <section
-                    key={section.id}
-                    className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm"
-                  >
-                    <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        {sectionNumber}. {section.title} ({section.weight}%)
-                      </h3>
-                      <div aria-hidden="true" className="hidden sm:block" />
-                      <EvaluationLikertScaleHeader options={LIKERT_SCALE_OPTIONS} />
-                    </div>
-                    <div className="divide-y divide-border/50">
-                      {section.criteria.map((criterion, criterionIndex) => {
-                        const selectedRating = getMockRating(sectionIndex, criterionIndex)
-
-                        return (
+          {isLoading ? (
+            <section className="rounded-xl border border-border/70 bg-card px-5 py-8 text-sm text-muted-foreground shadow-sm">
+              Loading submitted evaluation details…
+            </section>
+          ) : errorMessage ? (
+            <section className="rounded-xl border border-destructive/40 bg-destructive/5 px-5 py-8 text-sm text-destructive shadow-sm">
+              {errorMessage}
+            </section>
+          ) : (
+            <>
+              <TooltipProvider>
+                <div className="space-y-5">
+                  {likertGroups.map((group, groupIndex) => (
+                    <section
+                      key={group.key}
+                      className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm"
+                    >
+                      <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
+                        <h3 className="text-sm font-semibold text-foreground">
+                          {groupIndex + 1}. {group.title}
+                        </h3>
+                        <div aria-hidden="true" className="hidden sm:block" />
+                        <EvaluationLikertScaleHeader options={likertOptions} />
+                      </div>
+                      <div className="divide-y divide-border/50">
+                        {group.items.map((item, itemIndex) => (
                           <div
-                            key={`${section.id}-${criterionIndex + 1}`}
+                            key={`${group.key}-${item.question_id ?? itemIndex + 1}`}
                             className="flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0"
                           >
                             <div className="min-w-0 flex-1">
                               <p className="text-sm leading-6 text-foreground">
-                                {criterionIndex + 1}. {criterion}{' '}
-                                <span className="font-medium text-destructive">*</span>
+                                {itemIndex + 1}. {item.question_prompt}
                               </p>
                             </div>
                             <div aria-hidden="true" className="hidden sm:block" />
                             <EvaluationLikertChoiceGrid
                               mode="readonly"
-                              options={LIKERT_SCALE_OPTIONS}
-                              questionText={criterion}
-                              selectedValue={selectedRating}
+                              options={likertOptions}
+                              questionText={item.question_prompt}
+                              selectedValue={item.likert_value ?? undefined}
                             />
                           </div>
-                        )
-                      })}
-                    </div>
-                  </section>
-                )
-              })}
-            </div>
-          </TooltipProvider>
-
-          <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
-            <div className="border-b border-border/50 bg-muted/20 px-5 py-3.5">
-              <h3 className="text-sm font-semibold text-foreground">Open-Ended Questions</h3>
-            </div>
-            <div className="divide-y divide-border/50">
-              {MOCK_OPEN_QUESTIONS.map((question) => (
-                <div key={question.id} className="space-y-3 px-5 py-5">
-                  <div className="flex items-start justify-between gap-4">
-                    <label className="text-sm font-medium leading-6 text-foreground">
-                      {question.text}
-                    </label>
-                    <span
-                      className={cn(
-                        'text-xs font-medium',
-                        question.required ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {question.required ? 'Required' : 'Optional'}
-                    </span>
-                  </div>
-                  <div className="rounded-lg border border-border/60 bg-muted/10 p-4 text-sm leading-6 text-foreground/90">
-                    {question.answer}
-                  </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </section>
+              </TooltipProvider>
+
+              <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
+                <div className="border-b border-border/50 bg-muted/20 px-5 py-3.5">
+                  <h3 className="text-sm font-semibold text-foreground">Open-Ended Questions</h3>
+                </div>
+                <div className="divide-y divide-border/50">
+                  {openQuestions.length > 0 ? (
+                    openQuestions.map((question, index) => (
+                      <div key={question.key} className="space-y-3 px-5 py-5">
+                        <div className="flex items-start justify-between gap-4">
+                          <label className="text-sm font-medium leading-6 text-foreground">
+                            {index + 1}. {question.prompt}
+                          </label>
+                        </div>
+                        <div className="rounded-lg border border-border/60 bg-muted/10 p-4 text-sm leading-6 text-foreground/90">
+                          {question.answer}
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="px-5 py-8 text-sm text-muted-foreground">
+                      No open-ended responses were included in this submission.
+                    </div>
+                  )}
+                </div>
+              </section>
+            </>
+          )}
         </div>
 
         <div className="sticky bottom-0 z-20 border-t bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">

@@ -1,21 +1,78 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { EvaluationExecutionApiError } from '@/api/evaluations/execution'
+
 export type AutosavePhase = 'saved' | 'saving' | 'unsaved' | 'error'
-export type AutosaveErrorReason = 'offline' | 'network'
+export type AutosaveErrorReason = 'offline' | 'network' | 'blocked'
 
 type UseAutosaveStatusOptions = {
   debounceMs?: number
   saveDelayMs?: number
+  initialLastSavedAt?: number | null
+  onSave?: () => Promise<number | string | Date | void>
 }
 
 type UseAutosaveStatusResult = {
   phase: AutosavePhase
   lastSavedAt: number | null
   errorReason: AutosaveErrorReason | null
+  errorMessage: string | null
   isOnline: boolean
   markDirty: () => void
   retrySave: () => Promise<boolean>
   flushSave: () => Promise<boolean>
+}
+
+function isExecutionApiError(error: unknown): error is EvaluationExecutionApiError {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'status' in error &&
+    typeof (error as { status?: unknown }).status === 'number'
+  )
+}
+
+function formatBlockedAutosaveMessage(error: EvaluationExecutionApiError): string {
+  const message = error.message?.trim()
+  if (message) {
+    return error.requestId ? `${message} Reference ID: ${error.requestId}` : message
+  }
+
+  switch (error.status) {
+    case 401:
+      return 'Your session has expired. Refresh the page to continue autosaving.'
+    case 403:
+      return 'You no longer have permission to autosave this evaluation.'
+    case 404:
+      return 'This evaluation is no longer available for autosaving.'
+    case 409:
+      return 'This evaluation can no longer accept draft changes.'
+    case 422:
+      return 'Update the current response so it satisfies the evaluation requirements.'
+    default:
+      return 'This evaluation can no longer autosave right now.'
+  }
+}
+
+function resolveAutosaveFailure(
+  error: unknown,
+  isOnline: boolean,
+): {
+  reason: AutosaveErrorReason
+  message: string | null
+} {
+  if (!isOnline) {
+    return { reason: 'offline', message: null }
+  }
+
+  if (isExecutionApiError(error) && [401, 403, 404, 409, 422].includes(error.status)) {
+    return {
+      reason: 'blocked',
+      message: formatBlockedAutosaveMessage(error),
+    }
+  }
+
+  return { reason: 'network', message: null }
 }
 
 function getBrowserOnlineStatus(): boolean {
@@ -28,10 +85,13 @@ function getBrowserOnlineStatus(): boolean {
 export function useAutosaveStatus({
   debounceMs = 800,
   saveDelayMs = 650,
+  initialLastSavedAt = null,
+  onSave,
 }: UseAutosaveStatusOptions = {}): UseAutosaveStatusResult {
   const [phase, setPhase] = useState<AutosavePhase>('saved')
-  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(initialLastSavedAt)
   const [errorReason, setErrorReason] = useState<AutosaveErrorReason | null>(null)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isOnline, setIsOnline] = useState<boolean>(() => getBrowserOnlineStatus())
 
   const phaseRef = useRef<AutosavePhase>('saved')
@@ -63,6 +123,29 @@ export function useAutosaveStatus({
     }
   }, [])
 
+  useEffect(() => {
+    setLastSavedAt(initialLastSavedAt)
+  }, [initialLastSavedAt])
+
+  const resolveSavedAt = useCallback((value: number | string | Date | void): number => {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      return value
+    }
+
+    if (typeof value === 'string') {
+      const parsed = Date.parse(value)
+      if (Number.isFinite(parsed)) {
+        return parsed
+      }
+    }
+
+    if (value instanceof Date) {
+      return value.getTime()
+    }
+
+    return Date.now()
+  }, [])
+
   const runSave = useCallback((): Promise<boolean> => {
     if (inFlightSaveRef.current) {
       return inFlightSaveRef.current
@@ -71,45 +154,61 @@ export function useAutosaveStatus({
     if (changeVersionRef.current <= savedVersionRef.current) {
       updatePhase('saved')
       setErrorReason(null)
+      setErrorMessage(null)
       return Promise.resolve(true)
     }
 
     if (!onlineRef.current) {
       updatePhase('error')
       setErrorReason('offline')
+      setErrorMessage(null)
       return Promise.resolve(false)
     }
 
     updatePhase('saving')
     setErrorReason(null)
+    setErrorMessage(null)
     const versionToSave = changeVersionRef.current
 
     const pendingSave = new Promise<boolean>((resolve) => {
       saveTimerRef.current = setTimeout(() => {
-        if (!isMountedRef.current) {
-          resolve(false)
-          return
-        }
+        void (async () => {
+          if (!isMountedRef.current) {
+            resolve(false)
+            return
+          }
 
-        if (!onlineRef.current) {
-          updatePhase('error')
-          setErrorReason('offline')
-          resolve(false)
-          return
-        }
+          if (!onlineRef.current) {
+            updatePhase('error')
+            setErrorReason('offline')
+            setErrorMessage(null)
+            resolve(false)
+            return
+          }
 
-        savedVersionRef.current = versionToSave
-        setLastSavedAt(Date.now())
-        setErrorReason(null)
+          try {
+            const savedAtValue = onSave ? await onSave() : Date.now()
+            savedVersionRef.current = versionToSave
+            setLastSavedAt(resolveSavedAt(savedAtValue))
+            setErrorReason(null)
+            setErrorMessage(null)
 
-        if (changeVersionRef.current > savedVersionRef.current) {
-          updatePhase('unsaved')
-          scheduleDebouncedSaveRef.current()
-        } else {
-          updatePhase('saved')
-        }
+            if (changeVersionRef.current > savedVersionRef.current) {
+              updatePhase('unsaved')
+              scheduleDebouncedSaveRef.current()
+            } else {
+              updatePhase('saved')
+            }
 
-        resolve(true)
+            resolve(true)
+          } catch (error) {
+            const autosaveFailure = resolveAutosaveFailure(error, onlineRef.current)
+            updatePhase('error')
+            setErrorReason(autosaveFailure.reason)
+            setErrorMessage(autosaveFailure.message)
+            resolve(false)
+          }
+        })()
       }, saveDelayMs)
     }).finally(() => {
       inFlightSaveRef.current = null
@@ -117,7 +216,7 @@ export function useAutosaveStatus({
 
     inFlightSaveRef.current = pendingSave
     return pendingSave
-  }, [saveDelayMs, updatePhase])
+  }, [onSave, resolveSavedAt, saveDelayMs, updatePhase])
 
   const scheduleDebouncedSave = useCallback(() => {
     clearDebounceTimer()
@@ -131,6 +230,7 @@ export function useAutosaveStatus({
     changeVersionRef.current += 1
     updatePhase('unsaved')
     setErrorReason(null)
+    setErrorMessage(null)
     scheduleDebouncedSaveRef.current()
   }, [updatePhase])
 
@@ -168,6 +268,7 @@ export function useAutosaveStatus({
       if (changeVersionRef.current > savedVersionRef.current) {
         updatePhase('unsaved')
         setErrorReason(null)
+        setErrorMessage(null)
         scheduleDebouncedSaveRef.current()
       }
     }
@@ -179,6 +280,7 @@ export function useAutosaveStatus({
       if (changeVersionRef.current > savedVersionRef.current) {
         updatePhase('error')
         setErrorReason('offline')
+        setErrorMessage(null)
       }
     }
 
@@ -204,6 +306,7 @@ export function useAutosaveStatus({
     phase,
     lastSavedAt,
     errorReason,
+    errorMessage,
     isOnline,
     markDirty,
     retrySave,

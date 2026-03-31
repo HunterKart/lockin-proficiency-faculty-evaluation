@@ -4,7 +4,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -70,7 +70,12 @@ function mockDepartmentHeadSession() {
 }
 
 describe('Department head faculty evaluation navigation warning', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
   afterEach(() => {
+    window.localStorage.clear()
     vi.unstubAllGlobals()
     resetServerState()
   })
@@ -78,6 +83,22 @@ describe('Department head faculty evaluation navigation warning', () => {
   it('blocks sidebar navigation when evaluation answers have unsaved changes', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockDepartmentHeadSession()
+    const discardSpy = vi.fn()
+    server.use(
+      http.delete(
+        `${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`,
+        ({ params }) => {
+          discardSpy(params.evaluationId)
+          return HttpResponse.json(
+            {
+              task_id: Number(params.evaluationId),
+              discarded: true,
+            },
+            { status: 200 },
+          )
+        },
+      ),
+    )
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const history = createBrowserHistoryWithEntry(
@@ -94,7 +115,7 @@ describe('Department head faculty evaluation navigation warning', () => {
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: /evaluation faculty/i }, { timeout: 7000 })
 
-    await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
+    await user.click((await screen.findAllByRole('button', { name: /^evaluate$/i }))[0])
     await screen.findByRole('heading', { name: /teacher details/i }, { timeout: 7000 })
 
     await user.click(screen.getByRole('button', { name: /proceed to evaluation/i }))
@@ -132,6 +153,7 @@ describe('Department head faculty evaluation navigation warning', () => {
         view: 'evaluation_history',
       })
     })
+    expect(discardSpy).toHaveBeenCalledTimes(1)
   }, 60_000)
 
   it('also blocks Dashboard tab navigation while evaluation has unsaved changes', async () => {
@@ -153,7 +175,7 @@ describe('Department head faculty evaluation navigation warning', () => {
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: /evaluation faculty/i }, { timeout: 7000 })
 
-    await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
+    await user.click((await screen.findAllByRole('button', { name: /^evaluate$/i }))[0])
     await screen.findByRole('heading', { name: /teacher details/i }, { timeout: 7000 })
     await user.click(screen.getByRole('button', { name: /proceed to evaluation/i }))
     await screen.findByRole('heading', { name: /faculty evaluation/i }, { timeout: 7000 })
@@ -194,7 +216,7 @@ describe('Department head faculty evaluation navigation warning', () => {
     const user = userEvent.setup()
     await screen.findByRole('heading', { name: /evaluation faculty/i }, { timeout: 7000 })
 
-    await user.click(screen.getAllByRole('button', { name: /^evaluate$/i })[0])
+    await user.click((await screen.findAllByRole('button', { name: /^evaluate$/i }))[0])
     await screen.findByRole('heading', { name: /teacher details/i }, { timeout: 7000 })
     await user.click(screen.getByRole('button', { name: /proceed to evaluation/i }))
     await screen.findByRole('heading', { name: /faculty evaluation/i }, { timeout: 7000 })

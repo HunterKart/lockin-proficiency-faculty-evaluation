@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Eye, Search } from 'lucide-react'
 
+import type { EvaluationHistoryListItem } from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -21,11 +22,53 @@ import {
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { useEvaluationHistoryList } from '@/hooks/useEvaluationExecution'
 
-import { STUDENT_EVALUATION_HISTORY, type StudentHistoryEvaluation } from './data'
 import ViewEvaluationModal from './ViewEvaluationModal'
 
 const ALL_FILTER = 'All'
+
+type StudentHistoryRow = {
+  submissionId: number
+  facultyName: string
+  edpCode: string
+  courseCode: string
+  academicYear: string
+  semester: string
+  term: 'Midterm' | 'Final'
+  submittedDate: string
+}
+
+function formatAssessmentPeriod(
+  value: EvaluationHistoryListItem['period']['assessment_period'],
+): 'Midterm' | 'Final' {
+  return value === 'midterm' ? 'Midterm' : 'Final'
+}
+
+function formatShortDate(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return 'N/A'
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  }).format(parsed)
+}
+
+function rowFromItem(item: EvaluationHistoryListItem): StudentHistoryRow {
+  return {
+    submissionId: item.submission_id,
+    facultyName: item.faculty.display_name,
+    edpCode: item.subject_offering?.edp_code ?? 'Not assigned',
+    courseCode: item.subject?.subject_name_abbreviated ?? 'Unknown course',
+    academicYear: item.period.school_year_label ?? 'Unknown year',
+    semester: item.period.semester,
+    term: formatAssessmentPeriod(item.period.assessment_period),
+    submittedDate: formatShortDate(item.submitted_at),
+  }
+}
 
 export default function EvaluationHistory() {
   const [searchQuery, setSearchQuery] = useState('')
@@ -34,25 +77,31 @@ export default function EvaluationHistory() {
   const [termFilter, setTermFilter] = useState(ALL_FILTER)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [viewingEvaluation, setViewingEvaluation] = useState<StudentHistoryEvaluation | null>(null)
+  const [viewingEvaluation, setViewingEvaluation] = useState<StudentHistoryRow | null>(null)
+
+  const historyQuery = useEvaluationHistoryList({ role: 'student', page: 1, page_size: 100 })
+  const historyRows = useMemo(
+    () => historyQuery.data?.items.map(rowFromItem) ?? [],
+    [historyQuery.data?.items],
+  )
 
   const yearOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(STUDENT_EVALUATION_HISTORY.map((item) => item.academicYear))],
-    [],
+    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.academicYear))],
+    [historyRows],
   )
   const semesterOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(STUDENT_EVALUATION_HISTORY.map((item) => item.semester))],
-    [],
+    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.semester))],
+    [historyRows],
   )
   const termOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(STUDENT_EVALUATION_HISTORY.map((item) => item.term))],
-    [],
+    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.term))],
+    [historyRows],
   )
 
   const filteredEvaluations = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
 
-    return STUDENT_EVALUATION_HISTORY.filter((item) => {
+    return historyRows.filter((item) => {
       const matchesSearch =
         item.facultyName.toLowerCase().includes(query) ||
         item.edpCode.toLowerCase().includes(query) ||
@@ -63,7 +112,7 @@ export default function EvaluationHistory() {
 
       return matchesSearch && matchesYear && matchesSemester && matchesTerm
     })
-  }, [searchQuery, yearFilter, semesterFilter, termFilter])
+  }, [historyRows, searchQuery, yearFilter, semesterFilter, termFilter])
 
   const totalPages =
     filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
@@ -174,7 +223,7 @@ export default function EvaluationHistory() {
             </TableHeader>
             <TableBody>
               {paginatedEvaluations.map((item) => (
-                <TableRow key={item.id}>
+                <TableRow key={item.submissionId}>
                   <TableCell className="font-medium text-muted-foreground">
                     {item.edpCode}
                   </TableCell>
@@ -221,6 +270,7 @@ export default function EvaluationHistory() {
       <ViewEvaluationModal
         isOpen={Boolean(viewingEvaluation)}
         onClose={() => setViewingEvaluation(null)}
+        submissionId={viewingEvaluation?.submissionId}
         facultyName={viewingEvaluation?.facultyName}
         edpCode={viewingEvaluation?.edpCode}
         courseCode={viewingEvaluation?.courseCode}

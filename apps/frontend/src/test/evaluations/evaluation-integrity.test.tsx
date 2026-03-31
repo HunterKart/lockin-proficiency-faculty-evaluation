@@ -1,12 +1,154 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type {
+  EvaluationDraftState,
+  EvaluationDraftUpsertRequest,
+  EvaluationPendingDetail,
+  EvaluationSubmitRequest,
+} from '@/api/evaluations/execution'
+import {
+  FACULTY_EVALUATION_SECTIONS,
+  REQUIRED_OPEN_ENDED_QUESTION,
+} from '@/features/evaluations/components/faculty-evaluation-content'
 import {
   detectEvaluationIntegrityIssues,
   type EvaluationIntegrityIssueCode,
 } from '@/features/evaluations/components/evaluation-integrity'
 import EvaluateFacultyForm from '@/features/evaluations/student/EvaluateFacultyForm'
+
+const TEST_TEMPLATE = {
+  template_id: 1001,
+  template_version_id: 2001,
+  template_name: 'Student Faculty Evaluation',
+  intended_evaluator: 'student',
+  likert_scale: '5_point' as const,
+  questions: [
+    {
+      id: 11,
+      criterion_id: 1,
+      criterion_title: 'I. Preparation (15%)',
+      type: 'likert' as const,
+      prompt: FACULTY_EVALUATION_SECTIONS[0]?.criteria[0] ?? 'Preparation criterion 1',
+      placeholder: null,
+      is_required: true,
+      order_index: 0,
+    },
+    {
+      id: 12,
+      criterion_id: 1,
+      criterion_title: 'I. Preparation (15%)',
+      type: 'likert' as const,
+      prompt: FACULTY_EVALUATION_SECTIONS[0]?.criteria[1] ?? 'Preparation criterion 2',
+      placeholder: null,
+      is_required: true,
+      order_index: 1,
+    },
+    {
+      id: 13,
+      criterion_id: 2,
+      criterion_title: 'II. Teaching and Learning Process (35%)',
+      type: 'likert' as const,
+      prompt:
+        FACULTY_EVALUATION_SECTIONS[1]?.criteria[0] ?? 'Teaching and Learning Process criterion 1',
+      placeholder: null,
+      is_required: true,
+      order_index: 2,
+    },
+    {
+      id: 14,
+      criterion_id: 2,
+      criterion_title: 'II. Teaching and Learning Process (35%)',
+      type: 'likert' as const,
+      prompt:
+        FACULTY_EVALUATION_SECTIONS[1]?.criteria[1] ?? 'Teaching and Learning Process criterion 2',
+      placeholder: null,
+      is_required: true,
+      order_index: 3,
+    },
+    {
+      id: 15,
+      criterion_id: null,
+      criterion_title: null,
+      type: 'open_ended' as const,
+      prompt: REQUIRED_OPEN_ENDED_QUESTION,
+      placeholder: 'Share a specific example.',
+      is_required: true,
+      order_index: 4,
+    },
+  ],
+}
+
+function buildPendingDetail(): EvaluationPendingDetail {
+  return {
+    evaluation_id: 501,
+    role: 'student',
+    status: 'pending',
+    faculty: {
+      id: 41,
+      display_name: 'Dr. Alexander Y. Bucol',
+      department_id: 7,
+      department_name: 'College of Computer Studies',
+    },
+    period: {
+      id: 61,
+      term_id: 4,
+      semester: '1st Semester',
+      school_year_label: 'AY 2025 - 2026',
+      modality_id: 2,
+      modality_label: 'Face-to-Face',
+      assessment_period: 'midterm',
+      start_at: '2026-03-20T08:00:00+08:00',
+      end_at: '2026-04-20T17:00:00+08:00',
+      due_at: '2026-04-20T17:00:00+08:00',
+    },
+    subject: {
+      id: 81,
+      subject_name_abbreviated: 'IT-CPSTONE40',
+      subject_full_name: 'Capstone Project 4.0',
+    },
+    subject_offering: {
+      id: 91,
+      edp_code: '44760',
+      subject_type: 'Standard',
+      start_time: '08:00:00',
+      end_time: '09:30:00',
+      days: 'Mon,Wed',
+      room: 'RM-302',
+    },
+    template: TEST_TEMPLATE,
+    draft: null,
+    can_submit: true,
+    progress_pct: 0,
+    draft_saved_at: null,
+  }
+}
+
+function createDraftState(payload: EvaluationDraftUpsertRequest): EvaluationDraftState {
+  return {
+    task_id: 501,
+    responses: payload.responses,
+    progress_pct: payload.progress_pct ?? 0,
+    started_at: payload.started_at ?? null,
+    draft_saved_at: new Date().toISOString(),
+  }
+}
+
+function renderEvaluationForm(options?: {
+  onSubmitEvaluation?: (payload: EvaluationSubmitRequest) => Promise<void>
+  onSubmitSuccess?: () => void
+}) {
+  render(
+    <EvaluateFacultyForm
+      detail={buildPendingDetail()}
+      onBack={() => {}}
+      onSubmitSuccess={options?.onSubmitSuccess ?? (() => {})}
+      onSaveDraft={async (payload) => createDraftState(payload)}
+      onSubmitEvaluation={options?.onSubmitEvaluation ?? (async () => {})}
+    />,
+  )
+}
 
 function selectRatingForAll(value: number) {
   const inputs = Array.from(
@@ -40,6 +182,10 @@ async function goToOpenEndedPage(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('evaluation integrity warning', () => {
+  afterEach(() => {
+    window.localStorage.clear()
+  })
+
   it('detects quick completion, identical ratings, and rating-comment mismatch', () => {
     const issues = detectEvaluationIntegrityIssues({
       startedAtMs: 0,
@@ -89,15 +235,7 @@ describe('evaluation integrity warning', () => {
   it('prevents moving to page 2 when required rating criteria are incomplete', async () => {
     const user = userEvent.setup()
 
-    render(
-      <EvaluateFacultyForm
-        facultyName="Dr. Alexander Y. Bucol"
-        edpCode="44760"
-        courseCode="IT-CPSTONE40"
-        onBack={() => {}}
-        onSubmit={() => {}}
-      />,
-    )
+    renderEvaluationForm()
 
     await user.click(screen.getByRole('button', { name: 'Next' }))
 
@@ -110,15 +248,7 @@ describe('evaluation integrity warning', () => {
   it('blocks submit with inline validation when the required open-ended response is invalid', async () => {
     const user = userEvent.setup()
 
-    render(
-      <EvaluateFacultyForm
-        facultyName="Dr. Alexander Y. Bucol"
-        edpCode="44760"
-        courseCode="IT-CPSTONE40"
-        onBack={() => {}}
-        onSubmit={() => {}}
-      />,
-    )
+    renderEvaluationForm()
 
     selectRatingForAll(1)
     await goToOpenEndedPage(user)
@@ -171,15 +301,7 @@ describe('evaluation integrity warning', () => {
   it('shows inline review summary and highlights only affected areas', async () => {
     const user = userEvent.setup()
 
-    render(
-      <EvaluateFacultyForm
-        facultyName="Dr. Alexander Y. Bucol"
-        edpCode="44760"
-        courseCode="IT-CPSTONE40"
-        onBack={() => {}}
-        onSubmit={() => {}}
-      />,
-    )
+    renderEvaluationForm()
 
     selectRatingForAll(1)
     await goToOpenEndedPage(user)
@@ -214,15 +336,9 @@ describe('evaluation integrity warning', () => {
   it('acknowledges dismissed summary warnings and submits without repeating them', async () => {
     const user = userEvent.setup()
 
-    render(
-      <EvaluateFacultyForm
-        facultyName="Dr. Alexander Y. Bucol"
-        edpCode="44760"
-        courseCode="IT-CPSTONE40"
-        onBack={() => {}}
-        onSubmit={vi.fn()}
-      />,
-    )
+    renderEvaluationForm({
+      onSubmitEvaluation: vi.fn(async () => {}),
+    })
 
     selectRatingForAll(1)
     await goToOpenEndedPage(user)
@@ -259,15 +375,7 @@ describe('evaluation integrity warning', () => {
   it('shows banner-only warning for fast-completion-only cases', async () => {
     const user = userEvent.setup()
 
-    render(
-      <EvaluateFacultyForm
-        facultyName="Dr. Alexander Y. Bucol"
-        edpCode="44760"
-        courseCode="IT-CPSTONE40"
-        onBack={() => {}}
-        onSubmit={() => {}}
-      />,
-    )
+    renderEvaluationForm()
 
     selectVariedRatings()
     await goToOpenEndedPage(user)
@@ -298,15 +406,7 @@ describe('evaluation integrity warning', () => {
   it('submits immediately when choosing submit anyway from the warning modal', async () => {
     const user = userEvent.setup()
 
-    render(
-      <EvaluateFacultyForm
-        facultyName="Dr. Alexander Y. Bucol"
-        edpCode="44760"
-        courseCode="IT-CPSTONE40"
-        onBack={() => {}}
-        onSubmit={() => {}}
-      />,
-    )
+    renderEvaluationForm()
 
     selectRatingForAll(1)
     await goToOpenEndedPage(user)

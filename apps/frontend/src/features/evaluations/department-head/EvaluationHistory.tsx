@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Eye, Search } from 'lucide-react'
 
+import type { EvaluationHistoryListItem } from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -21,11 +22,49 @@ import {
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { useEvaluationHistoryList } from '@/hooks/useEvaluationExecution'
 
-import { DEPARTMENT_HEAD_EVALUATION_HISTORY, type DepartmentHeadHistoryEvaluation } from './data'
 import DHViewEvaluationModal from './DHViewEvaluationModal'
 
 const ALL_FILTER = 'All'
+
+type DepartmentHeadHistoryRow = {
+  submissionId: number
+  facultyName: string
+  department: string
+  academicYear: string
+  semester: string
+  term: 'Midterm' | 'Final'
+  submittedDate: string
+}
+
+function formatAssessmentPeriod(value: EvaluationHistoryListItem['period']['assessment_period']) {
+  return value === 'midterm' ? 'Midterm' : 'Final'
+}
+
+function formatShortDate(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) {
+    return 'N/A'
+  }
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  }).format(parsed)
+}
+
+function rowFromItem(item: EvaluationHistoryListItem): DepartmentHeadHistoryRow {
+  return {
+    submissionId: item.submission_id,
+    facultyName: item.faculty.display_name,
+    department: item.faculty.department_name ?? 'Not provided',
+    academicYear: item.period.school_year_label ?? 'Unknown year',
+    semester: item.period.semester,
+    term: formatAssessmentPeriod(item.period.assessment_period),
+    submittedDate: formatShortDate(item.submitted_at),
+  }
+}
 
 export default function EvaluationHistory() {
   const [searchQuery, setSearchQuery] = useState('')
@@ -34,40 +73,46 @@ export default function EvaluationHistory() {
   const [termFilter, setTermFilter] = useState(ALL_FILTER)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [viewingEvaluation, setViewingEvaluation] =
-    useState<DepartmentHeadHistoryEvaluation | null>(null)
+  const [viewingEvaluation, setViewingEvaluation] = useState<DepartmentHeadHistoryRow | null>(null)
+
+  const historyQuery = useEvaluationHistoryList({
+    role: 'department_head',
+    page: 1,
+    page_size: 100,
+  })
+  const historyRows = useMemo(
+    () => historyQuery.data?.items.map(rowFromItem) ?? [],
+    [historyQuery.data?.items],
+  )
 
   const yearOptions = useMemo(
-    () => [
-      ALL_FILTER,
-      ...new Set(DEPARTMENT_HEAD_EVALUATION_HISTORY.map((item) => item.academicYear)),
-    ],
-    [],
+    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.academicYear))],
+    [historyRows],
   )
   const semesterOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(DEPARTMENT_HEAD_EVALUATION_HISTORY.map((item) => item.semester))],
-    [],
+    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.semester))],
+    [historyRows],
   )
   const termOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(DEPARTMENT_HEAD_EVALUATION_HISTORY.map((item) => item.term))],
-    [],
+    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.term))],
+    [historyRows],
   )
 
   const filteredEvaluations = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
 
-    return DEPARTMENT_HEAD_EVALUATION_HISTORY.filter((item) => {
+    return historyRows.filter((item) => {
       const matchesSearch =
         item.facultyName.toLowerCase().includes(query) ||
         item.department.toLowerCase().includes(query) ||
-        item.edpCode.toLowerCase().includes(query)
+        item.academicYear.toLowerCase().includes(query)
       const matchesYear = yearFilter === ALL_FILTER || item.academicYear === yearFilter
       const matchesSemester = semesterFilter === ALL_FILTER || item.semester === semesterFilter
       const matchesTerm = termFilter === ALL_FILTER || item.term === termFilter
 
       return matchesSearch && matchesYear && matchesSemester && matchesTerm
     })
-  }, [searchQuery, yearFilter, semesterFilter, termFilter])
+  }, [historyRows, searchQuery, yearFilter, semesterFilter, termFilter])
 
   const totalPages =
     filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
@@ -111,7 +156,7 @@ export default function EvaluationHistory() {
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Search teacher, department, or faculty ID"
+                placeholder="Search teacher, department, or academic year"
                 className="h-11 bg-background pl-10"
                 aria-label="Search department head evaluation history"
               />
@@ -177,7 +222,7 @@ export default function EvaluationHistory() {
             </TableHeader>
             <TableBody>
               {paginatedEvaluations.map((item) => (
-                <TableRow key={item.id}>
+                <TableRow key={item.submissionId}>
                   <TableCell className="font-medium text-foreground">{item.facultyName}</TableCell>
                   <TableCell className="text-muted-foreground">{item.department}</TableCell>
                   <TableCell className="text-muted-foreground">{item.academicYear}</TableCell>
@@ -221,8 +266,8 @@ export default function EvaluationHistory() {
       <DHViewEvaluationModal
         isOpen={Boolean(viewingEvaluation)}
         onClose={() => setViewingEvaluation(null)}
+        submissionId={viewingEvaluation?.submissionId}
         facultyName={viewingEvaluation?.facultyName}
-        edpCode={viewingEvaluation?.edpCode}
         department={viewingEvaluation?.department}
         submittedDate={viewingEvaluation?.submittedDate}
       />

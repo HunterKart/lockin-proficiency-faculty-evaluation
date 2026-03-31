@@ -13,6 +13,7 @@ type EvaluationUnsavedChangesDialogProps = {
   onOpenChange: (open: boolean) => void
   onStay: () => void
   onLeave: () => void
+  isLeaving?: boolean
 }
 
 export function EvaluationUnsavedChangesDialog({
@@ -20,6 +21,7 @@ export function EvaluationUnsavedChangesDialog({
   onOpenChange,
   onStay,
   onLeave,
+  isLeaving = false,
 }: EvaluationUnsavedChangesDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -33,7 +35,7 @@ export function EvaluationUnsavedChangesDialog({
           <DialogDescription className="leading-relaxed">
             You have unsaved changes in this evaluation.
             <br />
-            If you leave this page, your progress may be lost.
+            If you leave this page, the current draft for this evaluation will be discarded.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
@@ -42,10 +44,16 @@ export function EvaluationUnsavedChangesDialog({
             variant="outline"
             className="w-full cursor-pointer sm:w-auto"
             onClick={onLeave}
+            disabled={isLeaving}
           >
-            Leave Page
+            {isLeaving ? 'Leaving...' : 'Leave Page'}
           </Button>
-          <Button type="button" className="w-full cursor-pointer sm:w-auto" onClick={onStay}>
+          <Button
+            type="button"
+            className="w-full cursor-pointer sm:w-auto"
+            onClick={onStay}
+            disabled={isLeaving}
+          >
             Stay and Continue Evaluation
           </Button>
         </DialogFooter>

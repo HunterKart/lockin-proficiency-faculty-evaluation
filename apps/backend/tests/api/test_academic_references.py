@@ -482,11 +482,8 @@ async def test_school_year_terms_edit_state_and_update_block_in_use_term_removal
     await db_session.flush()
     subject = Subject(
         university_id=admin_context.university.id,
-        department_id=department.id,
-        edp_code='SY-EDIT-001',
         subject_name_abbreviated='SY-EDIT-001',
         subject_full_name='School Year Editing Subject',
-        subject_type=SubjectType.STANDARD,
     )
     db_session.add(subject)
     await db_session.flush()
@@ -497,6 +494,8 @@ async def test_school_year_terms_edit_state_and_update_block_in_use_term_removal
             faculty_id=admin_context.user.id,
             school_term_id=second_term.id,
             modality_id=modality_id,
+            edp_code='SY-EDIT-001',
+            subject_type=SubjectType.STANDARD,
         )
     )
     await db_session.commit()

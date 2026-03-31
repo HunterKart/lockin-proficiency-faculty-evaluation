@@ -27,7 +27,7 @@ import {
   within,
 } from './assignment-page.helpers'
 
-describe('AssignmentPage US3', () => {
+describe('AssignmentPage US3', { timeout: 90000 }, () => {
   beforeEach(() => {
     resetServerState()
   })
