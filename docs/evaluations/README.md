@@ -102,3 +102,4 @@ Removed endpoints:
 - Data model: `specs/009-evaluation-assignment/data-model.md`
 - API contract: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
 - Assigned-template note: `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`
+- Manual QA seed and checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`

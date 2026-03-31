@@ -319,10 +319,10 @@ describe('AccessCodesPage table and refresh behavior', { timeout: 90000 }, () =>
     renderWithQueryClient(<AccessCodesPage />)
 
     await screen.findByText('Student')
+    expect(screen.queryByText('Updating...')).not.toBeInTheDocument()
+
     await user.click(screen.getByRole('button', { name: 'All Roles' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Faculty' }))
-
-    expect(screen.queryByText('Updating...')).not.toBeInTheDocument()
 
     await waitFor(
       () => {

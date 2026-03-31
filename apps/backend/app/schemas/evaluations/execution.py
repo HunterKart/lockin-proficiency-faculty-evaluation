@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+from datetime import datetime, time
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.evaluations import IntendedEvaluator, TaskStatus
+
+
+class EvaluationFacultyContext(BaseModel):
+    id: int
+    display_name: str
+    department_id: int | None = None
+    department_name: str | None = None
+
+
+class EvaluationSubjectContext(BaseModel):
+    id: int
+    subject_name_abbreviated: str
+    subject_full_name: str | None = None
+
+
+class EvaluationSubjectOfferingContext(BaseModel):
+    id: int
+    edp_code: str | None = None
+    subject_type: str | None = None
+    start_time: time | None = None
+    end_time: time | None = None
+    days: str | None = None
+    room: str | None = None
+
+
+class EvaluationPeriodContext(BaseModel):
+    id: int
+    term_id: int
+    semester: str
+    school_year_label: str | None = None
+    modality_id: int
+    modality_label: str | None = None
+    assessment_period: Literal['midterm', 'final']
+    start_at: datetime
+    end_at: datetime
+    due_at: datetime
+
+
+class EvaluationQuestionSnapshot(BaseModel):
+    id: int
+    criterion_id: int | None = None
+    criterion_title: str | None = None
+    type: Literal['likert', 'open_ended']
+    prompt: str
+    placeholder: str | None = None
+    is_required: bool
+    order_index: int
+
+
+class EvaluationTemplateSnapshot(BaseModel):
+    template_id: int
+    template_version_id: int
+    template_name: str
+    intended_evaluator: str
+    likert_scale: str
+    questions: list[EvaluationQuestionSnapshot]
+
+
+class EvaluationDraftResponseInput(BaseModel):
+    question_id: int = Field(..., ge=1)
+    likert_value: int | None = None
+    text_value: str | None = None
+
+
+class EvaluationDraftState(BaseModel):
+    task_id: int
+    responses: list[EvaluationDraftResponseInput]
+    progress_pct: int
+    started_at: datetime | None = None
+    draft_saved_at: datetime
+
+
+class EvaluationPendingListItem(BaseModel):
+    evaluation_id: int
+    role: IntendedEvaluator
+    status: TaskStatus
+    faculty: EvaluationFacultyContext
+    period: EvaluationPeriodContext
+    subject: EvaluationSubjectContext | None = None
+    subject_offering: EvaluationSubjectOfferingContext | None = None
+    progress_pct: int
+    draft_saved_at: datetime | None = None
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class EvaluationPendingListResult(BaseModel):
+    pagination: EvaluationPagination
+    items: list[EvaluationPendingListItem]
+
+
+class EvaluationPendingDetail(EvaluationPendingListItem):
+    template: EvaluationTemplateSnapshot
+    draft: EvaluationDraftState | None = None
+    can_submit: bool
+
+
+class EvaluationDraftUpsertRequest(BaseModel):
+    started_at: datetime | None = None
+    responses: list[EvaluationDraftResponseInput]
+    progress_pct: int | None = Field(default=None, ge=0, le=100)
+
+
+class EvaluationDraftDiscardResult(BaseModel):
+    task_id: int
+    discarded: bool
+
+
+class EvaluationSubmitRequest(BaseModel):
+    started_at: datetime | None = None
+    responses: list[EvaluationDraftResponseInput]
+
+
+class EvaluationSubmissionItemRead(BaseModel):
+    question_id: int | None = None
+    question_prompt: str
+    criterion_title: str | None = None
+    response_type: Literal['likert', 'open_ended']
+    likert_value: int | None = None
+    text_value: str | None = None
+
+
+class EvaluationSubmitResult(BaseModel):
+    submission_id: int
+    evaluation_id: int
+    submitted_at: datetime
+    status: Literal['submitted']
+
+
+class EvaluationHistoryListItem(BaseModel):
+    submission_id: int
+    evaluation_id: int
+    role: IntendedEvaluator
+    faculty: EvaluationFacultyContext
+    period: EvaluationPeriodContext
+    subject: EvaluationSubjectContext | None = None
+    subject_offering: EvaluationSubjectOfferingContext | None = None
+    submitted_at: datetime
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
+class EvaluationHistoryListResult(BaseModel):
+    pagination: EvaluationPagination
+    items: list[EvaluationHistoryListItem]
+
+
+class EvaluationPagination(BaseModel):
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+
+
+class EvaluationHistoryDetail(EvaluationHistoryListItem):
+    template: EvaluationTemplateSnapshot
+    items_detail: list[EvaluationSubmissionItemRead]
+
+
+__all__ = [
+    'EvaluationDraftDiscardResult',
+    'EvaluationDraftResponseInput',
+    'EvaluationDraftState',
+    'EvaluationDraftUpsertRequest',
+    'EvaluationFacultyContext',
+    'EvaluationHistoryDetail',
+    'EvaluationHistoryListItem',
+    'EvaluationHistoryListResult',
+    'EvaluationPendingDetail',
+    'EvaluationPendingListItem',
+    'EvaluationPendingListResult',
+    'EvaluationPagination',
+    'EvaluationPeriodContext',
+    'EvaluationQuestionSnapshot',
+    'EvaluationSubjectContext',
+    'EvaluationSubjectOfferingContext',
+    'EvaluationSubmissionItemRead',
+    'EvaluationSubmitRequest',
+    'EvaluationSubmitResult',
+    'EvaluationTemplateSnapshot',
+]

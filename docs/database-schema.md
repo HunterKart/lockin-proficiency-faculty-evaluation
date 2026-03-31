@@ -1,6 +1,6 @@
 ## Database Schema Reference
 
-This document is a historical/planning/reference DDL snapshot for design context. It is **not** the authoritative source for the current schema.
+This document is a mixed live-schema and planning reference. The sections for the academic roster, evaluation configuration, and evaluator execution workflow have been updated to match the current implemented schema in this branch. Any remaining future-only sections are explicitly labeled as planned direction and should not be treated as live tables.
 
 For current implementation truth, use:
 
@@ -8,7 +8,7 @@ For current implementation truth, use:
 - Alembic migrations under `apps/backend/alembic/versions/`
 - The authority order in `docs/README.md` and `AGENTS.md`
 
-The DDL below is preserved because it still has reference value when reading older design decisions, table intent, and past or potential schema directions across the broader system. It can still help guide future table design and database-related operations, but it may lag the live schema, so treat it as directional unless a migration or model confirms the same shape.
+The DDL below is preserved because it still has reference value when reading older design decisions, table intent, and future schema directions across the broader system. When a section is marked as planned, treat it as directional unless a migration or model confirms the same shape.
 
 All tables use the `InnoDB` storage engine to support transactions and foreign key constraints. Character sets are defined as `utf8mb4` with `utf8mb4_unicode_ci` collation to provide full Unicode support.
 
@@ -45,9 +45,9 @@ CREATE TABLE `verification_tokens` (
 
 Notes:
 
--   Tokens are signed (e.g., PyJWT) and embed `sub` (user), `jti` (mapped to this table), `intent`, and standard `exp`.
--   Single-use is enforced by setting `used_at` at verification and rejecting subsequent attempts.
--   All send/verify outcomes should be recorded in `audit_logs` for observability.
+- Tokens are signed (e.g., PyJWT) and embed `sub` (user), `jti` (mapped to this table), `intent`, and standard `exp`.
+- Single-use is enforced by setting `used_at` at verification and rejecting subsequent attempts.
+- All send/verify outcomes should be recorded in `audit_logs` for observability.
 
 ### **Group 1: Core Identity & Tenancy Tables**
 
@@ -277,13 +277,18 @@ CREATE TABLE `user_roles` (
 
 ### **Group 2: Academic Structure Tables**
 
-This group of tables defines the core academic hierarchy and relationships within an institution. It includes departments, programs, subjects, and the specific offerings for each term, forming the backbone of the evaluation system.
+This group reflects the live roster and academic hierarchy used by the current backend. `subjects`, `subject_offerings`, and `enrollments` are now implemented, and offering-level ownership is the source of truth for EDP code, subject type, and evaluator eligibility.
 
-Planned note: `subjects`, `subject_offerings`, and `enrollments` are described here as the intended repo-backed roster foundation for feature 009. The current Alembic history in this repository does not yet create those tables; treat them as planned until the corresponding migration lands.
+Important live rules:
+
+- `subjects` belong to the university, not to a department.
+- `subject_offerings` own `edp_code`, `subject_type`, and nullable scheduling fields.
+- `users.department_id` remains the live home-department source for faculty and department heads.
+- There is no standalone `assessment_periods` table in the live schema. `evaluation_periods.assessment_period` is restricted to `midterm` or `final`.
 
 ```sql
 -- =================================================================
--- Group 2: Academic Structure Tables (Refined)
+-- Group 2: Academic Structure Tables (Live)
 -- =================================================================
 
 -- -----------------------------------------------------------------
@@ -293,10 +298,10 @@ Planned note: `subjects`, `subject_offerings`, and `enrollments` are described h
 CREATE TABLE `departments` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `university_id` INT NOT NULL,
-    `parent_department_id` INT NULL COMMENT 'Self-referencing key for sub-departments.',
+    `parent_department_id` INT NULL,
     `name` VARCHAR(255) NOT NULL,
     `short_name` VARCHAR(50),
-    `head_user_id` INT NULL COMMENT 'Foreign key to the user who is the Department Head.',
+    `head_user_id` INT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_departments_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
@@ -324,108 +329,117 @@ CREATE TABLE `programs` (
 
 -- -----------------------------------------------------------------
 -- Table: subjects
--- Purpose: Represents a specific course or subject template.
+-- Purpose: University-owned subject catalog entries.
 -- -----------------------------------------------------------------
 CREATE TABLE `subjects` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
     `university_id` INT NOT NULL,
-    `department_id` INT NOT NULL,
-    `edp_code` VARCHAR(50) NOT NULL COMMENT 'Official, unique university code for the subject.',
-    `subject_name_abbreviated` VARCHAR(50) NOT NULL COMMENT 'Abbreviated version of the subject name; which may even look like a code (e.g., ENGL100, MATH101)',
-    `subject_full_name` VARCHAR(255) NULL COMMENT 'This is nullable due to the fact that some universities may not provide a full descriptive name of the subject and choose to opt with the subject code instead. This basically pertains to the full descriptive name of the subject (e.g., ENGL100 -> English for Daily Life and Traveling, Math101 -> Daily Mathematics and Calculus, etc.)',
-    `subject_type` ENUM('Standard', 'Elective', 'Lab', 'Other') NOT NULL COMMENT 'This pertains to the type of the subject, either a Standard subject, an Elective subject, a Lab subject, or an Other subject',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_subjects_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_subjects_department_id` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_university_edp_code` (`university_id`, `edp_code`)
+    `subject_name_abbreviated` VARCHAR(50) NOT NULL,
+    `subject_full_name` VARCHAR(255) NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `updated_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    KEY `ix_subjects_university_id` (`university_id`),
+    CONSTRAINT `subjects_ibfk_1` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: school_years
--- Purpose: Defines academic years.
+-- Purpose: University-scoped academic years.
 -- -----------------------------------------------------------------
 CREATE TABLE `school_years` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
     `year_start` SMALLINT NOT NULL,
     `year_end` SMALLINT NOT NULL,
-    UNIQUE KEY `uk_school_year` (`year_start`, `year_end`)
+    `university_id` INT DEFAULT NULL,
+    `is_active` TINYINT(1) NOT NULL,
+    `version` INT NOT NULL DEFAULT '1',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_school_year_university` (`university_id`, `year_start`, `year_end`),
+    KEY `ix_school_years_university_id` (`university_id`),
+    KEY `ix_school_years_university_active_years` (`university_id`, `is_active`, `year_start`, `year_end`),
+    CONSTRAINT `fk_school_years_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: school_terms
--- Purpose: Defines a specific term within a school year.
+-- Purpose: University-scoped academic terms within a school year.
 -- -----------------------------------------------------------------
 CREATE TABLE `school_terms` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `school_year_id` INT NOT NULL,
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `school_year_id` BIGINT NOT NULL,
     `semester` ENUM('1st Semester', '2nd Semester', 'Summer') NOT NULL,
-    CONSTRAINT `fk_terms_school_year_id` FOREIGN KEY (`school_year_id`) REFERENCES `school_years` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_school_term` (`school_year_id`, `semester`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- -----------------------------------------------------------------
--- Table: assessment_periods
--- Purpose: A static, seeded table for evaluation windows (e.g., Midterm).
--- -----------------------------------------------------------------
-CREATE TABLE `assessment_periods` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` ENUM('Midterm', 'Finals') NOT NULL UNIQUE
+    `university_id` INT DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_school_term` (`school_year_id`, `semester`),
+    KEY `ix_school_terms_school_year_id` (`school_year_id`),
+    KEY `ix_school_terms_university_id` (`university_id`),
+    CONSTRAINT `fk_school_terms_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_school_terms_year_id` FOREIGN KEY (`school_year_id`) REFERENCES `school_years` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: modalities
--- Purpose: A static, seeded table for mode of instruction.
+-- Purpose: Seeded instruction-mode reference.
 -- -----------------------------------------------------------------
 CREATE TABLE `modalities` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` ENUM('Online', 'Face-to-Face', 'Hybrid') NOT NULL UNIQUE
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `name` ENUM('Online', 'Face-to-Face', 'Hybrid') NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Faculty home-department note
--- Purpose: The current repo-backed model uses `users.department_id` as the
---          single home-department source of truth for faculty and department
---          heads. A separate `faculty_department_affiliations` table is not
---          part of the current implemented schema.
--- -----------------------------------------------------------------
-
--- -----------------------------------------------------------------
 -- Table: subject_offerings
--- Purpose: Represents a specific "class" instance of a subject.
+-- Purpose: Term-specific and faculty-specific delivery of a subject.
 -- -----------------------------------------------------------------
 CREATE TABLE `subject_offerings` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
     `university_id` INT NOT NULL,
-    `subject_id` INT NOT NULL,
+    `subject_id` BIGINT NOT NULL,
     `faculty_id` INT NOT NULL,
-    `school_term_id` INT NOT NULL,
-    `modality_id` INT NULL,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_offerings_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_offerings_subject_id` FOREIGN KEY (`subject_id`) REFERENCES `subjects` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_offerings_faculty_id` FOREIGN KEY (`faculty_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_offerings_school_term_id` FOREIGN KEY (`school_term_id`) REFERENCES `school_terms` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_offerings_modality_id` FOREIGN KEY (`modality_id`) REFERENCES `modalities` (`id`) ON DELETE SET NULL,
-    INDEX `idx_faculty_term` (`faculty_id`, `school_term_id`)
+    `school_term_id` BIGINT NOT NULL,
+    `modality_id` BIGINT DEFAULT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `updated_at` DATETIME NOT NULL DEFAULT (now()),
+    `edp_code` VARCHAR(50) NOT NULL,
+    `subject_type` ENUM('Standard', 'Elective', 'Lab', 'Other') NOT NULL,
+    `start_time` TIME DEFAULT NULL,
+    `end_time` TIME DEFAULT NULL,
+    `days` VARCHAR(32) DEFAULT NULL,
+    `room` VARCHAR(120) DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_subject_offerings_university_edp_code` (`university_id`, `edp_code`),
+    KEY `subject_id` (`subject_id`),
+    KEY `school_term_id` (`school_term_id`),
+    KEY `modality_id` (`modality_id`),
+    KEY `ix_subject_offerings_assignment_lookup` (`university_id`, `school_term_id`, `modality_id`),
+    KEY `ix_subject_offerings_faculty_term` (`faculty_id`, `school_term_id`),
+    CONSTRAINT `subject_offerings_ibfk_1` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `subject_offerings_ibfk_2` FOREIGN KEY (`subject_id`) REFERENCES `subjects` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `subject_offerings_ibfk_3` FOREIGN KEY (`faculty_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `subject_offerings_ibfk_4` FOREIGN KEY (`school_term_id`) REFERENCES `school_terms` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `subject_offerings_ibfk_5` FOREIGN KEY (`modality_id`) REFERENCES `modalities` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: enrollments
--- Purpose: Enrolls a student in a specific subject offering.
+-- Purpose: Student-to-offering roster membership.
 -- -----------------------------------------------------------------
 CREATE TABLE `enrollments` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
     `university_id` INT NOT NULL,
     `student_id` INT NOT NULL,
-    `subject_offering_id` INT NOT NULL,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_enrollments_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_enrollments_student_id` FOREIGN KEY (`student_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_enrollments_subject_offering_id` FOREIGN KEY (`subject_offering_id`) REFERENCES `subject_offerings` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_student_offering` (`student_id`, `subject_offering_id`)
+    `subject_offering_id` BIGINT NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `updated_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_enrollments_student_offering` (`student_id`, `subject_offering_id`),
+    KEY `ix_enrollments_university_student` (`university_id`, `student_id`),
+    KEY `ix_enrollments_subject_offering_id` (`subject_offering_id`),
+    CONSTRAINT `enrollments_ibfk_1` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `enrollments_ibfk_2` FOREIGN KEY (`student_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `enrollments_ibfk_3` FOREIGN KEY (`subject_offering_id`) REFERENCES `subject_offerings` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ```
@@ -434,227 +448,344 @@ CREATE TABLE `enrollments` (
 
 ### **Group 3: Evaluation Configuration Tables**
 
-This group of tables provides the necessary structure for university administrators to create, configure, and schedule evaluation periods. It defines the reusable templates for forms, criteria, and questions.
+This group reflects the live evaluation template and assignment foundation. Template versions are pinned at assignment time, and `evaluation_periods.assessment_period` is restricted in-schema to `midterm` or `final`.
 
 ```sql
 -- =================================================================
--- Group 3: Evaluation Configuration Tables (Final & Verified)
+-- Group 3: Evaluation Configuration Tables (Live)
 -- =================================================================
 
 -- -----------------------------------------------------------------
--- Table: likert_scale_templates
--- Purpose: A static, seeded table defining predefined Likert scales.
+-- Table: evaluation_templates
+-- Purpose: Editable evaluation template definitions.
 -- -----------------------------------------------------------------
-CREATE TABLE `likert_scale_templates` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` VARCHAR(255) NOT NULL UNIQUE COMMENT 'e.g., Standard 5-Point Scale (1-5)',
-    `point_values` JSON NOT NULL COMMENT 'Defines the labels for each point, e.g., {"1": "Poor", "5": "Excellent"}',
-    `min_value` TINYINT NOT NULL COMMENT 'The lowest possible score on the scale.',
-    `max_value` TINYINT NOT NULL COMMENT 'The highest possible score on the scale.'
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- -----------------------------------------------------------------
--- Table: evaluation_form_templates
--- Purpose: The master template for an evaluation form.
--- -----------------------------------------------------------------
-CREATE TABLE `evaluation_form_templates` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+CREATE TABLE `evaluation_templates` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
     `university_id` INT NOT NULL,
+    `code` VARCHAR(32) NOT NULL,
     `name` VARCHAR(255) NOT NULL,
-    `likert_scale_template_id` INT NOT NULL,
-    `intended_for` ENUM('Students', 'Department Heads', 'Both') NOT NULL COMMENT 'Organizational label for the form''s target audience.',
+    `intended_evaluator` ENUM('student', 'department_head', 'shared') NOT NULL,
+    `likert_scale` ENUM('4_point', '5_point', '7_point') NOT NULL,
     `status` ENUM('draft', 'active', 'assigned', 'archived') NOT NULL DEFAULT 'draft',
-    `version` INT NOT NULL DEFAULT 1 COMMENT 'Used for optimistic locking to prevent concurrent edits.',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_forms_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_forms_likert_scale_id` FOREIGN KEY (`likert_scale_template_id`) REFERENCES `likert_scale_templates` (`id`),
-    UNIQUE KEY `uk_university_form_name` (`university_id`, `name`),
-    INDEX `idx_forms_status` (`status`)
+    `version` INT NOT NULL DEFAULT '1',
+    `soft_delete_expires_at` DATETIME DEFAULT NULL,
+    `locked_at` DATETIME DEFAULT NULL,
+    `created_by` INT NOT NULL,
+    `updated_by` INT DEFAULT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `updated_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_evaluation_templates_university_code` (`university_id`, `code`),
+    UNIQUE KEY `uq_evaluation_templates_university_name` (`university_id`, `name`),
+    KEY `created_by` (`created_by`),
+    KEY `updated_by` (`updated_by`),
+    KEY `ix_evaluation_templates_university_id` (`university_id`),
+    CONSTRAINT `evaluation_templates_ibfk_1` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_templates_ibfk_2` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_templates_ibfk_3` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Table: evaluation_criteria
--- Purpose: Represents a weighted, thematic section within a form.
+-- Table: evaluation_template_versions
+-- Purpose: Immutable snapshots pinned to periods and evaluator tasks.
 -- -----------------------------------------------------------------
-CREATE TABLE `evaluation_criteria` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `form_template_id` INT NOT NULL,
-    `name` VARCHAR(255) NOT NULL,
-    `weight` DECIMAL(5, 2) NOT NULL COMMENT 'The numerical weight of this criterion, e.g., 25.50 for 25.5%',
-    `order` SMALLINT NOT NULL DEFAULT 0 COMMENT 'Controls the display order of criteria within the form.',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_criteria_form_template_id` FOREIGN KEY (`form_template_id`) REFERENCES `evaluation_form_templates` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_form_criterion_name` (`form_template_id`, `name`)
+CREATE TABLE `evaluation_template_versions` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `template_id` BIGINT NOT NULL,
+    `version_number` INT NOT NULL,
+    `payload` JSON NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_template_versions_template` (`template_id`, `version_number`),
+    CONSTRAINT `evaluation_template_versions_ibfk_1` FOREIGN KEY (`template_id`) REFERENCES `evaluation_templates` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Table: evaluation_questions
--- Purpose: Represents an individual question within a form.
+-- Table: template_criteria
+-- Purpose: Ordered, weighted criterion blocks inside a template.
 -- -----------------------------------------------------------------
-CREATE TABLE `evaluation_questions` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `form_template_id` INT NOT NULL,
-    `criterion_id` INT NULL COMMENT 'If NULL, this is a form-level (e.g., open-ended) question.',
-    `question_text` TEXT NOT NULL,
-    `question_type` ENUM('likert', 'open_ended') NOT NULL,
-    `is_required` BOOLEAN NOT NULL DEFAULT TRUE,
-    `min_word_count` SMALLINT NULL,
-    `max_word_count` SMALLINT NULL,
-    `order` SMALLINT NOT NULL DEFAULT 0 COMMENT 'Controls the display order of questions within a criterion/form.',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_questions_form_template_id` FOREIGN KEY (`form_template_id`) REFERENCES `evaluation_form_templates` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_questions_criterion_id` FOREIGN KEY (`criterion_id`) REFERENCES `evaluation_criteria` (`id`) ON DELETE CASCADE,
-    INDEX `idx_questions_form_template_id` (`form_template_id`),
-    INDEX `idx_questions_criterion_id` (`criterion_id`)
+CREATE TABLE `template_criteria` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `template_id` BIGINT NOT NULL,
+    `order_index` INT NOT NULL,
+    `title` VARCHAR(255) NOT NULL,
+    `description` TEXT NULL,
+    `weight_pct` DECIMAL(5, 2) NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_template_criteria_order` (`template_id`, `order_index`),
+    KEY `ix_template_criteria_template_id` (`template_id`),
+    CONSTRAINT `template_criteria_ibfk_1` FOREIGN KEY (`template_id`) REFERENCES `evaluation_templates` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------
+-- Table: template_questions
+-- Purpose: Ordered prompt definitions inside a template.
+-- -----------------------------------------------------------------
+CREATE TABLE `template_questions` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `template_id` BIGINT NOT NULL,
+    `criterion_id` BIGINT DEFAULT NULL,
+    `type` ENUM('likert', 'open_ended') NOT NULL,
+    `prompt` TEXT NOT NULL,
+    `placeholder` VARCHAR(255) DEFAULT NULL,
+    `is_required` TINYINT(1) NOT NULL DEFAULT '1',
+    `order_index` INT NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_template_questions_order` (`template_id`, `order_index`),
+    KEY `criterion_id` (`criterion_id`),
+    KEY `ix_template_questions_template_id` (`template_id`),
+    CONSTRAINT `template_questions_ibfk_1` FOREIGN KEY (`template_id`) REFERENCES `evaluation_templates` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `template_questions_ibfk_2` FOREIGN KEY (`criterion_id`) REFERENCES `template_criteria` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: evaluation_periods
--- Purpose: Defines a "live" evaluation window, activating forms.
+-- Purpose: Live evaluation windows.
 -- -----------------------------------------------------------------
--- NOTE: this preserved DDL predates the current Evaluation Assignment implementation.
--- The live schema now uses `term_id`, `assessment_period`, `state` values
--- `scheduled|active|ended|archived`, `template_mode`, `notification_enabled`, `version`,
--- role-scoped `evaluation_period_templates` rows with pinned `template_version_id`, and
--- activation-time `evaluation_tasks` where department-head rows keep `subject_id = NULL`.
 CREATE TABLE `evaluation_periods` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
     `university_id` INT NOT NULL,
-    `school_term_id` INT NOT NULL,
-    `assessment_period_id` INT NOT NULL,
-    `student_form_template_id` INT NOT NULL COMMENT 'The form template to be used by students.',
-    `dept_head_form_template_id` INT NULL COMMENT 'The optional, separate form for Department Heads.',
-    `start_date_time` DATETIME NOT NULL,
-    `end_date_time` DATETIME NOT NULL,
-    `status` ENUM('scheduled', 'active', 'closed', 'cancelling', 'cancelled') NOT NULL DEFAULT 'scheduled',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_periods_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_periods_school_term_id` FOREIGN KEY (`school_term_id`) REFERENCES `school_terms` (`id`),
-    CONSTRAINT `fk_periods_assessment_period_id` FOREIGN KEY (`assessment_period_id`) REFERENCES `assessment_periods` (`id`),
-    CONSTRAINT `fk_periods_student_form_id` FOREIGN KEY (`student_form_template_id`) REFERENCES `evaluation_form_templates` (`id`),
-    CONSTRAINT `fk_periods_dept_head_form_id` FOREIGN KEY (`dept_head_form_template_id`) REFERENCES `evaluation_form_templates` (`id`),
-    UNIQUE KEY `uk_university_term_assessment` (`university_id`, `school_term_id`, `assessment_period_id`),
-    INDEX `idx_periods_status` (`status`),
-    INDEX `idx_periods_start_time` (`start_date_time`),
-    INDEX `idx_periods_end_time` (`end_date_time`)
+    `term_id` BIGINT NOT NULL,
+    `assessment_period` VARCHAR(32) NOT NULL,
+    `state` ENUM('scheduled', 'active', 'ended', 'archived') NOT NULL DEFAULT 'scheduled',
+    `start_at` DATETIME NOT NULL,
+    `end_at` DATETIME NOT NULL,
+    `summary_snapshot` JSON DEFAULT NULL,
+    `created_by` INT NOT NULL,
+    `updated_by` INT DEFAULT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `updated_at` DATETIME NOT NULL DEFAULT (now()),
+    `modality_id` BIGINT NOT NULL,
+    `template_mode` ENUM('shared', 'separate') NOT NULL DEFAULT 'separate',
+    `notification_enabled` TINYINT(1) NOT NULL DEFAULT '1',
+    `version` INT NOT NULL DEFAULT '1',
+    PRIMARY KEY (`id`),
+    KEY `created_by` (`created_by`),
+    KEY `updated_by` (`updated_by`),
+    KEY `ix_evaluation_periods_university_id` (`university_id`),
+    KEY `ix_evaluation_periods_term_id` (`term_id`),
+    KEY `fk_evaluation_periods_modality_id` (`modality_id`),
+    KEY `ix_evaluation_periods_slice_state_window` (`university_id`, `term_id`, `modality_id`, `assessment_period`, `state`, `start_at`, `end_at`),
+    CONSTRAINT `evaluation_periods_ibfk_1` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_periods_ibfk_2` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_periods_ibfk_3` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL,
+    CONSTRAINT `fk_evaluation_periods_modality_id` FOREIGN KEY (`modality_id`) REFERENCES `modalities` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `fk_evaluation_periods_term_id` FOREIGN KEY (`term_id`) REFERENCES `school_terms` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `ck_evaluation_periods_assessment_period` CHECK ((`assessment_period` IN ('midterm', 'final')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------
+-- Table: evaluation_period_templates
+-- Purpose: Role-scoped template bindings for a live period.
+-- -----------------------------------------------------------------
+CREATE TABLE `evaluation_period_templates` (
+    `period_id` BIGINT NOT NULL,
+    `template_id` BIGINT NOT NULL,
+    `evaluator_role` ENUM('student', 'department_head', 'shared') NOT NULL,
+    `assigned_state` ENUM('scheduled', 'active', 'released') NOT NULL DEFAULT 'scheduled',
+    `assigned_at` DATETIME DEFAULT NULL,
+    `released_at` DATETIME DEFAULT NULL,
+    `assigned_by` INT NOT NULL,
+    `template_version_id` BIGINT NOT NULL,
+    PRIMARY KEY (`period_id`, `evaluator_role`),
+    KEY `assigned_by` (`assigned_by`),
+    KEY `ix_evaluation_period_templates_template_id` (`template_id`),
+    KEY `ix_evaluation_period_templates_template_version_id` (`template_version_id`),
+    CONSTRAINT `evaluation_period_templates_ibfk_1` FOREIGN KEY (`period_id`) REFERENCES `evaluation_periods` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_period_templates_ibfk_2` FOREIGN KEY (`template_id`) REFERENCES `evaluation_templates` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_period_templates_ibfk_3` FOREIGN KEY (`assigned_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `fk_evaluation_period_templates_template_version_id` FOREIGN KEY (`template_version_id`) REFERENCES `evaluation_template_versions` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ```
 
 ---
 
-### **Group 4: Evaluation Submission & Integrity Tables**
+### **Group 4: Evaluator Execution, Draft, Submission & History Tables**
 
-This group of tables is responsible for storing the raw evaluation data as it is submitted by users. It includes the central submission record, tables for both Likert and open-ended answers, and the necessary structures for flagging and managing submissions that require administrative review.
+This group reflects the live evaluator-owned execution model. Students evaluate faculty through enrolled subject offerings; department heads evaluate faculty in their home department without offering context. The backend APIs under `/api/v1/me/evaluations/*` read and mutate these tables.
+
+Live execution rules:
+
+- Student `evaluation_tasks`, `evaluation_task_drafts`, and `evaluation_submissions` must carry non-null `subject_offering_id` and non-null `subject_id`.
+- Department-head execution rows keep both `subject_id` and `subject_offering_id` null.
+- `evaluation_tasks.identity_key` is the role-safe uniqueness key:
+  - student: `subject_offering:{subject_offering_id}`
+  - department_head: `faculty:{faculty_id}`
+- Final submit is one immutable submission per task.
+- Required open-ended answers are validated in both frontend and backend at `30` minimum and `2000` maximum characters.
 
 ```sql
 -- =================================================================
--- Group 4: Evaluation Submission & Integrity Tables (Refined)
+-- Group 4: Evaluator Execution, Draft, Submission & History Tables (Live)
 -- =================================================================
+
+-- -----------------------------------------------------------------
+-- Table: evaluation_tasks
+-- Purpose: Pending evaluator work items.
+-- -----------------------------------------------------------------
+CREATE TABLE `evaluation_tasks` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `period_id` BIGINT NOT NULL,
+    `template_id` BIGINT NOT NULL,
+    `template_version_id` BIGINT NOT NULL,
+    `evaluator_id` INT NOT NULL,
+    `evaluator_role` ENUM('student', 'department_head', 'shared') NOT NULL,
+    `faculty_id` BIGINT NOT NULL,
+    `subject_id` BIGINT DEFAULT NULL,
+    `status` ENUM('pending', 'started', 'submitted', 'expired') NOT NULL DEFAULT 'pending',
+    `due_at` DATETIME NOT NULL,
+    `started_at` DATETIME DEFAULT NULL,
+    `submitted_at` DATETIME DEFAULT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `subject_offering_id` BIGINT DEFAULT NULL,
+    `identity_key` VARCHAR(128) NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_evaluation_tasks_identity` (`period_id`, `evaluator_role`, `evaluator_id`, `identity_key`),
+    KEY `template_id` (`template_id`),
+    KEY `template_version_id` (`template_version_id`),
+    KEY `ix_evaluation_tasks_period_id` (`period_id`),
+    KEY `ix_evaluation_tasks_evaluator_id` (`evaluator_id`),
+    KEY `ix_evaluation_tasks_subject_offering_id` (`subject_offering_id`),
+    KEY `ix_evaluation_tasks_evaluator_status_due` (`evaluator_role`, `evaluator_id`, `status`, `due_at`),
+    CONSTRAINT `evaluation_tasks_ibfk_1` FOREIGN KEY (`period_id`) REFERENCES `evaluation_periods` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_tasks_ibfk_2` FOREIGN KEY (`template_id`) REFERENCES `evaluation_templates` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_tasks_ibfk_3` FOREIGN KEY (`template_version_id`) REFERENCES `evaluation_template_versions` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_tasks_ibfk_4` FOREIGN KEY (`evaluator_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_evaluation_tasks_subject_offering_id` FOREIGN KEY (`subject_offering_id`) REFERENCES `subject_offerings` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `ck_evaluation_tasks_role_offering` CHECK (((`evaluator_role` = 'student' AND `subject_id` IS NOT NULL AND `subject_offering_id` IS NOT NULL) OR (`evaluator_role` = 'department_head' AND `subject_id` IS NULL AND `subject_offering_id` IS NULL)))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------
+-- Table: evaluation_task_drafts
+-- Purpose: Mutable autosave state for a pending evaluator task.
+-- -----------------------------------------------------------------
+CREATE TABLE `evaluation_task_drafts` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `task_id` BIGINT NOT NULL,
+    `evaluator_id` INT NOT NULL,
+    `evaluator_role` VARCHAR(32) NOT NULL,
+    `faculty_id` BIGINT NOT NULL,
+    `subject_id` BIGINT DEFAULT NULL,
+    `subject_offering_id` BIGINT DEFAULT NULL,
+    `draft_payload` JSON NOT NULL,
+    `progress_pct` INT NOT NULL DEFAULT '0',
+    `started_at` DATETIME DEFAULT NULL,
+    `last_saved_at` DATETIME NOT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `updated_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_evaluation_task_drafts_task` (`task_id`),
+    KEY `evaluator_id` (`evaluator_id`),
+    KEY `ix_evaluation_task_drafts_evaluator_saved` (`evaluator_role`, `evaluator_id`, `last_saved_at`),
+    KEY `ix_evaluation_task_drafts_subject_offering_id` (`subject_offering_id`),
+    CONSTRAINT `evaluation_task_drafts_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `evaluation_tasks` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_task_drafts_ibfk_2` FOREIGN KEY (`evaluator_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_task_drafts_ibfk_3` FOREIGN KEY (`subject_offering_id`) REFERENCES `subject_offerings` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `ck_evaluation_task_drafts_progress` CHECK ((`progress_pct` >= 0 AND `progress_pct` <= 100)),
+    CONSTRAINT `ck_evaluation_task_drafts_role_offering` CHECK (((`evaluator_role` = 'student' AND `subject_id` IS NOT NULL AND `subject_offering_id` IS NOT NULL) OR (`evaluator_role` = 'department_head' AND `subject_id` IS NULL AND `subject_offering_id` IS NULL)))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
 -- Table: evaluation_submissions
--- Purpose: The central record for a single, complete evaluation submission.
+-- Purpose: Immutable final submission per task.
 -- -----------------------------------------------------------------
 CREATE TABLE `evaluation_submissions` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `university_id` INT NOT NULL,
-    `evaluation_period_id` INT NOT NULL,
-    `evaluator_school_id` VARCHAR(100) NOT NULL COMMENT 'The user submitting the evaluation.',
-    `evaluatee_school_id` VARCHAR(100) NOT NULL COMMENT 'The user being evaluated.',
-    `subject_offering_id` INT NOT NULL COMMENT 'The class context for the evaluation.',
-    `status` ENUM('submitted', 'processing', 'processed', 'archived', 'invalidated_for_resubmission', 'cancelled') NOT NULL DEFAULT 'submitted',
-    `integrity_check_status` ENUM('pending', 'completed', 'failed') NOT NULL DEFAULT 'pending',
-    `analysis_status` ENUM('pending', 'quant_qual_complete', 'aggregation_complete', 'failed') NOT NULL DEFAULT 'pending',
-    `submitted_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `is_resubmission` BOOLEAN NOT NULL DEFAULT FALSE,
-    `original_submission_id` INT NULL COMMENT 'If a resubmission, links to the original invalidated submission.',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_submissions_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_submissions_period_id` FOREIGN KEY (`evaluation_period_id`) REFERENCES `evaluation_periods` (`id`),
-    CONSTRAINT `fk_submissions_evaluator_id` FOREIGN KEY (`evaluator_id`) REFERENCES `users` (`school_id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_submissions_evaluatee_id` FOREIGN KEY (`evaluatee_id`) REFERENCES `users` (`school_id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_submissions_offering_id` FOREIGN KEY (`subject_offering_id`) REFERENCES `subject_offerings` (`id`),
-    CONSTRAINT `fk_submissions_original_id` FOREIGN KEY (`original_submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE SET NULL,
-    UNIQUE KEY `uk_submission_uniqueness` (`evaluation_period_id`, `evaluator_id`, `evaluatee_id`, `subject_offering_id`),
-    INDEX `idx_submissions_status` (`status`),
-    INDEX `idx_submissions_integrity_status` (`integrity_check_status`),
-    INDEX `idx_submissions_analysis_status` (`analysis_status`),
-    INDEX `idx_evaluatee_period` (`evaluatee_id`, `evaluation_period_id`)
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `task_id` BIGINT NOT NULL,
+    `template_version_id` BIGINT NOT NULL,
+    `period_id` BIGINT NOT NULL,
+    `evaluator_id` INT NOT NULL,
+    `evaluator_role` ENUM('student', 'department_head', 'shared') NOT NULL,
+    `faculty_id` BIGINT NOT NULL,
+    `subject_id` BIGINT DEFAULT NULL,
+    `overall_score` DECIMAL(5, 2) DEFAULT NULL,
+    `nudges_triggered` JSON DEFAULT NULL,
+    `low_confidence` TINYINT(1) NOT NULL DEFAULT '0',
+    `recycled_content` TINYINT(1) NOT NULL DEFAULT '0',
+    `flag_summary` JSON DEFAULT NULL,
+    `submitted_at` DATETIME NOT NULL DEFAULT (now()),
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    `subject_offering_id` BIGINT DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_evaluation_submissions_task` (`task_id`),
+    KEY `template_version_id` (`template_version_id`),
+    KEY `period_id` (`period_id`),
+    KEY `evaluator_id` (`evaluator_id`),
+    KEY `ix_evaluation_submissions_subject_offering_id` (`subject_offering_id`),
+    KEY `ix_evaluation_submissions_evaluator_submitted` (`evaluator_role`, `evaluator_id`, `submitted_at`),
+    CONSTRAINT `evaluation_submissions_ibfk_1` FOREIGN KEY (`task_id`) REFERENCES `evaluation_tasks` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_submissions_ibfk_2` FOREIGN KEY (`template_version_id`) REFERENCES `evaluation_template_versions` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `evaluation_submissions_ibfk_3` FOREIGN KEY (`period_id`) REFERENCES `evaluation_periods` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_submissions_ibfk_4` FOREIGN KEY (`evaluator_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_evaluation_submissions_subject_offering_id` FOREIGN KEY (`subject_offering_id`) REFERENCES `subject_offerings` (`id`) ON DELETE RESTRICT,
+    CONSTRAINT `ck_evaluation_submissions_role_offering` CHECK (((`evaluator_role` = 'student' AND `subject_id` IS NOT NULL AND `subject_offering_id` IS NOT NULL) OR (`evaluator_role` = 'department_head' AND `subject_id` IS NULL AND `subject_offering_id` IS NULL)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Table: evaluation_likert_answers
--- Purpose: Stores a user's answer to a single Likert-scale question.
+-- Table: evaluation_submission_items
+-- Purpose: Immutable per-question answer snapshot for history.
 -- -----------------------------------------------------------------
-CREATE TABLE `evaluation_likert_answers` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `submission_id` INT NOT NULL,
-    `question_id` INT NOT NULL,
-    `answer_value` TINYINT NOT NULL COMMENT 'The integer value of the answer provided (e.g., 1, 2, 3, 4, 5).',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_likert_answers_submission_id` FOREIGN KEY (`submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_likert_answers_question_id` FOREIGN KEY (`question_id`) REFERENCES `evaluation_questions` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_likert_answer_uniqueness` (`submission_id`, `question_id`)
+CREATE TABLE `evaluation_submission_items` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `submission_id` BIGINT NOT NULL,
+    `template_question_id` BIGINT DEFAULT NULL,
+    `question_prompt` TEXT NOT NULL,
+    `criterion_title` VARCHAR(255) DEFAULT NULL,
+    `response_type` ENUM('likert', 'open_ended') NOT NULL,
+    `likert_value` INT DEFAULT NULL,
+    `text_value` TEXT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    KEY `template_question_id` (`template_question_id`),
+    KEY `ix_evaluation_submission_items_submission_id` (`submission_id`),
+    CONSTRAINT `evaluation_submission_items_ibfk_1` FOREIGN KEY (`submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE CASCADE,
+    CONSTRAINT `evaluation_submission_items_ibfk_2` FOREIGN KEY (`template_question_id`) REFERENCES `template_questions` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
--- Table: evaluation_open_ended_answers
--- Purpose: Stores a user's textual answer to an open-ended question.
+-- Table: evaluation_submission_flags
+-- Purpose: Internal integrity and moderation flags.
 -- -----------------------------------------------------------------
-CREATE TABLE `evaluation_open_ended_answers` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `submission_id` INT NOT NULL,
-    `question_id` INT NOT NULL,
-    `answer_text` TEXT NOT NULL,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_open_answers_submission_id` FOREIGN KEY (`submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_open_answers_question_id` FOREIGN KEY (`question_id`) REFERENCES `evaluation_questions` (`id`) ON DELETE CASCADE,
-    UNIQUE KEY `uk_open_answer_uniqueness` (`submission_id`, `question_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- -----------------------------------------------------------------
--- Table: flagged_evaluations
--- Purpose: Tracks submissions flagged for administrative review.
--- -----------------------------------------------------------------
-CREATE TABLE `flagged_evaluations` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `submission_id` INT NOT NULL UNIQUE,
-    `flag_reason` ENUM('Low-Confidence', 'Recycled Content', 'Sentiment Mismatch') NOT NULL,
-    `flag_details` JSON COMMENT 'Stores metadata that triggered the flag, e.g., highlight indexes.',
-    `status` ENUM('pending', 'resolved') NOT NULL DEFAULT 'pending',
-    `resolution` ENUM('approved', 'archived', 'resubmission_requested') NULL,
-    `resolved_by_admin_id` INT NULL,
-    `resolved_at` DATETIME NULL,
-    `admin_notes` TEXT NULL,
-    `resubmission_grace_period_ends_at` DATETIME NULL COMMENT 'Must be set to resolved_at + 48 hours when resolution is resubmission_requested.',
-    `version` INT NOT NULL DEFAULT 1 COMMENT 'Used for optimistic locking.',
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    CONSTRAINT `fk_flagged_submission_id` FOREIGN KEY (`submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_flagged_resolved_by_admin_id` FOREIGN KEY (`resolved_by_admin_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-    INDEX `idx_flagged_status` (`status`),
-    INDEX `idx_flagged_resolution` (`resolution`)
+CREATE TABLE `evaluation_submission_flags` (
+    `id` BIGINT NOT NULL AUTO_INCREMENT,
+    `submission_id` BIGINT NOT NULL,
+    `flag_type` ENUM('low_variance', 'empty_open_ended', 'recycled_content', 'manual_review') NOT NULL,
+    `confidence` DECIMAL(5, 2) DEFAULT NULL,
+    `context` JSON DEFAULT NULL,
+    `detected_by` ENUM('client', 'server') NOT NULL,
+    `detected_at` DATETIME NOT NULL DEFAULT (now()),
+    PRIMARY KEY (`id`),
+    KEY `ix_evaluation_submission_flags_submission_id` (`submission_id`),
+    CONSTRAINT `evaluation_submission_flags_ibfk_1` FOREIGN KEY (`submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 ```
 
+Evaluator execution workflow:
+
+- `GET /api/v1/me/evaluations/pending?role=student|department_head` returns pending owned tasks.
+- `GET /api/v1/me/evaluations/pending/{evaluation_id}` returns owned detail plus current draft state.
+- `PUT /api/v1/me/evaluations/pending/{evaluation_id}/draft` upserts autosave state.
+- `DELETE /api/v1/me/evaluations/pending/{evaluation_id}/draft` discards the active draft.
+- `POST /api/v1/me/evaluations/pending/{evaluation_id}/submission` creates the immutable submission, stores items and flags, marks the task submitted, and clears the draft atomically.
+- `GET /api/v1/me/evaluations/history?role=student|department_head` returns owned submission history.
+- `GET /api/v1/me/evaluations/history/{submission_id}` returns owned immutable history detail.
+
+Cutover notes:
+
+- Migration `0033_eval_exec_foundation` is additive and establishes evaluator execution, draft persistence, offering-scoped student tasks, and role-conditional `subject_offering_id`.
+- Migration `0034_subject_offering_cutover` is the final ownership cutover for `edp_code` and `subject_type`. It is irreversible in-place because subject-owned `department_id`, `edp_code`, and `subject_type` are removed. Rollback posture is restore-from-backup or forward-fix.
+
 ---
 
-### **Group 5: Processed Data & Analysis Tables**
+### **Group 5: Processed Data & Analysis Tables (Planned Direction, Not Live)**
 
-This group of tables stores the output of the server-side analysis pipeline. After a submission is made, background workers populate these tables with calculated quantitative scores, sentiment analysis results, and extracted keywords. These records are the single source of truth for all data visualizations and reports.
+This group remains planned direction and is not part of the current Alembic history. The tables below are preserved for future analysis/reporting design work only.
 
 ```sql
 -- =================================================================
--- Group 5: Processed Data & Analysis Tables (Refined)
+-- Group 5: Processed Data & Analysis Tables (Planned Direction)
 -- =================================================================
 
 -- -----------------------------------------------------------------
@@ -737,13 +868,13 @@ CREATE TABLE `sentiment_aggregates` (
 
 ---
 
-### **Group 6: AI & Reporting Tables**
+### **Group 6: AI & Reporting Tables (Planned Direction, Not Live)**
 
-This group of tables supports the "AI Assistant" and "Report Center" features. They are responsible for persisting the outputs of AI generation and for managing the queue and final artifacts of asynchronously generated reports.
+This group also remains planned direction and is not part of the current live schema. References here may still point to older planning concepts such as `assessment_periods`.
 
 ```sql
 -- =================================================================
--- Group 6: AI & Reporting Tables (Final & Verified)
+-- Group 6: AI & Reporting Tables (Planned Direction)
 -- =================================================================
 
 -- -----------------------------------------------------------------

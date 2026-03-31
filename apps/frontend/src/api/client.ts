@@ -1,4 +1,4 @@
-import axios, { type AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios'
+import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
 
 import { logger } from '@/lib/logger'
 
@@ -45,29 +45,13 @@ const AUTH_REFRESH_SKIP_PATHS = [
 ]
 
 let refreshPromise: Promise<void> | null = null
-let sharedAuthSessionPromise: Promise<AxiosResponse<unknown>> | null = null
-
-function requestAuthSessionShared(useRefreshHeader: boolean): Promise<AxiosResponse<unknown>> {
-  if (sharedAuthSessionPromise) {
-    return sharedAuthSessionPromise
-  }
-
-  const client = useRefreshHeader ? refreshClient : apiClient
-  const headers = useRefreshHeader ? { 'x-proficiency-refresh': '1' } : undefined
-
-  sharedAuthSessionPromise = client.get('/api/v1/auth/session', { headers }).finally(() => {
-    sharedAuthSessionPromise = null
-  })
-
-  return sharedAuthSessionPromise
-}
-
-export function fetchAuthSessionShared<T>(): Promise<AxiosResponse<T>> {
-  return requestAuthSessionShared(false) as Promise<AxiosResponse<T>>
-}
 
 async function refreshAuthSession(): Promise<void> {
-  await requestAuthSessionShared(true)
+  await refreshClient.get('/api/v1/auth/session', {
+    headers: {
+      'x-proficiency-refresh': '1',
+    },
+  })
 }
 
 function shouldSkipAuthRefresh(config?: RefreshableAxiosConfig | null): boolean {

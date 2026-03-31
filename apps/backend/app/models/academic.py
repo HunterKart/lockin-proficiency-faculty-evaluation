@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     SmallInteger,
     String,
+    Time,
     UniqueConstraint,
 )
 from sqlalchemy import (
@@ -142,13 +143,6 @@ class Modality(Base):
 
 class Subject(Base):
     __tablename__ = 'subjects'
-    __table_args__ = (
-        UniqueConstraint(
-            'university_id',
-            'edp_code',
-            name='uq_subjects_university_edp_code',
-        ),
-    )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     university_id: Mapped[int] = mapped_column(
@@ -156,22 +150,8 @@ class Subject(Base):
         nullable=False,
         index=True,
     )
-    department_id: Mapped[int] = mapped_column(
-        ForeignKey('departments.id', ondelete='CASCADE'),
-        nullable=False,
-        index=True,
-    )
-    edp_code: Mapped[str] = mapped_column(String(50), nullable=False)
     subject_name_abbreviated: Mapped[str] = mapped_column(String(50), nullable=False)
     subject_full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    subject_type: Mapped[SubjectType] = mapped_column(
-        SAEnum(
-            SubjectType,
-            name='subject_type',
-            values_callable=lambda enum_cls: [member.value for member in enum_cls],
-        ),
-        nullable=False,
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -193,6 +173,11 @@ class Subject(Base):
 class SubjectOffering(Base):
     __tablename__ = 'subject_offerings'
     __table_args__ = (
+        UniqueConstraint(
+            'university_id',
+            'edp_code',
+            name='uq_subject_offerings_university_edp_code',
+        ),
         Index(
             'ix_subject_offerings_assignment_lookup',
             'university_id',
@@ -231,6 +216,19 @@ class SubjectOffering(Base):
         ForeignKey('modalities.id', ondelete='SET NULL'),
         nullable=True,
     )
+    edp_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    subject_type: Mapped[SubjectType] = mapped_column(
+        SAEnum(
+            SubjectType,
+            name='subject_type',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    start_time: Mapped[time | None] = mapped_column(Time(), nullable=True)
+    end_time: Mapped[time | None] = mapped_column(Time(), nullable=True)
+    days: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    room: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -250,6 +248,18 @@ class SubjectOffering(Base):
     enrollments: Mapped[list[Enrollment]] = relationship(
         back_populates='subject_offering',
         cascade='all, delete-orphan',
+    )
+    evaluation_tasks: Mapped[list[EvaluationTask]] = relationship(
+        'EvaluationTask',
+        back_populates='subject_offering',
+    )
+    evaluation_submissions: Mapped[list[EvaluationSubmission]] = relationship(
+        'EvaluationSubmission',
+        back_populates='subject_offering',
+    )
+    evaluation_task_drafts: Mapped[list[EvaluationTaskDraft]] = relationship(
+        'EvaluationTaskDraft',
+        back_populates='subject_offering',
     )
 
 
@@ -302,7 +312,12 @@ class Enrollment(Base):
 
 
 if TYPE_CHECKING:  # pragma: no cover
-    from app.models.evaluations import EvaluationPeriod
+    from app.models.evaluations import (
+        EvaluationPeriod,
+        EvaluationSubmission,
+        EvaluationTask,
+        EvaluationTaskDraft,
+    )
     from app.models.user import User
 
 

@@ -1,0 +1,5 @@
+export { default as DepartmentHeadDashboard } from './DepartmentHeadDashboard'
+export { default as DepartmentHeadEvaluateFacultyForm } from './DepartmentHeadEvaluateFacultyForm'
+export { default as DHViewEvaluationModal } from './DHViewEvaluationModal'
+export { default as EvaluationHistory } from './EvaluationHistory'
+export { default as TeacherDetailsModal } from './TeacherDetailsModal'

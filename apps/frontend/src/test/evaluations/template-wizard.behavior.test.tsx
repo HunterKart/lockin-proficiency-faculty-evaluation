@@ -208,8 +208,7 @@ describe('TemplateWizard preview rendering', () => {
 
     const firstCriterion = screen.getByRole('region', { name: /Criterion 1/i })
     const prompt = within(firstCriterion).getByText(/Likert prompt 1/i)
-    const row = prompt.parentElement?.parentElement as HTMLElement
-    expect(row).toBeTruthy()
+    expect(prompt).toBeVisible()
 
     const scaleLabelsByExpected = {
       4: ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'],
@@ -227,8 +226,12 @@ describe('TemplateWizard preview rendering', () => {
 
     const expectedLabels = scaleLabelsByExpected[expected as 4 | 5 | 7]
     expectedLabels.forEach((label, index) => {
-      expect(within(row).getByText(label)).toBeInTheDocument()
-      expect(within(row).getByText(String(index + 1))).toBeInTheDocument()
+      expect(within(firstCriterion).getByText(label)).toBeInTheDocument()
+      expect(
+        within(firstCriterion).getByLabelText(
+          new RegExp(`${index + 1} - ${label} for Likert prompt 1`, 'i'),
+        ),
+      ).toBeInTheDocument()
     })
   })
 

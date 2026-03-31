@@ -61,6 +61,7 @@ class AssignmentLifecycleRoster:
     faculty_without_department_id: int
     matched_student_id: int
     matched_subject_ids: tuple[int, int]
+    matched_subject_offering_ids: tuple[int, int]
 
 
 async def login_assignment_admin(
@@ -199,35 +200,23 @@ async def seed_assignment_lifecycle_roster(
 
     first_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='PH7A-001',
         subject_name_abbreviated='PH7A-001',
         subject_full_name='Phase 7A Subject 1',
-        subject_type=SubjectType.STANDARD,
     )
     second_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='PH7A-002',
         subject_name_abbreviated='PH7A-002',
         subject_full_name='Phase 7A Subject 2',
-        subject_type=SubjectType.STANDARD,
     )
     wrong_role_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='PH7A-003',
         subject_name_abbreviated='PH7A-003',
         subject_full_name='Phase 7A Subject 3',
-        subject_type=SubjectType.STANDARD,
     )
     null_department_subject = Subject(
         university_id=workflow.university.id,
-        department_id=department.id,
-        edp_code='PH7A-004',
         subject_name_abbreviated='PH7A-004',
         subject_full_name='Phase 7A Subject 4',
-        subject_type=SubjectType.STANDARD,
     )
     db_session.add_all([first_subject, second_subject, wrong_role_subject, null_department_subject])
     await db_session.flush()
@@ -239,6 +228,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='PH7A-001',
+            subject_type=SubjectType.STANDARD,
         ),
         SubjectOffering(
             university_id=workflow.university.id,
@@ -246,6 +237,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='PH7A-002',
+            subject_type=SubjectType.STANDARD,
         ),
         SubjectOffering(
             university_id=workflow.university.id,
@@ -253,6 +246,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty_without_role.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='PH7A-003',
+            subject_type=SubjectType.STANDARD,
         ),
         SubjectOffering(
             university_id=workflow.university.id,
@@ -260,6 +255,8 @@ async def seed_assignment_lifecycle_roster(
             faculty_id=faculty_without_department.id,
             school_term_id=workflow.default_term_id,
             modality_id=workflow.default_modality_id,
+            edp_code='PH7A-004',
+            subject_type=SubjectType.STANDARD,
         ),
     ]
     db_session.add_all(offerings)
@@ -304,6 +301,7 @@ async def seed_assignment_lifecycle_roster(
         faculty_without_department_id=faculty_without_department.id,
         matched_student_id=matched_student.id,
         matched_subject_ids=(first_subject.id, second_subject.id),
+        matched_subject_offering_ids=(offerings[0].id, offerings[1].id),
     )
 
 

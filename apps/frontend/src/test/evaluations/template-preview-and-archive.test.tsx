@@ -45,7 +45,9 @@ const baseTemplate: TemplateDetail = {
 }
 
 describe('TemplatePreviewAndArchive', () => {
-  it('renders a wide preview dialog with grouped sections matching the wizard layout', () => {
+  it('renders a wide preview dialog with grouped sections matching the wizard layout', async () => {
+    const user = userEvent.setup()
+
     render(
       <TemplatePreviewAndArchive
         previewTemplate={baseTemplate}
@@ -70,6 +72,9 @@ describe('TemplatePreviewAndArchive', () => {
     expect(screen.getByText(/intended evaluator/i)).toBeVisible()
     expect(screen.getByText(/\(100%\)/i)).toBeVisible()
     expect(screen.getByText(/open-ended questions/i)).toBeVisible()
+
+    await user.hover(screen.getByLabelText(/1 - Strongly disagree for Question prompt/i))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('1 - Strongly disagree')
   })
 
   it('requires typing the dynamic code-name confirmation phrase before archiving', async () => {

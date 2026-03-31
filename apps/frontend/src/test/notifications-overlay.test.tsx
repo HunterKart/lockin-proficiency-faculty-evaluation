@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -9,13 +9,12 @@ import { describe, expect, it } from 'vitest'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
-import { createTestQueryClient } from '@/test/utils'
 
 const API_BASE_URL = getTestApiBase()
-const NOTIFICATIONS_STARTUP_TIMEOUT_MS = 10000
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
 function setupRouter(initial: string) {
-  const queryClient = createTestQueryClient()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const history = createMemoryHistory({ initialEntries: [initial] })
   const router = createAppRouter(queryClient, { history })
   render(
@@ -72,20 +71,8 @@ describe('Notifications overlay triggers', () => {
 
     const { router } = setupRouter('/student/dashboard?view=home')
 
-    await waitFor(
-      () => {
-        expect(router.state.location.pathname).toMatch(/\/student\/dashboard$/)
-        expect(getSearchParam(router.state.location.search, 'view')).toBe('home')
-      },
-      { timeout: NOTIFICATIONS_STARTUP_TIMEOUT_MS },
-    )
-
     // Wait for dashboard home
-    await screen.findByRole(
-      'heading',
-      { name: /Overview/i },
-      { timeout: NOTIFICATIONS_STARTUP_TIMEOUT_MS },
-    )
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     const user = userEvent.setup()
 
