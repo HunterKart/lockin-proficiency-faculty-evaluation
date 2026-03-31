@@ -21,6 +21,10 @@ import {
   type DepartmentFilterOption,
 } from '@/features/evaluations/shared/DepartmentFilterDropdown'
 import { UNIVERSITY_DEPARTMENT_DEFINITIONS } from '@/features/evaluations/shared/department-directory'
+import {
+  parseReportCenterPrefill,
+  type ReportCenterPrefill,
+} from '@/features/evaluations/shared/report-center-prefill'
 import { cn } from '@/lib/utils'
 import type { RoleName } from '@/api/auth'
 
@@ -45,6 +49,25 @@ type ReportCardOption = {
 }
 
 type ExportRow = Record<string, string | number>
+type SummaryQuestionTemplate = {
+  prompt: string
+  baseScore: number
+}
+type SummarySectionTemplate = {
+  title: string
+  questions: SummaryQuestionTemplate[]
+}
+type SummaryReportQuestion = {
+  prompt: string
+  score: number
+  rating: string
+}
+type SummaryReportSection = {
+  title: string
+  questions: SummaryReportQuestion[]
+  averageScore: number
+  averageRating: string
+}
 
 const UNIVERSITY_NAME = 'UNIVERSITY OF CEBU LAPU-LAPU AND MANDAUE'
 
@@ -80,7 +103,7 @@ const DEPARTMENT_HEAD_SCOPE_OPTIONS: Array<SegmentedOption<'department' | 'self'
 const EVALUATION_SOURCE_OPTIONS: Array<SegmentedOption<EvaluationSource>> = [
   { value: 'combined', label: 'Combined' },
   { value: 'students', label: 'Students' },
-  { value: 'department_head', label: 'Department Head' },
+  { value: 'department_head', label: 'Dept. Head' },
 ]
 
 const OUTPUT_FORMAT_OPTIONS: Array<SegmentedOption<OutputFormat>> = [
@@ -96,13 +119,14 @@ const ACADEMIC_YEAR_OPTIONS: SelectFieldOption[] = [
 ]
 
 const SEMESTER_OPTIONS: SelectFieldOption[] = [
+  { value: 'all-semester', label: 'All Semester' },
   { value: 'first-semester', label: '1st Semester' },
   { value: 'second-semester', label: '2nd Semester' },
   { value: 'summer', label: 'Summer' },
 ]
 
 const PERIOD_OPTIONS: SelectFieldOption[] = [
-  { value: 'preliminary', label: 'Preliminary' },
+  { value: 'all-period', label: 'All Period' },
   { value: 'midterm', label: 'Midterm' },
   { value: 'final', label: 'Final' },
 ]
@@ -112,6 +136,13 @@ const SUBJECT_OPTIONS: SelectFieldOption[] = [
   { value: 'IT-CPSTONE40', label: 'IT-CPSTONE40' },
   { value: 'CC-TECHNO32', label: 'CC-TECHNO32' },
   { value: 'IT-INTPROG32', label: 'IT-INTPROG32' },
+]
+
+const ALL_SUBJECTS_VALUE = 'all-subjects'
+
+const SUBJECT_FILTER_OPTIONS: SelectFieldOption[] = [
+  { value: ALL_SUBJECTS_VALUE, label: 'All Subjects' },
+  ...SUBJECT_OPTIONS,
 ]
 
 const DEPARTMENT_OPTIONS: DepartmentFilterOption[] = UNIVERSITY_DEPARTMENT_DEFINITIONS.map(
@@ -127,6 +158,196 @@ const DEFAULT_ASSIGNED_DEPARTMENT =
   UNIVERSITY_DEPARTMENT_DEFINITIONS.find((department) => department.value === 'CCS') ??
   UNIVERSITY_DEPARTMENT_DEFINITIONS[0] ??
   null
+
+const SUMMARY_REPORT_IDENTITIES = {
+  faculty: {
+    name: 'Dr. Alexander Y. Bucol',
+    department: 'College of Computer Studies',
+  },
+  department_head: {
+    name: 'Eduardo Perez',
+    department: 'College of Computer Studies',
+  },
+} as const
+
+const SUMMARY_RATING_SCALE_LEGEND = [
+  { label: 'Excellence', range: '4.20 - 5.00' },
+  { label: 'Very Satisfactory', range: '3.40 - 4.19' },
+  { label: 'Satisfactory', range: '2.60 - 3.39' },
+  { label: 'Not Bad', range: '1.80 - 2.59' },
+  { label: 'Need Improvement', range: '1.00 - 1.79' },
+] as const
+
+const SUMMARY_REPORT_SECTION_TEMPLATES: SummarySectionTemplate[] = [
+  {
+    title: 'I. Instruction Clarity (40%)',
+    questions: [
+      {
+        prompt:
+          'Provides students opportunities to engage in active learning (i.e. peer review, interactive simulations, web research, problem/project-based learning and multimedia presentations) and responds to questions with clarity.',
+        baseScore: 4.7,
+      },
+      {
+        prompt:
+          'Utilizes appropriate online and offline applications and/or multimedia resources to enhance the teaching-learning process.',
+        baseScore: 4.5,
+      },
+      {
+        prompt: 'Encourages mutual respect among students.',
+        baseScore: 4.4,
+      },
+    ],
+  },
+  {
+    title: 'II. Teaching and Learning Process',
+    questions: [
+      {
+        prompt: 'Checks attendance and manages class session time efficiently.',
+        baseScore: 4.88,
+      },
+      {
+        prompt: 'Demonstrates mastery of the subject matter and answers questions confidently.',
+        baseScore: 4.92,
+      },
+      {
+        prompt: 'Uses various teaching strategies that engage students in critical thinking.',
+        baseScore: 4.64,
+      },
+    ],
+  },
+  {
+    title: 'III. Assessment',
+    questions: [
+      {
+        prompt: 'Provides constructive feedback on student performance and requirements.',
+        baseScore: 4.36,
+      },
+      {
+        prompt: 'Explains rubrics and grading criteria before assessment activities.',
+        baseScore: 4.45,
+      },
+    ],
+  },
+]
+
+type SanitizedReportCenterPrefill = {
+  reportType: ReportType
+  scope: ReportScope
+  academicYear: string
+  semester: string
+  period: string
+  evaluationSource: EvaluationSource
+  subject: string
+  department: string | null
+  departmentName: string | null
+  facultyName: string | null
+}
+
+function hasSelectOptionValue(options: SelectFieldOption[], value: string): boolean {
+  return options.some((option) => option.value === value)
+}
+
+function hasSegmentedOptionValue<T extends string>(
+  options: Array<SegmentedOption<T>>,
+  value: string,
+): value is T {
+  return options.some((option) => option.value === value)
+}
+
+function getAllowedScopesForRole(role: ReportCenterRole): ReportScope[] {
+  if (role === 'faculty') {
+    return ['self']
+  }
+  if (role === 'department_head') {
+    return ['department', 'self']
+  }
+  return ['university', 'department']
+}
+
+function getDepartmentValueFromPrefill(prefill: ReportCenterPrefill): string | null {
+  if (prefill.departmentId) {
+    const exactMatch = DEPARTMENT_OPTIONS.find((option) => option.value === prefill.departmentId)
+    if (exactMatch) {
+      return exactMatch.value
+    }
+  }
+
+  if (prefill.departmentName) {
+    const normalized = prefill.departmentName.trim().toLowerCase()
+    const labelMatch = DEPARTMENT_OPTIONS.find((option) => option.label.trim().toLowerCase() === normalized)
+    if (labelMatch) {
+      return labelMatch.value
+    }
+  }
+
+  return null
+}
+
+function sanitizeReportCenterPrefill(
+  prefill: ReportCenterPrefill | null,
+  role: ReportCenterRole,
+): SanitizedReportCenterPrefill | null {
+  if (!prefill) {
+    return null
+  }
+
+  const allowedScopes = getAllowedScopesForRole(role)
+  if (!allowedScopes.includes(prefill.scope)) {
+    return null
+  }
+
+  if (!hasSelectOptionValue(ACADEMIC_YEAR_OPTIONS, prefill.academicYear)) {
+    return null
+  }
+
+  let evaluationSource: EvaluationSource = prefill.evaluationSource
+  if (!hasSegmentedOptionValue(EVALUATION_SOURCE_OPTIONS, evaluationSource)) {
+    return null
+  }
+
+  if (role === 'department_head' && prefill.scope === 'self') {
+    evaluationSource = 'students'
+  }
+
+  const semester = hasSelectOptionValue(SEMESTER_OPTIONS, prefill.semester) ? prefill.semester : ''
+  const period = hasSelectOptionValue(PERIOD_OPTIONS, prefill.period) ? prefill.period : ''
+
+  const subjectFromPrefill = prefill.subject?.trim() ?? ''
+  const subject =
+    shouldShowSubjectField({
+      role,
+      scope: prefill.scope,
+      evaluationSource,
+    }) && hasSelectOptionValue(SUBJECT_OPTIONS, subjectFromPrefill)
+      ? subjectFromPrefill
+      : ''
+
+  const department =
+    role === 'university_admin' && prefill.scope === 'department'
+      ? getDepartmentValueFromPrefill(prefill)
+      : null
+
+  return {
+    reportType: prefill.reportType,
+    scope: prefill.scope,
+    academicYear: prefill.academicYear,
+    semester,
+    period,
+    evaluationSource,
+    subject,
+    department,
+    departmentName: prefill.departmentName?.trim() ?? null,
+    facultyName: prefill.facultyName?.trim() ?? null,
+  }
+}
+
+function getInitialReportCenterPrefill(role: ReportCenterRole): SanitizedReportCenterPrefill | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  return sanitizeReportCenterPrefill(parseReportCenterPrefill(window.location.search), role)
+}
 
 function getOptionLabel(
   options: SelectFieldOption[] | Array<SegmentedOption<string>>,
@@ -194,8 +415,13 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;')
 }
 
-function escapePdfText(value: string): string {
-  return value.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 function roundTo(value: number, precision = 2): number {
@@ -204,6 +430,13 @@ function roundTo(value: number, precision = 2): number {
 
 function clampScore(value: number): number {
   return roundTo(Math.min(5, Math.max(1, value)))
+}
+
+function average(values: number[]): number {
+  if (values.length === 0) {
+    return 0
+  }
+  return roundTo(values.reduce((sum, value) => sum + value, 0) / values.length)
 }
 
 function getRatingLabel(score: number): string {
@@ -231,7 +464,6 @@ function getSemesterBoost(value: string): number {
 function getPeriodBoost(value: string): number {
   if (value === 'final') return 0.06
   if (value === 'midterm') return 0.02
-  if (value === 'preliminary') return -0.03
   return 0
 }
 
@@ -268,8 +500,8 @@ function buildExportRows({
 }): ExportRow[] {
   const selectedDepartment = getSelectedDepartment(department)
   const academicYearLabel = getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear
-  const semesterLabel = getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All'
-  const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All'
+  const semesterLabel = getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All Semester'
+  const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All Period'
   const evaluationSourceLabel =
     getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
   const subjectLabel = getOptionLabel(SUBJECT_OPTIONS, subject)
@@ -590,54 +822,865 @@ function createXlsxBlob(rows: ExportRow[]): Blob {
   })
 }
 
-function buildSummaryPdfBlob(lines: string[]): Blob {
-  const encoder = new TextEncoder()
-  const commands = ['BT']
-  let currentY = 760
+function formatScore(value: number): string {
+  return value.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')
+}
 
-  lines.forEach((line, index) => {
-    const fontSize = index === 0 ? 18 : index === 1 ? 14 : 11
-    commands.push(`/F1 ${fontSize} Tf`)
-    commands.push(`1 0 0 1 72 ${currentY} Tm (${escapePdfText(line)}) Tj`)
-    currentY -= index < 2 ? 24 : 18
+function buildSummarySectionDataset({
+  scope,
+  department,
+  academicYear,
+  semester,
+  period,
+  evaluationSource,
+  subject,
+}: {
+  scope: ReportScope
+  department: string | null
+  academicYear: string
+  semester: string
+  period: string
+  evaluationSource: EvaluationSource
+  subject: string
+}): SummaryReportSection[] {
+  const selectedDepartment = getSelectedDepartment(department)
+  const departmentDelta = selectedDepartment?.delta ?? DEFAULT_ASSIGNED_DEPARTMENT?.delta ?? 0
+  const scopeBoost = scope === 'self' ? 0.08 : scope === 'department' ? 0.04 : -0.02
+  const subjectBoost = subject.length > 0 ? ((subject.charCodeAt(0) % 5) - 2) * 0.012 : 0
+  const adjustment =
+    getAcademicYearBoost(academicYear) +
+    getSemesterBoost(semester) +
+    getPeriodBoost(period) +
+    getEvaluationSourceBoost(evaluationSource) +
+    departmentDelta * 0.34 +
+    scopeBoost +
+    subjectBoost
+
+  return SUMMARY_REPORT_SECTION_TEMPLATES.map((section, sectionIndex) => {
+    const questions = section.questions.map((question, questionIndex) => {
+      const score = clampScore(
+        question.baseScore + adjustment + sectionIndex * 0.02 - questionIndex * 0.015,
+      )
+      return {
+        prompt: question.prompt,
+        score,
+        rating: getRatingLabel(score),
+      }
+    })
+    const averageScore = average(questions.map((question) => question.score))
+
+    return {
+      title: section.title,
+      questions,
+      averageScore,
+      averageRating: getRatingLabel(averageScore),
+    }
+  })
+}
+
+function buildSummaryRespondentsCount({
+  scope,
+  department,
+  academicYear,
+  semester,
+  period,
+  evaluationSource,
+}: {
+  scope: ReportScope
+  department: string | null
+  academicYear: string
+  semester: string
+  period: string
+  evaluationSource: EvaluationSource
+}): number {
+  const selectedDepartment = getSelectedDepartment(department)
+  const departmentDelta = selectedDepartment?.delta ?? DEFAULT_ASSIGNED_DEPARTMENT?.delta ?? 0
+  const baseRespondents = scope === 'self' ? 141 : scope === 'department' ? 196 : 318
+  const computed = Math.round(
+    baseRespondents +
+      getAcademicYearBoost(academicYear) * 60 +
+      getSemesterBoost(semester) * 42 +
+      getPeriodBoost(period) * 28 +
+      getEvaluationSourceBoost(evaluationSource) * 36 +
+      departmentDelta * 55,
+  )
+
+  return Math.max(scope === 'self' ? 45 : 90, computed)
+}
+
+function buildSummaryTermLine({
+  academicYear,
+  semester,
+  period,
+}: {
+  academicYear: string
+  semester: string
+  period: string
+}): string {
+  const year = getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear
+  const semesterLabel = getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All Semester'
+  const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All Period'
+  return `${semesterLabel} AY ${year} ${periodLabel}`
+}
+
+function normalizePrintTitleEntity(value: string): string {
+  return value.replace(/\b(Dr|Mr|Mrs|Ms|Prof)\.\s+/g, '$1.').replace(/\s+/g, ' ').trim()
+}
+
+function resolveSummaryPrintTitleEntity({
+  role,
+  scope,
+  department,
+  prefilledDepartmentName,
+  prefilledFacultyName,
+}: {
+  role: ReportCenterRole
+  scope: ReportScope
+  department: string | null
+  prefilledDepartmentName: string | null
+  prefilledFacultyName: string | null
+}): string | null {
+  if (scope === 'self') {
+    const fallbackFacultyName =
+      role === 'department_head'
+        ? SUMMARY_REPORT_IDENTITIES.department_head.name
+        : SUMMARY_REPORT_IDENTITIES.faculty.name
+    return normalizePrintTitleEntity(prefilledFacultyName?.trim() || fallbackFacultyName)
+  }
+
+  if (scope === 'department') {
+    const selectedDepartment = getSelectedDepartment(department)
+    const fallbackDepartmentName =
+      role === 'department_head'
+        ? SUMMARY_REPORT_IDENTITIES.department_head.department
+        : selectedDepartment?.label ?? ''
+    const departmentName = (prefilledDepartmentName?.trim() || fallbackDepartmentName).trim()
+    return departmentName.length > 0 ? departmentName : null
+  }
+
+  return null
+}
+
+function buildSummaryPrintTitle({
+  role,
+  scope,
+  department,
+  academicYear,
+  semester,
+  period,
+  prefilledDepartmentName,
+  prefilledFacultyName,
+}: {
+  role: ReportCenterRole
+  scope: ReportScope
+  department: string | null
+  academicYear: string
+  semester: string
+  period: string
+  prefilledDepartmentName: string | null
+  prefilledFacultyName: string | null
+}): string {
+  const termLine = buildSummaryTermLine({ academicYear, semester, period })
+  const titleEntity = resolveSummaryPrintTitleEntity({
+    role,
+    scope,
+    department,
+    prefilledDepartmentName,
+    prefilledFacultyName,
   })
 
-  commands.push('ET')
+  return titleEntity ? `${termLine} - ${titleEntity}` : termLine
+}
 
-  const content = `${commands.join('\n')}\n`
-  const objects = [
-    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
-    '2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n',
-    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
-    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-    `5 0 obj\n<< /Length ${encoder.encode(content).length} >>\nstream\n${content}endstream\nendobj\n`,
-  ]
-  const header = '%PDF-1.4\n'
-  const encodedObjects = objects.map((object) => encoder.encode(object))
-  const offsets: number[] = [0]
-  let offset = encoder.encode(header).length
-
-  encodedObjects.forEach((objectBytes) => {
-    offsets.push(offset)
-    offset += objectBytes.length
+function buildPrintableSummaryReportHtml({
+  role,
+  scope,
+  department,
+  academicYear,
+  semester,
+  period,
+  evaluationSource,
+  subject,
+  prefilledDepartmentName,
+  prefilledFacultyName,
+}: {
+  role: ReportCenterRole
+  scope: ReportScope
+  department: string | null
+  academicYear: string
+  semester: string
+  period: string
+  evaluationSource: EvaluationSource
+  subject: string
+  prefilledDepartmentName: string | null
+  prefilledFacultyName: string | null
+}): string {
+  const selectedDepartment = getSelectedDepartment(department)
+  const respondentsCount = buildSummaryRespondentsCount({
+    scope,
+    department,
+    academicYear,
+    semester,
+    period,
+    evaluationSource,
+  })
+  const sections = buildSummarySectionDataset({
+    scope,
+    department,
+    academicYear,
+    semester,
+    period,
+    evaluationSource,
+    subject,
   })
 
-  const xrefStart = offset
-  const xref =
-    `xref\n0 ${objects.length + 1}\n` +
-    '0000000000 65535 f \n' +
-    offsets
-      .slice(1)
-      .map((entry) => `${entry.toString().padStart(10, '0')} 00000 n \n`)
-      .join('') +
-    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`
+  const sourceLabel = getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
+  const subjectVisible = shouldShowSubjectField({ role, scope, evaluationSource })
+  const subjectLabel = getOptionLabel(SUBJECT_OPTIONS, subject) ?? 'Overall'
 
-  return new Blob([header, ...objects, xref], { type: 'application/pdf' })
+  let identityLabel = 'Report Scope'
+  let identityValue = scope === 'university' ? 'University-wide Evaluation Results' : getScopeLabel(scope)
+  let identitySubtext = ''
+
+  if (scope === 'self') {
+    identityLabel = 'Faculty Name'
+    identityValue =
+      prefilledFacultyName ??
+      (role === 'department_head'
+        ? SUMMARY_REPORT_IDENTITIES.department_head.name
+        : SUMMARY_REPORT_IDENTITIES.faculty.name)
+    identitySubtext =
+      prefilledDepartmentName ??
+      (role === 'department_head'
+        ? SUMMARY_REPORT_IDENTITIES.department_head.department
+        : SUMMARY_REPORT_IDENTITIES.faculty.department)
+  } else if (scope === 'department') {
+    identityLabel = 'Department Name'
+    identityValue =
+      prefilledDepartmentName ??
+      selectedDepartment?.label ??
+      'Department-level aggregate view'
+    identitySubtext = 'Department-level aggregate view'
+  }
+
+  const printTitle = buildSummaryPrintTitle({
+    role,
+    scope,
+    department,
+    academicYear,
+    semester,
+    period,
+    prefilledDepartmentName,
+    prefilledFacultyName,
+  })
+
+  const sectionMarkup = sections
+    .map(
+      (section) => `
+        <section class="report-section">
+          <table class="report-table">
+            <colgroup>
+              <col />
+              <col class="report-col-score" />
+              <col class="report-col-rating" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="report-section-heading">${escapeHtml(section.title)}</th>
+                <th class="report-column-score">Score</th>
+                <th class="report-column-rating">Rating</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${section.questions
+                .map(
+                  (question) => `
+                    <tr>
+                      <td class="report-cell-copy">${escapeHtml(question.prompt)}</td>
+                      <td class="report-cell-score">${escapeHtml(formatScore(question.score))}</td>
+                      <td class="report-cell-rating">${escapeHtml(question.rating)}</td>
+                    </tr>
+                  `,
+                )
+                .join('')}
+              <tr class="report-summary-row">
+                <td class="report-summary-label">Section Rating Average</td>
+                <td class="report-cell-score report-summary-score">${escapeHtml(formatScore(section.averageScore))}</td>
+                <td class="report-cell-rating report-summary-score">${escapeHtml(section.averageRating)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      `,
+    )
+    .join('')
+
+  const numericalAverage = average(sections.map((section) => section.averageScore))
+  const openEndedQuestions =
+    evaluationSource === 'department_head'
+      ? []
+      : [
+          {
+            prompt: 'What teaching practices worked best for you?',
+            positive: 2,
+            neutral: 1,
+            constructive: 1,
+            score: clampScore(numericalAverage - 0.11),
+          },
+          {
+            prompt: 'What areas should the teacher improve?',
+            positive: 1,
+            neutral: 1,
+            constructive: 2,
+            score: clampScore(numericalAverage + 0.13),
+          },
+        ]
+  const commentAverage =
+    openEndedQuestions.length > 0 ? average(openEndedQuestions.map((question) => question.score)) : null
+  const overallAverage =
+    commentAverage === null ? numericalAverage : roundTo(numericalAverage * 0.8 + commentAverage * 0.2)
+  const totalPositive = openEndedQuestions.reduce((sum, question) => sum + question.positive, 0)
+  const totalNeutral = openEndedQuestions.reduce((sum, question) => sum + question.neutral, 0)
+  const totalConstructive = openEndedQuestions.reduce(
+    (sum, question) => sum + question.constructive,
+    0,
+  )
+
+  const openEndedMarkup =
+    openEndedQuestions.length === 0
+      ? `
+          <section class="report-card">
+            <div class="report-panel-title">Open-Ended Questions</div>
+            <div class="report-empty-state">
+              Open-ended student comments are not included when source is set to Dept. Head.
+            </div>
+          </section>
+        `
+      : `
+          <section class="report-card">
+            <div class="report-panel-title">Open-Ended Questions</div>
+            <table class="report-table report-open-ended-table">
+              <colgroup>
+                <col />
+                <col class="report-col-count" />
+                <col class="report-col-count" />
+                <col class="report-col-count" />
+                <col class="report-col-score" />
+                <col class="report-col-rating" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="report-section-heading">Comments</th>
+                  <th class="report-column-score">Positive</th>
+                  <th class="report-column-score">Neutral</th>
+                  <th class="report-column-score">Constructive</th>
+                  <th class="report-column-score">Score</th>
+                  <th class="report-column-rating">Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${openEndedQuestions
+                  .map(
+                    (question) => `
+                      <tr>
+                        <td class="report-cell-copy">${escapeHtml(question.prompt)}</td>
+                        <td class="report-cell-score">${question.positive}</td>
+                        <td class="report-cell-score">${question.neutral}</td>
+                        <td class="report-cell-score">${question.constructive}</td>
+                        <td class="report-cell-score">${escapeHtml(formatScore(question.score))}</td>
+                        <td class="report-cell-rating">${escapeHtml(getRatingLabel(question.score))}</td>
+                      </tr>
+                    `,
+                  )
+                  .join('')}
+                <tr class="report-summary-row">
+                  <td class="report-summary-label">Comment Rating Average</td>
+                  <td class="report-cell-score">${totalPositive}</td>
+                  <td class="report-cell-score">${totalNeutral}</td>
+                  <td class="report-cell-score">${totalConstructive}</td>
+                  <td class="report-cell-score report-summary-score">${escapeHtml(formatScore(commentAverage ?? 0))}</td>
+                  <td class="report-cell-rating report-summary-score">${escapeHtml(getRatingLabel(commentAverage ?? 0))}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+        `
+
+  const evaluationResultMarkup = `
+    <section class="report-card report-evaluation-result">
+      <table class="report-table report-result-table">
+        <colgroup>
+          <col />
+          <col class="report-col-score" />
+          <col class="report-col-rating" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="report-section-heading">Evaluation Result</th>
+            <th class="report-column-score">Score</th>
+            <th class="report-column-rating">Rating</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="report-cell-copy">Numerical Average (80%)</td>
+            <td class="report-cell-score">${escapeHtml(formatScore(numericalAverage))}</td>
+            <td class="report-cell-rating">${escapeHtml(getRatingLabel(numericalAverage))}</td>
+          </tr>
+          <tr>
+            <td class="report-cell-copy">Comments (20%)</td>
+            <td class="report-cell-score">${
+              commentAverage === null ? 'N/A' : escapeHtml(formatScore(commentAverage))
+            }</td>
+            <td class="report-cell-rating">${
+              commentAverage === null ? 'Not applicable' : escapeHtml(getRatingLabel(commentAverage))
+            }</td>
+          </tr>
+          <tr class="report-final-row">
+            <td class="report-summary-label">Overall Evaluation Average</td>
+            <td class="report-cell-score">${escapeHtml(formatScore(overallAverage))}</td>
+            <td class="report-cell-rating">${escapeHtml(getRatingLabel(overallAverage))}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  `
+
+  return `
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>${escapeHtml(printTitle)}</title>
+        <style>
+          @page {
+            size: A4 portrait;
+            margin: 24px;
+          }
+
+          :root {
+            color-scheme: light;
+            --report-primary: #1e4fa8;
+            --report-text: #1f2937;
+            --report-muted: #5d6677;
+            --report-border: #d6deeb;
+            --report-fill: #f3f7ff;
+            --report-surface: #ffffff;
+          }
+
+          * {
+            box-sizing: border-box;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+
+          html,
+          body {
+            margin: 0;
+            padding: 0;
+            background: #f5f6f8;
+            color: var(--report-text);
+            font-family: 'Satoshi', 'Segoe UI', Arial, sans-serif;
+          }
+
+          body {
+            padding: 8px 0;
+            font-size: 12px;
+            line-height: 1.55;
+          }
+
+          .report-page {
+            max-width: 820px;
+            margin: 0 auto;
+            background: var(--report-surface);
+            border: 1px solid #b8bec8;
+            padding: 20px;
+          }
+
+          .report-header {
+            text-align: center;
+          }
+
+          .report-university {
+            margin: 0;
+            color: var(--report-primary);
+            font-size: 24px;
+            line-height: 1.08;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            white-space: nowrap;
+          }
+
+          .report-term-line {
+            margin: 8px 0 0;
+            font-size: 20px;
+            line-height: 1.35;
+            font-weight: 600;
+          }
+
+          .report-divider {
+            width: 70px;
+            height: 4px;
+            margin: 14px auto 12px;
+            border-radius: 999px;
+            background: var(--report-primary);
+          }
+
+          .report-title {
+            margin: 0;
+            font-size: 26px;
+            line-height: 1.15;
+            font-weight: 700;
+          }
+
+          .report-card {
+            margin-top: 14px;
+            border: 1px solid var(--report-border);
+            border-radius: 12px;
+            background: var(--report-surface);
+            overflow: hidden;
+            break-inside: avoid-page;
+            page-break-inside: avoid;
+          }
+
+          .report-identity {
+            padding: 12px 16px;
+          }
+
+          .report-identity-label {
+            color: var(--report-primary);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+          }
+
+          .report-identity-value {
+            margin-top: 6px;
+            font-size: 22px;
+            line-height: 1.2;
+            font-weight: 700;
+          }
+
+          .report-identity-subtext {
+            margin-top: 4px;
+            font-size: 14px;
+            color: var(--report-muted);
+          }
+
+          .report-meta-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr)${
+              subjectVisible ? ' 1px minmax(0, 1fr)' : ''
+            };
+            align-items: stretch;
+          }
+
+          .report-meta-item {
+            padding: 10px 14px;
+          }
+
+          .report-meta-divider {
+            width: 1px;
+            background: var(--report-border);
+          }
+
+          .report-meta-label {
+            color: var(--report-muted);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+          }
+
+          .report-meta-value {
+            margin-top: 4px;
+            font-size: 17px;
+            font-weight: 700;
+          }
+
+          .report-panel-title {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--report-border);
+            background: var(--report-fill);
+            font-size: 15px;
+            font-weight: 700;
+          }
+
+          .report-legend-grid {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 8px;
+            padding: 12px 12px 13px;
+          }
+
+          .report-legend-item {
+            border: 1px solid var(--report-border);
+            border-radius: 10px;
+            background: #fafcff;
+            padding: 10px 8px;
+            text-align: center;
+          }
+
+          .report-legend-label {
+            color: var(--report-muted);
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+          }
+
+          .report-legend-range {
+            margin-top: 4px;
+            color: var(--report-primary);
+            font-size: 16px;
+            font-weight: 700;
+          }
+
+          .report-section {
+            margin-top: 12px;
+            border: 1px solid var(--report-border);
+            border-radius: 12px;
+            overflow: hidden;
+            background: var(--report-surface);
+            break-inside: avoid-page;
+            page-break-inside: avoid;
+          }
+
+          .report-table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+          }
+
+          .report-table th,
+          .report-table td {
+            border: 1px solid var(--report-border);
+            padding: 9px 12px;
+            vertical-align: top;
+          }
+
+          .report-table thead th {
+            background: var(--report-fill);
+            font-size: 12px;
+            font-weight: 700;
+          }
+
+          .report-table tr,
+          .report-legend-item {
+            break-inside: avoid-page;
+            page-break-inside: avoid;
+          }
+
+          .report-section-heading {
+            text-align: left;
+            font-size: 14px;
+            font-weight: 700;
+          }
+
+          .report-column-score {
+            text-align: center;
+          }
+
+          .report-col-score {
+            width: 86px;
+          }
+
+          .report-column-rating {
+            text-align: center;
+          }
+
+          .report-col-rating {
+            width: 140px;
+          }
+
+          .report-col-count {
+            width: 72px;
+          }
+
+          .report-cell-copy {
+            line-height: 1.6;
+          }
+
+          .report-cell-score {
+            text-align: center;
+            font-weight: 700;
+            white-space: nowrap;
+          }
+
+          .report-cell-rating {
+            font-weight: 700;
+            text-align: center;
+            white-space: nowrap;
+          }
+
+          .report-summary-row td {
+            background: #f8fbff;
+            font-weight: 700;
+          }
+
+          .report-summary-label {
+            text-align: right;
+          }
+
+          .report-summary-score {
+            color: var(--report-primary);
+          }
+
+          .report-open-ended-table .report-summary-label {
+            text-align: right;
+          }
+
+          .report-evaluation-result .report-table thead th {
+            color: var(--report-primary);
+          }
+
+          .report-result-table .report-final-row td {
+            background: #e9f0ff;
+            color: var(--report-primary);
+            font-size: 16px;
+            font-weight: 800;
+          }
+
+          .report-empty-state {
+            padding: 14px 16px;
+            color: var(--report-muted);
+            line-height: 1.6;
+          }
+        </style>
+      </head>
+      <body>
+        <main class="report-page">
+          <header class="report-header">
+            <h1 class="report-university">${escapeHtml(UNIVERSITY_NAME)}</h1>
+            <p class="report-term-line">${escapeHtml(buildSummaryTermLine({ academicYear, semester, period }))}</p>
+            <div class="report-divider"></div>
+            <h2 class="report-title">Evaluation Report</h2>
+          </header>
+
+          <section class="report-card report-identity">
+            <div class="report-identity-label">${escapeHtml(identityLabel)}</div>
+            <div class="report-identity-value">${escapeHtml(identityValue)}</div>
+            ${
+              identitySubtext.length > 0
+                ? `<div class="report-identity-subtext">${escapeHtml(identitySubtext)}</div>`
+                : ''
+            }
+          </section>
+
+          <section class="report-card">
+            <div class="report-meta-grid">
+              <div class="report-meta-item">
+                <div class="report-meta-label">Respondents</div>
+                <div class="report-meta-value">${respondentsCount}</div>
+              </div>
+              <div class="report-meta-divider"></div>
+              <div class="report-meta-item">
+                <div class="report-meta-label">Source</div>
+                <div class="report-meta-value">${escapeHtml(sourceLabel)}</div>
+              </div>
+              ${
+                subjectVisible
+                  ? `
+                    <div class="report-meta-divider"></div>
+                    <div class="report-meta-item">
+                      <div class="report-meta-label">Subject</div>
+                      <div class="report-meta-value">${escapeHtml(subjectLabel)}</div>
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+          </section>
+
+          <section class="report-card">
+            <div class="report-panel-title">Rating Scale Legend</div>
+            <div class="report-legend-grid">
+              ${SUMMARY_RATING_SCALE_LEGEND.map(
+                (item) => `
+                  <div class="report-legend-item">
+                    <div class="report-legend-label">${escapeHtml(item.label)}</div>
+                    <div class="report-legend-range">${escapeHtml(item.range)}</div>
+                  </div>
+                `,
+              ).join('')}
+            </div>
+          </section>
+
+          ${sectionMarkup}
+          ${openEndedMarkup}
+          ${evaluationResultMarkup}
+        </main>
+      </body>
+    </html>
+  `
+}
+
+function printMarkupInHiddenFrame(markup: string, title: string): void {
+  if (typeof document === 'undefined' || !document.body) {
+    return
+  }
+
+  const originalDocumentTitle = document.title
+  let titleRestored = false
+
+  const restoreDocumentTitle = (): void => {
+    if (titleRestored) {
+      return
+    }
+    document.title = originalDocumentTitle
+    titleRestored = true
+  }
+
+  document.getElementById('report-center-summary-print-frame')?.remove()
+
+  const iframe = document.createElement('iframe')
+  iframe.id = 'report-center-summary-print-frame'
+  iframe.title = 'Report center summary print frame'
+  iframe.setAttribute('aria-hidden', 'true')
+  iframe.style.position = 'fixed'
+  iframe.style.right = '0'
+  iframe.style.bottom = '0'
+  iframe.style.width = '0'
+  iframe.style.height = '0'
+  iframe.style.border = '0'
+  iframe.style.opacity = '0'
+  iframe.style.pointerEvents = 'none'
+
+  const cleanup = (): void => {
+    restoreDocumentTitle()
+    window.setTimeout(() => {
+      iframe.remove()
+    }, 0)
+  }
+
+  document.title = title
+
+  iframe.onload = () => {
+    const frameWindow = iframe.contentWindow
+
+    if (!frameWindow) {
+      cleanup()
+      return
+    }
+
+    frameWindow.document.title = title
+    frameWindow.focus?.()
+    window.addEventListener('afterprint', cleanup, { once: true })
+    frameWindow.addEventListener?.('afterprint', cleanup, { once: true })
+    frameWindow.print?.()
+    window.setTimeout(cleanup, 1000)
+  }
+
+  iframe.srcdoc = markup
+  document.body.appendChild(iframe)
 }
 
 function buildReviewRows({
   reportType,
   scope,
+  includeScope,
   department,
   academicYear,
   semester,
@@ -648,6 +1691,7 @@ function buildReviewRows({
 }: {
   reportType: ReportType
   scope: ReportScope
+  includeScope: boolean
   department: string | null
   academicYear: string
   semester: string
@@ -669,23 +1713,25 @@ function buildReviewRows({
           ? 'PDF'
           : (getOptionLabel(OUTPUT_FORMAT_OPTIONS, outputFormat) ?? 'Unselected'),
     },
-    {
+  ]
+
+  if (includeScope) {
+    rows.push({
       label: 'Scope',
       value: getScopeLabel(scope),
-    },
+    })
+  }
+
+  if (scope === 'department' && selectedDepartment) {
+    rows.push({ label: 'Department', value: selectedDepartment.label })
+  }
+
+  rows.push(
     {
       label: 'Academic Year',
       value: getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear,
     },
-    {
-      label: 'Evaluation Source',
-      value: getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource,
-    },
-  ]
-
-  if (scope === 'department' && selectedDepartment) {
-    rows.splice(3, 0, { label: 'Department', value: selectedDepartment.label })
-  }
+  )
 
   if (semester) {
     rows.push({
@@ -700,6 +1746,11 @@ function buildReviewRows({
       value: getOptionLabel(PERIOD_OPTIONS, period) ?? period,
     })
   }
+
+  rows.push({
+    label: 'Evaluation Source',
+    value: getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource,
+  })
 
   if (subject) {
     rows.push({
@@ -739,14 +1790,16 @@ function SectionHeading({
   description?: string
 }): JSX.Element {
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-center gap-3">
       <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-foreground">
         <Icon className="size-6" />
       </span>
-      <div className="space-y-1">
-        <h3 className="text-[1.7rem] font-semibold tracking-tight text-foreground">{title}</h3>
+      <div className="space-y-0">
+        <h3 className="text-[1.7rem] leading-none font-semibold tracking-tight text-foreground">
+          {title}
+        </h3>
         {description ? (
-          <p className="text-sm leading-6 text-muted-foreground">{description}</p>
+          <p className="text-sm leading-5 text-muted-foreground">{description}</p>
         ) : null}
       </div>
     </div>
@@ -779,15 +1832,15 @@ function StepCard({
     >
       <header className="border-b border-primary/20 bg-primary/[0.07] px-5 py-5 sm:px-6">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="flex items-start gap-4">
+          <div className="flex items-center gap-4">
             <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary text-lg font-semibold text-primary-foreground">
               {step}
             </span>
-            <div className="space-y-1">
-              <h2 className="text-[2rem] font-semibold tracking-tight text-primary sm:text-[2.2rem]">
+            <div className="space-y-0">
+              <h2 className="text-[2rem] leading-none font-semibold tracking-tight text-primary sm:text-[2.2rem]">
                 {title}
               </h2>
-              <p className="max-w-3xl text-sm leading-6 text-muted-foreground/95">
+              <p className="max-w-3xl text-sm leading-5 text-muted-foreground/95">
                 {description}
               </p>
             </div>
@@ -1037,6 +2090,9 @@ export default function UniversityAdminReportCenterPage({
   role?: ReportCenterRole
 }): JSX.Element {
   const defaultScope = getDefaultScopeForRole(role)
+  const [prefilledState] = useState<SanitizedReportCenterPrefill | null>(() =>
+    getInitialReportCenterPrefill(role),
+  )
   const showScopeSection = role !== 'faculty'
   const scopeOptions: Array<SegmentedOption<ReportScope>> =
     role === 'department_head'
@@ -1044,22 +2100,23 @@ export default function UniversityAdminReportCenterPage({
       : UNIVERSITY_ADMIN_SCOPE_OPTIONS
   const roleDepartmentValue = role === 'university_admin' ? null : DEFAULT_ASSIGNED_DEPARTMENT?.value ?? null
 
-  const [currentStep, setCurrentStep] = useState<ReportStep>(1)
-  const [reportType, setReportType] = useState<ReportType | null>(null)
-  const [scope, setScope] = useState<ReportScope | null>(defaultScope)
-  const [department, setDepartment] = useState<string | null>(null)
-  const [academicYear, setAcademicYear] = useState('')
-  const [semester, setSemester] = useState('')
-  const [period, setPeriod] = useState('')
-  const [evaluationSource, setEvaluationSource] = useState<EvaluationSource | null>(null)
-  const [subject, setSubject] = useState('')
+  const [currentStep, setCurrentStep] = useState<ReportStep>(prefilledState ? 2 : 1)
+  const [reportType, setReportType] = useState<ReportType | null>(prefilledState?.reportType ?? null)
+  const [scope, setScope] = useState<ReportScope | null>(prefilledState?.scope ?? defaultScope)
+  const [department, setDepartment] = useState<string | null>(prefilledState?.department ?? null)
+  const [academicYear, setAcademicYear] = useState(prefilledState?.academicYear ?? '')
+  const [semester, setSemester] = useState(prefilledState?.semester ?? '')
+  const [period, setPeriod] = useState(prefilledState?.period ?? '')
+  const [evaluationSource, setEvaluationSource] = useState<EvaluationSource | null>(
+    prefilledState?.evaluationSource ?? null,
+  )
+  const [subject, setSubject] = useState(prefilledState?.subject ?? '')
   const [outputFormat, setOutputFormat] = useState<OutputFormat | null>(null)
 
   const selectedReportType = reportType
     ? (REPORT_TYPE_OPTIONS.find((option) => option.value === reportType) ?? null)
     : null
   const effectiveDepartmentValue = role === 'university_admin' ? department : roleDepartmentValue
-  const selectedDepartment = getSelectedDepartment(effectiveDepartmentValue)
   const isDepartmentHeadSelfScope = role === 'department_head' && scope === 'self'
   const effectiveEvaluationSource: EvaluationSource | null = isDepartmentHeadSelfScope
     ? 'students'
@@ -1090,6 +2147,7 @@ export default function UniversityAdminReportCenterPage({
       ? buildReviewRows({
           reportType,
           scope,
+          includeScope: showScopeSection,
           department: effectiveDepartmentValue,
           academicYear,
           semester,
@@ -1160,6 +2218,10 @@ export default function UniversityAdminReportCenterPage({
     }
   }
 
+  function handleSubjectChange(value: string): void {
+    setSubject(value === ALL_SUBJECTS_VALUE ? '' : value)
+  }
+
   function handleReview(): void {
     if (!isConfigurationComplete) {
       return
@@ -1173,43 +2235,30 @@ export default function UniversityAdminReportCenterPage({
       return
     }
 
-    const scopeLabel = getScopeLabel(scope)
-    const summaryDepartmentLine =
-      scope === 'department'
-        ? selectedDepartment
-          ? `Department: ${selectedDepartment.label}`
-          : 'Department: All departments'
-        : null
-    const subjectLabel = subject ? getOptionLabel(SUBJECT_OPTIONS, subject) ?? subject : null
-
     if (reportType === 'summary') {
-      const filename = buildDownloadFileName({
-        reportType,
+      const summaryPrintTitle = buildSummaryPrintTitle({
+        role,
         scope,
-        department: scope === 'department' ? effectiveDepartmentValue : null,
+        department: effectiveDepartmentValue,
         academicYear,
-        outputFormat: 'pdf',
+        semester,
+        period,
+        prefilledDepartmentName: prefilledState?.departmentName ?? null,
+        prefilledFacultyName: prefilledState?.facultyName ?? null,
       })
-      const summaryLines = [
-        UNIVERSITY_NAME,
-        'Evaluation Report',
-        `Scope: ${scopeLabel}`,
-        `Academic Year: ${getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear}`,
-        `Semester: ${getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All'}`,
-        `Period: ${getOptionLabel(PERIOD_OPTIONS, period) ?? 'All'}`,
-        `Evaluation Source: ${getOptionLabel(EVALUATION_SOURCE_OPTIONS, effectiveEvaluationSource) ?? effectiveEvaluationSource}`,
-      ]
-      if (summaryDepartmentLine) {
-        summaryLines.splice(3, 0, summaryDepartmentLine)
-      }
-      if (subjectLabel) {
-        summaryLines.push(`Subject: ${subjectLabel}`)
-      }
-      summaryLines.push(
-        'No evaluator identity or traceable response attribution is included in this export.',
-      )
-
-      triggerBlobDownload(buildSummaryPdfBlob(summaryLines), filename)
+      const summaryMarkup = buildPrintableSummaryReportHtml({
+        role,
+        scope,
+        department: effectiveDepartmentValue,
+        academicYear,
+        semester,
+        period,
+        evaluationSource: effectiveEvaluationSource,
+        subject,
+        prefilledDepartmentName: prefilledState?.departmentName ?? null,
+        prefilledFacultyName: prefilledState?.facultyName ?? null,
+      })
+      printMarkupInHiddenFrame(summaryMarkup, summaryPrintTitle)
       return
     }
 
@@ -1291,7 +2340,6 @@ export default function UniversityAdminReportCenterPage({
                     <div className="flex flex-col gap-4 lg:flex-row lg:items-end">
                       <SegmentedChoiceGroup
                         label="Scope Selection"
-                        helperText="No scope is selected by default."
                         value={scope}
                         options={scopeOptions}
                         onChange={handleScopeChange}
@@ -1392,7 +2440,6 @@ export default function UniversityAdminReportCenterPage({
                         />
                         <SegmentedChoiceGroup
                           label="Evaluation Source Selection"
-                          helperText="Filters affect exported data only."
                           value={evaluationSource}
                           options={EVALUATION_SOURCE_OPTIONS}
                           onChange={handleEvaluationSourceChange}
@@ -1414,9 +2461,9 @@ export default function UniversityAdminReportCenterPage({
                           <SelectField
                             id="report-center-subject"
                             label="Subject"
-                            value={subject}
-                            options={SUBJECT_OPTIONS}
-                            onValueChange={setSubject}
+                            value={subject || ALL_SUBJECTS_VALUE}
+                            options={SUBJECT_FILTER_OPTIONS}
+                            onValueChange={handleSubjectChange}
                             placeholder="All or Select Subject"
                             containerClassName="space-y-2"
                             labelClassName="text-sm font-semibold text-foreground"

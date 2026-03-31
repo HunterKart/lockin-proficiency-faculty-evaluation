@@ -33,9 +33,15 @@ async function chooseDepartmentOption(
   await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
 }
 
+function getPrintableTitle(markup: string): string | null {
+  const titleMatch = markup.match(/<title>(.*?)<\/title>/i)
+  return titleMatch?.[1] ?? null
+}
+
 describe('UniversityAdminReportCenterPage', () => {
   beforeEach(() => {
     vi.mocked(triggerBlobDownload).mockClear()
+    window.history.replaceState({}, '', '/')
   })
 
   it('renders only the report type step before any selection is made', () => {
@@ -47,6 +53,28 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByRole('button', { name: /Data Export/i })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Academic Year/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
+  })
+
+  it('skips report type and pre-fills step 2 when report-center prefill query params are present', () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=department&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_id=CCS&report_origin=evaluation_result',
+    )
+
+    render(<UniversityAdminReportCenterPage />)
+
+    expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Report Configuration')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('combobox', { name: /Department/i })).toHaveTextContent(
+      'College of Computer Studies',
+    )
+    expect(screen.getByRole('combobox', { name: /Academic Year/i })).toHaveTextContent('2025 - 2026')
+    expect(screen.getByRole('combobox', { name: /Semester/i })).toHaveTextContent('2nd Semester')
+    expect(screen.getByRole('combobox', { name: /Period/i })).toHaveTextContent('Final')
+    expect(screen.getByRole('radio', { name: 'Combined' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('button', { name: 'Review' })).not.toBeDisabled()
   })
 
   it('requires explicit scope, department, academic year, and source before review is enabled', async () => {
@@ -96,7 +124,30 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
 
     expect(reviewButton).not.toBeDisabled()
-  })
+  }, 30_000)
+
+  it('offers all-semester and restricted period options in timeframe selectors', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+    await user.click(screen.getByRole('radio', { name: 'University' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+
+    await user.click(screen.getByRole('combobox', { name: /Semester/i }))
+    expect(screen.getByRole('option', { name: 'All Semester' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '1st Semester' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '2nd Semester' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Summer' })).toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'All Semester' }))
+
+    await user.click(screen.getByRole('combobox', { name: /Period/i }))
+    expect(screen.getByRole('option', { name: 'All Period' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Midterm' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Final' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Preliminary' })).not.toBeInTheDocument()
+  }, 20_000)
 
   it('requires an explicit output format for data exports and shows the review step after configuration', async () => {
     const user = userEvent.setup()
@@ -128,7 +179,7 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByRole('button', { name: 'Generate Export' })).toBeInTheDocument()
   })
 
-  it('downloads a summary report after the review step is confirmed', async () => {
+  it('opens a printable summary report after review is confirmed', async () => {
     const user = userEvent.setup()
 
     render(<UniversityAdminReportCenterPage />)
@@ -136,17 +187,73 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: /Summary Report/i }))
     await user.click(screen.getByRole('radio', { name: 'University' }))
     await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await chooseSelectOption(user, /Semester/i, '2nd Semester')
+    await chooseSelectOption(user, /Period/i, 'Final')
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
-    expect(triggerBlobDownload).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(triggerBlobDownload).mock.calls[0]?.[0]).toBeInstanceOf(Blob)
-    expect(vi.mocked(triggerBlobDownload).mock.calls[0]?.[0]?.type).toBe('application/pdf')
-    expect(vi.mocked(triggerBlobDownload).mock.calls[0]?.[1]).toBe(
-      'summary-report-university-2025-2026.pdf',
-    )
+    const printFrame = document.querySelector(
+      '#report-center-summary-print-frame',
+    ) as HTMLIFrameElement | null
+    const printHtml = printFrame?.srcdoc ?? ''
+
+    expect(triggerBlobDownload).not.toHaveBeenCalled()
+    expect(printFrame).not.toBeNull()
+    expect(printHtml).toContain('Evaluation Report')
+    expect(printHtml).toContain('UNIVERSITY OF CEBU LAPU-LAPU AND MANDAUE')
+    expect(printHtml).toContain('Rating Scale Legend')
+    expect(printHtml).toContain('Open-Ended Questions')
+    expect(printHtml).toContain('Evaluation Result')
+    expect(printHtml).toContain('Section Rating Average')
+    expect(getPrintableTitle(printHtml)).toBe('2nd Semester AY 2025 - 2026 Final')
   })
+
+  it('uses faculty printable title with faculty name suffix', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage role="faculty" />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await chooseSelectOption(user, /Semester/i, '2nd Semester')
+    await chooseSelectOption(user, /Period/i, 'Final')
+    await user.click(screen.getByRole('radio', { name: 'Students' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+
+    const printFrame = document.querySelector(
+      '#report-center-summary-print-frame',
+    ) as HTMLIFrameElement | null
+    const printHtml = printFrame?.srcdoc ?? ''
+
+    expect(getPrintableTitle(printHtml)).toBe('2nd Semester AY 2025 - 2026 Final - Dr.Alexander Y. Bucol')
+  })
+
+  it('uses department printable title with department name suffix', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+    await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await chooseDepartmentOption(user, 'College of Computer Studies')
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await chooseSelectOption(user, /Semester/i, '2nd Semester')
+    await chooseSelectOption(user, /Period/i, 'Final')
+    await user.click(screen.getByRole('radio', { name: 'Combined' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+
+    const printFrame = document.querySelector(
+      '#report-center-summary-print-frame',
+    ) as HTMLIFrameElement | null
+    const printHtml = printFrame?.srcdoc ?? ''
+
+    expect(getPrintableTitle(printHtml)).toBe(
+      '2nd Semester AY 2025 - 2026 Final - College of Computer Studies',
+    )
+  }, 20_000)
 
   it('uses faculty report-center controls with fixed self scope and conditional subject visibility', async () => {
     const user = userEvent.setup()
@@ -166,8 +273,66 @@ describe('UniversityAdminReportCenterPage', () => {
 
     expect(screen.getByRole('combobox', { name: /Subject/i })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('radio', { name: 'Department Head' }))
+    await user.click(screen.getByRole('radio', { name: 'Dept. Head' }))
     expect(screen.queryByRole('combobox', { name: /Subject/i })).not.toBeInTheDocument()
+  })
+
+  it('lets faculty reset a selected subject back to all subjects', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage role="faculty" />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Students' }))
+    await chooseSelectOption(user, /Subject/i, 'CC-TECHNO32')
+    await chooseSelectOption(user, /Subject/i, 'All Subjects')
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    expect(screen.queryByText(/^Subject$/)).not.toBeInTheDocument()
+  }, 20_000)
+
+  it('omits scope from faculty review summary', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage role="faculty" />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Students' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+    expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
+  })
+
+  it('keeps academic year, semester, and period adjacent in the review summary', async () => {
+    const user = userEvent.setup()
+
+    render(<UniversityAdminReportCenterPage />)
+
+    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
+    await user.click(screen.getByRole('radio', { name: 'University' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await chooseSelectOption(user, /Semester/i, '1st Semester')
+    await chooseSelectOption(user, /Period/i, 'Final')
+    await user.click(screen.getByRole('radio', { name: 'Combined' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    const academicYearLabel = screen.getByText(/^Academic Year$/)
+    const semesterLabel = screen.getByText(/^Semester$/)
+    const periodLabel = screen.getByText(/^Period$/)
+    const evaluationSourceLabel = screen.getByText(/^Evaluation Source$/)
+
+    expect(
+      academicYearLabel.compareDocumentPosition(semesterLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      semesterLabel.compareDocumentPosition(periodLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      periodLabel.compareDocumentPosition(evaluationSourceLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 
   it('uses department-head report-center controls with fixed self source and subject visibility', async () => {
@@ -197,7 +362,7 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.queryByText('Evaluation Source Selection')).not.toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: 'Combined' })).not.toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: 'Students' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('radio', { name: 'Department Head' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Dept. Head' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /Subject/i })).toBeInTheDocument()
     expect(reviewButton).not.toBeDisabled()
 

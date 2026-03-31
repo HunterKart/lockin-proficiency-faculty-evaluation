@@ -1,8 +1,20 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/features/evaluations/shared/report-center-prefill', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/features/evaluations/shared/report-center-prefill')
+  >('@/features/evaluations/shared/report-center-prefill')
+
+  return {
+    ...actual,
+    redirectToReportCenter: vi.fn(),
+  }
+})
 
 import FacultyDirectoryPage from '@/features/evaluations/shared/FacultyDirectoryPage'
+import { redirectToReportCenter } from '@/features/evaluations/shared/report-center-prefill'
 
 async function chooseDepartment(
   user: ReturnType<typeof userEvent.setup>,
@@ -14,6 +26,10 @@ async function chooseDepartment(
 }
 
 describe('FacultyDirectoryPage', () => {
+  beforeEach(() => {
+    vi.mocked(redirectToReportCenter).mockClear()
+  })
+
   it('renders the university admin faculty directory with search and department filtering', async () => {
     const user = userEvent.setup()
 
@@ -107,9 +123,8 @@ describe('FacultyDirectoryPage', () => {
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
   })
 
-  it('exports a formal faculty report with conditional subject metadata', async () => {
+  it('redirects to report center with prefilled directory context', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open')
 
     render(<FacultyDirectoryPage />)
 
@@ -120,34 +135,38 @@ describe('FacultyDirectoryPage', () => {
     )
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const combinedFrame = document.querySelector(
-      '#university-admin-faculty-directory-print-frame',
-    ) as HTMLIFrameElement | null
-    const combinedHtml = combinedFrame?.srcdoc ?? ''
-
-    expect(openSpy).not.toHaveBeenCalled()
-    expect(combinedFrame).not.toBeNull()
-    expect(combinedHtml).toContain('Evaluation Report')
-    expect(combinedHtml).toContain('Engr. Paolo Sarmiento')
-    expect(combinedHtml).toContain('Engineering')
-    expect(combinedHtml).toContain('2nd Semester AY 2025 - 2026 Final')
-    expect(combinedHtml).not.toContain('>Term<')
-    expect(combinedHtml).toContain('Combined')
-    expect(combinedHtml).toContain('>Subject<')
-    expect(combinedHtml).not.toContain('View Detailed Comments')
+    expect(redirectToReportCenter).toHaveBeenCalledWith({
+      reportType: 'summary',
+      scope: 'department',
+      academicYear: '2025-2026',
+      semester: 'second-semester',
+      period: 'final',
+      evaluationSource: 'combined',
+      subject: '',
+      departmentId: 'ENG',
+      departmentName: 'Engineering',
+      facultyId: 'UCLM-FAC-007',
+      facultyName: 'Engr. Paolo Sarmiento',
+      origin: 'faculty_directory',
+    })
 
     await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
     await user.click(screen.getByRole('option', { name: 'Dept. Head' }))
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const deptHeadFrame = document.querySelector(
-      '#university-admin-faculty-directory-print-frame',
-    ) as HTMLIFrameElement | null
-    const deptHeadHtml = deptHeadFrame?.srcdoc ?? ''
-
-    expect(deptHeadHtml).toContain('Dept. Head')
-    expect(deptHeadHtml).not.toContain('>Subject<')
-
-    openSpy.mockRestore()
+    expect(redirectToReportCenter).toHaveBeenLastCalledWith({
+      reportType: 'summary',
+      scope: 'department',
+      academicYear: '2025-2026',
+      semester: 'second-semester',
+      period: 'final',
+      evaluationSource: 'department_head',
+      subject: '',
+      departmentId: 'ENG',
+      departmentName: 'Engineering',
+      facultyId: 'UCLM-FAC-007',
+      facultyName: 'Engr. Paolo Sarmiento',
+      origin: 'faculty_directory',
+    })
   })
 })

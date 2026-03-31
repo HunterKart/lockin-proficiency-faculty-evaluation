@@ -45,6 +45,13 @@ import {
   DetailedCommentsModal,
   getDefaultDetailedCommentsFilter,
 } from '@/features/evaluations/shared/DetailedCommentsModal'
+import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+} from '@/features/evaluations/shared/report-center-prefill'
 import { cn } from '@/lib/utils'
 
 type EvaluationScope = 'university' | 'department'
@@ -143,7 +150,7 @@ const RATING_SCALE_LEGEND_ITEMS = [
 ] as const
 
 const EVALUATION_SOURCE_OPTIONS: SelectFieldOption[] = [
-  { value: 'combined', label: 'Combined (Student and Dept. Head)' },
+  { value: 'combined', label: 'Combined' },
   { value: 'students', label: 'Students' },
   { value: 'dept_head', label: 'Dept. Head' },
 ]
@@ -1147,6 +1154,8 @@ function buildPrintableReportHtml({
 
           .report-cell-rating {
             font-weight: 700;
+            text-align: center;
+            white-space: nowrap;
           }
 
           .report-summary-row td {
@@ -1277,60 +1286,6 @@ function buildPrintableReportHtml({
       </body>
     </html>
   `
-}
-
-function printMarkupInHiddenFrame(markup: string, title: string): void {
-  if (typeof document === 'undefined' || !document.body) {
-    return
-  }
-
-  document.getElementById('university-admin-evaluation-insights-print-frame')?.remove()
-
-  const iframe = document.createElement('iframe')
-  iframe.id = 'university-admin-evaluation-insights-print-frame'
-  iframe.title = 'University admin evaluation insights print frame'
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = '0'
-  iframe.style.opacity = '0'
-  iframe.style.pointerEvents = 'none'
-
-  const cleanup = (): void => {
-    window.setTimeout(() => {
-      iframe.remove()
-    }, 150)
-  }
-
-  iframe.onload = () => {
-    const frameWindow = iframe.contentWindow
-
-    if (!frameWindow) {
-      cleanup()
-      return
-    }
-
-    try {
-      frameWindow.document.title = title
-    } catch {
-      // Ignore document title write failures inside the print frame.
-    }
-
-    const onAfterPrint = (): void => {
-      cleanup()
-      frameWindow.removeEventListener('afterprint', onAfterPrint)
-    }
-
-    frameWindow.addEventListener('afterprint', onAfterPrint)
-    frameWindow.focus()
-    frameWindow.print()
-  }
-
-  iframe.srcdoc = markup
-  document.body.appendChild(iframe)
 }
 
 function SummaryCard({
@@ -2048,18 +2003,32 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       return
     }
 
-    const markup = buildPrintableReportHtml({
+    if (scope === 'department' && !activeDepartment) {
+      return
+    }
+
+    const reportMarkup = buildPrintableReportHtml({
       record: selectedRecord,
       dataset: reportDataset,
       scope,
       source: evaluationSource,
       departmentLabel: scope === 'department' ? activeDepartment?.label ?? null : null,
     })
+    if (reportMarkup.length === 0) {
+      return
+    }
 
-    printMarkupInHiddenFrame(
-      markup,
-      `${formatReportTermLine(selectedRecord)} Evaluation Report`,
-    )
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope,
+      academicYear: toReportCenterAcademicYear(selectedRecord.academicYear),
+      semester: toReportCenterSemester(selectedRecord.semester),
+      period: toReportCenterPeriod(selectedRecord.term),
+      evaluationSource: toReportCenterEvaluationSource(evaluationSource),
+      departmentId: scope === 'department' ? activeDepartment?.value : undefined,
+      departmentName: scope === 'department' ? activeDepartment?.label : undefined,
+      origin: 'evaluation_result',
+    })
   }
 
   function renderListView(): JSX.Element {

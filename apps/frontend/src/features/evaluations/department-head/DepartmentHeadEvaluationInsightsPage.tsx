@@ -42,6 +42,14 @@ import {
   DetailedCommentsModal,
   getDefaultDetailedCommentsFilter,
 } from '@/features/evaluations/shared/DetailedCommentsModal'
+import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+  toReportCenterSubject,
+} from '@/features/evaluations/shared/report-center-prefill'
 import { cn } from '@/lib/utils'
 
 type EvaluationScope = 'department' | 'self'
@@ -147,7 +155,7 @@ const RATING_SCALE_LEGEND_ITEMS = [
 ] as const
 
 const EVALUATION_SOURCE_OPTIONS: SelectFieldOption[] = [
-  { value: 'combined', label: 'Combined (Student and Dept. Head)' },
+  { value: 'combined', label: 'Combined' },
   { value: 'students', label: 'Students' },
   { value: 'dept_head', label: 'Dept. Head' },
 ]
@@ -1331,6 +1339,8 @@ function buildPrintableReportHtml({
 
           .report-cell-rating {
             font-weight: 700;
+            text-align: center;
+            white-space: nowrap;
           }
 
           .report-summary-row td {
@@ -1461,51 +1471,6 @@ function buildPrintableReportHtml({
       </body>
     </html>
   `
-}
-
-function printMarkupInHiddenFrame(markup: string, title: string): void {
-  if (typeof document === 'undefined' || !document.body) {
-    return
-  }
-
-  document.getElementById('department-head-evaluation-insights-print-frame')?.remove()
-
-  const iframe = document.createElement('iframe')
-  iframe.id = 'department-head-evaluation-insights-print-frame'
-  iframe.title = 'Department head evaluation report print frame'
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = '0'
-  iframe.style.opacity = '0'
-  iframe.style.pointerEvents = 'none'
-
-  const cleanup = (): void => {
-    window.setTimeout(() => {
-      iframe.remove()
-    }, 0)
-  }
-
-  iframe.onload = () => {
-    const frameWindow = iframe.contentWindow
-
-    if (!frameWindow) {
-      cleanup()
-      return
-    }
-
-    frameWindow.document.title = title
-    frameWindow.focus?.()
-    frameWindow.addEventListener?.('afterprint', cleanup, { once: true })
-    frameWindow.print?.()
-    window.setTimeout(cleanup, 1000)
-  }
-
-  iframe.srcdoc = markup
-  document.body.appendChild(iframe)
 }
 
 function getResultsRange(pagination: TablePaginationState): { start: number; end: number } {
@@ -1868,18 +1833,29 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       return
     }
 
-    const markup = buildPrintableReportHtml({
+    const reportMarkup = buildPrintableReportHtml({
       record: selectedRecord,
       dataset: reportDataset,
       scope,
       source: effectiveEvaluationSource,
       subjectValue: selectedSubject,
     })
+    if (reportMarkup.length === 0) {
+      return
+    }
 
-    printMarkupInHiddenFrame(
-      markup,
-      `${formatReportTermLine(selectedRecord)} Evaluation Report`,
-    )
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope,
+      academicYear: toReportCenterAcademicYear(selectedRecord.academicYear),
+      semester: toReportCenterSemester(selectedRecord.semester),
+      period: toReportCenterPeriod(selectedRecord.term),
+      evaluationSource: toReportCenterEvaluationSource(effectiveEvaluationSource),
+      subject: toReportCenterSubject(selectedSubject),
+      departmentName: scope === 'department' ? DEPARTMENT_HEAD_REPORT_IDENTITY.department : undefined,
+      facultyName: scope === 'self' ? DEPARTMENT_HEAD_REPORT_IDENTITY.name : undefined,
+      origin: 'evaluation_result',
+    })
   }
 
   function renderListView(): JSX.Element {

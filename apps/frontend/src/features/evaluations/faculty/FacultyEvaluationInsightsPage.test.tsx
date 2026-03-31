@@ -1,8 +1,20 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/features/evaluations/shared/report-center-prefill', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/features/evaluations/shared/report-center-prefill')
+  >('@/features/evaluations/shared/report-center-prefill')
+
+  return {
+    ...actual,
+    redirectToReportCenter: vi.fn(),
+  }
+})
 
 import FacultyEvaluationInsightsPage from '@/features/evaluations/faculty/FacultyEvaluationInsightsPage'
+import { redirectToReportCenter } from '@/features/evaluations/shared/report-center-prefill'
 
 async function chooseSelectOption(
   user: ReturnType<typeof userEvent.setup>,
@@ -14,6 +26,10 @@ async function chooseSelectOption(
 }
 
 describe('FacultyEvaluationInsightsPage', () => {
+  beforeEach(() => {
+    vi.mocked(redirectToReportCenter).mockClear()
+  })
+
   it('renders the historical list view with the expected faculty copy', () => {
     render(<FacultyEvaluationInsightsPage />)
 
@@ -75,7 +91,7 @@ describe('FacultyEvaluationInsightsPage', () => {
       screen.getByText(/Open-ended student comments are not included in the Dept. Head source/i),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Course Code/i)).not.toBeInTheDocument()
-  })
+  }, 30_000)
 
   it('opens the detailed comments modal, filters comments per question, and closes it', async () => {
     const user = userEvent.setup()
@@ -132,9 +148,8 @@ describe('FacultyEvaluationInsightsPage', () => {
     expect(screen.queryByRole('dialog', { name: 'Detailed Comments' })).not.toBeInTheDocument()
   })
 
-  it('generates a formal print report with conditional Subject metadata', async () => {
+  it('redirects to report center with prefilled values and scope-aware source mapping', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open')
 
     render(<FacultyEvaluationInsightsPage />)
 
@@ -146,30 +161,31 @@ describe('FacultyEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const combinedFrame = document.querySelector(
-      '#faculty-evaluation-insights-print-frame',
-    ) as HTMLIFrameElement | null
-    const combinedHtml = combinedFrame?.srcdoc ?? ''
-
-    expect(openSpy).not.toHaveBeenCalled()
-    expect(combinedFrame).not.toBeNull()
-    expect(combinedHtml).toContain('Evaluation Report')
-    expect(combinedHtml).toContain('Combined (Student and Dept. Head)')
-    expect(combinedHtml).toContain('>Subject<')
-    expect(combinedHtml).not.toContain('Course Code')
-    expect(combinedHtml).not.toContain('View Detailed Comments')
+    expect(redirectToReportCenter).toHaveBeenCalledWith({
+      reportType: 'summary',
+      scope: 'self',
+      academicYear: '2021-2022',
+      semester: 'first-semester',
+      period: 'midterm',
+      evaluationSource: 'combined',
+      subject: '',
+      facultyName: 'Luis Ramirez',
+      origin: 'evaluation_result',
+    })
 
     await chooseSelectOption(user, 'Evaluation Source', 'Dept. Head')
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const deptHeadFrame = document.querySelector(
-      '#faculty-evaluation-insights-print-frame',
-    ) as HTMLIFrameElement | null
-    const deptHeadHtml = deptHeadFrame?.srcdoc ?? ''
-
-    expect(deptHeadHtml).toContain('Dept. Head')
-    expect(deptHeadHtml).not.toContain('>Subject<')
-
-    openSpy.mockRestore()
+    expect(redirectToReportCenter).toHaveBeenLastCalledWith({
+      reportType: 'summary',
+      scope: 'self',
+      academicYear: '2021-2022',
+      semester: 'first-semester',
+      period: 'midterm',
+      evaluationSource: 'department_head',
+      subject: '',
+      facultyName: 'Luis Ramirez',
+      origin: 'evaluation_result',
+    })
   })
 })

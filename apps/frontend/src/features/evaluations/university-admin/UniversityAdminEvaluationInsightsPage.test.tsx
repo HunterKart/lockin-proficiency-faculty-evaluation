@@ -1,8 +1,20 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/features/evaluations/shared/report-center-prefill', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/features/evaluations/shared/report-center-prefill')
+  >('@/features/evaluations/shared/report-center-prefill')
+
+  return {
+    ...actual,
+    redirectToReportCenter: vi.fn(),
+  }
+})
 
 import UniversityAdminEvaluationInsightsPage from '@/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage'
+import { redirectToReportCenter } from '@/features/evaluations/shared/report-center-prefill'
 
 function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -25,6 +37,10 @@ async function chooseSelectOption(
 }
 
 describe('UniversityAdminEvaluationInsightsPage', () => {
+  beforeEach(() => {
+    vi.mocked(redirectToReportCenter).mockClear()
+  })
+
   it('renders the historical list with university-level copy', () => {
     render(<UniversityAdminEvaluationInsightsPage />)
 
@@ -202,9 +218,8 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('generates the report in a hidden frame and respects scope-specific department metadata', async () => {
+  it('redirects to report center with prefilled values for university and department scopes', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open')
 
     render(<UniversityAdminEvaluationInsightsPage />)
 
@@ -220,35 +235,32 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('radio', { name: 'University' }))
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const universityFrame = document.querySelector(
-      '#university-admin-evaluation-insights-print-frame',
-    ) as HTMLIFrameElement | null
-    const universityHtml = universityFrame?.srcdoc ?? ''
-
-    expect(openSpy).not.toHaveBeenCalled()
-    expect(universityFrame).not.toBeNull()
-    expect(universityHtml).toContain('Evaluation Report')
-    expect(universityHtml).toContain('>Evaluation Source<')
-    expect(universityHtml).not.toContain('>Subject<')
-    expect(universityHtml).not.toContain('report-meta-card')
-    expect(universityHtml).toContain('>Report Scope<')
-    expect(universityHtml).toContain('University-wide Evaluation Results')
+    expect(redirectToReportCenter).toHaveBeenCalledWith({
+      reportType: 'summary',
+      scope: 'university',
+      academicYear: '2021-2022',
+      semester: 'first-semester',
+      period: 'final',
+      evaluationSource: 'combined',
+      departmentId: undefined,
+      departmentName: undefined,
+      origin: 'evaluation_result',
+    })
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))
     expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const departmentFrame = document.querySelector(
-      '#university-admin-evaluation-insights-print-frame',
-    ) as HTMLIFrameElement | null
-    const departmentHtml = departmentFrame?.srcdoc ?? ''
-
-    expect(departmentHtml).toContain('>Department Name<')
-    expect(departmentHtml).toContain('College of Business and Accountancy')
-    expect(departmentHtml).toContain('Combined (Student and Dept. Head)')
-    expect(departmentHtml).not.toContain('report-meta-card')
-    expect(departmentHtml).not.toContain('>Subject<')
-
-    openSpy.mockRestore()
+    expect(redirectToReportCenter).toHaveBeenLastCalledWith({
+      reportType: 'summary',
+      scope: 'department',
+      academicYear: '2021-2022',
+      semester: 'first-semester',
+      period: 'final',
+      evaluationSource: 'combined',
+      departmentId: 'CBA',
+      departmentName: 'College of Business and Accountancy',
+      origin: 'evaluation_result',
+    })
   })
 })

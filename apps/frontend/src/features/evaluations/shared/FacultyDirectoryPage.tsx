@@ -27,6 +27,14 @@ import {
   getDefaultDetailedCommentsFilter,
   type DetailedCommentsFeedbackFilter,
 } from '@/features/evaluations/shared/DetailedCommentsModal'
+import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+  toReportCenterSubject,
+} from '@/features/evaluations/shared/report-center-prefill'
 import { DepartmentFilterDropdown } from '@/features/evaluations/shared/DepartmentFilterDropdown'
 import {
   dashboardControlBarContainerClassName,
@@ -1058,6 +1066,8 @@ function buildPrintableReportHtml({
 
           .report-cell-rating {
             font-weight: 700;
+            text-align: center;
+            white-space: nowrap;
           }
 
           .report-summary-row td {
@@ -1197,51 +1207,6 @@ function buildPrintableReportHtml({
       </body>
     </html>
   `
-}
-
-function printMarkupInHiddenFrame(markup: string, title: string): void {
-  if (typeof document === 'undefined' || !document.body) {
-    return
-  }
-
-  document.getElementById('university-admin-faculty-directory-print-frame')?.remove()
-
-  const iframe = document.createElement('iframe')
-  iframe.id = 'university-admin-faculty-directory-print-frame'
-  iframe.title = 'University admin faculty directory print frame'
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = '0'
-  iframe.style.opacity = '0'
-  iframe.style.pointerEvents = 'none'
-
-  const cleanup = (): void => {
-    window.setTimeout(() => {
-      iframe.remove()
-    }, 0)
-  }
-
-  iframe.onload = () => {
-    const frameWindow = iframe.contentWindow
-
-    if (!frameWindow) {
-      cleanup()
-      return
-    }
-
-    frameWindow.document.title = title
-    frameWindow.focus?.()
-    frameWindow.addEventListener?.('afterprint', cleanup, { once: true })
-    frameWindow.print?.()
-    window.setTimeout(cleanup, 1000)
-  }
-
-  iframe.srcdoc = markup
-  document.body.appendChild(iframe)
 }
 
 function ReportSectionTable({ section }: { section: ReportSection }): JSX.Element {
@@ -1549,15 +1514,31 @@ export default function FacultyDirectoryPage(): JSX.Element {
   }
 
   function handleExportReport(): void {
-    const printableMarkup = buildPrintableReportHtml({
+    const reportMarkup = buildPrintableReportHtml({
       member: selectedFaculty,
       record: selectedRecord,
       dataset: activeDataset,
       source: evaluationSource,
       subjectValue: selectedSubject,
     })
+    if (reportMarkup.length === 0) {
+      return
+    }
 
-    printMarkupInHiddenFrame(printableMarkup, `${selectedFaculty.fullName} Evaluation Report`)
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope: 'department',
+      academicYear: toReportCenterAcademicYear(selectedRecord.academicYear),
+      semester: toReportCenterSemester(selectedRecord.semester),
+      period: toReportCenterPeriod(selectedRecord.term),
+      evaluationSource: toReportCenterEvaluationSource(evaluationSource),
+      subject: toReportCenterSubject(selectedSubject),
+      departmentId: selectedFaculty.departmentCode,
+      departmentName: selectedFaculty.departmentName,
+      facultyId: selectedFaculty.facultyId,
+      facultyName: selectedFaculty.fullName,
+      origin: 'faculty_directory',
+    })
   }
 
   function renderDirectoryView(): JSX.Element {

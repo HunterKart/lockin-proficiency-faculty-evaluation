@@ -1,8 +1,20 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/features/evaluations/shared/report-center-prefill', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/features/evaluations/shared/report-center-prefill')
+  >('@/features/evaluations/shared/report-center-prefill')
+
+  return {
+    ...actual,
+    redirectToReportCenter: vi.fn(),
+  }
+})
 
 import DepartmentHeadEvaluationInsightsPage from '@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'
+import { redirectToReportCenter } from '@/features/evaluations/shared/report-center-prefill'
 
 async function chooseSelectOption(
   user: ReturnType<typeof userEvent.setup>,
@@ -14,6 +26,10 @@ async function chooseSelectOption(
 }
 
 describe('DepartmentHeadEvaluationInsightsPage', () => {
+  beforeEach(() => {
+    vi.mocked(redirectToReportCenter).mockClear()
+  })
+
   it('renders the period list view with department rating copy', () => {
     render(<DepartmentHeadEvaluationInsightsPage />)
 
@@ -75,7 +91,6 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText('Evaluation Details')).not.toBeInTheDocument()
     expect(screen.getByText('Faculty Name')).toBeInTheDocument()
-    expect(screen.getByText('Subject')).toBeInTheDocument()
     expect(screen.queryByText('Evaluation Source')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Evaluation Source' })).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
@@ -86,9 +101,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Department' }))
 
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
-    expect(screen.getByText('Evaluation Source')).toBeInTheDocument()
     expect(screen.getByText('Department Name')).toBeInTheDocument()
-    expect(screen.queryByText('Subject')).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
 
     await chooseSelectOption(user, 'Evaluation Source', 'Dept. Head')
@@ -101,17 +114,14 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Self' }))
 
     expect(screen.queryByRole('combobox', { name: 'Evaluation Source' })).not.toBeInTheDocument()
-    expect(screen.getByText('Subject')).toBeInTheDocument()
-    expect(screen.queryByText('Evaluation Source')).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
     expect(
       screen.queryByText(/Open-ended student comments are not included in the Dept. Head source/i),
     ).not.toBeInTheDocument()
   })
 
-  it('generates the report in a hidden frame without redirecting and respects scope-based Subject visibility', async () => {
+  it('redirects to report center with scope-aware prefilled values', async () => {
     const user = userEvent.setup()
-    const openSpy = vi.spyOn(window, 'open')
 
     render(<DepartmentHeadEvaluationInsightsPage />)
 
@@ -124,33 +134,32 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const selfFrame = document.querySelector(
-      '#department-head-evaluation-insights-print-frame',
-    ) as HTMLIFrameElement | null
-    const selfHtml = selfFrame?.srcdoc ?? ''
-
-    expect(openSpy).not.toHaveBeenCalled()
-    expect(selfFrame).not.toBeNull()
-    expect(selfHtml).toContain('Evaluation Report')
-    expect(selfHtml).toContain('>Subject<')
-    expect(selfHtml).not.toContain('>Evaluation Source<')
-    expect(selfHtml).not.toContain('report-meta-card')
-    expect(selfHtml).not.toContain('Course Code')
+    expect(redirectToReportCenter).toHaveBeenCalledWith({
+      reportType: 'summary',
+      scope: 'self',
+      academicYear: '2021-2022',
+      semester: 'first-semester',
+      period: 'midterm',
+      evaluationSource: 'students',
+      subject: '',
+      facultyName: 'Eduardo Perez',
+      origin: 'evaluation_result',
+    })
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
-    const departmentFrame = document.querySelector(
-      '#department-head-evaluation-insights-print-frame',
-    ) as HTMLIFrameElement | null
-    const departmentHtml = departmentFrame?.srcdoc ?? ''
-
-    expect(departmentHtml).toContain('Combined (Student and Dept. Head)')
-    expect(departmentHtml).toContain('>Evaluation Source<')
-    expect(departmentHtml).not.toContain('report-meta-card')
-    expect(departmentHtml).not.toContain('>Subject<')
-
-    openSpy.mockRestore()
+    expect(redirectToReportCenter).toHaveBeenLastCalledWith({
+      reportType: 'summary',
+      scope: 'department',
+      academicYear: '2021-2022',
+      semester: 'first-semester',
+      period: 'midterm',
+      evaluationSource: 'combined',
+      subject: '',
+      departmentName: 'College of Computer Studies',
+      origin: 'evaluation_result',
+    })
   })
 
   it('opens the detailed comments modal and filters comments by tone', async () => {

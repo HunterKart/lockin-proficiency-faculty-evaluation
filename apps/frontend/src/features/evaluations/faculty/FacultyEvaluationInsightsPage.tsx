@@ -40,6 +40,14 @@ import {
   DetailedCommentsModal,
   getDefaultDetailedCommentsFilter,
 } from '@/features/evaluations/shared/DetailedCommentsModal'
+import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+  toReportCenterSubject,
+} from '@/features/evaluations/shared/report-center-prefill'
 import { cn } from '@/lib/utils'
 
 type EvaluationSource = 'combined' | 'students' | 'dept_head'
@@ -131,7 +139,7 @@ const RATING_SCALE_LEGEND_ITEMS = [
 ] as const
 
 const EVALUATION_SOURCE_OPTIONS: SelectFieldOption[] = [
-  { value: 'combined', label: 'Combined (Student and Dept. Head)' },
+  { value: 'combined', label: 'Combined' },
   { value: 'students', label: 'Students' },
   { value: 'dept_head', label: 'Dept. Head' },
 ]
@@ -663,9 +671,13 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;')
 }
 
-function buildPrintMetadataItem(label: string, value: string): string {
+function buildPrintMetadataPair(
+  label: string,
+  value: string,
+  className = 'report-metadata-summary-pair',
+): string {
   return `
-    <div class="report-meta-card">
+    <div class="${className}">
       <div class="report-meta-label">${escapeHtml(label)}</div>
       <div class="report-meta-value">${escapeHtml(value)}</div>
     </div>
@@ -699,11 +711,20 @@ function buildPrintableReportHtml({
   const subjectLabel = isSubjectVisible(source) ? getSelectedSubject(record, subjectValue).label : null
   const commentAverage = dataset.commentsAverage
   const headerTermLine = formatReportTermLine(record)
-  const metadataItems = [
-    buildPrintMetadataItem('Respondents', String(dataset.respondentsCount)),
-    buildPrintMetadataItem('Evaluation Source', sourceLabel),
-    ...(subjectLabel ? [buildPrintMetadataItem('Subject', subjectLabel)] : []),
-  ].join('')
+  const metadataItemEntries = [
+    { label: 'Respondents', value: String(dataset.respondentsCount) },
+    { label: 'Evaluation Source', value: sourceLabel },
+    ...(subjectLabel ? [{ label: 'Subject', value: subjectLabel }] : []),
+  ]
+  const metadataSummaryLayoutClass = subjectLabel
+    ? 'report-metadata-summary-layout report-metadata-summary-layout-three-up'
+    : 'report-metadata-summary-layout report-metadata-summary-layout-two-up'
+  const metadataItems = metadataItemEntries
+    .map(
+      (item, index) =>
+        `${index > 0 ? '<div class="report-metadata-divider"></div>' : ''}${buildPrintMetadataPair(item.label, item.value)}`,
+    )
+    .join('')
 
   const reportSectionsMarkup = dataset.reportSections
     .map((section) => {
@@ -985,19 +1006,40 @@ function buildPrintableReportHtml({
             page-break-inside: avoid;
           }
 
-          .report-meta-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 12px;
-            padding: 16px;
+          .report-metadata-shell {
+            margin-top: 18px;
+            border: 1px solid var(--report-border);
+            border-radius: 12px;
+            background: var(--report-surface);
+            overflow: hidden;
+            padding: 6px 16px;
           }
 
-          .report-meta-card {
-            min-height: 74px;
-            border: 1px solid var(--report-border);
-            border-radius: 10px;
-            background: #fafcff;
-            padding: 12px 14px;
+          .report-metadata-summary-layout {
+            display: grid;
+            align-items: stretch;
+            gap: 0;
+          }
+
+          .report-metadata-summary-layout-two-up {
+            grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+          }
+
+          .report-metadata-summary-layout-three-up {
+            grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
+          }
+
+          .report-metadata-summary-pair {
+            min-height: 0;
+            padding: 2px 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+          }
+
+          .report-metadata-divider {
+            width: 1px;
+            background: var(--report-border);
           }
 
           .report-meta-label {
@@ -1128,6 +1170,8 @@ function buildPrintableReportHtml({
 
           .report-cell-rating {
             font-weight: 700;
+            text-align: center;
+            white-space: nowrap;
           }
 
           .report-summary-row td {
@@ -1191,8 +1235,8 @@ function buildPrintableReportHtml({
             FACULTY_REPORT_IDENTITY.department,
           )}
 
-          <section class="report-panel report-avoid-break">
-            <div class="report-meta-grid">
+          <section class="report-metadata-shell report-avoid-break">
+            <div class="${metadataSummaryLayoutClass}">
               ${metadataItems}
             </div>
           </section>
@@ -1268,51 +1312,6 @@ function buildPrintableReportHtml({
       </body>
     </html>
   `
-}
-
-function printMarkupInHiddenFrame(markup: string, title: string): void {
-  if (typeof document === 'undefined' || !document.body) {
-    return
-  }
-
-  document.getElementById('faculty-evaluation-insights-print-frame')?.remove()
-
-  const iframe = document.createElement('iframe')
-  iframe.id = 'faculty-evaluation-insights-print-frame'
-  iframe.title = 'Faculty evaluation report print frame'
-  iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.position = 'fixed'
-  iframe.style.right = '0'
-  iframe.style.bottom = '0'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = '0'
-  iframe.style.opacity = '0'
-  iframe.style.pointerEvents = 'none'
-
-  const cleanup = (): void => {
-    window.setTimeout(() => {
-      iframe.remove()
-    }, 0)
-  }
-
-  iframe.onload = () => {
-    const frameWindow = iframe.contentWindow
-
-    if (!frameWindow) {
-      cleanup()
-      return
-    }
-
-    frameWindow.document.title = title
-    frameWindow.focus?.()
-    frameWindow.addEventListener?.('afterprint', cleanup, { once: true })
-    frameWindow.print?.()
-    window.setTimeout(cleanup, 1000)
-  }
-
-  iframe.srcdoc = markup
-  document.body.appendChild(iframe)
 }
 
 function getResultsRange(pagination: TablePaginationState): { start: number; end: number } {
@@ -1611,16 +1610,27 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
       return
     }
 
-    const printableMarkup = buildPrintableReportHtml({
+    const reportMarkup = buildPrintableReportHtml({
       record: selectedRecord,
       dataset: activeDataset,
       source: evaluationSource,
       subjectValue: selectedSubject,
     })
-    printMarkupInHiddenFrame(
-      printableMarkup,
-      `${formatReportTermLine(selectedRecord)} Evaluation Report`,
-    )
+    if (reportMarkup.length === 0) {
+      return
+    }
+
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope: 'self',
+      academicYear: toReportCenterAcademicYear(selectedRecord.academicYear),
+      semester: toReportCenterSemester(selectedRecord.semester),
+      period: toReportCenterPeriod(selectedRecord.term),
+      evaluationSource: toReportCenterEvaluationSource(evaluationSource),
+      subject: toReportCenterSubject(selectedSubject),
+      facultyName: FACULTY_REPORT_IDENTITY.name,
+      origin: 'evaluation_result',
+    })
   }
 
   function handleQuestionFilterChange(questionPrompt: string, filter: FeedbackFilter): void {
