@@ -192,8 +192,7 @@ const BASE_REPORT_SECTIONS: ReportSection[] = [
         score: 4.77,
       },
       {
-        prompt:
-          'Demonstrates mastery of the subject matter and answers questions with confidence.',
+        prompt: 'Demonstrates mastery of the subject matter and answers questions with confidence.',
         score: 4.68,
       },
       {
@@ -244,7 +243,10 @@ function average(values: number[]): number {
 }
 
 function formatScore(value: number): string {
-  return value.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')
+  return value
+    .toFixed(2)
+    .replace(/\.00$/, '.0')
+    .replace(/(\.\d)0$/, '$1')
 }
 
 function getRatingLabel(score: number): string {
@@ -356,8 +358,7 @@ function buildDepartmentHeadRemark(subjectLabel: string, score: number): Departm
 }
 
 function buildOpenEndedQuestionComments(subjectLabel: string): OpenEndedQuestion[] {
-  const subjectReference =
-    subjectLabel === 'Overall' ? 'the course' : subjectLabel.toLowerCase()
+  const subjectReference = subjectLabel === 'Overall' ? 'the course' : subjectLabel.toLowerCase()
 
   return [
     {
@@ -421,7 +422,10 @@ function buildComparisonSummary(
   overallRating: number,
   departmentAverage: number,
 ): string {
-  const variance = departmentAverage === 0 ? 0 : roundTo(((overallRating - departmentAverage) / departmentAverage) * 100)
+  const variance =
+    departmentAverage === 0
+      ? 0
+      : roundTo(((overallRating - departmentAverage) / departmentAverage) * 100)
   const varianceLabel =
     variance >= 0 ? `${Math.abs(variance)}% above` : `${Math.abs(variance)}% below`
 
@@ -658,7 +662,9 @@ function getEvaluationSourceLabel(source: EvaluationSource): string {
   return EVALUATION_SOURCE_OPTIONS.find((option) => option.value === source)?.label ?? source
 }
 
-function formatReportTermLine(record: Pick<EvaluationRecord, 'semester' | 'academicYear' | 'term'>): string {
+function formatReportTermLine(
+  record: Pick<EvaluationRecord, 'semester' | 'academicYear' | 'term'>,
+): string {
   return `${record.semester} AY ${record.academicYear} ${record.term}`
 }
 
@@ -708,7 +714,9 @@ function buildPrintableReportHtml({
   subjectValue: string
 }): string {
   const sourceLabel = getEvaluationSourceLabel(source)
-  const subjectLabel = isSubjectVisible(source) ? getSelectedSubject(record, subjectValue).label : null
+  const subjectLabel = isSubjectVisible(source)
+    ? getSelectedSubject(record, subjectValue).label
+    : null
   const commentAverage = dataset.commentsAverage
   const headerTermLine = formatReportTermLine(record)
   const metadataItemEntries = [
@@ -1324,10 +1332,7 @@ function getResultsRange(pagination: TablePaginationState): { start: number; end
   return { start, end }
 }
 
-function getCommentCount(
-  question: OpenEndedQuestion,
-  sentiment: FeedbackFilter,
-): number {
+function getCommentCount(question: OpenEndedQuestion, sentiment: FeedbackFilter): number {
   if (sentiment === 'all') {
     return question.comments.length
   }
@@ -1335,7 +1340,13 @@ function getCommentCount(
   return question.comments.filter((comment) => comment.sentiment === sentiment).length
 }
 
-function ScoreBadge({ value, emphasised = false }: { value: number; emphasised?: boolean }): JSX.Element {
+function ScoreBadge({
+  value,
+  emphasised = false,
+}: {
+  value: number
+  emphasised?: boolean
+}): JSX.Element {
   return (
     <span
       className={cn(
@@ -1361,7 +1372,12 @@ function SummaryCard({
   accentClassName: string
 }): JSX.Element {
   return (
-    <article className={cn('rounded-[1.35rem] border border-border bg-card p-5 shadow-sm', accentClassName)}>
+    <article
+      className={cn(
+        'rounded-[1.35rem] border border-border bg-card p-5 shadow-sm',
+        accentClassName,
+      )}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
@@ -1439,8 +1455,12 @@ function ReportSectionTable({ section }: { section: ReportSection }): JSX.Elemen
               <th className="px-5 py-4 text-left text-lg font-semibold tracking-tight text-foreground">
                 {section.title}
               </th>
-              <th className="px-5 py-4 text-center text-sm font-semibold text-muted-foreground">Score</th>
-              <th className="px-5 py-4 text-left text-sm font-semibold text-muted-foreground">Rating</th>
+              <th className="px-5 py-4 text-center text-sm font-semibold text-muted-foreground">
+                Score
+              </th>
+              <th className="px-5 py-4 text-left text-sm font-semibold text-muted-foreground">
+                Rating
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -1450,7 +1470,9 @@ function ReportSectionTable({ section }: { section: ReportSection }): JSX.Elemen
                 <td className="px-5 py-4 text-center text-sm font-semibold text-foreground">
                   {formatScore(item.score)}
                 </td>
-                <td className="px-5 py-4 text-sm font-semibold text-foreground">{getRatingLabel(item.score)}</td>
+                <td className="px-5 py-4 text-sm font-semibold text-foreground">
+                  {getRatingLabel(item.score)}
+                </td>
               </tr>
             ))}
             <tr className="border-t border-border bg-background/70">
@@ -1473,7 +1495,9 @@ function ReportSectionTable({ section }: { section: ReportSection }): JSX.Elemen
 
 export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
-  const [selectedRecordId, setSelectedRecordId] = useState<string>(EVALUATION_RECORDS[4]?.id ?? EVALUATION_RECORDS[0].id)
+  const [selectedRecordId, setSelectedRecordId] = useState<string>(
+    EVALUATION_RECORDS[4]?.id ?? EVALUATION_RECORDS[0].id,
+  )
   const [searchInput, setSearchInput] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const deferredSearch = useDeferredValue(debouncedSearch)
@@ -1515,7 +1539,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const filteredRecords = EVALUATION_RECORDS.filter((record) => {
     const matchesSearch =
       deferredSearch.length === 0 ||
-      `${record.academicYear} ${record.semester} ${record.term} ${formatScore(record.overallRating)}`.toLowerCase().includes(deferredSearch)
+      `${record.academicYear} ${record.semester} ${record.term} ${formatScore(record.overallRating)}`
+        .toLowerCase()
+        .includes(deferredSearch)
     const matchesAcademicYear =
       academicYearFilter === ALL_OPTION || record.academicYear === academicYearFilter
     const matchesSemester = semesterFilter === ALL_OPTION || record.semester === semesterFilter
@@ -1537,7 +1563,8 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }
   const { start, end } = getResultsRange(pagination)
   const allVisibleSelected =
-    paginatedRecords.length > 0 && paginatedRecords.every((record) => selectedRowIds.includes(record.id))
+    paginatedRecords.length > 0 &&
+    paginatedRecords.every((record) => selectedRowIds.includes(record.id))
 
   useEffect(() => {
     if (activeDataset.openEndedQuestions.length === 0 && commentsModalOpen) {
@@ -1576,7 +1603,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
 
   function handleSelectAll(checked: boolean): void {
     if (checked) {
-      setSelectedRowIds((current) => Array.from(new Set([...current, ...paginatedRecords.map((record) => record.id)])))
+      setSelectedRowIds((current) =>
+        Array.from(new Set([...current, ...paginatedRecords.map((record) => record.id)])),
+      )
       return
     }
 
@@ -1587,7 +1616,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
 
   function handleSelectRow(recordId: string, checked: boolean): void {
     setSelectedRowIds((current) =>
-      checked ? Array.from(new Set([...current, recordId])) : current.filter((rowId) => rowId !== recordId),
+      checked
+        ? Array.from(new Set([...current, recordId]))
+        : current.filter((rowId) => rowId !== recordId),
     )
   }
 
@@ -1732,7 +1763,10 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
               <TableBody>
                 {paginatedRecords.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={8} className="px-5 py-12 text-center text-sm text-muted-foreground">
+                    <TableCell
+                      colSpan={8}
+                      className="px-5 py-12 text-center text-sm text-muted-foreground"
+                    >
                       No evaluation insight records matched the selected filters.
                     </TableCell>
                   </TableRow>
@@ -1892,24 +1926,32 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
                     <div
                       className="w-full rounded-t-[1rem] bg-primary"
-                      style={{ height: `${Math.max(18, (activeDataset.overallRating / 5) * 100)}%` }}
+                      style={{
+                        height: `${Math.max(18, (activeDataset.overallRating / 5) * 100)}%`,
+                      }}
                     />
                   </div>
                   <div className="text-center">
                     <p className="text-sm font-semibold text-foreground">You</p>
-                    <p className="text-sm text-muted-foreground">{formatScore(activeDataset.overallRating)}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatScore(activeDataset.overallRating)}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-col items-center gap-3">
                   <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
                     <div
                       className="w-full rounded-t-[1rem] bg-primary/35"
-                      style={{ height: `${Math.max(18, (activeDataset.departmentAverage / 5) * 100)}%` }}
+                      style={{
+                        height: `${Math.max(18, (activeDataset.departmentAverage / 5) * 100)}%`,
+                      }}
                     />
                   </div>
                   <div className="text-center">
                     <p className="text-sm font-semibold text-foreground">Dept</p>
-                    <p className="text-sm text-muted-foreground">{formatScore(activeDataset.departmentAverage)}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatScore(activeDataset.departmentAverage)}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -1964,8 +2006,12 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
             <div className="flex items-center gap-3 border-b border-border px-6 py-5">
               <MessageSquareText className="size-5 text-primary" />
               <div>
-                <h3 className="text-2xl font-semibold tracking-tight text-foreground">Student Feedback</h3>
-                <p className="text-sm text-muted-foreground">Review qualitative comments by tone.</p>
+                <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+                  Student Feedback
+                </h3>
+                <p className="text-sm text-muted-foreground">
+                  Review qualitative comments by tone.
+                </p>
               </div>
             </div>
 
@@ -2123,7 +2169,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                     Export Report
                   </Button>
                 </div>
-                <p className="text-base text-muted-foreground">{FACULTY_REPORT_IDENTITY.department}</p>
+                <p className="text-base text-muted-foreground">
+                  {FACULTY_REPORT_IDENTITY.department}
+                </p>
               </div>
             </div>
           </header>
@@ -2189,13 +2237,19 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                 Rating Scale Legend
               </span>
               <ChevronDown
-                className={cn('size-5 text-foreground transition-transform', isLegendExpanded && 'rotate-180')}
+                className={cn(
+                  'size-5 text-foreground transition-transform',
+                  isLegendExpanded && 'rotate-180',
+                )}
               />
             </button>
             {isLegendExpanded ? (
               <div className="grid gap-4 px-5 py-5 sm:grid-cols-2 xl:grid-cols-5">
                 {RATING_SCALE_LEGEND_ITEMS.map((item) => (
-                  <div key={item.label} className="rounded-xl border border-border bg-background/70 px-4 py-3 text-center">
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-border bg-background/70 px-4 py-3 text-center"
+                  >
                     <p className="text-sm font-semibold text-muted-foreground">{item.label}</p>
                     <p className="mt-1 text-xl font-semibold text-primary">{item.range}</p>
                   </div>
@@ -2260,7 +2314,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   <tbody>
                     {activeDataset.openEndedQuestions.map((question) => (
                       <tr key={question.prompt} className="border-t border-border">
-                        <td className="px-5 py-4 text-sm leading-7 text-foreground">{question.prompt}</td>
+                        <td className="px-5 py-4 text-sm leading-7 text-foreground">
+                          {question.prompt}
+                        </td>
                         <td className="px-5 py-4 text-center text-sm font-semibold text-foreground">
                           {getCommentCount(question, 'positive')}
                         </td>
@@ -2304,7 +2360,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                         {commentAverage === null ? 'N/A' : formatScore(commentAverage)}
                       </td>
                       <td className="px-5 py-4 text-center text-sm font-semibold text-primary">
-                        {commentAverage === null ? 'Not applicable' : getRatingLabel(commentAverage)}
+                        {commentAverage === null
+                          ? 'Not applicable'
+                          : getRatingLabel(commentAverage)}
                       </td>
                     </tr>
                   </tbody>
@@ -2326,8 +2384,12 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                     <th className="px-5 py-4 text-left text-xl font-semibold tracking-tight text-primary">
                       Evaluation Result
                     </th>
-                    <th className="px-5 py-4 text-center text-sm font-semibold text-primary">Score</th>
-                    <th className="px-5 py-4 text-left text-sm font-semibold text-primary">Rating</th>
+                    <th className="px-5 py-4 text-center text-sm font-semibold text-primary">
+                      Score
+                    </th>
+                    <th className="px-5 py-4 text-left text-sm font-semibold text-primary">
+                      Rating
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2364,7 +2426,6 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
               </table>
             </div>
           </section>
-
         </section>
 
         <DetailedCommentsModal
@@ -2373,9 +2434,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
           questions={activeDataset.openEndedQuestions}
           filterState={questionFilterState}
           onFilterChange={handleQuestionFilterChange}
-          onExport={handleGenerateReport}
         />
-
       </div>
     )
   }

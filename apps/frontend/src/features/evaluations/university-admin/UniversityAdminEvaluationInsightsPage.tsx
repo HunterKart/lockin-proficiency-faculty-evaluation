@@ -203,8 +203,7 @@ const BASE_REPORT_SECTIONS: ReportSection[] = [
         score: 4.76,
       },
       {
-        prompt:
-          'Demonstrates mastery of the subject matter and answers questions with confidence.',
+        prompt: 'Demonstrates mastery of the subject matter and answers questions with confidence.',
         score: 4.66,
       },
       {
@@ -248,7 +247,10 @@ function average(values: number[]): number {
 }
 
 function formatScore(value: number): string {
-  return value.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')
+  return value
+    .toFixed(2)
+    .replace(/\.00$/, '.0')
+    .replace(/(\.\d)0$/, '$1')
 }
 
 function formatParticipants(value: number): string {
@@ -296,10 +298,7 @@ function getFeedbackToneClassName(sentiment: FeedbackTone): string {
 }
 
 function getRemarksIdentityLabel(departmentLabel: string): string {
-  if (
-    departmentLabel === 'Senior High School' ||
-    departmentLabel === 'Junior High School'
-  ) {
+  if (departmentLabel === 'Senior High School' || departmentLabel === 'Junior High School') {
     return `Head of ${departmentLabel}`
   }
 
@@ -321,9 +320,7 @@ function getPersonInitials(name: string): string {
         ? filteredParts
         : meaningfulParts.slice(0, 2)
 
-  return initialsSource
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('')
+  return initialsSource.map((part) => part[0]?.toUpperCase() ?? '').join('')
 }
 
 function buildDepartmentRemarks(department: DepartmentAggregate, score: number): RemarksCard {
@@ -444,8 +441,7 @@ function createInsightDataset({
   delta: number
   source: EvaluationSource
 }): InsightDataset {
-  const sourceDelta =
-    source === 'combined' ? 0.08 : source === 'students' ? 0 : -0.2
+  const sourceDelta = source === 'combined' ? 0.08 : source === 'students' ? 0 : -0.2
   const criteria = shiftCriteria(BASE_CRITERIA, delta + sourceDelta)
   const reportSections = shiftReportSections(BASE_REPORT_SECTIONS, delta + sourceDelta)
   const openEndedQuestions =
@@ -688,7 +684,11 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;')
 }
 
-function buildPrintMetadataPair(label: string, value: string, className = 'report-metadata-summary-pair'): string {
+function buildPrintMetadataPair(
+  label: string,
+  value: string,
+  className = 'report-metadata-summary-pair',
+): string {
   return `
     <div class="${className}">
       <div class="report-meta-label">${escapeHtml(label)}</div>
@@ -1300,7 +1300,12 @@ function SummaryCard({
   accentClassName: string
 }): JSX.Element {
   return (
-    <article className={cn('rounded-[1.35rem] border border-border bg-card p-5 shadow-sm', accentClassName)}>
+    <article
+      className={cn(
+        'rounded-[1.35rem] border border-border bg-card p-5 shadow-sm',
+        accentClassName,
+      )}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
@@ -1391,11 +1396,7 @@ function DepartmentPicker({
   )
 }
 
-function DepartmentSelectionEmptyState({
-  description,
-}: {
-  description: string
-}): JSX.Element {
+function DepartmentSelectionEmptyState({ description }: { description: string }): JSX.Element {
   return (
     <section className="rounded-[1.5rem] border border-dashed border-border bg-card px-6 py-12 text-center shadow-sm">
       <h3 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -1494,10 +1495,7 @@ function UniversityOverallAverageChart({ record }: { record: EvaluationRecord })
                   {formatScore(department.combined.overallRating)}
                 </span>
                 <div className="flex h-[18.5rem] items-end">
-                  <div
-                    className="w-24 rounded-[1rem] bg-primary shadow-sm"
-                    style={{ height }}
-                  />
+                  <div className="w-24 rounded-[1rem] bg-primary shadow-sm" style={{ height }} />
                 </div>
                 <span className="text-center text-sm font-semibold text-foreground">
                   {department.shortLabel}
@@ -1592,8 +1590,8 @@ function DepartmentVsUniversityPanel({
           <Separator />
           <p className="text-base leading-8 text-muted-foreground">
             Department results for {department.label.toLowerCase()} are {varianceLabel} the
-            university average. The clearest gains remain consistency, support, and shared
-            delivery standards.
+            university average. The clearest gains remain consistency, support, and shared delivery
+            standards.
           </p>
         </div>
       </div>
@@ -1618,9 +1616,17 @@ function CriteriaBreakdownPanel({
       </div>
       <div className={cn(departmentAligned ? 'mt-7 space-y-5' : 'mt-8 space-y-6')}>
         {criteria.map((criterion) => (
-          <div key={criterion.label} className={cn(departmentAligned ? 'space-y-2.5' : 'space-y-3')}>
+          <div
+            key={criterion.label}
+            className={cn(departmentAligned ? 'space-y-2.5' : 'space-y-3')}
+          >
             <div className="flex items-center justify-between gap-4">
-              <span className={cn(departmentAligned ? 'text-sm' : 'text-base', 'font-semibold text-foreground')}>
+              <span
+                className={cn(
+                  departmentAligned ? 'text-sm' : 'text-base',
+                  'font-semibold text-foreground',
+                )}
+              >
                 {criterion.label}
               </span>
               <span
@@ -1655,16 +1661,16 @@ function OverallFeedbackPanel({
   onFilterChange: (filter: FeedbackFilter) => void
 }): JSX.Element {
   const visibleComments =
-    filter === 'all'
-      ? comments
-      : comments.filter((comment) => comment.sentiment === filter)
+    filter === 'all' ? comments : comments.filter((comment) => comment.sentiment === filter)
 
   return (
     <article className="rounded-[1.5rem] border border-border bg-card shadow-sm">
       <div className="border-b border-border px-6 py-6">
         <div className="flex items-center gap-3">
           <MessageSquareText className="size-5 text-primary" />
-          <h3 className="text-2xl font-semibold tracking-tight text-foreground">Overall Feedback</h3>
+          <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+            Overall Feedback
+          </h3>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
           {FEEDBACK_FILTER_OPTIONS.map((option) => {
@@ -1692,7 +1698,10 @@ function OverallFeedbackPanel({
       </div>
       <div className="space-y-4 px-6 py-5">
         {visibleComments.map((comment) => (
-          <article key={comment.id} className="border-b border-border pb-5 last:border-b-0 last:pb-0">
+          <article
+            key={comment.id}
+            className="border-b border-border pb-5 last:border-b-0 last:pb-0"
+          >
             <span
               className={cn(
                 'inline-flex rounded-md border px-2.5 py-0.5 text-xs font-semibold tracking-[0.08em] uppercase',
@@ -1726,7 +1735,9 @@ function StudentFeedbackPanel({
       <div className="flex items-center gap-3 border-b border-border px-6 py-5">
         <MessageSquareText className="size-5 text-primary" />
         <div>
-          <h3 className="text-2xl font-semibold tracking-tight text-foreground">Student Feedback</h3>
+          <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+            Student Feedback
+          </h3>
           <p className="text-sm text-muted-foreground">Review qualitative comments by tone.</p>
         </div>
       </div>
@@ -1885,7 +1896,9 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   const filteredRecords = EVALUATION_RECORDS.filter((record) => {
     const matchesSearch =
       deferredSearch.length === 0 ||
-      `${record.academicYear} ${record.semester} ${record.term} ${formatScore(record.overallUniversityRating)}`.toLowerCase().includes(deferredSearch)
+      `${record.academicYear} ${record.semester} ${record.term} ${formatScore(record.overallUniversityRating)}`
+        .toLowerCase()
+        .includes(deferredSearch)
     const matchesAcademicYear =
       academicYearFilter === ALL_OPTION || record.academicYear === academicYearFilter
     const matchesSemester = semesterFilter === ALL_OPTION || record.semester === semesterFilter
@@ -1908,7 +1921,8 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   }
   const { start, end } = getResultsRange(pagination)
   const allVisibleSelected =
-    paginatedRecords.length > 0 && paginatedRecords.every((record) => selectedRowIds.includes(record.id))
+    paginatedRecords.length > 0 &&
+    paginatedRecords.every((record) => selectedRowIds.includes(record.id))
 
   useEffect(() => {
     if ((!reportDataset || reportDataset.openEndedQuestions.length === 0) && commentsModalOpen) {
@@ -1969,7 +1983,9 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
 
   function handleSelectRow(recordId: string, checked: boolean): void {
     setSelectedRowIds((current) =>
-      checked ? Array.from(new Set([...current, recordId])) : current.filter((rowId) => rowId !== recordId),
+      checked
+        ? Array.from(new Set([...current, recordId]))
+        : current.filter((rowId) => rowId !== recordId),
     )
   }
 
@@ -2012,7 +2028,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       dataset: reportDataset,
       scope,
       source: evaluationSource,
-      departmentLabel: scope === 'department' ? activeDepartment?.label ?? null : null,
+      departmentLabel: scope === 'department' ? (activeDepartment?.label ?? null) : null,
     })
     if (reportMarkup.length === 0) {
       return
@@ -2114,14 +2130,19 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                   <TableHead className="px-5 py-4 text-primary">Academic Year</TableHead>
                   <TableHead className="px-5 py-4 text-primary">Semester</TableHead>
                   <TableHead className="px-5 py-4 text-primary">Term</TableHead>
-                  <TableHead className="px-5 py-4 text-primary">Overall University Rating</TableHead>
+                  <TableHead className="px-5 py-4 text-primary">
+                    Overall University Rating
+                  </TableHead>
                   <TableHead className="px-5 py-4 text-right text-primary">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {paginatedRecords.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={6} className="px-5 py-12 text-center text-sm text-muted-foreground">
+                    <TableCell
+                      colSpan={6}
+                      className="px-5 py-12 text-center text-sm text-muted-foreground"
+                    >
                       No evaluation insight records matched the selected filters.
                     </TableCell>
                   </TableRow>
@@ -2132,7 +2153,9 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                         <Checkbox
                           aria-label={`Select ${record.semester} ${record.academicYear} ${record.term}`}
                           checked={selectedRowIds.includes(record.id)}
-                          onCheckedChange={(checked) => handleSelectRow(record.id, Boolean(checked))}
+                          onCheckedChange={(checked) =>
+                            handleSelectRow(record.id, Boolean(checked))
+                          }
                         />
                       </TableCell>
                       <TableCell className="px-5 py-4 font-medium text-foreground">
@@ -2290,10 +2313,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                     department={activeDepartment as DepartmentAggregate}
                     universityAverage={selectedRecord.university.combined.overallRating}
                   />
-                  <CriteriaBreakdownPanel
-                    criteria={summaryDataset.criteria}
-                    departmentAligned
-                  />
+                  <CriteriaBreakdownPanel criteria={summaryDataset.criteria} departmentAligned />
                 </section>
 
                 <section className="grid gap-4 xl:grid-cols-[1.15fr_1fr]">
@@ -2318,7 +2338,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
     const identityLabel = scope === 'department' ? 'Department Name' : 'Report Scope'
     const identityValue =
       scope === 'department'
-        ? activeDepartment?.label ?? 'Select Department'
+        ? (activeDepartment?.label ?? 'Select Department')
         : 'University-wide Evaluation Results'
     const identitySubtext =
       scope === 'department'
@@ -2634,7 +2654,6 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                   </table>
                 </div>
               </section>
-
             </>
           ) : null}
         </section>
@@ -2645,7 +2664,6 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
           questions={reportDataset?.openEndedQuestions ?? []}
           filterState={questionFilterState}
           onFilterChange={handleQuestionFilterChange}
-          onExport={handleGenerateReport}
         />
       </div>
     )

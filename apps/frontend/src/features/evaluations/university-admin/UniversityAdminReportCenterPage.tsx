@@ -241,6 +241,7 @@ type SanitizedReportCenterPrefill = {
   department: string | null
   departmentName: string | null
   facultyName: string | null
+  origin: ReportCenterPrefill['origin']
 }
 
 function hasSelectOptionValue(options: SelectFieldOption[], value: string): boolean {
@@ -274,7 +275,9 @@ function getDepartmentValueFromPrefill(prefill: ReportCenterPrefill): string | n
 
   if (prefill.departmentName) {
     const normalized = prefill.departmentName.trim().toLowerCase()
-    const labelMatch = DEPARTMENT_OPTIONS.find((option) => option.label.trim().toLowerCase() === normalized)
+    const labelMatch = DEPARTMENT_OPTIONS.find(
+      (option) => option.label.trim().toLowerCase() === normalized,
+    )
     if (labelMatch) {
       return labelMatch.value
     }
@@ -291,8 +294,12 @@ function sanitizeReportCenterPrefill(
     return null
   }
 
+  const allowsFacultyDirectorySelfScope =
+    role === 'university_admin' &&
+    prefill.origin === 'faculty_directory' &&
+    prefill.scope === 'self'
   const allowedScopes = getAllowedScopesForRole(role)
-  if (!allowedScopes.includes(prefill.scope)) {
+  if (!allowedScopes.includes(prefill.scope) && !allowsFacultyDirectorySelfScope) {
     return null
   }
 
@@ -312,18 +319,20 @@ function sanitizeReportCenterPrefill(
   const semester = hasSelectOptionValue(SEMESTER_OPTIONS, prefill.semester) ? prefill.semester : ''
   const period = hasSelectOptionValue(PERIOD_OPTIONS, prefill.period) ? prefill.period : ''
 
-  const subjectFromPrefill = prefill.subject?.trim() ?? ''
-  const subject =
+  const allowPrefilledSubject =
+    prefill.origin === 'evaluation_result' ||
+    prefill.origin === 'faculty_directory' ||
     shouldShowSubjectField({
       role,
       scope: prefill.scope,
       evaluationSource,
-    }) && hasSelectOptionValue(SUBJECT_OPTIONS, subjectFromPrefill)
-      ? subjectFromPrefill
-      : ''
+    })
+  const subjectFromPrefill = prefill.subject?.trim() ?? ''
+  const subject = allowPrefilledSubject ? subjectFromPrefill : ''
 
   const department =
-    role === 'university_admin' && prefill.scope === 'department'
+    role === 'university_admin' &&
+    (prefill.scope === 'department' || prefill.origin === 'faculty_directory')
       ? getDepartmentValueFromPrefill(prefill)
       : null
 
@@ -338,10 +347,13 @@ function sanitizeReportCenterPrefill(
     department,
     departmentName: prefill.departmentName?.trim() ?? null,
     facultyName: prefill.facultyName?.trim() ?? null,
+    origin: prefill.origin,
   }
 }
 
-function getInitialReportCenterPrefill(role: ReportCenterRole): SanitizedReportCenterPrefill | null {
+function getInitialReportCenterPrefill(
+  role: ReportCenterRole,
+): SanitizedReportCenterPrefill | null {
   if (typeof window === 'undefined') {
     return null
   }
@@ -359,6 +371,43 @@ function getOptionLabel(
 
   const option = options.find((item) => item.value === value)
   return option?.label ?? null
+}
+
+const SUBJECT_LABEL_OVERRIDES: Record<string, string> = {
+  'math-101': 'MATH 101',
+  'programming-1': 'Programming 1',
+  'distributed-systems': 'Distributed Systems',
+}
+
+function getSubjectDisplayLabel(subject: string | null): string | null {
+  if (!subject) {
+    return null
+  }
+
+  const trimmed = subject.trim()
+  if (!trimmed) {
+    return null
+  }
+
+  const optionLabel = getOptionLabel(SUBJECT_OPTIONS, trimmed)
+  if (optionLabel) {
+    return optionLabel
+  }
+
+  const normalized = trimmed.toLowerCase()
+  if (normalized === 'overall') {
+    return 'Overall'
+  }
+
+  const overrideLabel = SUBJECT_LABEL_OVERRIDES[normalized]
+  if (overrideLabel) {
+    return overrideLabel
+  }
+
+  return trimmed
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
 function getDefaultScopeForRole(role: ReportCenterRole): ReportScope | null {
@@ -504,7 +553,7 @@ function buildExportRows({
   const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All Period'
   const evaluationSourceLabel =
     getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
-  const subjectLabel = getOptionLabel(SUBJECT_OPTIONS, subject)
+  const subjectLabel = getSubjectDisplayLabel(subject)
   const scopeLabel = getScopeLabel(scope)
 
   if (scope === 'self') {
@@ -823,7 +872,10 @@ function createXlsxBlob(rows: ExportRow[]): Blob {
 }
 
 function formatScore(value: number): string {
-  return value.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')
+  return value
+    .toFixed(2)
+    .replace(/\.00$/, '.0')
+    .replace(/(\.\d)0$/, '$1')
 }
 
 function buildSummarySectionDataset({
@@ -924,7 +976,10 @@ function buildSummaryTermLine({
 }
 
 function normalizePrintTitleEntity(value: string): string {
-  return value.replace(/\b(Dr|Mr|Mrs|Ms|Prof)\.\s+/g, '$1.').replace(/\s+/g, ' ').trim()
+  return value
+    .replace(/\b(Dr|Mr|Mrs|Ms|Prof)\.\s+/g, '$1.')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function resolveSummaryPrintTitleEntity({
@@ -953,7 +1008,7 @@ function resolveSummaryPrintTitleEntity({
     const fallbackDepartmentName =
       role === 'department_head'
         ? SUMMARY_REPORT_IDENTITIES.department_head.department
-        : selectedDepartment?.label ?? ''
+        : (selectedDepartment?.label ?? '')
     const departmentName = (prefilledDepartmentName?.trim() || fallbackDepartmentName).trim()
     return departmentName.length > 0 ? departmentName : null
   }
@@ -1034,12 +1089,14 @@ function buildPrintableSummaryReportHtml({
     subject,
   })
 
-  const sourceLabel = getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
-  const subjectVisible = shouldShowSubjectField({ role, scope, evaluationSource })
-  const subjectLabel = getOptionLabel(SUBJECT_OPTIONS, subject) ?? 'Overall'
+  const sourceLabel =
+    getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
+  const subjectLabel = getSubjectDisplayLabel(subject)
+  const subjectVisible = subjectLabel !== null
 
   let identityLabel = 'Report Scope'
-  let identityValue = scope === 'university' ? 'University-wide Evaluation Results' : getScopeLabel(scope)
+  let identityValue =
+    scope === 'university' ? 'University-wide Evaluation Results' : getScopeLabel(scope)
   let identitySubtext = ''
 
   if (scope === 'self') {
@@ -1057,9 +1114,7 @@ function buildPrintableSummaryReportHtml({
   } else if (scope === 'department') {
     identityLabel = 'Department Name'
     identityValue =
-      prefilledDepartmentName ??
-      selectedDepartment?.label ??
-      'Department-level aggregate view'
+      prefilledDepartmentName ?? selectedDepartment?.label ?? 'Department-level aggregate view'
     identitySubtext = 'Department-level aggregate view'
   }
 
@@ -1136,9 +1191,13 @@ function buildPrintableSummaryReportHtml({
           },
         ]
   const commentAverage =
-    openEndedQuestions.length > 0 ? average(openEndedQuestions.map((question) => question.score)) : null
+    openEndedQuestions.length > 0
+      ? average(openEndedQuestions.map((question) => question.score))
+      : null
   const overallAverage =
-    commentAverage === null ? numericalAverage : roundTo(numericalAverage * 0.8 + commentAverage * 0.2)
+    commentAverage === null
+      ? numericalAverage
+      : roundTo(numericalAverage * 0.8 + commentAverage * 0.2)
   const totalPositive = openEndedQuestions.reduce((sum, question) => sum + question.positive, 0)
   const totalNeutral = openEndedQuestions.reduce((sum, question) => sum + question.neutral, 0)
   const totalConstructive = openEndedQuestions.reduce(
@@ -1233,7 +1292,9 @@ function buildPrintableSummaryReportHtml({
               commentAverage === null ? 'N/A' : escapeHtml(formatScore(commentAverage))
             }</td>
             <td class="report-cell-rating">${
-              commentAverage === null ? 'Not applicable' : escapeHtml(getRatingLabel(commentAverage))
+              commentAverage === null
+                ? 'Not applicable'
+                : escapeHtml(getRatingLabel(commentAverage))
             }</td>
           </tr>
           <tr class="report-final-row">
@@ -1586,7 +1647,7 @@ function buildPrintableSummaryReportHtml({
                     <div class="report-meta-divider"></div>
                     <div class="report-meta-item">
                       <div class="report-meta-label">Subject</div>
-                      <div class="report-meta-value">${escapeHtml(subjectLabel)}</div>
+                      <div class="report-meta-value">${escapeHtml(subjectLabel ?? 'Overall')}</div>
                     </div>
                   `
                   : ''
@@ -1682,6 +1743,9 @@ function buildReviewRows({
   scope,
   includeScope,
   department,
+  prefilledDepartmentName,
+  prefilledFacultyName,
+  origin,
   academicYear,
   semester,
   period,
@@ -1693,6 +1757,9 @@ function buildReviewRows({
   scope: ReportScope
   includeScope: boolean
   department: string | null
+  prefilledDepartmentName: string | null
+  prefilledFacultyName: string | null
+  origin: ReportCenterPrefill['origin'] | null
   academicYear: string
   semester: string
   period: string
@@ -1701,6 +1768,12 @@ function buildReviewRows({
   subject: string
 }): Array<{ label: string; value: string }> {
   const selectedDepartment = getSelectedDepartment(department)
+  const departmentLabel =
+    selectedDepartment?.label ??
+    (prefilledDepartmentName?.trim().length ? prefilledDepartmentName.trim() : null)
+  const facultyName = prefilledFacultyName?.trim() ?? ''
+  const subjectLabel = getSubjectDisplayLabel(subject)
+  const hasFacultyContext = facultyName.length > 0
   const rows: Array<{ label: string; value: string }> = [
     {
       label: 'Report Type',
@@ -1722,16 +1795,38 @@ function buildReviewRows({
     })
   }
 
-  if (scope === 'department' && selectedDepartment) {
-    rows.push({ label: 'Department', value: selectedDepartment.label })
+  if (hasFacultyContext) {
+    rows.push({ label: 'Faculty Name', value: facultyName })
   }
 
-  rows.push(
-    {
-      label: 'Academic Year',
-      value: getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear,
-    },
-  )
+  if (origin === 'faculty_directory' && departmentLabel) {
+    rows.push({ label: 'Department', value: departmentLabel })
+    if (subjectLabel) {
+      rows.push({ label: 'Subject', value: subjectLabel })
+    }
+  } else if (origin === 'evaluation_result') {
+    if (departmentLabel && (scope === 'department' || hasFacultyContext)) {
+      rows.push({ label: 'Department', value: departmentLabel })
+    }
+    if (subjectLabel) {
+      rows.push({ label: 'Subject', value: subjectLabel })
+    }
+  } else {
+    if (departmentLabel && (scope === 'department' || hasFacultyContext)) {
+      rows.push({ label: 'Department', value: departmentLabel })
+    }
+    if (subjectLabel) {
+      rows.push({
+        label: 'Subject',
+        value: subjectLabel,
+      })
+    }
+  }
+
+  rows.push({
+    label: 'Academic Year',
+    value: getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear,
+  })
 
   if (semester) {
     rows.push({
@@ -1751,13 +1846,6 @@ function buildReviewRows({
     label: 'Evaluation Source',
     value: getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource,
   })
-
-  if (subject) {
-    rows.push({
-      label: 'Subject',
-      value: getOptionLabel(SUBJECT_OPTIONS, subject) ?? subject,
-    })
-  }
 
   return rows
 }
@@ -1840,9 +1928,7 @@ function StepCard({
               <h2 className="text-[2rem] leading-none font-semibold tracking-tight text-primary sm:text-[2.2rem]">
                 {title}
               </h2>
-              <p className="max-w-3xl text-sm leading-5 text-muted-foreground/95">
-                {description}
-              </p>
+              <p className="max-w-3xl text-sm leading-5 text-muted-foreground/95">{description}</p>
             </div>
           </div>
           {meta}
@@ -2095,13 +2181,14 @@ export default function UniversityAdminReportCenterPage({
   )
   const showScopeSection = role !== 'faculty'
   const scopeOptions: Array<SegmentedOption<ReportScope>> =
-    role === 'department_head'
-      ? DEPARTMENT_HEAD_SCOPE_OPTIONS
-      : UNIVERSITY_ADMIN_SCOPE_OPTIONS
-  const roleDepartmentValue = role === 'university_admin' ? null : DEFAULT_ASSIGNED_DEPARTMENT?.value ?? null
+    role === 'department_head' ? DEPARTMENT_HEAD_SCOPE_OPTIONS : UNIVERSITY_ADMIN_SCOPE_OPTIONS
+  const roleDepartmentValue =
+    role === 'university_admin' ? null : (DEFAULT_ASSIGNED_DEPARTMENT?.value ?? null)
 
-  const [currentStep, setCurrentStep] = useState<ReportStep>(prefilledState ? 2 : 1)
-  const [reportType, setReportType] = useState<ReportType | null>(prefilledState?.reportType ?? null)
+  const [currentStep, setCurrentStep] = useState<ReportStep>(prefilledState ? 3 : 1)
+  const [reportType, setReportType] = useState<ReportType | null>(
+    prefilledState?.reportType ?? null,
+  )
   const [scope, setScope] = useState<ReportScope | null>(prefilledState?.scope ?? defaultScope)
   const [department, setDepartment] = useState<string | null>(prefilledState?.department ?? null)
   const [academicYear, setAcademicYear] = useState(prefilledState?.academicYear ?? '')
@@ -2141,6 +2228,9 @@ export default function UniversityAdminReportCenterPage({
     effectiveEvaluationSource !== null &&
     (scope !== 'department' || role !== 'university_admin' || department !== null) &&
     (reportType !== 'data_export' || outputFormat !== null)
+  const isDirectContextEntry =
+    prefilledState !== null &&
+    (prefilledState.origin === 'evaluation_result' || prefilledState.origin === 'faculty_directory')
 
   const reviewRows =
     reportType && scope && effectiveEvaluationSource
@@ -2149,6 +2239,9 @@ export default function UniversityAdminReportCenterPage({
           scope,
           includeScope: showScopeSection,
           department: effectiveDepartmentValue,
+          prefilledDepartmentName: prefilledState?.departmentName ?? null,
+          prefilledFacultyName: prefilledState?.facultyName ?? null,
+          origin: prefilledState?.origin ?? null,
           academicYear,
           semester,
           period,
@@ -2228,6 +2321,15 @@ export default function UniversityAdminReportCenterPage({
     }
 
     setCurrentStep(3)
+  }
+
+  function handleBackFromReview(): void {
+    if (isDirectContextEntry && typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back()
+      return
+    }
+
+    setCurrentStep(2)
   }
 
   function handleGenerate(): void {
@@ -2456,7 +2558,11 @@ export default function UniversityAdminReportCenterPage({
                     <div className="space-y-6">
                       <Separator />
                       <section className="space-y-5">
-                        <SectionHeading icon={BookOpen} title="Subject" description="Optional filter." />
+                        <SectionHeading
+                          icon={BookOpen}
+                          title="Subject"
+                          description="Optional filter."
+                        />
                         <div className="w-full lg:max-w-[24rem]">
                           <SelectField
                             id="report-center-subject"
@@ -2497,7 +2603,6 @@ export default function UniversityAdminReportCenterPage({
                     </div>
                   </RevealBlock>
                 ) : null}
-
               </div>
             }
             footer={
@@ -2524,7 +2629,11 @@ export default function UniversityAdminReportCenterPage({
           />
         ) : null}
 
-        {currentStep === 3 && selectedReportType && reportType && scope && effectiveEvaluationSource ? (
+        {currentStep === 3 &&
+        selectedReportType &&
+        reportType &&
+        scope &&
+        effectiveEvaluationSource ? (
           <WizardStepCard
             step={3}
             title="Review and Generate"
@@ -2543,7 +2652,7 @@ export default function UniversityAdminReportCenterPage({
               <div className="space-y-6">
                 <div className="rounded-xl border border-border bg-muted/25 px-5 py-2">
                   {reviewRows.map((row, index) => (
-                    <div key={row.label}>
+                    <div key={`${row.label}-${index}`}>
                       <ReviewRow label={row.label} value={row.value} />
                       {index < reviewRows.length - 1 ? <Separator /> : null}
                     </div>
@@ -2565,7 +2674,7 @@ export default function UniversityAdminReportCenterPage({
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setCurrentStep(2)}
+                  onClick={handleBackFromReview}
                   className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
                 >
                   Back

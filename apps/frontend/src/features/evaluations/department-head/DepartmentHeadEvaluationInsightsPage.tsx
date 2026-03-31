@@ -210,8 +210,7 @@ const BASE_REPORT_SECTIONS: ReportSection[] = [
         score: 4.78,
       },
       {
-        prompt:
-          'Demonstrates mastery of the subject matter and answers questions with confidence.',
+        prompt: 'Demonstrates mastery of the subject matter and answers questions with confidence.',
         score: 4.66,
       },
       {
@@ -262,7 +261,10 @@ function average(values: number[]): number {
 }
 
 function formatScore(value: number): string {
-  return value.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')
+  return value
+    .toFixed(2)
+    .replace(/\.00$/, '.0')
+    .replace(/(\.\d)0$/, '$1')
 }
 
 function formatParticipants(value: number): string {
@@ -346,7 +348,9 @@ function buildStudentFeedback(scope: EvaluationScope, subjectLabel: string): Fee
   }
 
   const subjectReference =
-    subjectLabel === 'Overall' ? 'the evaluation cycle' : `the ${subjectLabel.toLowerCase()} evaluation`
+    subjectLabel === 'Overall'
+      ? 'the evaluation cycle'
+      : `the ${subjectLabel.toLowerCase()} evaluation`
 
   return [
     {
@@ -377,11 +381,7 @@ function buildStudentFeedback(scope: EvaluationScope, subjectLabel: string): Fee
   ]
 }
 
-function buildRemarks(
-  scope: EvaluationScope,
-  subjectLabel: string,
-  score: number,
-): RemarksCard {
+function buildRemarks(scope: EvaluationScope, subjectLabel: string, score: number): RemarksCard {
   if (scope === 'department') {
     return {
       author: 'Academic Quality Council',
@@ -461,7 +461,9 @@ function buildOpenEndedQuestionComments(
   }
 
   const subjectReference =
-    subjectLabel === 'Overall' ? 'the leadership cycle' : `${subjectLabel.toLowerCase()} coordination`
+    subjectLabel === 'Overall'
+      ? 'the leadership cycle'
+      : `${subjectLabel.toLowerCase()} coordination`
 
   return [
     {
@@ -527,9 +529,7 @@ function buildComparisonSummary(
   comparisonValue: number,
 ): string {
   const variance =
-    comparisonValue === 0
-      ? 0
-      : roundTo(((primaryValue - comparisonValue) / comparisonValue) * 100)
+    comparisonValue === 0 ? 0 : roundTo(((primaryValue - comparisonValue) / comparisonValue) * 100)
   const varianceLabel =
     variance >= 0 ? `${Math.abs(variance)}% above` : `${Math.abs(variance)}% below`
 
@@ -771,7 +771,9 @@ const TERM_OPTIONS: SelectFieldOption[] = [
 ]
 
 function getSelectedSubject(record: EvaluationRecord, subjectValue: string): SubjectDataset {
-  return record.selfSubjects.find((subject) => subject.value === subjectValue) ?? record.selfSubjects[0]
+  return (
+    record.selfSubjects.find((subject) => subject.value === subjectValue) ?? record.selfSubjects[0]
+  )
 }
 
 function getSubjectOptions(record: EvaluationRecord): SelectFieldOption[] {
@@ -792,10 +794,7 @@ function getEffectiveEvaluationSource(
   return scope === 'self' ? 'students' : source
 }
 
-function shouldShowReportSubject(
-  scope: EvaluationScope,
-  source: EvaluationSource,
-): boolean {
+function shouldShowReportSubject(scope: EvaluationScope, source: EvaluationSource): boolean {
   return scope === 'self' && getEffectiveEvaluationSource(scope, source) !== 'dept_head'
 }
 
@@ -851,7 +850,11 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;')
 }
 
-function buildPrintMetadataPair(label: string, value: string, className = 'report-metadata-summary-pair'): string {
+function buildPrintMetadataPair(
+  label: string,
+  value: string,
+  className = 'report-metadata-summary-pair',
+): string {
   return `
     <div class="${className}">
       <div class="report-meta-label">${escapeHtml(label)}</div>
@@ -885,8 +888,9 @@ function buildPrintableReportHtml({
 }): string {
   const commentAverage = dataset.commentsAverage
   const effectiveSource = getEffectiveEvaluationSource(scope, source)
-  const subjectLabel =
-    shouldShowReportSubject(scope, effectiveSource) ? getSelectedSubject(record, subjectValue).label : null
+  const subjectLabel = shouldShowReportSubject(scope, effectiveSource)
+    ? getSelectedSubject(record, subjectValue).label
+    : null
   const headerTermLine = formatReportTermLine(record)
   const metadataItemEntries = [
     { label: 'Respondents', value: String(dataset.respondentsCount) },
@@ -900,8 +904,9 @@ function buildPrintableReportHtml({
       ? 'report-metadata-summary-layout report-metadata-summary-layout-single'
       : 'report-metadata-summary-layout report-metadata-summary-layout-two-up'
   const metadataItems = metadataItemEntries
-    .map((item, index) =>
-      `${index > 0 ? '<div class="report-metadata-divider"></div>' : ''}${buildPrintMetadataPair(item.label, item.value)}`,
+    .map(
+      (item, index) =>
+        `${index > 0 ? '<div class="report-metadata-divider"></div>' : ''}${buildPrintMetadataPair(item.label, item.value)}`,
     )
     .join('')
 
@@ -1503,7 +1508,12 @@ function SummaryCard({
   accentClassName: string
 }): JSX.Element {
   return (
-    <article className={cn('rounded-[1.35rem] border border-border bg-card p-5 shadow-sm', accentClassName)}>
+    <article
+      className={cn(
+        'rounded-[1.35rem] border border-border bg-card p-5 shadow-sm',
+        accentClassName,
+      )}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-2">
           <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
@@ -1630,7 +1640,9 @@ function ReportSectionTable({ section }: { section: ReportSection }): JSX.Elemen
                 <td className="px-5 py-4 text-center text-sm font-semibold text-foreground">
                   {formatScore(item.score)}
                 </td>
-                <td className="px-5 py-4 text-sm font-semibold text-foreground">{getRatingLabel(item.score)}</td>
+                <td className="px-5 py-4 text-sm font-semibold text-foreground">
+                  {getRatingLabel(item.score)}
+                </td>
               </tr>
             ))}
             <tr className="border-t border-border bg-background/70">
@@ -1715,7 +1727,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const filteredRecords = EVALUATION_RECORDS.filter((record) => {
     const matchesSearch =
       deferredSearch.length === 0 ||
-      `${record.academicYear} ${record.semester} ${record.term} ${formatScore(record.overallDepartmentRating)}`.toLowerCase().includes(deferredSearch)
+      `${record.academicYear} ${record.semester} ${record.term} ${formatScore(record.overallDepartmentRating)}`
+        .toLowerCase()
+        .includes(deferredSearch)
     const matchesAcademicYear =
       academicYearFilter === ALL_OPTION || record.academicYear === academicYearFilter
     const matchesSemester = semesterFilter === ALL_OPTION || record.semester === semesterFilter
@@ -1737,7 +1751,8 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }
   const { start, end } = getResultsRange(pagination)
   const allVisibleSelected =
-    paginatedRecords.length > 0 && paginatedRecords.every((record) => selectedRowIds.includes(record.id))
+    paginatedRecords.length > 0 &&
+    paginatedRecords.every((record) => selectedRowIds.includes(record.id))
 
   useEffect(() => {
     if (reportDataset.openEndedQuestions.length === 0 && commentsModalOpen) {
@@ -1803,7 +1818,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   function handleSelectRow(recordId: string, checked: boolean): void {
     setSelectedRowIds((current) =>
-      checked ? Array.from(new Set([...current, recordId])) : current.filter((rowId) => rowId !== recordId),
+      checked
+        ? Array.from(new Set([...current, recordId]))
+        : current.filter((rowId) => rowId !== recordId),
     )
   }
 
@@ -1852,7 +1869,8 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       period: toReportCenterPeriod(selectedRecord.term),
       evaluationSource: toReportCenterEvaluationSource(effectiveEvaluationSource),
       subject: toReportCenterSubject(selectedSubject),
-      departmentName: scope === 'department' ? DEPARTMENT_HEAD_REPORT_IDENTITY.department : undefined,
+      departmentName:
+        scope === 'department' ? DEPARTMENT_HEAD_REPORT_IDENTITY.department : undefined,
       facultyName: scope === 'self' ? DEPARTMENT_HEAD_REPORT_IDENTITY.name : undefined,
       origin: 'evaluation_result',
     })
@@ -1941,14 +1959,19 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                   <TableHead className="px-5 py-4 text-primary">Academic Year</TableHead>
                   <TableHead className="px-5 py-4 text-primary">Semester</TableHead>
                   <TableHead className="px-5 py-4 text-primary">Term</TableHead>
-                  <TableHead className="px-5 py-4 text-primary">Overall Department Rating</TableHead>
+                  <TableHead className="px-5 py-4 text-primary">
+                    Overall Department Rating
+                  </TableHead>
                   <TableHead className="px-5 py-4 text-right text-primary">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {paginatedRecords.length === 0 ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={6} className="px-5 py-12 text-center text-sm text-muted-foreground">
+                    <TableCell
+                      colSpan={6}
+                      className="px-5 py-12 text-center text-sm text-muted-foreground"
+                    >
                       No evaluation insight records matched the selected filters.
                     </TableCell>
                   </TableRow>
@@ -2102,44 +2125,49 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
             </div>
             <div className="mt-8 grid gap-8 lg:grid-cols-[15rem_1fr] lg:items-center">
               <div className="flex h-56 items-end justify-center gap-7 rounded-[1.25rem] bg-background/70 px-6 py-5">
-                {[summaryDataset.comparisonPrimaryValue, summaryDataset.comparisonSecondaryValue].map(
-                  (value, index) => {
-                    const label =
-                      index === 0
-                        ? summaryDataset.comparisonPrimaryLabel
-                        : summaryDataset.comparisonSecondaryLabel
-                    const isPrimary = index === 0
+                {[
+                  summaryDataset.comparisonPrimaryValue,
+                  summaryDataset.comparisonSecondaryValue,
+                ].map((value, index) => {
+                  const label =
+                    index === 0
+                      ? summaryDataset.comparisonPrimaryLabel
+                      : summaryDataset.comparisonSecondaryLabel
+                  const isPrimary = index === 0
 
-                    return (
-                      <div key={label} className="flex flex-col items-center gap-3">
-                        <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
-                          <div
-                            className={cn(
-                              'w-full rounded-t-[1rem]',
-                              isPrimary ? 'bg-primary' : 'bg-primary/35',
-                            )}
-                            style={{ height: `${Math.max(18, (value / 5) * 100)}%` }}
-                          />
-                        </div>
-                        <div className="text-center">
-                          <p className="text-sm font-semibold text-foreground">{label}</p>
-                          <p className="text-sm text-muted-foreground">{formatScore(value)}</p>
-                        </div>
+                  return (
+                    <div key={label} className="flex flex-col items-center gap-3">
+                      <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
+                        <div
+                          className={cn(
+                            'w-full rounded-t-[1rem]',
+                            isPrimary ? 'bg-primary' : 'bg-primary/35',
+                          )}
+                          style={{ height: `${Math.max(18, (value / 5) * 100)}%` }}
+                        />
                       </div>
-                    )
-                  },
-                )}
+                      <div className="text-center">
+                        <p className="text-sm font-semibold text-foreground">{label}</p>
+                        <p className="text-sm text-muted-foreground">{formatScore(value)}</p>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
               <div className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="rounded-[1.25rem] border border-border bg-background/70 p-4">
-                    <p className="text-sm text-muted-foreground">{summaryDataset.comparisonPrimaryLabel}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {summaryDataset.comparisonPrimaryLabel}
+                    </p>
                     <p className="mt-2 text-3xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-300">
                       {formatScore(summaryDataset.comparisonPrimaryValue)}
                     </p>
                   </div>
                   <div className="rounded-[1.25rem] border border-border bg-background/70 p-4">
-                    <p className="text-sm text-muted-foreground">{summaryDataset.comparisonSecondaryLabel}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {summaryDataset.comparisonSecondaryLabel}
+                    </p>
                     <p className="mt-2 text-3xl font-semibold tracking-tight text-foreground">
                       {formatScore(summaryDataset.comparisonSecondaryValue)}
                     </p>
@@ -2181,7 +2209,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
             <div className="flex items-center gap-3 border-b border-border px-6 py-5">
               <MessageSquareText className="size-5 text-primary" />
               <div>
-                <h3 className="text-2xl font-semibold tracking-tight text-foreground">Student Feedback</h3>
+                <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+                  Student Feedback
+                </h3>
                 <p className="text-sm text-muted-foreground">
                   Review qualitative comments by tone.
                 </p>
@@ -2377,7 +2407,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                       id="department-head-evaluation-insights-report-source"
                       label="Evaluation Source"
                       value={evaluationSource}
-                      onValueChange={(value) => handleEvaluationSourceChange(value as EvaluationSource)}
+                      onValueChange={(value) =>
+                        handleEvaluationSourceChange(value as EvaluationSource)
+                      }
                       options={EVALUATION_SOURCE_OPTIONS}
                       placeholder="Select Evaluation Source"
                       containerClassName={cn(REPORT_METADATA_FILTER_WIDTH_CLASS_NAME, 'space-y-0')}
@@ -2428,13 +2460,19 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                 Rating Scale Legend
               </span>
               <ChevronDown
-                className={cn('size-5 text-foreground transition-transform', isLegendExpanded && 'rotate-180')}
+                className={cn(
+                  'size-5 text-foreground transition-transform',
+                  isLegendExpanded && 'rotate-180',
+                )}
               />
             </button>
             {isLegendExpanded ? (
               <div className="grid gap-4 px-5 py-5 sm:grid-cols-2 xl:grid-cols-5">
                 {RATING_SCALE_LEGEND_ITEMS.map((item) => (
-                  <div key={item.label} className="rounded-xl border border-border bg-background/70 px-4 py-3 text-center">
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-border bg-background/70 px-4 py-3 text-center"
+                  >
                     <p className="text-sm font-semibold text-muted-foreground">{item.label}</p>
                     <p className="mt-1 text-xl font-semibold text-primary">{item.range}</p>
                   </div>
@@ -2499,7 +2537,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                   <tbody>
                     {reportDataset.openEndedQuestions.map((question) => (
                       <tr key={question.prompt} className="border-t border-border">
-                        <td className="px-5 py-4 text-sm leading-7 text-foreground">{question.prompt}</td>
+                        <td className="px-5 py-4 text-sm leading-7 text-foreground">
+                          {question.prompt}
+                        </td>
                         <td className="px-5 py-4 text-center text-sm font-semibold text-foreground">
                           {getCommentCount(question, 'positive')}
                         </td>
@@ -2543,7 +2583,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                         {commentAverage === null ? 'N/A' : formatScore(commentAverage)}
                       </td>
                       <td className="px-5 py-4 text-center text-sm font-semibold text-primary">
-                        {commentAverage === null ? 'Not applicable' : getRatingLabel(commentAverage)}
+                        {commentAverage === null
+                          ? 'Not applicable'
+                          : getRatingLabel(commentAverage)}
                       </td>
                     </tr>
                   </tbody>
@@ -2565,8 +2607,12 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                     <th className="px-5 py-4 text-left text-xl font-semibold tracking-tight text-primary">
                       Evaluation Result
                     </th>
-                    <th className="px-5 py-4 text-center text-sm font-semibold text-primary">Score</th>
-                    <th className="px-5 py-4 text-left text-sm font-semibold text-primary">Rating</th>
+                    <th className="px-5 py-4 text-center text-sm font-semibold text-primary">
+                      Score
+                    </th>
+                    <th className="px-5 py-4 text-left text-sm font-semibold text-primary">
+                      Rating
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2603,7 +2649,6 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
               </table>
             </div>
           </section>
-
         </section>
 
         <DetailedCommentsModal
@@ -2612,7 +2657,6 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           questions={reportDataset.openEndedQuestions}
           filterState={questionFilterState}
           onFilterChange={handleQuestionFilterChange}
-          onExport={handleGenerateReport}
         />
       </div>
     )

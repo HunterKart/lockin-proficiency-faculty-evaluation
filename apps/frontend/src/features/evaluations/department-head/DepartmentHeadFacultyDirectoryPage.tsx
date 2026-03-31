@@ -1,12 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState, type JSX } from 'react'
-import {
-  ArrowLeft,
-  ChevronDown,
-  ChevronRight,
-  Download,
-  Eye,
-  Search,
-} from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, Download, Eye, Search } from 'lucide-react'
 
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
@@ -156,13 +149,11 @@ const BASE_REPORT_SECTIONS: ReportSection[] = [
         score: 4.66,
       },
       {
-        prompt:
-          'Demonstrates mastery of the subject matter and answers questions confidently.',
+        prompt: 'Demonstrates mastery of the subject matter and answers questions confidently.',
         score: 4.74,
       },
       {
-        prompt:
-          'Uses various teaching strategies that engage students in critical thinking.',
+        prompt: 'Uses various teaching strategies that engage students in critical thinking.',
         score: 4.38,
       },
     ],
@@ -171,13 +162,11 @@ const BASE_REPORT_SECTIONS: ReportSection[] = [
     title: 'III. Assessment',
     items: [
       {
-        prompt:
-          'Provides constructive feedback on student performance and requirements.',
+        prompt: 'Provides constructive feedback on student performance and requirements.',
         score: 4.14,
       },
       {
-        prompt:
-          'Explains rubrics and grading criteria before assessment activities.',
+        prompt: 'Explains rubrics and grading criteria before assessment activities.',
         score: 4.48,
       },
     ],
@@ -277,7 +266,10 @@ function average(values: number[]): number {
 }
 
 function formatScore(value: number): string {
-  return value.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')
+  return value
+    .toFixed(2)
+    .replace(/\.00$/, '.0')
+    .replace(/(\.\d)0$/, '$1')
 }
 
 function getRatingLabel(score: number): string {
@@ -349,8 +341,7 @@ function shiftOpenEndedQuestions(
 }
 
 function buildOpenEndedQuestionComments(subjectLabel: string): OpenEndedQuestion[] {
-  const subjectReference =
-    subjectLabel === 'Overall' ? 'the course' : subjectLabel.toLowerCase()
+  const subjectReference = subjectLabel === 'Overall' ? 'the course' : subjectLabel.toLowerCase()
 
   return [
     {
@@ -1272,8 +1263,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
     })
   }, [deferredSearch])
 
-  const totalPages =
-    filteredMembers.length === 0 ? 0 : Math.ceil(filteredMembers.length / pageSize)
+  const totalPages = filteredMembers.length === 0 ? 0 : Math.ceil(filteredMembers.length / pageSize)
   const currentPage = totalPages === 0 ? 1 : Math.min(page, totalPages)
   const paginatedMembers = filteredMembers.slice(
     (currentPage - 1) * pageSize,
@@ -1323,8 +1313,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
         selectedFaculty.records
           .filter(
             (record) =>
-              record.academicYear === selectedAcademicYear &&
-              record.semester === selectedSemester,
+              record.academicYear === selectedAcademicYear && record.semester === selectedSemester,
           )
           .map((record) => record.term),
       ).map((term) => ({
@@ -1563,9 +1552,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
                           <Checkbox
                             aria-label={`Select ${member.fullName}`}
                             checked={selectedRowIds.includes(member.id)}
-                            onChange={(event) =>
-                              handleSelectRow(member.id, event.target.checked)
-                            }
+                            onChange={(event) => handleSelectRow(member.id, event.target.checked)}
                           />
                         </TableCell>
                         <TableCell className="px-5 py-4 text-base text-foreground">
@@ -1701,9 +1688,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
                   id="department-head-faculty-directory-source"
                   label="Evaluation Source"
                   value={evaluationSource}
-                  onValueChange={(value) =>
-                    setEvaluationSource(value as EvaluationSource)
-                  }
+                  onValueChange={(value) => setEvaluationSource(value as EvaluationSource)}
                   options={EVALUATION_SOURCE_OPTIONS}
                   placeholder="Select Evaluation Source"
                   triggerClassName={cn(dashboardEnabledTriggerClassName, 'rounded-xl')}
@@ -1774,9 +1759,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
                     key={item.label}
                     className="rounded-xl border border-border bg-background/70 px-4 py-3 text-center"
                   >
-                    <p className="text-sm font-semibold text-muted-foreground">
-                      {item.label}
-                    </p>
+                    <p className="text-sm font-semibold text-muted-foreground">{item.label}</p>
                     <p className="mt-1 text-xl font-semibold text-primary">{item.range}</p>
                   </div>
                 ))}
@@ -1922,9 +1905,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
                 </thead>
                 <tbody>
                   <tr className="border-b border-border">
-                    <td className="px-5 py-4 text-sm text-foreground">
-                      Numerical Average (80%)
-                    </td>
+                    <td className="px-5 py-4 text-sm text-foreground">Numerical Average (80%)</td>
                     <td className="px-5 py-4 text-center text-base font-semibold text-foreground">
                       {formatScore(activeDataset.numericalAverage)}
                     </td>
@@ -1938,9 +1919,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
                       {commentAverage === null ? 'N/A' : formatScore(commentAverage)}
                     </td>
                     <td className="px-5 py-4 text-sm font-semibold text-foreground">
-                      {commentAverage === null
-                        ? 'Not applicable'
-                        : getRatingLabel(commentAverage)}
+                      {commentAverage === null ? 'Not applicable' : getRatingLabel(commentAverage)}
                     </td>
                   </tr>
                   <tr className="bg-primary/8">
@@ -1958,7 +1937,6 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
               </table>
             </div>
           </section>
-
         </section>
 
         <DetailedCommentsModal
@@ -1967,7 +1945,6 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
           questions={activeDataset.openEndedQuestions}
           filterState={questionFilterState}
           onFilterChange={handleQuestionFilterChange}
-          onExport={handleExportReport}
         />
       </div>
     )

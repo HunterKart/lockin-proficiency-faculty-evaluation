@@ -55,7 +55,7 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
   })
 
-  it('skips report type and pre-fills step 2 when report-center prefill query params are present', () => {
+  it('skips steps 1 and 2 and opens the review step for evaluation-result prefill context', () => {
     window.history.replaceState(
       {},
       '',
@@ -65,16 +65,106 @@ describe('UniversityAdminReportCenterPage', () => {
     render(<UniversityAdminReportCenterPage />)
 
     expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
-    expect(screen.getByText('Report Configuration')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('combobox', { name: /Department/i })).toHaveTextContent(
-      'College of Computer Studies',
+    expect(screen.queryByText('Report Configuration')).not.toBeInTheDocument()
+    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+    expect(screen.getByText(/^Scope$/)).toBeInTheDocument()
+    expect(screen.getAllByText(/^Department$/).length).toBeGreaterThan(0)
+    expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+    expect(screen.getByText(/^Academic Year$/)).toBeInTheDocument()
+    expect(screen.getByText('2025 - 2026')).toBeInTheDocument()
+    expect(screen.getByText(/^Semester$/)).toBeInTheDocument()
+    expect(screen.getByText('2nd Semester')).toBeInTheDocument()
+    expect(screen.getByText(/^Period$/)).toBeInTheDocument()
+    expect(screen.getByText('Final')).toBeInTheDocument()
+    expect(screen.getByText(/^Evaluation Source$/)).toBeInTheDocument()
+    expect(screen.getByText('Combined')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
+  })
+
+  it('prioritizes faculty name above department for faculty-directory entry context', () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=self&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_name=Maritime&report_faculty_name=Juan%20Dela%20Cruz&report_origin=faculty_directory',
     )
-    expect(screen.getByRole('combobox', { name: /Academic Year/i })).toHaveTextContent('2025 - 2026')
-    expect(screen.getByRole('combobox', { name: /Semester/i })).toHaveTextContent('2nd Semester')
-    expect(screen.getByRole('combobox', { name: /Period/i })).toHaveTextContent('Final')
-    expect(screen.getByRole('radio', { name: 'Combined' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByRole('button', { name: 'Review' })).not.toBeDisabled()
+
+    render(<UniversityAdminReportCenterPage />)
+
+    const facultyLabel = screen.getByText(/^Faculty Name$/)
+    const departmentLabel = screen.getByText(/^Department$/)
+
+    expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument()
+    expect(screen.getByText('Maritime')).toBeInTheDocument()
+    expect(
+      facultyLabel.compareDocumentPosition(departmentLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('shows department and subject context rows for evaluation-result entry when applicable', () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=department&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=students&report_department_id=CCS&report_subject=CC-TECHNO32&report_origin=evaluation_result',
+    )
+
+    render(<UniversityAdminReportCenterPage />)
+
+    expect(screen.getByText(/^Subject$/)).toBeInTheDocument()
+    expect(screen.getByText('CC-TECHNO32')).toBeInTheDocument()
+  })
+
+  it('shows subject in faculty-directory context when prefilled', () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=self&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_subject=distributed-systems&report_department_name=Maritime&report_faculty_name=Juan%20Dela%20Cruz&report_origin=faculty_directory',
+    )
+
+    render(<UniversityAdminReportCenterPage />)
+
+    expect(screen.getByText(/^Subject$/)).toBeInTheDocument()
+    expect(screen.getByText('Distributed Systems')).toBeInTheDocument()
+  })
+
+  it('uses subject display label in printable summary metadata', async () => {
+    const user = userEvent.setup()
+
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=self&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=students&report_subject=distributed-systems&report_department_name=College%20of%20Computer%20Studies&report_faculty_name=Ms.%20Analou%20S.%20Cag-Ong&report_origin=faculty_directory',
+    )
+
+    render(<UniversityAdminReportCenterPage />)
+
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+
+    const printFrame = document.querySelector(
+      '#report-center-summary-print-frame',
+    ) as HTMLIFrameElement | null
+    const printHtml = printFrame?.srcdoc ?? ''
+
+    expect(printHtml).toContain('<div class="report-meta-label">Subject</div>')
+    expect(printHtml).toContain('<div class="report-meta-value">Distributed Systems</div>')
+  })
+
+  it('uses browser back navigation from direct context entries', async () => {
+    const user = userEvent.setup()
+    const backSpy = vi.spyOn(window.history, 'back')
+
+    window.history.replaceState({}, '', '/?view=faculty_directory')
+    window.history.pushState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=self&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_name=Maritime&report_faculty_name=Juan%20Dela%20Cruz&report_origin=faculty_directory',
+    )
+
+    render(<UniversityAdminReportCenterPage />)
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(backSpy).toHaveBeenCalledTimes(1)
+    backSpy.mockRestore()
   })
 
   it('requires explicit scope, department, academic year, and source before review is enabled', async () => {
@@ -227,7 +317,9 @@ describe('UniversityAdminReportCenterPage', () => {
     ) as HTMLIFrameElement | null
     const printHtml = printFrame?.srcdoc ?? ''
 
-    expect(getPrintableTitle(printHtml)).toBe('2nd Semester AY 2025 - 2026 Final - Dr.Alexander Y. Bucol')
+    expect(getPrintableTitle(printHtml)).toBe(
+      '2nd Semester AY 2025 - 2026 Final - Dr.Alexander Y. Bucol',
+    )
   })
 
   it('uses department printable title with department name suffix', async () => {

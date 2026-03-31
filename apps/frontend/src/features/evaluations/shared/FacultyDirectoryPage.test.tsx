@@ -90,12 +90,8 @@ describe('FacultyDirectoryPage', () => {
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getByText('2nd Semester AY 2025 - 2026 Final')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent(
-      '2025 - 2026',
-    )
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent(
-      '2nd Semester',
-    )
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent('2025 - 2026')
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent('2nd Semester')
     expect(screen.getByRole('combobox', { name: 'Period' })).toHaveTextContent('Final')
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument()
@@ -137,7 +133,7 @@ describe('FacultyDirectoryPage', () => {
 
     expect(redirectToReportCenter).toHaveBeenCalledWith({
       reportType: 'summary',
-      scope: 'department',
+      scope: 'self',
       academicYear: '2025-2026',
       semester: 'second-semester',
       period: 'final',
@@ -156,7 +152,7 @@ describe('FacultyDirectoryPage', () => {
 
     expect(redirectToReportCenter).toHaveBeenLastCalledWith({
       reportType: 'summary',
-      scope: 'department',
+      scope: 'self',
       academicYear: '2025-2026',
       semester: 'second-semester',
       period: 'final',

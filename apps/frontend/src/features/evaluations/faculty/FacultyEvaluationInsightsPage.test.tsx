@@ -33,13 +33,9 @@ describe('FacultyEvaluationInsightsPage', () => {
   it('renders the historical list view with the expected faculty copy', () => {
     render(<FacultyEvaluationInsightsPage />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Result', level: 2 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Evaluation Result', level: 2 })).toBeInTheDocument()
     expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
-    expect(
-      screen.getByPlaceholderText('Search Evaluation Insights...'),
-    ).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search Evaluation Insights...')).toBeInTheDocument()
     expect(screen.getByText('Student Rating')).toBeInTheDocument()
     expect(screen.getByText('Dept. Head Rating')).toBeInTheDocument()
     expect(screen.queryByText(/Course Code/i)).not.toBeInTheDocument()
@@ -69,7 +65,9 @@ describe('FacultyEvaluationInsightsPage', () => {
 
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
     expect(
-      screen.getByText(/Student comments are not included when the Evaluation Source is set to Dept. Head/i),
+      screen.getByText(
+        /Student comments are not included when the Evaluation Source is set to Dept. Head/i,
+      ),
     ).toBeInTheDocument()
 
     await chooseSelectOption(user, 'Evaluation Source', 'Students')
@@ -82,9 +80,7 @@ describe('FacultyEvaluationInsightsPage', () => {
     await chooseSelectOption(user, 'Evaluation Source', 'Dept. Head')
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Report', level: 3 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Evaluation Report', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
     expect(
@@ -114,9 +110,7 @@ describe('FacultyEvaluationInsightsPage', () => {
         name: 'What teaching practices worked best for you?',
       }),
     ).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole('button', { name: 'Export PDF' }),
-    ).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: 'Export PDF' })).not.toBeInTheDocument()
 
     const improvementHeading = within(dialog).getByRole('heading', {
       name: 'What areas should the teacher improve?',

@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { Download, X } from 'lucide-react'
+import { X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -14,11 +14,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 
-export type DetailedCommentsFeedbackFilter =
-  | 'all'
-  | 'positive'
-  | 'neutral'
-  | 'constructive'
+export type DetailedCommentsFeedbackFilter = 'all' | 'positive' | 'neutral' | 'constructive'
 
 type DetailedCommentsTone = Exclude<DetailedCommentsFeedbackFilter, 'all'>
 
@@ -77,14 +73,12 @@ export function DetailedCommentsModal({
   questions,
   filterState,
   onFilterChange,
-  onExport,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   questions: DetailedCommentsQuestion[]
   filterState: Record<string, DetailedCommentsFeedbackFilter>
   onFilterChange: (questionPrompt: string, filter: DetailedCommentsFeedbackFilter) => void
-  onExport: () => void
 }): JSX.Element {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -205,16 +199,6 @@ export function DetailedCommentsModal({
         </div>
 
         <DialogFooter className="sticky bottom-0 gap-3 border-t border-border bg-card px-6 py-4 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="lg"
-            onClick={onExport}
-            className="h-11 rounded-xl px-5"
-          >
-            <Download className="mr-2 size-4" />
-            Export PDF
-          </Button>
           <DialogClose asChild>
             <Button type="button" size="lg" className="h-11 rounded-xl px-5">
               Close Detailed View
