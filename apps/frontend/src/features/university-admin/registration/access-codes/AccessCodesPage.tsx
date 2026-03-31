@@ -13,7 +13,6 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Info,
   Loader2,
   Minus,
   Plus,
@@ -269,7 +268,8 @@ function formatYmdForDatePicker(value: string, emptyLabel: string): string {
   return parsed.toLocaleDateString('en-US')
 }
 
-function buildAutoAccessCodePreview(role: AccessCodeRole): string {
+function buildAutoAccessCodePreview(role: AccessCodeRole | null): string {
+  if (role == null) return 'UCLM-ROLE-XXXXXXXX'
   const roleToken = role === 'faculty' ? 'FAC' : role === 'department_head' ? 'DH' : 'STU'
   return `UCLM-${roleToken}-XXXXXXXX`
 }
@@ -490,42 +490,43 @@ function GenerateStepper({
   ]
 
   return (
-    <div className="flex items-start gap-3">
-      {steps.map(({ value, label }) => (
-        <div key={value} className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onStepChange(value)}
-            disabled={!isStepEnabled(value)}
-            className={cn(
-              'group flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold transition-colors',
-              step === value
-                ? 'bg-primary text-primary-foreground'
-                : step > value
-                  ? 'bg-primary/15 text-primary'
-                  : 'bg-muted text-muted-foreground',
-              isStepEnabled(value)
-                ? 'cursor-pointer hover:bg-primary/20'
-                : 'cursor-not-allowed opacity-70',
-            )}
-            aria-label={`Go to ${label} step`}
-          >
-            {step > value ? <Check className="h-4 w-4" aria-hidden /> : value}
-          </button>
-          <div className="flex flex-col items-start gap-1">
-            <span
+    <nav aria-label="Access code generation steps">
+      <div className="flex flex-wrap gap-2">
+        {steps.map(({ value, label }) => {
+          const isActive = step === value
+          return (
+            <Button
+              key={value}
+              type="button"
+              variant="ghost"
+              size="sm"
               className={cn(
-                'text-xs leading-5 font-medium text-muted-foreground',
-                step === value ? 'text-primary' : undefined,
+                'h-auto gap-2 rounded-full px-3 py-2 text-sm font-medium',
+                isActive
+                  ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                  : 'text-muted-foreground hover:text-foreground',
               )}
+              onClick={() => onStepChange(value)}
+              disabled={!isStepEnabled(value)}
+              aria-current={isActive ? 'step' : undefined}
+              aria-label={`Go to ${label} step`}
             >
-              {label}
-            </span>
-            {value < 3 ? <div className="h-px w-12 bg-border" aria-hidden /> : null}
-          </div>
-        </div>
-      ))}
-    </div>
+              <span
+                className={cn(
+                  'flex h-6 w-6 items-center justify-center rounded-full border text-xs font-semibold',
+                  isActive
+                    ? 'border-primary/30 bg-primary/15 text-primary'
+                    : 'border-border/70 bg-background text-muted-foreground',
+                )}
+              >
+                {value}
+              </span>
+              <span className="whitespace-nowrap">{label}</span>
+            </Button>
+          )
+        })}
+      </div>
+    </nav>
   )
 }
 
@@ -551,13 +552,12 @@ export default function AccessCodesPage({
     null,
   )
   const [generatePreviewCodeValue, setGeneratePreviewCodeValue] = useState<string | null>(null)
-  const [generateRole, setGenerateRole] = useState<AccessCodeRole>('student')
+  const [generateRole, setGenerateRole] = useState<AccessCodeRole | null>(null)
   const [generateUsesInput, setGenerateUsesInput] = useState('50')
   const [generateUnlimited, setGenerateUnlimited] = useState(false)
-  const [generateExpiryEnabled, setGenerateExpiryEnabled] = useState(true)
-  const [generateExpiryDate, setGenerateExpiryDate] = useState(
-    formatDateYmd(addDays(new Date(), 30)),
-  )
+  const [generateNoExpiry, setGenerateNoExpiry] = useState(false)
+  const [generateExpiryChoiceMade, setGenerateExpiryChoiceMade] = useState(false)
+  const [generateExpiryDate, setGenerateExpiryDate] = useState('')
   const [generateExpiryPickerOpen, setGenerateExpiryPickerOpen] = useState(false)
   const generateExpiryRef = useRef<HTMLButtonElement | null>(null)
 
@@ -667,9 +667,9 @@ export default function AccessCodesPage({
   }, [editExpiryOpen])
 
   useEffect(() => {
-    if (generateExpiryEnabled) return
+    if (!generateNoExpiry) return
     setGenerateExpiryPickerOpen(false)
-  }, [generateExpiryEnabled])
+  }, [generateNoExpiry])
 
   useEffect(() => {
     generatePreviewReservationRef.current = generatePreviewReservationId
@@ -751,6 +751,12 @@ export default function AccessCodesPage({
     () => visibleAccessCodes.map((record) => record.id),
     [visibleAccessCodes],
   )
+  const isAccessCodeRevealed = useCallback(
+    (id: number) => revealedCodes[id] === true,
+    [revealedCodes],
+  )
+  const allVisibleCodesRevealed =
+    visibleAccessCodeIds.length > 0 && visibleAccessCodeIds.every((id) => isAccessCodeRevealed(id))
   const allVisibleSelected =
     visibleAccessCodeIds.length > 0 &&
     visibleAccessCodeIds.every((id) => selectedAccessCodeIds.includes(id))
@@ -869,12 +875,13 @@ export default function AccessCodesPage({
   }, [generateUnlimited, generateUsesInput, generateUsesLimit])
 
   const generateExpiryError = useMemo(() => {
-    if (!generateExpiryEnabled) return null
+    if (!generateExpiryChoiceMade) return null
+    if (generateNoExpiry) return null
     if (generateExpiryDate.trim().length === 0)
-      return 'Expiry date is required when expiry is enabled.'
+      return 'Expiry date is required unless No expiry is enabled.'
     if (!isFutureDateYmd(generateExpiryDate)) return 'Expiry date must be in the future.'
     return null
-  }, [generateExpiryDate, generateExpiryEnabled])
+  }, [generateExpiryChoiceMade, generateExpiryDate, generateNoExpiry])
 
   const generateWarning = useMemo(() => {
     if (generateUnlimited) return null
@@ -885,7 +892,11 @@ export default function AccessCodesPage({
     return null
   }, [generateUnlimited, generateUsageError, generateUsesLimit])
 
-  const canProceedGenerateStep1 = generateUsageError == null && generateExpiryError == null
+  const canProceedGenerateStep1 =
+    generateRole != null &&
+    generateUsageError == null &&
+    generateExpiryChoiceMade &&
+    generateExpiryError == null
 
   const editUsesLimit = useMemo(() => {
     const parsed = parseUsageLimitInput(editUsesInput)
@@ -948,6 +959,19 @@ export default function AccessCodesPage({
     setGenerateCodePreviewVisible(false)
   }, [])
 
+  const resetGenerateForm = useCallback(() => {
+    setGeneratedDetail(null)
+    clearGeneratePreviewState()
+    setGenerateStep(1)
+    setGenerateRole(null)
+    setGenerateUsesInput('50')
+    setGenerateUnlimited(false)
+    setGenerateNoExpiry(false)
+    setGenerateExpiryChoiceMade(false)
+    setGenerateExpiryDate('')
+    setGenerateExpiryPickerOpen(false)
+  }, [clearGeneratePreviewState])
+
   const discardGeneratePreview = useCallback(async () => {
     const reservationId = generatePreviewReservationRef.current
     clearGeneratePreviewState()
@@ -979,7 +1003,7 @@ export default function AccessCodesPage({
     onSuccess: (preview) => {
       setGeneratePreviewReservationId(preview.reservationId)
       setGeneratePreviewCodeValue(preview.code)
-      setGenerateCodePreviewVisible(false)
+      setGenerateCodePreviewVisible(true)
       setGenerateStep(2)
     },
     onError: (error) => {
@@ -1099,12 +1123,22 @@ export default function AccessCodesPage({
   }
 
   const openGenerate = () => {
-    setGeneratedDetail(null)
-    clearGeneratePreviewState()
-    setGenerateStep(1)
-    setGenerateExpiryPickerOpen(false)
+    resetGenerateForm()
     setMode('generate')
   }
+
+  const handleGenerateNoExpiryChange = useCallback(
+    (checked: boolean) => {
+      setGenerateNoExpiry(checked)
+      if (checked) {
+        setGenerateExpiryChoiceMade(true)
+        setGenerateExpiryPickerOpen(false)
+        return
+      }
+      setGenerateExpiryChoiceMade(generateExpiryDate.trim().length > 0)
+    },
+    [generateExpiryDate],
+  )
 
   const returnToBaseList = () => {
     setMode('list')
@@ -1152,12 +1186,13 @@ export default function AccessCodesPage({
 
   const buildGeneratePayload = () => {
     if (!canProceedGenerateStep1) return null
+    if (generateRole == null) return null
     const usesLimit = generateUnlimited ? null : generateUsesLimit
     if (!generateUnlimited && usesLimit == null) {
       return null
     }
-    const expiresAt = generateExpiryEnabled ? toIsoFromYmd(generateExpiryDate) : null
-    if (generateExpiryEnabled && !expiresAt) {
+    const expiresAt = generateNoExpiry ? null : toIsoFromYmd(generateExpiryDate)
+    if (!generateNoExpiry && !expiresAt) {
       return null
     }
     return {
@@ -1337,6 +1372,37 @@ export default function AccessCodesPage({
       return next
     })
   }
+
+  const setAccessCodeRevealState = useCallback((ids: number[], revealed: boolean) => {
+    if (ids.length === 0) return
+    setRevealedCodes((prev) => {
+      const next = { ...prev }
+      for (const id of ids) {
+        if (revealed) {
+          next[id] = true
+          continue
+        }
+        delete next[id]
+      }
+      return next
+    })
+  }, [])
+
+  const toggleAccessCodeReveal = useCallback((id: number) => {
+    setRevealedCodes((prev) => {
+      const next = { ...prev }
+      if ((prev[id] ?? false) === true) {
+        delete next[id]
+        return next
+      }
+      next[id] = true
+      return next
+    })
+  }, [])
+
+  const toggleVisibleAccessCodeReveal = useCallback(() => {
+    setAccessCodeRevealState(visibleAccessCodeIds, !allVisibleCodesRevealed)
+  }, [allVisibleCodesRevealed, setAccessCodeRevealState, visibleAccessCodeIds])
 
   const toggleSelectAllVisible = (checked: boolean) => {
     if (checked) {
@@ -1544,11 +1610,7 @@ export default function AccessCodesPage({
                   type="button"
                   variant="outline"
                   className="w-full"
-                  onClick={() => {
-                    setGeneratedDetail(null)
-                    clearGeneratePreviewState()
-                    setGenerateStep(1)
-                  }}
+                  onClick={resetGenerateForm}
                 >
                   Generate Another
                 </Button>
@@ -1592,16 +1654,13 @@ export default function AccessCodesPage({
 
         {generateStep === 1 ? (
           <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-            <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
+            <div className="border-b border-border px-6 py-4">
               <div>
                 <p className="text-sm font-semibold text-foreground">Configuration Details</p>
                 <p className="mt-1 text-sm leading-5 text-muted-foreground">
                   Configure usage limits, expiry, and smart guidance options.
                 </p>
               </div>
-              <span className="shrink-0 rounded-md border border-border bg-muted/30 px-3 py-1 text-xs font-medium leading-5 text-muted-foreground">
-                System-generated only
-              </span>
             </div>
 
             <div className="space-y-8 px-6 py-6">
@@ -1636,7 +1695,7 @@ export default function AccessCodesPage({
                 </div>
 
                 <div className="grid gap-6 md:grid-cols-2">
-                  <div>
+                  <div className="flex h-full flex-col">
                     <Label>Usage Limit</Label>
                     <div className="mt-2 flex items-center overflow-hidden rounded-md border border-border bg-background">
                       <Button
@@ -1681,39 +1740,26 @@ export default function AccessCodesPage({
                         <Plus className="h-4 w-4" aria-hidden />
                       </Button>
                     </div>
-                    {generateUsageError ? (
-                      <p className="mt-2 text-sm font-medium leading-5 text-destructive">
-                        {generateUsageError}
-                      </p>
-                    ) : (
-                      <p className="mt-2 text-sm leading-5 text-muted-foreground">
-                        If you need to disable a code later, revoke it from the details panel.
-                      </p>
-                    )}
-                    <div className="mt-3 flex items-start justify-between gap-3 rounded-md border border-border bg-muted/10 px-3 py-3">
+                    <div className="mt-2 min-h-5">
+                      {generateUsageError ? (
+                        <p className="text-sm font-medium leading-5 text-destructive">
+                          {generateUsageError}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 flex min-h-[4.5rem] items-center justify-between gap-4 rounded-lg border border-border bg-muted/10 px-3 py-2.5">
                       <div>
                         <p className="text-sm font-medium text-foreground">Unlimited uses</p>
                         <p className="text-sm leading-5 text-muted-foreground">
-                          No redemption limit.
+                          Use without a limit.
                         </p>
                       </div>
                       <Switch checked={generateUnlimited} onCheckedChange={setGenerateUnlimited} />
                     </div>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between gap-3">
-                      <Label>Expiration Date</Label>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium leading-5 text-muted-foreground">
-                          Enable expiry
-                        </span>
-                        <Switch
-                          checked={generateExpiryEnabled}
-                          onCheckedChange={setGenerateExpiryEnabled}
-                        />
-                      </div>
-                    </div>
+                  <div className="flex h-full flex-col">
+                    <Label>Expiration Date</Label>
                     <Popover
                       open={generateExpiryPickerOpen}
                       onOpenChange={setGenerateExpiryPickerOpen}
@@ -1724,10 +1770,10 @@ export default function AccessCodesPage({
                           type="button"
                           variant="outline"
                           aria-label="Generate expiry date"
-                          disabled={!generateExpiryEnabled}
+                          disabled={generateNoExpiry}
                           className={cn(
                             'mt-2 h-10 w-full justify-between text-left font-normal',
-                            !generateExpiryEnabled
+                            generateNoExpiry
                               ? 'cursor-not-allowed bg-muted/40 text-muted-foreground'
                               : !generateExpirySelectedDate
                                 ? 'text-muted-foreground'
@@ -1747,7 +1793,8 @@ export default function AccessCodesPage({
                           selected={generateExpirySelectedDate}
                           onSelect={(selected) => {
                             if (!selected) return
-                            setGenerateExpiryEnabled(true)
+                            setGenerateNoExpiry(false)
+                            setGenerateExpiryChoiceMade(true)
                             setGenerateExpiryDate(formatDateYmd(selected))
                             setGenerateExpiryPickerOpen(false)
                           }}
@@ -1759,45 +1806,24 @@ export default function AccessCodesPage({
                         />
                       </PopoverContent>
                     </Popover>
-                    {generateExpiryError ? (
-                      <p className="mt-2 text-sm font-medium leading-5 text-destructive">
-                        {generateExpiryError}
-                      </p>
-                    ) : null}
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 text-sm"
-                        onClick={() => {
-                          setGenerateExpiryEnabled(true)
-                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 7)))
-                        }}
-                      >
-                        +7 days
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 text-sm"
-                        onClick={() => {
-                          setGenerateExpiryEnabled(true)
-                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 30)))
-                        }}
-                      >
-                        +30 days
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9 text-sm"
-                        onClick={() => {
-                          setGenerateExpiryEnabled(true)
-                          setGenerateExpiryDate(formatDateYmd(addDays(new Date(), 90)))
-                        }}
-                      >
-                        +90 days
-                      </Button>
+                    <div className="mt-2 min-h-5">
+                      {generateExpiryError ? (
+                        <p className="text-sm font-medium leading-5 text-destructive">
+                          {generateExpiryError}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="mt-1.5 flex min-h-[4.5rem] items-center justify-between gap-4 rounded-lg border border-border bg-muted/10 px-3 py-2.5">
+                      <div>
+                        <p className="text-sm font-medium text-foreground">No expiry</p>
+                        <p className="text-sm leading-5 text-muted-foreground">
+                          Keep this code valid without an end date.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={generateNoExpiry}
+                        onCheckedChange={handleGenerateNoExpiryChange}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1881,15 +1907,15 @@ export default function AccessCodesPage({
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
                   <p className="text-xs font-medium text-muted-foreground">Assigned Role</p>
                   <p className="mt-1 text-lg font-semibold text-foreground">
-                    {roleLabel(generateRole)}
+                    {generateRole == null ? '—' : roleLabel(generateRole)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
                   <p className="text-xs font-medium text-muted-foreground">Valid Until</p>
                   <p className="mt-1 text-lg font-semibold text-foreground">
-                    {generateExpiryEnabled
-                      ? formatIsoForDisplay(toIsoFromYmd(generateExpiryDate))
-                      : 'No expiry'}
+                    {generateNoExpiry
+                      ? 'No expiry'
+                      : formatIsoForDisplay(toIsoFromYmd(generateExpiryDate))}
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-background p-4 shadow-sm">
@@ -1900,14 +1926,6 @@ export default function AccessCodesPage({
                       : `${Math.max(generateUsesLimit ?? 0, 0)} Uses`}
                   </p>
                 </div>
-              </div>
-
-              <div className="flex items-start gap-3 rounded-md border border-border bg-muted/30 px-4 py-3">
-                <Info className="mt-0.5 h-4 w-4 text-muted-foreground" aria-hidden />
-                <p className="text-sm leading-5 text-muted-foreground">
-                  This reserved code is shown now and is saved only when you click Generate Code.
-                  Smart guidance is advisory and does not block valid submission.
-                </p>
               </div>
             </div>
 
@@ -2083,6 +2101,25 @@ export default function AccessCodesPage({
                   matchTriggerWidth
                 />
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-lg bg-background px-3.5 sm:w-auto"
+                onClick={toggleVisibleAccessCodeReveal}
+                disabled={visibleAccessCodeIds.length === 0}
+                aria-label={
+                  allVisibleCodesRevealed
+                    ? 'Hide all visible access codes'
+                    : 'Reveal all visible access codes'
+                }
+              >
+                {allVisibleCodesRevealed ? (
+                  <EyeOff className="h-4 w-4" aria-hidden />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden />
+                )}
+                {allVisibleCodesRevealed ? 'Hide all codes' : 'Reveal all codes'}
+              </Button>
               {showListResetButton ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -2207,7 +2244,7 @@ export default function AccessCodesPage({
               </TableHeader>
               <TableBody>
                 {(listQuery.data?.data ?? []).map((record) => {
-                  const isRevealed = revealedCodes[record.id] ?? false
+                  const isRevealed = isAccessCodeRevealed(record.id)
                   return (
                     <TableRow
                       key={record.id}
@@ -2235,7 +2272,7 @@ export default function AccessCodesPage({
                             className="h-8 shrink-0 px-2"
                             onClick={(event) => {
                               event.stopPropagation()
-                              setRevealedCodes((prev) => ({ ...prev, [record.id]: !isRevealed }))
+                              toggleAccessCodeReveal(record.id)
                             }}
                             aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
                           >
@@ -2371,7 +2408,7 @@ export default function AccessCodesPage({
                       </p>
                       <div className="mt-3 flex items-center justify-between gap-3 rounded-md border border-border bg-muted/10 px-4 py-3">
                         <p className="font-mono text-sm font-semibold tracking-widest text-foreground">
-                          {revealedCodes[selectedDetail.id]
+                          {isAccessCodeRevealed(selectedDetail.id)
                             ? selectedDetail.code
                             : maskSecureCodeDisplay()}
                         </p>
@@ -2382,18 +2419,13 @@ export default function AccessCodesPage({
                             size="icon"
                             className="h-8 w-8"
                             aria-label={
-                              revealedCodes[selectedDetail.id]
+                              isAccessCodeRevealed(selectedDetail.id)
                                 ? 'Hide access code'
                                 : 'Reveal access code'
                             }
-                            onClick={() =>
-                              setRevealedCodes((prev) => ({
-                                ...prev,
-                                [selectedDetail.id]: !(prev[selectedDetail.id] ?? false),
-                              }))
-                            }
+                            onClick={() => toggleAccessCodeReveal(selectedDetail.id)}
                           >
-                            {revealedCodes[selectedDetail.id] ? (
+                            {isAccessCodeRevealed(selectedDetail.id) ? (
                               <EyeOff className="h-4 w-4" aria-hidden />
                             ) : (
                               <Eye className="h-4 w-4" aria-hidden />
@@ -2757,41 +2789,6 @@ export default function AccessCodesPage({
             {editExpiryError ? (
               <p className="text-sm font-medium leading-5 text-destructive">{editExpiryError}</p>
             ) : null}
-            <div className="grid grid-cols-3 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 text-sm"
-                onClick={() => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 7)))
-                }}
-              >
-                +7 days
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 text-sm"
-                onClick={() => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 30)))
-                }}
-              >
-                +30 days
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-9 text-sm"
-                onClick={() => {
-                  setEditNoExpiry(false)
-                  setEditExpiryInput(formatDateYmd(addDays(new Date(), 90)))
-                }}
-              >
-                +90 days
-              </Button>
-            </div>
             <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-background p-4">
               <div>
                 <p className="text-sm font-semibold text-foreground">No expiry</p>

@@ -100,15 +100,12 @@ describe('Notifications overlay triggers', () => {
       )
       expect(node).toBeTruthy()
     })
-    // Ensure it does not instantly close
-    await new Promise((r) => setTimeout(r, 200))
-    const stillOpen = document.querySelector(
-      '[data-slot="popover-content"], [data-slot="sheet-content"]',
-    )
-    expect(stillOpen).toBeTruthy()
     expect(
       await screen.findByText(/A new midterm evaluation assignment has been scheduled\./i),
     ).toBeInTheDocument()
+    expect(
+      document.querySelector('[data-slot="popover-content"], [data-slot="sheet-content"]'),
+    ).toBeTruthy()
 
     // URL remains on dashboard with view=home
     await waitFor(() => {

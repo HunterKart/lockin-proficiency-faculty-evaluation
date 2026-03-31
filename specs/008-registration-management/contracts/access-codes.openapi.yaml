@@ -578,8 +578,8 @@ components:
             "High usage limit. Consider switching to Unlimited if you expect many signups.";
             stronger warning copy at `>500` is
             "Very high usage limit. Consider switching to Unlimited to avoid frequent edits later.";
-            CTA label is "Switch to Unlimited"; quick expiry presets are
-            `+7 days`, `+30 days`, `+90 days`.
+            CTA label is "Switch to Unlimited"; expiry dates are selected through
+            the date picker UI.
         expiresAt:
           type: string
           format: date-time
