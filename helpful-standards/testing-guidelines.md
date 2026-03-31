@@ -44,6 +44,11 @@ description: Project-specific testing guidelines for Proficiency across backend 
   - Mock API calls with MSW for integration tests; do not hit real backend in unit tests.
   - Unit tests: keep them small, fast, and local to the module/component/hook under test. Avoid rendering full route/app-shell flows unless the route boundary is the subject.
   - Integration tests: use `apps/frontend/src/test/**` for router/query/MSW-heavy flows that validate behavior across boundaries.
+  - Choose the smallest tier that proves the behavior. Do not default to integration when a unit-tier check can give the same confidence.
+  - Keep integration suites behavior-scoped. Prefer several smaller files grouped by workflow or concern over one large catch-all route suite.
+  - Extract repeated router/query/MSW bootstrapping, default handlers, fixture builders, and readiness waits into nearby helper modules instead of copying long setup blocks across files.
+  - Let the shared setup own cleanup of browser storage, auth hints, query clients, timers, and global stubs so tests do not depend on file order or leaked state.
+  - `npm --prefix apps/frontend run test:integration -- --run` uses the repo's batched integration runner for whole-suite execution. When debugging a hotspot, pass explicit file targets so the smallest failing scope runs directly.
   - Prefer explicit state-based waits (`findBy*`, `waitFor` on real readiness signals) over arbitrary sleeps.
   - Do not simulate network slowness with real `setTimeout` delays inside MSW handlers when a controllable deferred response can express the same intermediate-state assertion.
 - Coverage: focus on core UI flows (submission, dashboards, admin actions) and error states.
@@ -65,6 +70,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
   - wait for a concrete UI state or network completion signal
   - remove real sleeps and use controlled deferred responses
   - ensure cleanup is not leaking state/timers/mocks between tests
+- If one integration file is repeatedly the slowest or most failure-prone, treat suite shape as part of the bug: check for too many unrelated scenarios or repeated full route/app bootstraps and split/extract helpers before raising global timeouts.
 - If a timeout increase is still required, apply it narrowly (file/suite-level integration tests) and document why; avoid broad global increases unless the whole suite genuinely needs it.
 
 ## When to Add E2E

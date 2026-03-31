@@ -41,7 +41,6 @@ from app.models.evaluations import (
     QuestionType,
     SubmissionFlagDetector,
     SubmissionFlagType,
-    TaskStatus,
     TemplateCriterion,
     TemplateMode,
     TemplateQuestion,

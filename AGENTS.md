@@ -131,6 +131,11 @@ These rules stay in the root file because repo-root and cross-app tasks need the
 - Frontend tests use Vitest, Testing Library, and MSW.
 - Frontend unit tests live in `apps/frontend/src/**/*.test.*` outside `apps/frontend/src/test/**`.
 - Frontend integration tests live in `apps/frontend/src/test/**/*.test.*`.
+- Choose the smallest frontend test tier that proves the behavior. Keep route or app-shell flows in integration only when the cross-boundary behavior is what you are validating.
+- Frontend integration suites must stay behavior-scoped. Do not keep appending unrelated scenarios to one large file; split route-heavy hotspots by workflow or concern and keep shared setup in nearby helper modules.
+- Reuse shared helpers for router bootstrapping, React Query setup, MSW defaults, fixture builders, and readiness waits instead of copy-pasting full app setup across many tests.
+- Use the shared test setup to clear browser storage, auth or session hints, timers, query clients, and globals between tests so suites do not depend on file order or leftover state.
+- `npm --prefix apps/frontend run test:integration -- --run` uses the batched integration runner for whole-suite or CI-style runs. Pass explicit test-file targets when you need a direct focused run without batching.
 - Keep tests deterministic and fast; prefer explicit state-based waits over sleeps and add regression coverage for fixes.
 - MSW uses `onUnhandledRequest: 'error'`; tests must register handlers for every network call they trigger.
 
@@ -170,6 +175,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Environment variables and settings: update the relevant `.env.example` files and any quickstart docs that repeat the keys.
 - Branch-switching, worktree, repo-sanity, or secret-scan workflow changes: update `README.md`, `DEVELOPER-SETUP.md`, `docs/README.md`, and the relevant runbook together.
 - Auth, session, and navigation flows: update this file, the relevant scoped `AGENTS.md`, and `helpful-standards/testing-guidelines.md` when new guardrails emerge.
+- Frontend test architecture, batching, or performance guardrail changes: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/testing-guidelines.md`, `GEMINI.md`, and `.specify/memory/constitution.md` together when the change affects how contributors should write or run tests.
 - Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
 - Shared data-table or matrix interaction rules such as pagination, search/filter coupling, and row-vs-action behavior: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and `docs/README.md` together.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.

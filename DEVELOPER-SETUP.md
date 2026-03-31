@@ -768,6 +768,9 @@ From the project root:
   make test-frontend-integration
   ```
 
+  - Uses the repo's batched integration runner for whole-suite execution.
+  - If you need to debug one hotspot directly, pass explicit file targets with `npm --prefix apps/frontend run test:integration -- --run <file>`.
+
 - **Frontend production build from the repo root:**
 
   ```bash
