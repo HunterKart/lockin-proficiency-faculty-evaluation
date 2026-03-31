@@ -4,6 +4,7 @@ import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 
 const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
+const FlaggedEvaluationsPage = lazy(() => import('@/features/evaluations/admin/FlaggedEvaluationsPage'))
 const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
 
 type EvaluationViewId =
@@ -57,6 +58,7 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     title: 'Flagged Evaluations',
     description:
       'Monitor integrity nudges (low variance, empty qualitative answers, recycled responses) requiring review.',
+    allowedRoles: ['university_admin'],
   },
   evaluate_faculty: {
     title: 'Faculty Evaluations',
@@ -133,6 +135,13 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
     return (
       <Suspense fallback={renderEvaluationViewFallback()}>
         <AssignmentPage />
+      </Suspense>
+    )
+  }
+  if (view === 'flagged_evaluations') {
+    return (
+      <Suspense fallback={renderEvaluationViewFallback()}>
+        <FlaggedEvaluationsPage />
       </Suspense>
     )
   }
