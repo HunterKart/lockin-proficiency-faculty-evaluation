@@ -18,7 +18,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { publicPaths } from '@/routes/paths'
-import { clearAuthSessionCache } from '@/lib/auth-cache'
+import {
+  clearAuthSessionCache,
+  clearRememberMeEnabled,
+  markRememberMeEnabled,
+} from '@/lib/auth-cache'
 
 const NEUTRAL_ERROR_MESSAGE = 'Invalid credentials or not authorized.'
 const PIN_NEUTRAL_ERROR_MESSAGE = 'Invalid PIN or not authorized.'
@@ -86,6 +90,15 @@ export default function LoginRoute(): JSX.Element {
   const signupTriggerRef = useRef<HTMLButtonElement | null>(null)
   const shouldRestoreFocusRef = useRef(true)
   const signupConfirmTimeoutRef = useRef<number | null>(null)
+  const pendingRememberMeRef = useRef(false)
+
+  const persistRememberMeHint = (enabled: boolean) => {
+    if (enabled) {
+      markRememberMeEnabled()
+      return
+    }
+    clearRememberMeEnabled()
+  }
 
   useEffect(() => {
     return () => {
@@ -206,6 +219,7 @@ export default function LoginRoute(): JSX.Element {
     setAlertMessage(null)
     setElevatedNotice(null)
     setIsSubmitting(true)
+    pendingRememberMeRef.current = rememberMe
 
     try {
       const result = await loginRequest({
@@ -220,6 +234,8 @@ export default function LoginRoute(): JSX.Element {
           persistLockoutState(null)
         }
         setAlertMessage(null)
+        persistRememberMeHint(rememberMe)
+        pendingRememberMeRef.current = false
         await clearAuthSessionCache(queryClient)
         router.clearCache()
         const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
@@ -242,6 +258,7 @@ export default function LoginRoute(): JSX.Element {
         setRememberMe(false)
       }
     } catch (error) {
+      pendingRememberMeRef.current = false
       if (typeof error === 'object' && error !== null && 'status' in error) {
         const apiError = error as { status: number; data?: unknown }
         const status = Number(apiError.status)
@@ -293,6 +310,8 @@ export default function LoginRoute(): JSX.Element {
         pin: pinValue,
       })
 
+      persistRememberMeHint(pendingRememberMeRef.current)
+      pendingRememberMeRef.current = false
       await clearAuthSessionCache(queryClient)
       router.clearCache()
       const sessionData = await queryClient.fetchQuery(sessionQueryOptions())
@@ -377,9 +396,11 @@ export default function LoginRoute(): JSX.Element {
   const handlePinModalChange = (open: boolean) => {
     if (!open) {
       setPinModalOpen(false)
+      setPinChallengeId(null)
       setPinValue('')
       setPinError(null)
       setPinRetryAfter(null)
+      pendingRememberMeRef.current = false
     } else {
       setPinModalOpen(true)
     }

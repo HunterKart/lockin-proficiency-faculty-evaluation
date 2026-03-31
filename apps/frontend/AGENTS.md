@@ -36,6 +36,7 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Use `src/api/client.ts` for HTTP and keep `VITE_API_BASE_URL` environment-driven.
 - Use TanStack Query for server state and TanStack Router for navigation.
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
+- Public-route auth shells should only probe `["auth","session"]` when the route requires auth or browser-local hints suggest a session may still exist. Keep the remembered-session hint in sync with remember-me login success, logout, and session-expiry cleanup.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
 - Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token. Project-defined tokens, typography, and visual language outrank generic skill defaults.
 - Keep the shared sans font contract on Satoshi. It is self-hosted from `public/fonts/satoshi/`, declared with `@font-face` in `src/styles/globals.css`, and exposed through `--font-sans`; do not add page-local font loading, runtime CDN font CSS, or parallel sans stacks.

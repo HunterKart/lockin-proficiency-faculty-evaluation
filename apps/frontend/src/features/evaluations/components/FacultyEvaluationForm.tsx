@@ -6,8 +6,13 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
 import { Textarea } from '@/components/ui/textarea'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { AutosaveStatus } from '@/features/evaluations/components/AutosaveStatus'
 import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
+import {
+  EvaluationLikertChoiceGrid,
+  EvaluationLikertScaleHeader,
+} from '@/features/evaluations/components/EvaluationLikertMatrix'
 import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
 import { OpenEndedCharacterCounter } from '@/features/evaluations/components/OpenEndedCharacterCounter'
 import {
@@ -200,13 +205,13 @@ export function FacultyEvaluationForm({
     })
   }, [criteriaBySection, flattenedCriteria, likertAnswers, openResponse, requiredQuestionCount])
 
-  function markEvaluationStarted() {
+  const markEvaluationStarted = useCallback(() => {
     if (evaluationStartedAtRef.current !== null) {
       return
     }
 
     evaluationStartedAtRef.current = Date.now()
-  }
+  }, [])
 
   const getUndismissedIntegrityIssues = useCallback(() => {
     const dismissedCodes = new Set(acknowledgedIssueCodes)
@@ -303,15 +308,24 @@ export function FacultyEvaluationForm({
     }
   }, [getUndismissedIntegrityIssues, integrityIssues, reviewIssueCodes, showWarningBanner])
 
-  function handleLikertSelect(criterionId: string, value: number) {
-    if (likertAnswers[criterionId] === value) {
-      return
-    }
+  const likertAnswersRef = useRef(likertAnswers)
 
-    markEvaluationStarted()
-    setLikertAnswers((previous) => ({ ...previous, [criterionId]: value }))
-    markDirty()
-  }
+  useEffect(() => {
+    likertAnswersRef.current = likertAnswers
+  }, [likertAnswers])
+
+  const handleLikertSelect = useCallback(
+    (criterionId: string, value: number) => {
+      if (likertAnswersRef.current[criterionId] === value) {
+        return
+      }
+
+      markEvaluationStarted()
+      setLikertAnswers((previous) => ({ ...previous, [criterionId]: value }))
+      markDirty()
+    },
+    [markDirty, markEvaluationStarted],
+  )
 
   function handleOpenResponseChange(value: string) {
     if (openResponse === value) {
@@ -502,130 +516,90 @@ export function FacultyEvaluationForm({
       ) : null}
 
       {step === 1 ? (
-        <div ref={ratingsSectionRef} className="scroll-mt-28 space-y-3">
-          {hasAttemptedRatingsNext && missingRequiredCriterionIds.length > 0 ? (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2">
-              <p className="text-sm font-medium text-destructive">
-                Complete all required rating criteria before proceeding.
-              </p>
-            </div>
-          ) : null}
+        <TooltipProvider>
+          <div ref={ratingsSectionRef} className="scroll-mt-28 space-y-3">
+            {hasAttemptedRatingsNext && missingRequiredCriterionIds.length > 0 ? (
+              <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2">
+                <p className="text-sm font-medium text-destructive">
+                  Complete all required rating criteria before proceeding.
+                </p>
+              </div>
+            ) : null}
 
-          <div className="space-y-5">
-            {FACULTY_EVALUATION_SECTIONS.map((section, sectionIndex) => {
-              const sectionCriteria = criteriaBySection.get(section.id) ?? []
-              const sectionRatings = sectionCriteria
-                .map((criterion) => likertAnswers[criterion.id])
-                .filter((value): value is number => typeof value === 'number')
-              const hasSectionIdenticalRatings =
-                sectionRatings.length > 1 && new Set(sectionRatings).size === 1
-              const shouldHighlightSectionReview =
-                hasIdenticalRatingsReview && hasSectionIdenticalRatings
-              const sectionNumber = ROMAN_NUMERALS[sectionIndex] ?? String(sectionIndex + 1)
+            <div className="space-y-5">
+              {FACULTY_EVALUATION_SECTIONS.map((section, sectionIndex) => {
+                const sectionCriteria = criteriaBySection.get(section.id) ?? []
+                const sectionRatings = sectionCriteria
+                  .map((criterion) => likertAnswers[criterion.id])
+                  .filter((value): value is number => typeof value === 'number')
+                const hasSectionIdenticalRatings =
+                  sectionRatings.length > 1 && new Set(sectionRatings).size === 1
+                const shouldHighlightSectionReview =
+                  hasIdenticalRatingsReview && hasSectionIdenticalRatings
+                const sectionNumber = ROMAN_NUMERALS[sectionIndex] ?? String(sectionIndex + 1)
 
-              return (
-                <section
-                  key={section.id}
-                  className={cn(
-                    'overflow-hidden rounded-xl border border-border/70 bg-card',
-                    shouldHighlightSectionReview && 'border-amber-300/90 bg-amber-50/20',
-                  )}
-                  aria-label={section.title}
-                >
-                  <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
-                    <h2 className="text-sm font-semibold text-foreground">
-                      {sectionNumber}. {section.title} ({section.weight}%)
-                    </h2>
-                    <div aria-hidden="true" className="hidden sm:block" />
-                    <div className="hidden self-start sm:block sm:justify-self-end">
-                      <div className="grid gap-3 [grid-template-columns:repeat(5,minmax(64px,64px))]">
-                        {LIKERT_SCALE_OPTIONS.map((option) => (
-                          <span
-                            key={`${section.id}-label-${option.value}`}
-                            className="w-16 text-center text-[10px] font-medium leading-tight text-muted-foreground"
-                          >
-                            {option.label}
-                          </span>
-                        ))}
-                      </div>
+                return (
+                  <section
+                    key={section.id}
+                    className={cn(
+                      'overflow-hidden rounded-xl border border-border/70 bg-card',
+                      shouldHighlightSectionReview && 'border-amber-300/90 bg-amber-50/20',
+                    )}
+                    aria-label={section.title}
+                  >
+                    <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
+                      <h2 className="text-sm font-semibold text-foreground">
+                        {sectionNumber}. {section.title} ({section.weight}%)
+                      </h2>
+                      <div aria-hidden="true" className="hidden sm:block" />
+                      <EvaluationLikertScaleHeader options={LIKERT_SCALE_OPTIONS} />
                     </div>
-                  </div>
 
-                  <div className="divide-y divide-border/60">
-                    {sectionCriteria.map((criterion, criterionIndex) => {
-                      const isCriterionMissing = typeof likertAnswers[criterion.id] !== 'number'
-                      const shouldShowCriterionError = hasAttemptedRatingsNext && isCriterionMissing
+                    <div className="divide-y divide-border/60">
+                      {sectionCriteria.map((criterion, criterionIndex) => {
+                        const isCriterionMissing = typeof likertAnswers[criterion.id] !== 'number'
+                        const shouldShowCriterionError =
+                          hasAttemptedRatingsNext && isCriterionMissing
 
-                      return (
-                        <div
-                          key={criterion.id}
-                          ref={(element) => {
-                            criterionCardRefs.current[criterion.id] = element
-                          }}
-                          className={cn(
-                            'flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0',
-                            shouldShowCriterionError && 'bg-destructive/5',
-                          )}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm leading-6 text-foreground sm:pr-4">
-                              {criterionIndex + 1}. {criterion.text}{' '}
-                              <span className="font-medium text-destructive">*</span>
-                            </p>
-                          </div>
-
-                          <div aria-hidden="true" className="hidden sm:block" />
-
-                          <div className="self-start sm:justify-self-end">
-                            <div className="grid gap-3 [grid-template-columns:repeat(5,minmax(64px,64px))]">
-                              {LIKERT_SCALE_OPTIONS.map((option) => {
-                                const inputId = `${criterion.id}-${option.value}`
-                                const isSelected = likertAnswers[criterion.id] === option.value
-
-                                return (
-                                  <label
-                                    key={inputId}
-                                    htmlFor={inputId}
-                                    className="flex h-10 w-16 cursor-pointer items-center justify-center"
-                                    title={`${option.value} - ${option.label}`}
-                                  >
-                                    <input
-                                      id={inputId}
-                                      type="radio"
-                                      name={`criterion-${criterion.id}`}
-                                      value={option.value}
-                                      checked={isSelected}
-                                      onChange={() =>
-                                        handleLikertSelect(criterion.id, option.value)
-                                      }
-                                      aria-label={`${option.value} - ${option.label} for ${criterion.text}`}
-                                      className="sr-only"
-                                    />
-                                    <span
-                                      className={cn(
-                                        'flex h-10 w-10 items-center justify-center rounded-full border text-sm font-semibold transition-colors',
-                                        isSelected
-                                          ? 'border-primary bg-primary text-primary-foreground'
-                                          : 'border-border text-muted-foreground hover:border-primary/60 hover:text-foreground',
-                                      )}
-                                      aria-hidden="true"
-                                    >
-                                      {option.value}
-                                    </span>
-                                  </label>
-                                )
-                              })}
+                        return (
+                          <div
+                            key={criterion.id}
+                            ref={(element) => {
+                              criterionCardRefs.current[criterion.id] = element
+                            }}
+                            className={cn(
+                              'flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0',
+                              shouldShowCriterionError && 'bg-destructive/5',
+                            )}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm leading-6 text-foreground sm:pr-4">
+                                {criterionIndex + 1}. {criterion.text}{' '}
+                                <span className="font-medium text-destructive">*</span>
+                              </p>
                             </div>
+
+                            <div aria-hidden="true" className="hidden sm:block" />
+
+                            <EvaluationLikertChoiceGrid
+                              mode="interactive"
+                              options={LIKERT_SCALE_OPTIONS}
+                              criterionId={criterion.id}
+                              name={`criterion-${criterion.id}`}
+                              questionText={criterion.text}
+                              selectedValue={likertAnswers[criterion.id]}
+                              onValueChange={handleLikertSelect}
+                            />
                           </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </section>
-              )
-            })}
+                        )
+                      })}
+                    </div>
+                  </section>
+                )
+              })}
+            </div>
           </div>
-        </div>
+        </TooltipProvider>
       ) : (
         <section
           ref={commentsSectionRef}

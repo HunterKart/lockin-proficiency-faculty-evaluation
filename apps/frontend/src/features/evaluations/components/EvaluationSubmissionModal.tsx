@@ -3,6 +3,11 @@ import { Info, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import {
+  EvaluationLikertChoiceGrid,
+  EvaluationLikertScaleHeader,
+} from '@/features/evaluations/components/EvaluationLikertMatrix'
 import {
   FACULTY_EVALUATION_SECTIONS,
   LIKERT_SCALE_OPTIONS,
@@ -79,7 +84,7 @@ export function EvaluationSubmissionModal({
     >
       <DialogContent
         showCloseButton={false}
-        className="flex max-h-[88vh] w-[92vw] max-w-[1100px] flex-col gap-0 overflow-hidden p-0 shadow-xl"
+        className="!flex max-h-[90vh] w-[min(96vw,72rem)] !max-w-[72rem] flex-col gap-0 overflow-hidden p-0 shadow-xl"
         onInteractOutside={(event) => event.preventDefault()}
       >
         <div className="sticky top-0 z-20 flex items-center justify-between border-b bg-background px-6 py-4">
@@ -133,67 +138,54 @@ export function EvaluationSubmissionModal({
             </div>
           </section>
 
-          <div className="space-y-5">
-            {FACULTY_EVALUATION_SECTIONS.map((section, sectionIndex) => {
-              const sectionNumber = ROMAN_NUMERALS[sectionIndex] ?? String(sectionIndex + 1)
+          <TooltipProvider>
+            <div className="space-y-5">
+              {FACULTY_EVALUATION_SECTIONS.map((section, sectionIndex) => {
+                const sectionNumber = ROMAN_NUMERALS[sectionIndex] ?? String(sectionIndex + 1)
 
-              return (
-                <section
-                  key={section.id}
-                  className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm"
-                >
-                  <div className="flex items-center justify-between border-b border-border/50 bg-muted/20 px-5 py-3.5">
-                    <h3 className="text-sm font-semibold text-foreground">
-                      {sectionNumber}. {section.title} ({section.weight}%)
-                    </h3>
-                    <div className="hidden w-[340px] grid-cols-5 place-items-center text-center text-[10px] font-medium text-muted-foreground md:grid">
-                      {LIKERT_SCALE_OPTIONS.map((option) => (
-                        <span key={`${section.id}-label-${option.value}`}>{option.label}</span>
-                      ))}
+                return (
+                  <section
+                    key={section.id}
+                    className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm"
+                  >
+                    <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        {sectionNumber}. {section.title} ({section.weight}%)
+                      </h3>
+                      <div aria-hidden="true" className="hidden sm:block" />
+                      <EvaluationLikertScaleHeader options={LIKERT_SCALE_OPTIONS} />
                     </div>
-                  </div>
-                  <div className="divide-y divide-border/50">
-                    {section.criteria.map((criterion, criterionIndex) => {
-                      const selectedRating = getMockRating(sectionIndex, criterionIndex)
+                    <div className="divide-y divide-border/50">
+                      {section.criteria.map((criterion, criterionIndex) => {
+                        const selectedRating = getMockRating(sectionIndex, criterionIndex)
 
-                      return (
-                        <div
-                          key={`${section.id}-${criterionIndex + 1}`}
-                          className="flex flex-col gap-4 px-5 py-4 md:flex-row md:items-center"
-                        >
-                          <div className="flex-1 pr-4">
-                            <p className="text-sm leading-6 text-foreground">
-                              {criterionIndex + 1}. {criterion}{' '}
-                              <span className="font-medium text-destructive">*</span>
-                            </p>
+                        return (
+                          <div
+                            key={`${section.id}-${criterionIndex + 1}`}
+                            className="flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm leading-6 text-foreground">
+                                {criterionIndex + 1}. {criterion}{' '}
+                                <span className="font-medium text-destructive">*</span>
+                              </p>
+                            </div>
+                            <div aria-hidden="true" className="hidden sm:block" />
+                            <EvaluationLikertChoiceGrid
+                              mode="readonly"
+                              options={LIKERT_SCALE_OPTIONS}
+                              questionText={criterion}
+                              selectedValue={selectedRating}
+                            />
                           </div>
-                          <div className="grid w-full grid-cols-5 gap-1 md:w-[340px] md:gap-0">
-                            {LIKERT_SCALE_OPTIONS.map((option) => {
-                              const isSelected = selectedRating === option.value
-
-                              return (
-                                <div
-                                  key={`${section.id}-${criterionIndex + 1}-${option.value}`}
-                                  className={cn(
-                                    'flex h-9 w-9 items-center justify-center rounded-full border text-sm font-semibold',
-                                    isSelected
-                                      ? 'border-primary bg-primary text-primary-foreground'
-                                      : 'border-border text-muted-foreground/60',
-                                  )}
-                                >
-                                  {option.value}
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </section>
-              )
-            })}
-          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )
+              })}
+            </div>
+          </TooltipProvider>
 
           <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm">
             <div className="border-b border-border/50 bg-muted/20 px-5 py-3.5">

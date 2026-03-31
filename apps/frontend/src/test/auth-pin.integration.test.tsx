@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionResponse } from '@/api/auth'
 import { SESSION_QUERY_KEY } from '@/api/auth'
+import { isRememberMeEnabled } from '@/lib/auth-cache'
 import LoginRoute from '@/routes/public/login'
 import { getTestApiBase } from '@/test/api'
 
@@ -130,6 +131,7 @@ describe('Elevated login PIN flow', () => {
     await waitFor(() =>
       expect(navigateMock).toHaveBeenCalledWith({ to: '/dashboard/super-admin', replace: true }),
     )
+    expect(isRememberMeEnabled()).toBe(true)
   })
 
   it('shows neutral error when PIN verification fails', async () => {

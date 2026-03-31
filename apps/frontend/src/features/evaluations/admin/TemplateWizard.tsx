@@ -47,6 +47,7 @@ import { Progress } from '@/components/ui/progress'
 import { SelectField } from '@/components/ui/select-field'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -55,6 +56,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  EvaluationLikertChoiceGrid,
+  EvaluationLikertScaleHeader,
+} from '@/features/evaluations/components/EvaluationLikertMatrix'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
@@ -63,11 +68,6 @@ import { resolveTestUiDelay } from '@/lib/test-environment'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
-import {
-  templateLikertOptionsClass,
-  templateLikertRowClass,
-  templateLikertRowSpacerClass,
-} from '@/features/evaluations/components/template-preview-layout'
 
 const MIN_CRITERIA = 2
 const MAX_CRITERIA = 10
@@ -3150,99 +3150,91 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </div>
                 </section>
 
-                <div className="space-y-6">
-                  {criteria.map((criterion, criterionIndex) => {
-                    const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
-                    const criterionTitle = criterion.title || 'Untitled criterion'
-                    const romanNumerals = [
-                      'I',
-                      'II',
-                      'III',
-                      'IV',
-                      'V',
-                      'VI',
-                      'VII',
-                      'VIII',
-                      'IX',
-                      'X',
-                    ]
-                    const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
+                <TooltipProvider>
+                  <div className="space-y-6">
+                    {criteria.map((criterion, criterionIndex) => {
+                      const criterionQuestions =
+                        likertQuestionsByCriterion.get(criterion.key) ?? []
+                      const criterionTitle = criterion.title || 'Untitled criterion'
+                      const romanNumerals = [
+                        'I',
+                        'II',
+                        'III',
+                        'IV',
+                        'V',
+                        'VI',
+                        'VII',
+                        'VIII',
+                        'IX',
+                        'X',
+                      ]
+                      const romanIndex =
+                        romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
 
-                    return (
-                      <section
-                        key={criterion.key}
-                        className="overflow-hidden rounded-xl border border-border/60 bg-background"
-                        aria-label={criterionTitle}
-                      >
-                        <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
-                          <h3 className="text-base font-semibold tracking-tight text-foreground">
-                            <span>{romanIndex}. </span>
-                            <span>{criterionTitle}</span>
-                            <span> ({criterion.weight}%)</span>
-                          </h3>
-                          {criterion.description ? (
-                            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                              {criterion.description}
-                            </p>
-                          ) : null}
-                        </div>
-
-                        <div className="divide-y">
-                          {criterionQuestions.length > 0 ? (
-                            criterionQuestions.map((question) => {
-                              const prompt = question.prompt?.trim() || 'Likert question'
-                              return (
-                                <div key={question.key} className={templateLikertRowClass}>
-                                  <div className="min-w-0 flex-1">
-                                    <p className={cn(questionPromptClass, 'sm:pr-4')}>
-                                      {prompt}
-                                      {question.isRequired ? (
-                                        <span className="text-destructive">*</span>
-                                      ) : null}
-                                    </p>
-                                  </div>
-
-                                  <div
-                                    aria-hidden="true"
-                                    className={templateLikertRowSpacerClass}
-                                  />
-
-                                  <div
-                                    className={templateLikertOptionsClass}
-                                    style={{
-                                      gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
-                                    }}
-                                    aria-hidden="true"
-                                  >
-                                    {likertScaleOptions.map((option) => (
-                                      <div
-                                        key={option.value}
-                                        className="flex min-w-16 flex-col items-center text-center"
-                                      >
-                                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
-                                          {option.value}
-                                        </div>
-                                        <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                                          {option.label}
-                                        </p>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              )
-                            })
-                          ) : (
-                            <div className="px-4 py-4">
-                              <p className="text-sm leading-5 text-muted-foreground">
-                                No questions added for this criterion yet.
-                              </p>
+                      return (
+                        <section
+                          key={criterion.key}
+                          className="overflow-hidden rounded-xl border border-border/60 bg-background"
+                          aria-label={criterionTitle}
+                        >
+                          <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/10 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
+                            <div>
+                              <h3 className="text-base font-semibold tracking-tight text-foreground">
+                                <span>{romanIndex}. </span>
+                                <span>{criterionTitle}</span>
+                                <span> ({criterion.weight}%)</span>
+                              </h3>
+                              {criterion.description ? (
+                                <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                                  {criterion.description}
+                                </p>
+                              ) : null}
                             </div>
-                          )}
-                        </div>
-                      </section>
-                    )
-                  })}
-                </div>
+                            <div aria-hidden="true" className="hidden sm:block" />
+                            <EvaluationLikertScaleHeader options={likertScaleOptions} />
+                          </div>
+
+                          <div className="divide-y">
+                            {criterionQuestions.length > 0 ? (
+                              criterionQuestions.map((question) => {
+                                const prompt = question.prompt?.trim() || 'Likert question'
+                                return (
+                                  <div
+                                    key={question.key}
+                                    className="flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <p className={cn(questionPromptClass, 'sm:pr-4')}>
+                                        {prompt}
+                                        {question.isRequired ? (
+                                          <span className="text-destructive">*</span>
+                                        ) : null}
+                                      </p>
+                                    </div>
+
+                                    <div aria-hidden="true" className="hidden sm:block" />
+
+                                    <EvaluationLikertChoiceGrid
+                                      mode="readonly"
+                                      options={likertScaleOptions}
+                                      questionText={prompt}
+                                    />
+                                  </div>
+                                )
+                              })
+                            ) : (
+                              <div className="px-4 py-4">
+                                <p className="text-sm leading-5 text-muted-foreground">
+                                  No questions added for this criterion yet.
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </section>
+                      )
+                    })}
+                  </div>
+                </TooltipProvider>
 
                 <section className="space-y-4">
                   <section className="overflow-hidden rounded-xl border border-border/60 bg-background">

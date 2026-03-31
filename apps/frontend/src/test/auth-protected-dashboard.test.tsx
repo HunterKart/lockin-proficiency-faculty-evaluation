@@ -3,9 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { SESSION_QUERY_KEY } from '@/api/auth'
+import { markRememberMeEnabled } from '@/lib/auth-cache'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 
@@ -50,6 +51,36 @@ describe('Protected dashboard routing', () => {
     tenantId: 1,
     redirectPath: '/student/dashboard',
   }
+
+  beforeEach(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+  })
+
+  it('does not probe session on anonymous public page loads', async () => {
+    let sessionRequests = 0
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
+        sessionRequests += 1
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'unexpected-public-probe',
+          },
+          { status: 401 },
+        )
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter('/', queryClient)
+
+    await screen.findByRole('heading', {
+      name: /smarter faculty evaluations—powered by real-time student feedback/i,
+    })
+    expect(sessionRequests).toBe(0)
+    expect(screen.getAllByRole('link', { name: /Log in/i }).length).toBeGreaterThan(0)
+  })
 
   it('redirects unauthenticated users to the login route', async () => {
     server.use(
@@ -193,6 +224,7 @@ describe('Protected dashboard routing', () => {
           ),
         )
 
+        markRememberMeEnabled()
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         const router = renderWithRouter('/', queryClient)
 
@@ -233,6 +265,7 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
+    markRememberMeEnabled()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderWithRouter('/contact', queryClient)
 
@@ -252,6 +285,7 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
+    markRememberMeEnabled()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const router = renderWithRouter('/contact', queryClient)
 

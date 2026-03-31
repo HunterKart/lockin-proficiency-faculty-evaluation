@@ -12,6 +12,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
@@ -260,41 +261,48 @@ export default function DepartmentHeadDashboard() {
         }
       />
 
-      <section className="space-y-4 rounded-xl border border-border/70 bg-card p-4 shadow-sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="text-xl font-semibold tracking-tight text-foreground">
-              Department Faculty Queue
-            </h2>
-            <p className="text-sm leading-6 text-muted-foreground">
-              Open a teacher record to start or review the department-head evaluation workflow.
-            </p>
-          </div>
-          <div className="flex w-full flex-col gap-3 md:flex-row lg:w-auto">
-            <div className="relative min-w-0 md:min-w-[320px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">
+            Department Faculty Queue
+          </h2>
+          <p className="text-sm leading-6 text-muted-foreground">
+            Open a teacher record to start or review the department-head evaluation workflow.
+          </p>
+        </div>
+
+        <FiltersToolbar
+          search={
+            <div className="relative w-full">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 type="search"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Search teacher, department, or faculty ID"
-                className="pl-9"
+                className="h-11 bg-background pl-10"
                 aria-label="Search faculty queue"
               />
             </div>
-            <StatusFilterDropdown
-              value={statusFilter}
-              options={STATUS_OPTIONS.map((option) => ({ ...option }))}
-              allValue="All"
-              onValueChange={(value) => setStatusFilter(value)}
-              triggerPlaceholder="Filter by status"
-              matchTriggerWidth
-            />
-          </div>
-        </div>
+          }
+          filtersClassName="justify-start lg:justify-end"
+          filters={
+            <div className="w-full sm:w-[220px]">
+              <StatusFilterDropdown
+                value={statusFilter}
+                options={STATUS_OPTIONS.map((option) => ({ ...option }))}
+                allValue="All"
+                onValueChange={(value) => setStatusFilter(value)}
+                triggerPlaceholder="Filter by status"
+                triggerClassName="h-11 w-full rounded-lg bg-background px-3.5"
+                matchTriggerWidth
+              />
+            </div>
+          }
+        />
 
         <TooltipProvider>
-          <div className="overflow-hidden rounded-xl border border-border/70">
+          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/20 hover:bg-muted/20">
@@ -346,15 +354,16 @@ export default function DepartmentHeadDashboard() {
                 ) : null}
               </TableBody>
             </Table>
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
           </div>
         </TooltipProvider>
-
-        <TablePagination
-          pagination={pagination}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-        />
-      </section>
+      </div>
 
       <TeacherDetailsModal
         isOpen={Boolean(selectedTeacherForDetails)}

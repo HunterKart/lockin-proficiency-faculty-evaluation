@@ -118,7 +118,7 @@ Do not:
 
 These rules stay in the root file because repo-root and cross-app tasks need them without extra lookup:
 
-- Auth and session flows must use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession` as appropriate. Clear or reset the `["auth","session"]` query, refetch session state, then navigate.
+- Auth and session flows must use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession` as appropriate. Clear or reset the `["auth","session"]` query, refetch session state, then navigate. On public routes, do not probe `/api/v1/auth/session` unless route intent or local auth hints indicate a session may exist; keep remembered-session hints in sync with login and logout flows.
 - `/api/v1/auth/me` and `/api/v1/users/me` may return `email: null` for username-only accounts. Keep read models and UI resilient to missing email values.
 - `/api/v1/users/me/email/change-confirm` promotes `status` from `unverified` to `active` once the new email is confirmed. Locked and inactive users remain in their existing state.
 - Use `app.core.timezone` helpers for persisted timestamps, keep the MySQL `SET time_zone = '+08:00'` hook intact, and prefer `DateTime(timezone=True)` unless MySQL `TIMESTAMP` behavior is explicitly required.

@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 
@@ -101,63 +102,67 @@ export default function EvaluationHistory() {
         description="Review completed department-head submissions by term, teacher, or department."
       />
 
-      <section className="space-y-4 rounded-xl border border-border/70 bg-card p-4 shadow-sm">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-          <div className="relative min-w-0 xl:min-w-[340px]">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search teacher, department, or faculty ID"
-              className="pl-9"
-              aria-label="Search department head evaluation history"
-            />
-          </div>
+      <div className="space-y-4">
+        <FiltersToolbar
+          search={
+            <div className="relative w-full">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Search teacher, department, or faculty ID"
+                className="h-11 bg-background pl-10"
+                aria-label="Search department head evaluation history"
+              />
+            </div>
+          }
+          filtersClassName="justify-start lg:justify-end"
+          filters={
+            <div className="flex w-full flex-col gap-2 md:flex-row">
+              <Select value={yearFilter} onValueChange={setYearFilter}>
+                <SelectTrigger className="h-11 min-w-[160px] bg-background">
+                  <SelectValue placeholder="Academic year" />
+                </SelectTrigger>
+                <SelectContent>
+                  {yearOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option === ALL_FILTER ? 'All years' : option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-          <div className="flex flex-col gap-3 md:flex-row">
-            <Select value={yearFilter} onValueChange={setYearFilter}>
-              <SelectTrigger className="min-w-[160px]">
-                <SelectValue placeholder="Academic year" />
-              </SelectTrigger>
-              <SelectContent>
-                {yearOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {option === ALL_FILTER ? 'All years' : option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <Select value={semesterFilter} onValueChange={setSemesterFilter}>
+                <SelectTrigger className="h-11 min-w-[160px] bg-background">
+                  <SelectValue placeholder="Semester" />
+                </SelectTrigger>
+                <SelectContent>
+                  {semesterOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option === ALL_FILTER ? 'All semesters' : option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-            <Select value={semesterFilter} onValueChange={setSemesterFilter}>
-              <SelectTrigger className="min-w-[160px]">
-                <SelectValue placeholder="Semester" />
-              </SelectTrigger>
-              <SelectContent>
-                {semesterOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {option === ALL_FILTER ? 'All semesters' : option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <Select value={termFilter} onValueChange={setTermFilter}>
+                <SelectTrigger className="h-11 min-w-[140px] bg-background">
+                  <SelectValue placeholder="Term" />
+                </SelectTrigger>
+                <SelectContent>
+                  {termOptions.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option === ALL_FILTER ? 'All terms' : option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          }
+        />
 
-            <Select value={termFilter} onValueChange={setTermFilter}>
-              <SelectTrigger className="min-w-[140px]">
-                <SelectValue placeholder="Term" />
-              </SelectTrigger>
-              <SelectContent>
-                {termOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {option === ALL_FILTER ? 'All terms' : option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <div className="overflow-hidden rounded-xl border border-border/70">
+        <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/20 hover:bg-muted/20">
@@ -203,14 +208,15 @@ export default function EvaluationHistory() {
               ) : null}
             </TableBody>
           </Table>
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={pagination}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </div>
         </div>
-
-        <TablePagination
-          pagination={pagination}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-        />
-      </section>
+      </div>
 
       <DHViewEvaluationModal
         isOpen={Boolean(viewingEvaluation)}
