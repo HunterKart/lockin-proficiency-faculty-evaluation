@@ -99,108 +99,90 @@ const DEFAULT_FILTERS: FilterSelection = {
 const SELF_STRENGTHS: InsightItem[] = [
   {
     title: 'Teaching Effectiveness',
-    body:
-      'Your ability to synthesize complex topics into digestible segments has led to stronger student comprehension and engagement.',
+    body: 'Your ability to synthesize complex topics into digestible segments has led to stronger student comprehension and engagement.',
   },
   {
     title: 'Professionalism',
-    body:
-      'Evaluation feedback consistently highlights your preparedness, clarity, and responsiveness in academic interactions.',
+    body: 'Evaluation feedback consistently highlights your preparedness, clarity, and responsiveness in academic interactions.',
   },
   {
     title: 'Subject Mastery',
-    body:
-      'Strong subject knowledge allows you to explain concepts with relevant examples and respond confidently to student questions.',
+    body: 'Strong subject knowledge allows you to explain concepts with relevant examples and respond confidently to student questions.',
   },
 ]
 
 const SELF_GROWTH_AREAS: InsightItem[] = [
   {
     title: 'Lecture Pacing',
-    body:
-      'Some sessions appear to become rushed toward the end, reducing time for reflection, clarification, or questions.',
+    body: 'Some sessions appear to become rushed toward the end, reducing time for reflection, clarification, or questions.',
   },
   {
     title: 'Interactive Engagement',
-    body:
-      'Student responses suggest there may be fewer opportunities for discussion, collaboration, or participatory learning moments.',
+    body: 'Student responses suggest there may be fewer opportunities for discussion, collaboration, or participatory learning moments.',
   },
   {
     title: 'Assessment Clarity',
-    body:
-      'Some evaluation feedback indicates that rubric expectations or task examples could be made more explicit.',
+    body: 'Some evaluation feedback indicates that rubric expectations or task examples could be made more explicit.',
   },
 ]
 
 const SELF_ACTIONABLE_SUGGESTIONS: SuggestionItem[] = [
   {
     title: 'Add recap moments and quick polls',
-    body:
-      'Introduce short pauses for recap questions or digital polls during lectures to improve participation and check student understanding.',
+    body: 'Introduce short pauses for recap questions or digital polls during lectures to improve participation and check student understanding.',
   },
   {
     title: 'Set explicit communication expectations',
-    body:
-      'Clarify response timelines, consultation schedules, and feedback windows to better manage student expectations.',
+    body: 'Clarify response timelines, consultation schedules, and feedback windows to better manage student expectations.',
   },
   {
     title: 'Incorporate peer-to-peer discussions',
-    body:
-      'Create structured small-group activities so students can process difficult concepts before returning to whole-class instruction.',
+    body: 'Create structured small-group activities so students can process difficult concepts before returning to whole-class instruction.',
   },
 ]
 
 const DEPARTMENT_STRENGTHS: InsightItem[] = [
   {
     title: 'Consistent Instructional Clarity',
-    body:
-      'Students across the department frequently report that lessons are understandable and course expectations are clearly communicated.',
+    body: 'Students across the department frequently report that lessons are understandable and course expectations are clearly communicated.',
   },
   {
     title: 'Strong Subject Expertise',
-    body:
-      'Department-wide feedback suggests faculty are seen as knowledgeable and capable of explaining specialized material effectively.',
+    body: 'Department-wide feedback suggests faculty are seen as knowledgeable and capable of explaining specialized material effectively.',
   },
   {
     title: 'Positive Classroom Structure',
-    body:
-      'Many courses show strong organization, well-paced modules, and reliable delivery of academic content.',
+    body: 'Many courses show strong organization, well-paced modules, and reliable delivery of academic content.',
   },
 ]
 
 const DEPARTMENT_GROWTH_AREAS: InsightItem[] = [
   {
     title: 'Feedback Timeliness',
-    body:
-      'Department-level responses suggest that students would benefit from more timely academic feedback on assessments and requirements.',
+    body: 'Department-level responses suggest that students would benefit from more timely academic feedback on assessments and requirements.',
   },
   {
     title: 'Instructional Engagement',
-    body:
-      'Across several courses, students report wanting more interactive or collaborative teaching approaches.',
+    body: 'Across several courses, students report wanting more interactive or collaborative teaching approaches.',
   },
   {
     title: 'Assessment Transparency',
-    body:
-      'Some department-wide feedback points to inconsistent clarity in instructions, grading criteria, or performance expectations.',
+    body: 'Some department-wide feedback points to inconsistent clarity in instructions, grading criteria, or performance expectations.',
   },
 ]
 
 const DEPARTMENT_ACTIONABLE_SUGGESTIONS: SuggestionItem[] = [
   {
     title: 'Run a department workshop on interactive teaching strategies',
-    body:
-      'Organize a short faculty development session focused on active learning, discussion facilitation, and classroom participation techniques.',
+    body: 'Organize a short faculty development session focused on active learning, discussion facilitation, and classroom participation techniques.',
   },
   {
     title: 'Standardize assessment clarity guidelines',
-    body:
-      'Encourage shared departmental practices for rubrics, assignment instructions, and sample outputs to improve consistency across courses.',
+    body: 'Encourage shared departmental practices for rubrics, assignment instructions, and sample outputs to improve consistency across courses.',
   },
   {
     title: 'Improve feedback turnaround norms',
-    body:
-      'Establish practical expectations for returning graded work and communicating performance feedback to students across the department.',
+    body: 'Establish practical expectations for returning graded work and communicating performance feedback to students across the department.',
   },
 ]
 
@@ -496,8 +478,7 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[10.625rem]'
   const semesterContainerClassName =
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[9.375rem]'
-  const periodContainerClassName =
-    'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[8.125rem]'
+  const periodContainerClassName = 'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[8.125rem]'
   const subjectContainerClassName =
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[11.25rem]'
 

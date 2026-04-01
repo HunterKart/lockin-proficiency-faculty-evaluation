@@ -75,7 +75,9 @@ describe('Faculty AI Suggestions view routing', () => {
 
     setupRouter('/faculty/dashboard?view=reports_center')
 
-    expect(await screen.findByRole('heading', { name: 'Report Center', level: 2 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Report Center', level: 2 }),
+    ).toBeInTheDocument()
     expect(
       screen.getByText('Generate and export academic performance reports.'),
     ).toBeInTheDocument()

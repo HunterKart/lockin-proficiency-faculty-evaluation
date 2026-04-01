@@ -779,8 +779,7 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
   const palette = useDashboardPalette()
   const [periodMode, setPeriodMode] = useState<PeriodMode>('current_period')
   const [chartView, setChartView] = useState<ChartView>('performance_trends')
-  const [feedbackCloudFilter, setFeedbackCloudFilter] =
-    useState<FeedbackCloudFilter>('overall')
+  const [feedbackCloudFilter, setFeedbackCloudFilter] = useState<FeedbackCloudFilter>('overall')
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodSelection>(CURRENT_PERIOD_SELECTION)
   const [wordCloudReady, setWordCloudReady] = useState(false)
   const [, startChartTransition] = useTransition()

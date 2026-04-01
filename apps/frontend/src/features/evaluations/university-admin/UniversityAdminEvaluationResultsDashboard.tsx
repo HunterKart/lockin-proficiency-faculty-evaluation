@@ -168,18 +168,68 @@ const UNIVERSITY_SCOPE_DATA: DashboardData = {
     { label: 'Negative', value: 1798, tone: 'negative' },
   ],
   words: [
-    { text: 'Supportive', value: 84, sentiment: 'positive', positionClassName: 'left-[48%] top-[34%]' },
-    { text: 'Organized', value: 72, sentiment: 'positive', positionClassName: 'left-[74%] top-[30%]' },
+    {
+      text: 'Supportive',
+      value: 84,
+      sentiment: 'positive',
+      positionClassName: 'left-[48%] top-[34%]',
+    },
+    {
+      text: 'Organized',
+      value: 72,
+      sentiment: 'positive',
+      positionClassName: 'left-[74%] top-[30%]',
+    },
     { text: 'Clear', value: 68, sentiment: 'positive', positionClassName: 'left-[74%] top-[58%]' },
-    { text: 'Engaging', value: 60, sentiment: 'positive', positionClassName: 'left-[26%] top-[50%]' },
-    { text: 'Responsive', value: 42, sentiment: 'positive', positionClassName: 'left-[54%] top-[16%]' },
-    { text: 'Insightful', value: 36, sentiment: 'positive', positionClassName: 'left-[55%] top-[72%]' },
-    { text: 'Structured', value: 44, sentiment: 'neutral', positionClassName: 'left-[31%] top-[76%]' },
-    { text: 'Rigorous', value: 34, sentiment: 'neutral', positionClassName: 'left-[18%] top-[22%]' },
-    { text: 'Coursework', value: 26, sentiment: 'neutral', positionClassName: 'left-[62%] top-[82%]' },
+    {
+      text: 'Engaging',
+      value: 60,
+      sentiment: 'positive',
+      positionClassName: 'left-[26%] top-[50%]',
+    },
+    {
+      text: 'Responsive',
+      value: 42,
+      sentiment: 'positive',
+      positionClassName: 'left-[54%] top-[16%]',
+    },
+    {
+      text: 'Insightful',
+      value: 36,
+      sentiment: 'positive',
+      positionClassName: 'left-[55%] top-[72%]',
+    },
+    {
+      text: 'Structured',
+      value: 44,
+      sentiment: 'neutral',
+      positionClassName: 'left-[31%] top-[76%]',
+    },
+    {
+      text: 'Rigorous',
+      value: 34,
+      sentiment: 'neutral',
+      positionClassName: 'left-[18%] top-[22%]',
+    },
+    {
+      text: 'Coursework',
+      value: 26,
+      sentiment: 'neutral',
+      positionClassName: 'left-[62%] top-[82%]',
+    },
     { text: 'Pacing', value: 32, sentiment: 'negative', positionClassName: 'left-[84%] top-[76%]' },
-    { text: 'Workload', value: 30, sentiment: 'negative', positionClassName: 'left-[18%] top-[64%]' },
-    { text: 'Late feedback', value: 28, sentiment: 'negative', positionClassName: 'left-[82%] top-[16%]' },
+    {
+      text: 'Workload',
+      value: 30,
+      sentiment: 'negative',
+      positionClassName: 'left-[18%] top-[64%]',
+    },
+    {
+      text: 'Late feedback',
+      value: 28,
+      sentiment: 'negative',
+      positionClassName: 'left-[82%] top-[16%]',
+    },
   ],
 }
 
@@ -210,16 +260,66 @@ const BASE_DEPARTMENT_SCOPE_DATA = {
       { label: 'Negative', value: 392, tone: 'negative' },
     ],
     words: [
-      { text: 'Rigorous', value: 74, sentiment: 'positive', positionClassName: 'left-[48%] top-[36%]' },
-      { text: 'Innovative', value: 64, sentiment: 'positive', positionClassName: 'left-[73%] top-[32%]' },
-      { text: 'Clear', value: 58, sentiment: 'positive', positionClassName: 'left-[72%] top-[58%]' },
-      { text: 'Organized', value: 42, sentiment: 'positive', positionClassName: 'left-[57%] top-[14%]' },
-      { text: 'Responsive', value: 34, sentiment: 'positive', positionClassName: 'left-[54%] top-[76%]' },
-      { text: 'Demanding', value: 46, sentiment: 'neutral', positionClassName: 'left-[28%] top-[78%]' },
-      { text: 'Structured', value: 32, sentiment: 'neutral', positionClassName: 'left-[18%] top-[24%]' },
-      { text: 'Pacing', value: 30, sentiment: 'negative', positionClassName: 'left-[82%] top-[78%]' },
-      { text: 'Workload', value: 28, sentiment: 'negative', positionClassName: 'left-[19%] top-[62%]' },
-      { text: 'Feedback delay', value: 24, sentiment: 'negative', positionClassName: 'left-[80%] top-[18%]' },
+      {
+        text: 'Rigorous',
+        value: 74,
+        sentiment: 'positive',
+        positionClassName: 'left-[48%] top-[36%]',
+      },
+      {
+        text: 'Innovative',
+        value: 64,
+        sentiment: 'positive',
+        positionClassName: 'left-[73%] top-[32%]',
+      },
+      {
+        text: 'Clear',
+        value: 58,
+        sentiment: 'positive',
+        positionClassName: 'left-[72%] top-[58%]',
+      },
+      {
+        text: 'Organized',
+        value: 42,
+        sentiment: 'positive',
+        positionClassName: 'left-[57%] top-[14%]',
+      },
+      {
+        text: 'Responsive',
+        value: 34,
+        sentiment: 'positive',
+        positionClassName: 'left-[54%] top-[76%]',
+      },
+      {
+        text: 'Demanding',
+        value: 46,
+        sentiment: 'neutral',
+        positionClassName: 'left-[28%] top-[78%]',
+      },
+      {
+        text: 'Structured',
+        value: 32,
+        sentiment: 'neutral',
+        positionClassName: 'left-[18%] top-[24%]',
+      },
+      {
+        text: 'Pacing',
+        value: 30,
+        sentiment: 'negative',
+        positionClassName: 'left-[82%] top-[78%]',
+      },
+      {
+        text: 'Workload',
+        value: 28,
+        sentiment: 'negative',
+        positionClassName: 'left-[19%] top-[62%]',
+      },
+      {
+        text: 'Feedback delay',
+        value: 24,
+        sentiment: 'negative',
+        positionClassName: 'left-[80%] top-[18%]',
+      },
     ],
   },
   NURSING: {
@@ -248,16 +348,66 @@ const BASE_DEPARTMENT_SCOPE_DATA = {
       { label: 'Negative', value: 286, tone: 'negative' },
     ],
     words: [
-      { text: 'Compassionate', value: 82, sentiment: 'positive', positionClassName: 'left-[47%] top-[34%]' },
-      { text: 'Prepared', value: 62, sentiment: 'positive', positionClassName: 'left-[72%] top-[30%]' },
-      { text: 'Supportive', value: 56, sentiment: 'positive', positionClassName: 'left-[72%] top-[56%]' },
-      { text: 'Helpful', value: 42, sentiment: 'positive', positionClassName: 'left-[56%] top-[16%]' },
-      { text: 'Clinical', value: 34, sentiment: 'positive', positionClassName: 'left-[56%] top-[76%]' },
-      { text: 'Structured', value: 42, sentiment: 'neutral', positionClassName: 'left-[28%] top-[76%]' },
-      { text: 'Demanding', value: 32, sentiment: 'neutral', positionClassName: 'left-[19%] top-[24%]' },
-      { text: 'Scheduling', value: 28, sentiment: 'negative', positionClassName: 'left-[82%] top-[76%]' },
-      { text: 'Documentation', value: 24, sentiment: 'negative', positionClassName: 'left-[19%] top-[62%]' },
-      { text: 'Delays', value: 22, sentiment: 'negative', positionClassName: 'left-[80%] top-[18%]' },
+      {
+        text: 'Compassionate',
+        value: 82,
+        sentiment: 'positive',
+        positionClassName: 'left-[47%] top-[34%]',
+      },
+      {
+        text: 'Prepared',
+        value: 62,
+        sentiment: 'positive',
+        positionClassName: 'left-[72%] top-[30%]',
+      },
+      {
+        text: 'Supportive',
+        value: 56,
+        sentiment: 'positive',
+        positionClassName: 'left-[72%] top-[56%]',
+      },
+      {
+        text: 'Helpful',
+        value: 42,
+        sentiment: 'positive',
+        positionClassName: 'left-[56%] top-[16%]',
+      },
+      {
+        text: 'Clinical',
+        value: 34,
+        sentiment: 'positive',
+        positionClassName: 'left-[56%] top-[76%]',
+      },
+      {
+        text: 'Structured',
+        value: 42,
+        sentiment: 'neutral',
+        positionClassName: 'left-[28%] top-[76%]',
+      },
+      {
+        text: 'Demanding',
+        value: 32,
+        sentiment: 'neutral',
+        positionClassName: 'left-[19%] top-[24%]',
+      },
+      {
+        text: 'Scheduling',
+        value: 28,
+        sentiment: 'negative',
+        positionClassName: 'left-[82%] top-[76%]',
+      },
+      {
+        text: 'Documentation',
+        value: 24,
+        sentiment: 'negative',
+        positionClassName: 'left-[19%] top-[62%]',
+      },
+      {
+        text: 'Delays',
+        value: 22,
+        sentiment: 'negative',
+        positionClassName: 'left-[80%] top-[18%]',
+      },
     ],
   },
   CTE: {
@@ -286,16 +436,66 @@ const BASE_DEPARTMENT_SCOPE_DATA = {
       { label: 'Negative', value: 256, tone: 'negative' },
     ],
     words: [
-      { text: 'Supportive', value: 78, sentiment: 'positive', positionClassName: 'left-[47%] top-[36%]' },
-      { text: 'Accessible', value: 62, sentiment: 'positive', positionClassName: 'left-[73%] top-[32%]' },
-      { text: 'Clear', value: 56, sentiment: 'positive', positionClassName: 'left-[72%] top-[58%]' },
-      { text: 'Insightful', value: 34, sentiment: 'positive', positionClassName: 'left-[56%] top-[16%]' },
-      { text: 'Organized', value: 32, sentiment: 'positive', positionClassName: 'left-[55%] top-[76%]' },
-      { text: 'Structured', value: 40, sentiment: 'neutral', positionClassName: 'left-[29%] top-[78%]' },
-      { text: 'Demanding', value: 30, sentiment: 'neutral', positionClassName: 'left-[18%] top-[24%]' },
-      { text: 'Pacing', value: 26, sentiment: 'negative', positionClassName: 'left-[82%] top-[76%]' },
-      { text: 'Feedback lag', value: 24, sentiment: 'negative', positionClassName: 'left-[20%] top-[63%]' },
-      { text: 'Coursework', value: 22, sentiment: 'negative', positionClassName: 'left-[80%] top-[18%]' },
+      {
+        text: 'Supportive',
+        value: 78,
+        sentiment: 'positive',
+        positionClassName: 'left-[47%] top-[36%]',
+      },
+      {
+        text: 'Accessible',
+        value: 62,
+        sentiment: 'positive',
+        positionClassName: 'left-[73%] top-[32%]',
+      },
+      {
+        text: 'Clear',
+        value: 56,
+        sentiment: 'positive',
+        positionClassName: 'left-[72%] top-[58%]',
+      },
+      {
+        text: 'Insightful',
+        value: 34,
+        sentiment: 'positive',
+        positionClassName: 'left-[56%] top-[16%]',
+      },
+      {
+        text: 'Organized',
+        value: 32,
+        sentiment: 'positive',
+        positionClassName: 'left-[55%] top-[76%]',
+      },
+      {
+        text: 'Structured',
+        value: 40,
+        sentiment: 'neutral',
+        positionClassName: 'left-[29%] top-[78%]',
+      },
+      {
+        text: 'Demanding',
+        value: 30,
+        sentiment: 'neutral',
+        positionClassName: 'left-[18%] top-[24%]',
+      },
+      {
+        text: 'Pacing',
+        value: 26,
+        sentiment: 'negative',
+        positionClassName: 'left-[82%] top-[76%]',
+      },
+      {
+        text: 'Feedback lag',
+        value: 24,
+        sentiment: 'negative',
+        positionClassName: 'left-[20%] top-[63%]',
+      },
+      {
+        text: 'Coursework',
+        value: 22,
+        sentiment: 'negative',
+        positionClassName: 'left-[80%] top-[18%]',
+      },
     ],
   },
 } satisfies Record<'ENG' | 'NURSING' | 'CTE', DashboardData>
@@ -320,7 +520,9 @@ function formatPercentageValue(value: number): string {
 function createDepartmentDashboardData(template: DashboardData, delta: number): DashboardData {
   return {
     ...template,
-    overallScoreValue: formatDashboardScore(Number.parseFloat(template.overallScoreValue) + delta * 10),
+    overallScoreValue: formatDashboardScore(
+      Number.parseFloat(template.overallScoreValue) + delta * 10,
+    ),
     changeValue: formatPercentageValue(parsePercentageValue(template.changeValue) + delta * 5),
     responseCount: Math.max(720, Math.round(template.responseCount + delta * 2400)),
     trends: template.trends.map((trend) => ({
@@ -329,7 +531,10 @@ function createDepartmentDashboardData(template: DashboardData, delta: number): 
     })),
     sentiments: template.sentiments.map((sentiment, index) => ({
       ...sentiment,
-      value: Math.max(80, Math.round(sentiment.value + delta * (index === 0 ? 420 : index === 1 ? 150 : 70))),
+      value: Math.max(
+        80,
+        Math.round(sentiment.value + delta * (index === 0 ? 420 : index === 1 ? 150 : 70)),
+      ),
     })),
     words: template.words.map((word, index) => ({
       ...word,
@@ -339,23 +544,26 @@ function createDepartmentDashboardData(template: DashboardData, delta: number): 
 }
 
 const DEPARTMENT_SCOPE_DATA: Record<DepartmentKey, DashboardData> =
-  UNIVERSITY_DEPARTMENT_DEFINITIONS.reduce<Record<DepartmentKey, DashboardData>>((accumulator, department, index) => {
-    const template =
-      department.code === 'ENG'
-        ? BASE_DEPARTMENT_SCOPE_DATA.ENG
-        : department.code === 'NURSING'
-          ? BASE_DEPARTMENT_SCOPE_DATA.NURSING
-          : department.code === 'CTE'
-            ? BASE_DEPARTMENT_SCOPE_DATA.CTE
-            : index % 3 === 0
-              ? BASE_DEPARTMENT_SCOPE_DATA.ENG
-              : index % 3 === 1
-                ? BASE_DEPARTMENT_SCOPE_DATA.NURSING
-                : BASE_DEPARTMENT_SCOPE_DATA.CTE
+  UNIVERSITY_DEPARTMENT_DEFINITIONS.reduce<Record<DepartmentKey, DashboardData>>(
+    (accumulator, department, index) => {
+      const template =
+        department.code === 'ENG'
+          ? BASE_DEPARTMENT_SCOPE_DATA.ENG
+          : department.code === 'NURSING'
+            ? BASE_DEPARTMENT_SCOPE_DATA.NURSING
+            : department.code === 'CTE'
+              ? BASE_DEPARTMENT_SCOPE_DATA.CTE
+              : index % 3 === 0
+                ? BASE_DEPARTMENT_SCOPE_DATA.ENG
+                : index % 3 === 1
+                  ? BASE_DEPARTMENT_SCOPE_DATA.NURSING
+                  : BASE_DEPARTMENT_SCOPE_DATA.CTE
 
-    accumulator[department.value] = createDepartmentDashboardData(template, department.delta)
-    return accumulator
-  }, {} as Record<DepartmentKey, DashboardData>)
+      accumulator[department.value] = createDepartmentDashboardData(template, department.delta)
+      return accumulator
+    },
+    {} as Record<DepartmentKey, DashboardData>,
+  )
 
 function readCssColor(variableName: string, fallback: string): string {
   if (typeof window === 'undefined') {
@@ -450,7 +658,10 @@ function getWordCloudEntries(
   return filterFeedbackCloudEntries(words, filter)
 }
 
-function resolveWordColor(sentiment: WordCloudEntry['sentiment'], palette: DashboardPalette): string {
+function resolveWordColor(
+  sentiment: WordCloudEntry['sentiment'],
+  palette: DashboardPalette,
+): string {
   if (sentiment === 'positive') return palette.positive
   if (sentiment === 'negative') return palette.negative
   return palette.neutral
@@ -864,7 +1075,10 @@ function WordCloudFallback({
   ariaDescription: string
 }): JSX.Element {
   return (
-    <div aria-label={ariaDescription} className="relative h-full w-full overflow-hidden rounded-[1rem]">
+    <div
+      aria-label={ariaDescription}
+      className="relative h-full w-full overflow-hidden rounded-[1rem]"
+    >
       {getWordCloudEntries(words, feedbackCloudFilter).map((entry) => (
         <span
           key={entry.text}
@@ -956,7 +1170,9 @@ function getDepartmentLabel(department: DepartmentKey): string {
 
 function getAnalyticsTitle(scope: DashboardScope, chartView: ChartView): string {
   if (chartView === 'performance_trends') {
-    return scope === 'university' ? 'University Performance Trends' : 'Department Performance Trends'
+    return scope === 'university'
+      ? 'University Performance Trends'
+      : 'Department Performance Trends'
   }
 
   return scope === 'university'
@@ -986,8 +1202,7 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
   const [selectedDepartment, setSelectedDepartment] = useState<DepartmentKey>('ENG')
   const [periodMode, setPeriodMode] = useState<PeriodMode>('current_period')
   const [chartView, setChartView] = useState<ChartView>('performance_trends')
-  const [feedbackCloudFilter, setFeedbackCloudFilter] =
-    useState<FeedbackCloudFilter>('overall')
+  const [feedbackCloudFilter, setFeedbackCloudFilter] = useState<FeedbackCloudFilter>('overall')
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodSelection>(CURRENT_PERIOD_SELECTION)
   const [wordCloudReady, setWordCloudReady] = useState(false)
   const [, startChartTransition] = useTransition()

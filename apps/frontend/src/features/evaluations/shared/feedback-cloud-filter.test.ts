@@ -24,13 +24,9 @@ describe('feedback-cloud-filter', () => {
 
   it('filters entries by sentiment while preserving the full set for overall', () => {
     expect(filterFeedbackCloudEntries(SAMPLE_ENTRIES, 'overall')).toEqual(SAMPLE_ENTRIES)
-    expect(filterFeedbackCloudEntries(SAMPLE_ENTRIES, 'positive')).toEqual([
-      SAMPLE_ENTRIES[0],
-    ])
+    expect(filterFeedbackCloudEntries(SAMPLE_ENTRIES, 'positive')).toEqual([SAMPLE_ENTRIES[0]])
     expect(filterFeedbackCloudEntries(SAMPLE_ENTRIES, 'neutral')).toEqual([SAMPLE_ENTRIES[1]])
-    expect(filterFeedbackCloudEntries(SAMPLE_ENTRIES, 'negative')).toEqual([
-      SAMPLE_ENTRIES[2],
-    ])
+    expect(filterFeedbackCloudEntries(SAMPLE_ENTRIES, 'negative')).toEqual([SAMPLE_ENTRIES[2]])
   })
 
   it('builds accessible descriptions that match the selected sentiment filter', () => {

@@ -34,8 +34,12 @@ describe('FacultyEvaluationResultsDashboard', () => {
     expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
     expect(screen.getByText('Overall Evaluation Score')).toBeInTheDocument()
     expect(screen.getByText('Response Count')).toBeInTheDocument()
-    expect(screen.queryByText(/Improved from the previous evaluation cycle/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Student submissions included in this dashboard view/i)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Improved from the previous evaluation cycle/i),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Student submissions included in this dashboard view/i),
+    ).not.toBeInTheDocument()
   })
 
   it('enables the restored filters when Select Period is chosen', async () => {

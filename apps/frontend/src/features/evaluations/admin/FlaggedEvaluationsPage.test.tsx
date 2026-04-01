@@ -32,7 +32,9 @@ describe('FlaggedEvaluationsPage', () => {
 
     await user.click(await screen.findByText('MATH101'))
 
-    expect(await screen.findByRole('heading', { name: 'Flagged Evaluation Details' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Flagged Evaluation Details' }),
+    ).toBeInTheDocument()
     expect(screen.getByText('Evaluation Metadata')).toBeInTheDocument()
     expect(screen.getByText('Flags Detected')).toBeInTheDocument()
   })

@@ -49,7 +49,9 @@ describe('DepartmentHeadEvaluationResultsDashboard', () => {
 
     expect(screen.getByRole('radio', { name: 'Self' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByText('Overall Evaluation Score')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Performance Trends', level: 3 })).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Performance Trends', level: 3 }),
+    ).toBeInTheDocument()
   })
 
   it('enables the filters when Select Period is chosen', async () => {

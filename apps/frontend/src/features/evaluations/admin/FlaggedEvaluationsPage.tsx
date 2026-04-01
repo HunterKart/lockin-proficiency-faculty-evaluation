@@ -1,10 +1,4 @@
-import {
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useState,
-  type JSX,
-} from 'react'
+import { useDeferredValue, useEffect, useMemo, useState, type JSX } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -578,10 +572,17 @@ function MetricCard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">{label}</p>
+          <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+            {label}
+          </p>
           <p className="text-5xl font-semibold tracking-tight text-foreground">{value}</p>
         </div>
-        <span className={cn('inline-flex size-10 items-center justify-center rounded-lg border', iconClassName)}>
+        <span
+          className={cn(
+            'inline-flex size-10 items-center justify-center rounded-lg border',
+            iconClassName,
+          )}
+        >
           <Icon className="size-5" />
         </span>
       </div>
@@ -600,7 +601,9 @@ function MetadataItem({
 }): JSX.Element {
   return (
     <div className="space-y-1.5">
-      <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-primary uppercase">{label}</p>
+      <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-primary uppercase">
+        {label}
+      </p>
       <div className={cn('text-[1.05rem] font-semibold leading-7 text-foreground', valueClassName)}>
         {value}
       </div>
@@ -674,7 +677,9 @@ function ResolutionActionCard({
         <span
           className={cn(
             'mt-0.5 inline-flex size-4 items-center justify-center rounded-full border',
-            selected ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40',
+            selected
+              ? 'border-primary bg-primary text-primary-foreground'
+              : 'border-muted-foreground/40',
           )}
         >
           {selected ? <CheckCircle2 className="size-3" /> : null}
@@ -691,7 +696,10 @@ function LoadingState(): JSX.Element {
     <div className="space-y-6" aria-busy="true">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={`skeleton-card-${index}`} className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+          <div
+            key={`skeleton-card-${index}`}
+            className="rounded-2xl border border-border bg-card p-5 shadow-sm"
+          >
             <Skeleton className="h-4 w-28" />
             <Skeleton className="mt-4 h-11 w-24" />
           </div>
@@ -791,7 +799,10 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
 
   const totalPages = filteredRecords.length === 0 ? 0 : Math.ceil(filteredRecords.length / pageSize)
   const currentPage = totalPages === 0 ? 1 : Math.min(page, totalPages)
-  const paginatedRecords = filteredRecords.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const paginatedRecords = filteredRecords.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  )
   const pagination: TablePaginationState = {
     page: currentPage,
     pageSize,
@@ -806,7 +817,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
 
   const selectedRecords = records.filter((record) => selectedRowIds.includes(record.id))
 
-  function appendAuditEntry(record: FlaggedEvaluationRecord, event: string, detail: string): AuditLogEntry {
+  function appendAuditEntry(
+    record: FlaggedEvaluationRecord,
+    event: string,
+    detail: string,
+  ): AuditLogEntry {
     const timestamp = new Date().toISOString()
     return {
       id: `${record.id}-audit-${Date.now()}`,
@@ -847,7 +862,9 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
 
   function handleSelectRow(recordId: string, checked: boolean): void {
     setSelectedRowIds((current) =>
-      checked ? Array.from(new Set([...current, recordId])) : current.filter((id) => id !== recordId),
+      checked
+        ? Array.from(new Set([...current, recordId]))
+        : current.filter((id) => id !== recordId),
     )
   }
 
@@ -934,7 +951,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
     }
 
     mutateRecords([selectedRecord.id], (record) => {
-      const entry = appendAuditEntry(record, eventByAction[resolutionAction], detailByAction[resolutionAction])
+      const entry = appendAuditEntry(
+        record,
+        eventByAction[resolutionAction],
+        detailByAction[resolutionAction],
+      )
       return {
         ...record,
         status: statusByAction[resolutionAction],
@@ -949,7 +970,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
     toast.success('Resolution submitted successfully.')
   }
 
-  function handleBulkStatusChange(nextStatus: FlagStatus, successMessage: string, detail: string): void {
+  function handleBulkStatusChange(
+    nextStatus: FlagStatus,
+    successMessage: string,
+    detail: string,
+  ): void {
     if (selectedRecords.length === 0) {
       return
     }
@@ -957,7 +982,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
     mutateRecords(
       selectedRecords.map((record) => record.id),
       (record) => {
-        const entry = appendAuditEntry(record, `Status changed to ${formatStatusLabel(nextStatus)}`, detail)
+        const entry = appendAuditEntry(
+          record,
+          `Status changed to ${formatStatusLabel(nextStatus)}`,
+          detail,
+        )
         return {
           ...record,
           status: nextStatus,
@@ -989,9 +1018,16 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
           description="Monitor evaluation integrity signals and resolve suspicious records."
         />
         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6">
-          <h3 className="text-lg font-semibold text-destructive">Unable to load flagged evaluations</h3>
+          <h3 className="text-lg font-semibold text-destructive">
+            Unable to load flagged evaluations
+          </h3>
           <p className="mt-2 text-sm text-destructive/90">{loadError}</p>
-          <Button type="button" variant="outline" className="mt-4" onClick={() => setLoadError(null)}>
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-4"
+            onClick={() => setLoadError(null)}
+          >
             Retry
           </Button>
         </div>
@@ -1116,7 +1152,8 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
             {selectedRowIds.length > 0 ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3">
                 <p className="text-sm font-medium text-foreground">
-                  {selectedRowIds.length} selected {selectedRowIds.length === 1 ? 'record' : 'records'}
+                  {selectedRowIds.length} selected{' '}
+                  {selectedRowIds.length === 1 ? 'record' : 'records'}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -1124,7 +1161,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      handleBulkStatusChange('in_review', 'Selected records marked as In Review.', 'Bulk action applied: In Review.')
+                      handleBulkStatusChange(
+                        'in_review',
+                        'Selected records marked as In Review.',
+                        'Bulk action applied: In Review.',
+                      )
                     }
                   >
                     Mark as In Review
@@ -1134,7 +1175,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      handleBulkStatusChange('resolved', 'Selected records resolved successfully.', 'Bulk action applied: Resolved.')
+                      handleBulkStatusChange(
+                        'resolved',
+                        'Selected records resolved successfully.',
+                        'Bulk action applied: Resolved.',
+                      )
                     }
                   >
                     Resolve Selected
@@ -1144,7 +1189,11 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                     variant="outline"
                     size="sm"
                     onClick={() =>
-                      handleBulkStatusChange('dismissed', 'Selected records dismissed successfully.', 'Bulk action applied: Dismissed.')
+                      handleBulkStatusChange(
+                        'dismissed',
+                        'Selected records dismissed successfully.',
+                        'Bulk action applied: Dismissed.',
+                      )
                     }
                   >
                     Dismiss Selected
@@ -1184,11 +1233,19 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                       <TableRow className="hover:bg-transparent">
                         <TableCell colSpan={10} className="px-4 py-14 text-center">
                           <div className="space-y-2">
-                            <h3 className="text-lg font-semibold text-foreground">No flagged evaluations found</h3>
+                            <h3 className="text-lg font-semibold text-foreground">
+                              No flagged evaluations found
+                            </h3>
                             <p className="text-sm text-muted-foreground">
-                              There are currently no flagged evaluation records matching the selected filters.
+                              There are currently no flagged evaluation records matching the
+                              selected filters.
                             </p>
-                            <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={resetFilters}
+                            >
                               Clear Filters
                             </Button>
                           </div>
@@ -1201,19 +1258,34 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                           onClick={() => handleOpenDetails(record.id)}
                           className="cursor-pointer hover:bg-background/70"
                         >
-                          <TableCell className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                          <TableCell
+                            className="px-4 py-3"
+                            onClick={(event) => event.stopPropagation()}
+                          >
                             <Checkbox
                               aria-label={`Select ${record.courseCode} ${record.facultyName}`}
                               checked={selectedRowIds.includes(record.id)}
-                              onChange={(event) => handleSelectRow(record.id, event.currentTarget.checked)}
+                              onChange={(event) =>
+                                handleSelectRow(record.id, event.currentTarget.checked)
+                              }
                             />
                           </TableCell>
-                          <TableCell className="px-4 py-3 font-semibold text-foreground">{record.courseCode}</TableCell>
-                          <TableCell className="px-4 py-3 font-medium text-foreground">{record.facultyName}</TableCell>
+                          <TableCell className="px-4 py-3 font-semibold text-foreground">
+                            {record.courseCode}
+                          </TableCell>
+                          <TableCell className="px-4 py-3 font-medium text-foreground">
+                            {record.facultyName}
+                          </TableCell>
                           <TableCell className="px-4 py-3">{record.collegeDepartment}</TableCell>
-                          <TableCell className="px-4 py-3">{formatEvaluatorLabel(record.evaluatorType)}</TableCell>
-                          <TableCell className="px-4 py-3">{formatCompactDate(record.submittedDate)}</TableCell>
-                          <TableCell className="px-4 py-3">{getFlagTypeLabel(record.primaryFlag)}</TableCell>
+                          <TableCell className="px-4 py-3">
+                            {formatEvaluatorLabel(record.evaluatorType)}
+                          </TableCell>
+                          <TableCell className="px-4 py-3">
+                            {formatCompactDate(record.submittedDate)}
+                          </TableCell>
+                          <TableCell className="px-4 py-3">
+                            {getFlagTypeLabel(record.primaryFlag)}
+                          </TableCell>
                           <TableCell className="px-4 py-3">
                             <span
                               className={cn(
@@ -1234,7 +1306,10 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                               {formatStatusLabel(record.status)}
                             </span>
                           </TableCell>
-                          <TableCell className="px-4 py-3 text-right" onClick={(event) => event.stopPropagation()}>
+                          <TableCell
+                            className="px-4 py-3 text-right"
+                            onClick={(event) => event.stopPropagation()}
+                          >
                             <Button
                               type="button"
                               variant="ghost"
@@ -1258,7 +1333,8 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                   <p className="text-sm text-muted-foreground">
                     Showing <span className="font-semibold text-foreground">{start}</span> to{' '}
                     <span className="font-semibold text-foreground">{end}</span> of{' '}
-                    <span className="font-semibold text-foreground">{filteredRecords.length}</span> results
+                    <span className="font-semibold text-foreground">{filteredRecords.length}</span>{' '}
+                    results
                   </p>
                   <TablePagination
                     pagination={pagination}
@@ -1283,18 +1359,24 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                   Flagged Evaluation Details
                 </DialogTitle>
                 <DialogDescription className="text-base text-muted-foreground">
-                  Review the flagged evaluation record, inspect integrity signals, and decide what administrative action should be taken.
+                  Review the flagged evaluation record, inspect integrity signals, and decide what
+                  administrative action should be taken.
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-6 px-7 py-6">
                 <section className="space-y-3">
-                  <h3 className="text-sm font-semibold tracking-[0.14em] text-primary uppercase">Evaluation Metadata</h3>
+                  <h3 className="text-sm font-semibold tracking-[0.14em] text-primary uppercase">
+                    Evaluation Metadata
+                  </h3>
                   <div className="space-y-5 rounded-xl border border-border/70 bg-muted/10 px-4 py-4 sm:px-5">
                     <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-5">
                       <MetadataItem label="Faculty" value={selectedRecord.facultyName} />
                       <MetadataItem label="Course" value={selectedRecord.courseCode} />
-                      <MetadataItem label="College / Department" value={selectedRecord.collegeDepartment} />
+                      <MetadataItem
+                        label="College / Department"
+                        value={selectedRecord.collegeDepartment}
+                      />
                       <MetadataItem
                         label="Evaluator"
                         value={formatEvaluatorLabel(selectedRecord.evaluatorType)}
@@ -1307,7 +1389,10 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                     </div>
                     <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
                       <MetadataItem label="Academic Period" value={selectedRecord.academicPeriod} />
-                      <MetadataItem label="Date Submitted" value={formatDate(selectedRecord.submittedDate)} />
+                      <MetadataItem
+                        label="Date Submitted"
+                        value={formatDate(selectedRecord.submittedDate)}
+                      />
                       <MetadataItem
                         label="Status"
                         value={
@@ -1341,19 +1426,29 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                 </section>
 
                 <section className="space-y-3">
-                  <h3 className="text-sm font-semibold tracking-[0.14em] text-primary uppercase">Flags Detected</h3>
+                  <h3 className="text-sm font-semibold tracking-[0.14em] text-primary uppercase">
+                    Flags Detected
+                  </h3>
                   <div className="space-y-2.5">
                     <FlagSignalItem priority="primary" flagType={selectedRecord.primaryFlag} />
                     {selectedRecord.secondaryFlags.map((flagType) => (
-                      <FlagSignalItem key={`${selectedRecord.id}-${flagType}`} priority="secondary" flagType={flagType} />
+                      <FlagSignalItem
+                        key={`${selectedRecord.id}-${flagType}`}
+                        priority="secondary"
+                        flagType={flagType}
+                      />
                     ))}
                   </div>
                 </section>
-
               </div>
 
               <DialogFooter className="items-center justify-between border-t border-border/70 px-7 py-4 sm:flex-row sm:justify-between">
-                <Button type="button" variant="ghost" className="px-0 text-muted-foreground" onClick={handleDismissFromDetails}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="px-0 text-muted-foreground"
+                  onClick={handleDismissFromDetails}
+                >
                   Dismiss Flag
                 </Button>
                 <div className="flex items-center gap-2">
@@ -1392,25 +1487,36 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                   Resolve Flagged Evaluation
                 </DialogTitle>
                 <DialogDescription className="text-base text-muted-foreground">
-                  Select the appropriate resolution and record a justification for audit and administrative transparency.
+                  Select the appropriate resolution and record a justification for audit and
+                  administrative transparency.
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-6 px-7 py-6">
                 <section className="space-y-3">
-                  <h3 className="text-sm font-semibold tracking-[0.14em] text-primary uppercase">Flags Detected</h3>
+                  <h3 className="text-sm font-semibold tracking-[0.14em] text-primary uppercase">
+                    Flags Detected
+                  </h3>
                   <div className="space-y-2.5">
                     <FlagSignalItem priority="primary" flagType={selectedRecord.primaryFlag} />
                     {selectedRecord.secondaryFlags.map((flagType) => (
-                      <FlagSignalItem key={`resolve-${selectedRecord.id}-${flagType}`} priority="secondary" flagType={flagType} />
+                      <FlagSignalItem
+                        key={`resolve-${selectedRecord.id}-${flagType}`}
+                        priority="secondary"
+                        flagType={flagType}
+                      />
                     ))}
                   </div>
                 </section>
 
                 <section className="space-y-3">
-                  <h3 className="text-2xl font-semibold tracking-tight text-foreground">Resolution Details</h3>
+                  <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+                    Resolution Details
+                  </h3>
                   <div className="space-y-2">
-                    <Label className="text-sm font-semibold text-foreground">Select Resolution Action</Label>
+                    <Label className="text-sm font-semibold text-foreground">
+                      Select Resolution Action
+                    </Label>
                     <div className="grid gap-3 md:grid-cols-3">
                       {RESOLUTION_CARD_OPTIONS.map((option) => (
                         <ResolutionActionCard
@@ -1425,7 +1531,10 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                 </section>
 
                 <section className="space-y-2">
-                  <Label htmlFor="resolution-notes" className="text-sm font-semibold text-foreground">
+                  <Label
+                    htmlFor="resolution-notes"
+                    className="text-sm font-semibold text-foreground"
+                  >
                     Decision Notes <span className="text-destructive">*</span>
                   </Label>
                   <Textarea
@@ -1441,8 +1550,12 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                     className="min-h-28 rounded-xl"
                     aria-invalid={resolutionError ? true : undefined}
                   />
-                  <p className="text-xs text-muted-foreground">Required for accountability and transparency.</p>
-                  {resolutionError ? <p className="text-sm text-destructive">{resolutionError}</p> : null}
+                  <p className="text-xs text-muted-foreground">
+                    Required for accountability and transparency.
+                  </p>
+                  {resolutionError ? (
+                    <p className="text-sm text-destructive">{resolutionError}</p>
+                  ) : null}
                 </section>
 
                 <section>
@@ -1456,8 +1569,12 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                         <History className="size-4" />
                       </span>
                       <span>
-                        <span className="block text-base font-semibold text-foreground">View Audit Log</span>
-                        <span className="block text-sm text-muted-foreground">View system changes and resolution history</span>
+                        <span className="block text-base font-semibold text-foreground">
+                          View Audit Log
+                        </span>
+                        <span className="block text-sm text-muted-foreground">
+                          View system changes and resolution history
+                        </span>
                       </span>
                     </span>
                     <ChevronRight className="size-4 text-muted-foreground" />
@@ -1466,7 +1583,12 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
               </div>
 
               <DialogFooter className="items-center justify-between border-t border-border/70 px-7 py-4 sm:flex-row sm:justify-between">
-                <Button type="button" variant="ghost" className="px-0 text-muted-foreground" onClick={handleDismissFromResolve}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="px-0 text-muted-foreground"
+                  onClick={handleDismissFromResolve}
+                >
                   Dismiss Flag
                 </Button>
                 <div className="flex items-center gap-2">
@@ -1493,7 +1615,9 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
           {selectedRecord ? (
             <>
               <DialogHeader className="border-b border-border/70 px-5 py-4">
-                <DialogTitle className="text-3xl font-semibold tracking-tight">Audit Log</DialogTitle>
+                <DialogTitle className="text-3xl font-semibold tracking-tight">
+                  Audit Log
+                </DialogTitle>
               </DialogHeader>
 
               <div className="flex-1 overflow-y-auto px-5 py-5">
@@ -1501,7 +1625,10 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                   {selectedRecord.auditLog.map((entry, index) => (
                     <article key={entry.id} className="relative pl-9">
                       {index < selectedRecord.auditLog.length - 1 ? (
-                        <span className="absolute left-[15px] top-7 h-[calc(100%-0.5rem)] w-px bg-border" aria-hidden />
+                        <span
+                          className="absolute left-[15px] top-7 h-[calc(100%-0.5rem)] w-px bg-border"
+                          aria-hidden
+                        />
                       ) : null}
                       <span className="absolute left-0 top-0 inline-flex size-8 items-center justify-center rounded-full border border-primary/30 bg-primary/10 text-primary">
                         <History className="size-4" />
@@ -1533,7 +1660,10 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
                   type="button"
                   className="w-full"
                   onClick={() => {
-                    exportRecords([selectedRecord], `${selectedRecord.evaluationId.toLowerCase()}-audit-log.csv`)
+                    exportRecords(
+                      [selectedRecord],
+                      `${selectedRecord.evaluationId.toLowerCase()}-audit-log.csv`,
+                    )
                     toast.success('Audit log exported.')
                   }}
                 >
@@ -1550,18 +1680,22 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
           <DialogHeader>
             <DialogTitle>Resolution Policy</DialogTitle>
             <DialogDescription>
-              Resolution actions must include a decision note to preserve accountability and governance traceability.
+              Resolution actions must include a decision note to preserve accountability and
+              governance traceability.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm leading-6 text-muted-foreground">
             <p>
-              <span className="font-semibold text-foreground">Reassign:</span> Use when further validation is required before final disposition.
+              <span className="font-semibold text-foreground">Reassign:</span> Use when further
+              validation is required before final disposition.
             </p>
             <p>
-              <span className="font-semibold text-foreground">Accept/Ignore:</span> Use when the integrity signal is a false positive and the record remains valid.
+              <span className="font-semibold text-foreground">Accept/Ignore:</span> Use when the
+              integrity signal is a false positive and the record remains valid.
             </p>
             <p>
-              <span className="font-semibold text-foreground">Exclude:</span> Use when the submission should not be included in downstream reports and analytics.
+              <span className="font-semibold text-foreground">Exclude:</span> Use when the
+              submission should not be included in downstream reports and analytics.
             </p>
           </div>
           <DialogFooter>

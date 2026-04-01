@@ -33,13 +33,9 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
   it('renders the period list view with department rating copy', () => {
     render(<DepartmentHeadEvaluationInsightsPage />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Result', level: 2 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Evaluation Result', level: 2 })).toBeInTheDocument()
     expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
-    expect(
-      screen.getByPlaceholderText('Search Evaluation Insights...'),
-    ).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search Evaluation Insights...')).toBeInTheDocument()
     expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
     expect(screen.queryByText('Student Rating')).not.toBeInTheDocument()
   })
@@ -86,9 +82,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Self' }))
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Report', level: 3 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Evaluation Report', level: 3 })).toBeInTheDocument()
     expect(screen.queryByText('Evaluation Details')).not.toBeInTheDocument()
     expect(screen.getByText('Faculty Name')).toBeInTheDocument()
     expect(screen.queryByText('Evaluation Source')).not.toBeInTheDocument()
@@ -184,7 +178,9 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
 
     expect(improvementSection).not.toBeNull()
     expect(
-      within(improvementSection as HTMLElement).getByText(/Follow-up after decisions could be more explicit/i),
+      within(improvementSection as HTMLElement).getByText(
+        /Follow-up after decisions could be more explicit/i,
+      ),
     ).toBeInTheDocument()
 
     await user.click(
@@ -192,10 +188,14 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     )
 
     expect(
-      within(improvementSection as HTMLElement).getByText(/Availability for consultation is already valued/i),
+      within(improvementSection as HTMLElement).getByText(
+        /Availability for consultation is already valued/i,
+      ),
     ).toBeInTheDocument()
     expect(
-      within(improvementSection as HTMLElement).queryByText(/Follow-up after decisions could be more explicit/i),
+      within(improvementSection as HTMLElement).queryByText(
+        /Follow-up after decisions could be more explicit/i,
+      ),
     ).not.toBeInTheDocument()
   })
 })

@@ -44,13 +44,9 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
   it('renders the historical list with university-level copy', () => {
     render(<UniversityAdminEvaluationInsightsPage />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Result', level: 2 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Evaluation Result', level: 2 })).toBeInTheDocument()
     expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
-    expect(
-      screen.getByPlaceholderText('Search Evaluation Insights...'),
-    ).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search Evaluation Insights...')).toBeInTheDocument()
     expect(screen.getByText('Overall University Rating')).toBeInTheDocument()
     expect(screen.queryByText('Subject')).not.toBeInTheDocument()
   })
@@ -87,9 +83,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
       screen.getByRole('heading', { name: 'Select a department to view results', level: 3 }),
     ).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: /Select Department/i })).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: /View Detailed Evaluation Results/i }),
-    ).toBeDisabled()
+    expect(screen.getByRole('button', { name: /View Detailed Evaluation Results/i })).toBeDisabled()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('combobox', { name: /Select Department/i }))
@@ -118,8 +112,12 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Dr. Janette Tanquis')).toBeInTheDocument()
     expect(screen.getByText('Dean of College of Computer Studies')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'University Overall Average', level: 3 })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Overall Feedback', level: 3 })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'University Overall Average', level: 3 }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Overall Feedback', level: 3 }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: 'University' }))
     await user.click(screen.getByRole('radio', { name: 'Department' }))
@@ -146,9 +144,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     await chooseSelectOption(user, 'Select Department', 'Engineering')
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Report', level: 3 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Evaluation Report', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
       'aria-checked',
       'true',

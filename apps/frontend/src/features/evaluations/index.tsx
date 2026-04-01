@@ -4,7 +4,9 @@ import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 
 const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
-const FlaggedEvaluationsPage = lazy(() => import('@/features/evaluations/admin/FlaggedEvaluationsPage'))
+const FlaggedEvaluationsPage = lazy(
+  () => import('@/features/evaluations/admin/FlaggedEvaluationsPage'),
+)
 const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
 
 type EvaluationViewId =
@@ -108,7 +110,9 @@ export function canAccessEvaluationView(view: EvaluationViewId, role: RoleName):
   return !allowedRoles || allowedRoles.includes(role)
 }
 
-function getEvaluationEyebrow(view: EvaluationViewId): 'Evaluation Analytics' | 'Evaluation Management' | 'Dashboard' {
+function getEvaluationEyebrow(
+  view: EvaluationViewId,
+): 'Evaluation Analytics' | 'Evaluation Management' | 'Dashboard' {
   if (analyticsViews.has(view)) {
     return 'Evaluation Analytics'
   }

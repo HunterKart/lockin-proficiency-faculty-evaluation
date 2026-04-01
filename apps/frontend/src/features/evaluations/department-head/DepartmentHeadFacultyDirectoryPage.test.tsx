@@ -24,9 +24,7 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
   it('renders a search-only directory table for department heads', () => {
     render(<DepartmentHeadFacultyDirectoryPage />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Faculty Directory', level: 2 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Faculty Directory', level: 2 })).toBeInTheDocument()
     expect(screen.getByPlaceholderText("Search teacher's name...")).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Academic Year' })).not.toBeInTheDocument()
@@ -49,12 +47,8 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     expect(screen.getByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
     expect(screen.getByText('Engr. Virginia Verdun')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent(
-      '2025 - 2026',
-    )
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent(
-      '2nd Semester',
-    )
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent('2025 - 2026')
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent('2nd Semester')
     expect(screen.getByRole('combobox', { name: 'Period' })).toHaveTextContent('Final')
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument()
@@ -94,9 +88,7 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     )
     await user.click(screen.getByRole('button', { name: /Back to Faculty Directory/i }))
 
-    expect(
-      screen.getByRole('heading', { name: 'Faculty Directory', level: 2 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Faculty Directory', level: 2 })).toBeInTheDocument()
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
   })
 

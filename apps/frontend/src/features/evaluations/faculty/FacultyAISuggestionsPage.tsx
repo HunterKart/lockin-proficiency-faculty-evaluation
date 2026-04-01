@@ -90,54 +90,45 @@ const DEFAULT_FILTERS: FilterSelection = {
 const STRENGTHS: InsightItem[] = [
   {
     title: 'Teaching Effectiveness',
-    body:
-      'Your ability to synthesize complex topics into digestible segments has led to a 15% increase in student comprehension scores this term.',
+    body: 'Your ability to synthesize complex topics into digestible segments has led to a 15% increase in student comprehension scores this term.',
   },
   {
     title: 'Professionalism',
-    body:
-      'Peer reviews consistently highlight your punctuality and proactive contribution to department-wide curriculum development initiatives.',
+    body: 'Peer reviews consistently highlight your punctuality and proactive contribution to department-wide curriculum development initiatives.',
   },
   {
     title: 'Subject Mastery',
-    body:
-      'Deep technical knowledge allows you to answer spontaneous student questions with historical context and real-world application examples.',
+    body: 'Deep technical knowledge allows you to answer spontaneous student questions with historical context and real-world application examples.',
   },
 ]
 
 const GROWTH_AREAS: InsightItem[] = [
   {
     title: 'Lecture Pacing',
-    body:
-      'Analysis of session logs suggests the final 15 minutes of lectures are often rushed, potentially limiting time for Q&A.',
+    body: 'Analysis of session logs suggests the final 15 minutes of lectures are often rushed, potentially limiting time for Q&A.',
   },
   {
     title: 'Interactive Engagement',
-    body:
-      'While lecture content is strong, there is a lower frequency of student-led discussion compared to peer benchmarks.',
+    body: 'While lecture content is strong, there is a lower frequency of student-led discussion compared to peer benchmarks.',
   },
   {
     title: 'Assessment Clarity',
-    body:
-      'Rubric expectations for mid-term projects were flagged by 12% of students as needing more specific examples.',
+    body: 'Rubric expectations for mid-term projects were flagged by 12% of students as needing more specific examples.',
   },
 ]
 
 const ACTIONABLE_SUGGESTIONS: SuggestionItem[] = [
   {
     title: 'Add recap moments and quick polls',
-    body:
-      'Introduce 5-minute pauses every 20 minutes to ask questions or use digital polling tools to ensure class comprehension and increase active participation.',
+    body: 'Introduce 5-minute pauses every 20 minutes to ask questions or use digital polling tools to ensure class comprehension and increase active participation.',
   },
   {
     title: 'Set explicit communication expectations',
-    body:
-      'Define specific hours for email replies in the syllabus (for example, allow 24-48 hours for responses during weekdays) to manage student expectations regarding responsiveness.',
+    body: 'Define specific hours for email replies in the syllabus (for example, allow 24-48 hours for responses during weekdays) to manage student expectations regarding responsiveness.',
   },
   {
     title: 'Incorporate peer-to-peer discussions',
-    body:
-      'Dedicate time for small group activities where students can discuss complex topics before returning to the main lecture, reducing the one-directional feel.',
+    body: 'Dedicate time for small group activities where students can discuss complex topics before returning to the main lecture, reducing the one-directional feel.',
   },
 ]
 
@@ -370,8 +361,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[10.625rem]'
   const semesterContainerClassName =
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[9.375rem]'
-  const periodContainerClassName =
-    'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[8.125rem]'
+  const periodContainerClassName = 'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[8.125rem]'
   const subjectContainerClassName =
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[11.25rem]'
 

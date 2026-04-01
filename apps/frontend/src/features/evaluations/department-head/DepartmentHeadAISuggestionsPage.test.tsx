@@ -18,9 +18,7 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       'aria-checked',
       'true',
     )
-    expect(
-      screen.getByRole('button', { name: 'Generate' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Generate Report' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Academic Year' })).not.toBeInTheDocument()
     expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
@@ -75,8 +73,6 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       screen.getByRole('heading', { name: 'Your AI Evaluation Summary', level: 3 }),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Your Strengths', level: 3 })).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Your Growth Areas', level: 3 }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your Growth Areas', level: 3 })).toBeInTheDocument()
   })
 })

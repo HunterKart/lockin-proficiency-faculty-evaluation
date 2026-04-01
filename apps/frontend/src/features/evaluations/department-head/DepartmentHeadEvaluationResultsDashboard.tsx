@@ -142,7 +142,11 @@ const DEPARTMENT_HEAD_SCOPE_DATA: Record<DashboardScope, DashboardScopeData> = {
     changeValue: '+3.6%',
     feedbackTone: 'Broadly positive',
     responseCount: 3248,
-    strengths: ['Consistent course organization', 'Clear assessment guidance', 'Supportive advising'],
+    strengths: [
+      'Consistent course organization',
+      'Clear assessment guidance',
+      'Supportive advising',
+    ],
     concerns: ['Feedback turnaround consistency', 'Workload pacing', 'Cross-course accessibility'],
     trends: [
       { label: '2020-21', score: 68.4, changeLabel: 'Department baseline cycle' },
@@ -158,18 +162,78 @@ const DEPARTMENT_HEAD_SCOPE_DATA: Record<DashboardScope, DashboardScopeData> = {
       { label: 'Negative', value: 338, tone: 'negative' },
     ],
     words: [
-      { text: 'Supportive', value: 88, sentiment: 'positive', positionClassName: 'left-[46%] top-[36%]' },
-      { text: 'Organized', value: 74, sentiment: 'positive', positionClassName: 'left-[73%] top-[34%]' },
-      { text: 'Collaborative', value: 66, sentiment: 'positive', positionClassName: 'left-[70%] top-[58%]' },
-      { text: 'Clear', value: 60, sentiment: 'positive', positionClassName: 'left-[40%] top-[62%]' },
-      { text: 'Engaging', value: 54, sentiment: 'positive', positionClassName: 'left-[24%] top-[50%]' },
-      { text: 'Responsive', value: 42, sentiment: 'positive', positionClassName: 'left-[58%] top-[16%]' },
-      { text: 'Structured', value: 44, sentiment: 'neutral', positionClassName: 'left-[28%] top-[78%]' },
-      { text: 'Rigorous', value: 36, sentiment: 'neutral', positionClassName: 'left-[58%] top-[76%]' },
-      { text: 'Demanding', value: 32, sentiment: 'neutral', positionClassName: 'left-[17%] top-[22%]' },
-      { text: 'Pacing', value: 28, sentiment: 'negative', positionClassName: 'left-[82%] top-[74%]' },
-      { text: 'Workload', value: 26, sentiment: 'negative', positionClassName: 'left-[18%] top-[66%]' },
-      { text: 'Feedback delay', value: 30, sentiment: 'negative', positionClassName: 'left-[83%] top-[19%]' },
+      {
+        text: 'Supportive',
+        value: 88,
+        sentiment: 'positive',
+        positionClassName: 'left-[46%] top-[36%]',
+      },
+      {
+        text: 'Organized',
+        value: 74,
+        sentiment: 'positive',
+        positionClassName: 'left-[73%] top-[34%]',
+      },
+      {
+        text: 'Collaborative',
+        value: 66,
+        sentiment: 'positive',
+        positionClassName: 'left-[70%] top-[58%]',
+      },
+      {
+        text: 'Clear',
+        value: 60,
+        sentiment: 'positive',
+        positionClassName: 'left-[40%] top-[62%]',
+      },
+      {
+        text: 'Engaging',
+        value: 54,
+        sentiment: 'positive',
+        positionClassName: 'left-[24%] top-[50%]',
+      },
+      {
+        text: 'Responsive',
+        value: 42,
+        sentiment: 'positive',
+        positionClassName: 'left-[58%] top-[16%]',
+      },
+      {
+        text: 'Structured',
+        value: 44,
+        sentiment: 'neutral',
+        positionClassName: 'left-[28%] top-[78%]',
+      },
+      {
+        text: 'Rigorous',
+        value: 36,
+        sentiment: 'neutral',
+        positionClassName: 'left-[58%] top-[76%]',
+      },
+      {
+        text: 'Demanding',
+        value: 32,
+        sentiment: 'neutral',
+        positionClassName: 'left-[17%] top-[22%]',
+      },
+      {
+        text: 'Pacing',
+        value: 28,
+        sentiment: 'negative',
+        positionClassName: 'left-[82%] top-[74%]',
+      },
+      {
+        text: 'Workload',
+        value: 26,
+        sentiment: 'negative',
+        positionClassName: 'left-[18%] top-[66%]',
+      },
+      {
+        text: 'Feedback delay',
+        value: 30,
+        sentiment: 'negative',
+        positionClassName: 'left-[83%] top-[19%]',
+      },
     ],
   },
   self: {
@@ -194,18 +258,78 @@ const DEPARTMENT_HEAD_SCOPE_DATA: Record<DashboardScope, DashboardScopeData> = {
       { label: 'Negative', value: 139, tone: 'negative' },
     ],
     words: [
-      { text: 'Approachable', value: 82, sentiment: 'positive', positionClassName: 'left-[44%] top-[34%]' },
-      { text: 'Clear', value: 68, sentiment: 'positive', positionClassName: 'left-[71%] top-[42%]' },
-      { text: 'Supportive', value: 63, sentiment: 'positive', positionClassName: 'left-[30%] top-[58%]' },
-      { text: 'Helpful', value: 48, sentiment: 'positive', positionClassName: 'left-[63%] top-[18%]' },
-      { text: 'Organized', value: 38, sentiment: 'positive', positionClassName: 'left-[79%] top-[18%]' },
-      { text: 'Responsive', value: 30, sentiment: 'positive', positionClassName: 'left-[53%] top-[76%]' },
-      { text: 'Demanding', value: 40, sentiment: 'neutral', positionClassName: 'left-[22%] top-[24%]' },
-      { text: 'Structured', value: 34, sentiment: 'neutral', positionClassName: 'left-[33%] top-[80%]' },
-      { text: 'Pacing', value: 28, sentiment: 'negative', positionClassName: 'left-[82%] top-[76%]' },
-      { text: 'Workload', value: 24, sentiment: 'negative', positionClassName: 'left-[19%] top-[69%]' },
-      { text: 'Late feedback', value: 26, sentiment: 'negative', positionClassName: 'left-[79%] top-[63%]' },
-      { text: 'Meetings', value: 22, sentiment: 'negative', positionClassName: 'left-[60%] top-[58%]' },
+      {
+        text: 'Approachable',
+        value: 82,
+        sentiment: 'positive',
+        positionClassName: 'left-[44%] top-[34%]',
+      },
+      {
+        text: 'Clear',
+        value: 68,
+        sentiment: 'positive',
+        positionClassName: 'left-[71%] top-[42%]',
+      },
+      {
+        text: 'Supportive',
+        value: 63,
+        sentiment: 'positive',
+        positionClassName: 'left-[30%] top-[58%]',
+      },
+      {
+        text: 'Helpful',
+        value: 48,
+        sentiment: 'positive',
+        positionClassName: 'left-[63%] top-[18%]',
+      },
+      {
+        text: 'Organized',
+        value: 38,
+        sentiment: 'positive',
+        positionClassName: 'left-[79%] top-[18%]',
+      },
+      {
+        text: 'Responsive',
+        value: 30,
+        sentiment: 'positive',
+        positionClassName: 'left-[53%] top-[76%]',
+      },
+      {
+        text: 'Demanding',
+        value: 40,
+        sentiment: 'neutral',
+        positionClassName: 'left-[22%] top-[24%]',
+      },
+      {
+        text: 'Structured',
+        value: 34,
+        sentiment: 'neutral',
+        positionClassName: 'left-[33%] top-[80%]',
+      },
+      {
+        text: 'Pacing',
+        value: 28,
+        sentiment: 'negative',
+        positionClassName: 'left-[82%] top-[76%]',
+      },
+      {
+        text: 'Workload',
+        value: 24,
+        sentiment: 'negative',
+        positionClassName: 'left-[19%] top-[69%]',
+      },
+      {
+        text: 'Late feedback',
+        value: 26,
+        sentiment: 'negative',
+        positionClassName: 'left-[79%] top-[63%]',
+      },
+      {
+        text: 'Meetings',
+        value: 22,
+        sentiment: 'negative',
+        positionClassName: 'left-[60%] top-[58%]',
+      },
     ],
   },
 }
@@ -215,7 +339,10 @@ function readCssColor(variableName: string, fallback: string): string {
     return fallback
   }
 
-  const value = window.getComputedStyle(document.documentElement).getPropertyValue(variableName).trim()
+  const value = window
+    .getComputedStyle(document.documentElement)
+    .getPropertyValue(variableName)
+    .trim()
   return value || fallback
 }
 
@@ -300,7 +427,10 @@ function getWordCloudEntries(
   return filterFeedbackCloudEntries(words, filter)
 }
 
-function resolveWordColor(sentiment: WordCloudEntry['sentiment'], palette: DashboardPalette): string {
+function resolveWordColor(
+  sentiment: WordCloudEntry['sentiment'],
+  palette: DashboardPalette,
+): string {
   if (sentiment === 'positive') return palette.positive
   if (sentiment === 'negative') return palette.negative
   return palette.neutral
@@ -648,7 +778,9 @@ function InsightCard({ title, items, icon: Icon, tone }: InsightCardProps): JSX.
         <p
           className={cn(
             'text-xs font-semibold uppercase tracking-[0.14em]',
-            isPositive ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300',
+            isPositive
+              ? 'text-emerald-700 dark:text-emerald-300'
+              : 'text-rose-700 dark:text-rose-300',
           )}
         >
           {title}
@@ -669,7 +801,10 @@ function InsightCard({ title, items, icon: Icon, tone }: InsightCardProps): JSX.
           <li key={item} className="flex items-start gap-3">
             <span
               aria-hidden="true"
-              className={cn('mt-2 size-1.5 rounded-full', isPositive ? 'bg-emerald-500' : 'bg-rose-500')}
+              className={cn(
+                'mt-2 size-1.5 rounded-full',
+                isPositive ? 'bg-emerald-500' : 'bg-rose-500',
+              )}
             />
             <span>{item}</span>
           </li>
@@ -709,7 +844,10 @@ function WordCloudFallback({
   ariaDescription: string
 }): JSX.Element {
   return (
-    <div aria-label={ariaDescription} className="relative h-full w-full overflow-hidden rounded-[1rem]">
+    <div
+      aria-label={ariaDescription}
+      className="relative h-full w-full overflow-hidden rounded-[1rem]"
+    >
       {getWordCloudEntries(words, feedbackCloudFilter).map((entry) => (
         <span
           key={entry.text}
@@ -819,8 +957,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
   const [scope, setScope] = useState<DashboardScope>('department')
   const [periodMode, setPeriodMode] = useState<PeriodMode>('current_period')
   const [chartView, setChartView] = useState<ChartView>('performance_trends')
-  const [feedbackCloudFilter, setFeedbackCloudFilter] =
-    useState<FeedbackCloudFilter>('overall')
+  const [feedbackCloudFilter, setFeedbackCloudFilter] = useState<FeedbackCloudFilter>('overall')
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodSelection>(CURRENT_PERIOD_SELECTION)
   const [wordCloudReady, setWordCloudReady] = useState(false)
   const [, startChartTransition] = useTransition()
@@ -1045,7 +1182,9 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
                 <h3 className="text-2xl font-semibold tracking-tight text-foreground">
                   {getAnalyticsTitle(scope, chartView)}
                 </h3>
-                {chartView === 'performance_trends' ? performanceLegend : (
+                {chartView === 'performance_trends' ? (
+                  performanceLegend
+                ) : (
                   <div className="flex flex-wrap items-center gap-4">
                     <LegendDot colorClassName="bg-emerald-500" label="Positive" />
                     <LegendDot colorClassName="bg-sky-500" label="Neutral" />
@@ -1053,7 +1192,9 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
                   </div>
                 )}
               </div>
-              <p className="text-sm text-muted-foreground">{getAnalyticsDescription(scope, chartView)}</p>
+              <p className="text-sm text-muted-foreground">
+                {getAnalyticsDescription(scope, chartView)}
+              </p>
             </div>
 
             <TabsList className="w-full rounded-full border border-border bg-muted/40 p-1 lg:w-auto">
@@ -1129,8 +1270,18 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
               </h3>
               <p className="text-sm text-muted-foreground">Critical performance highlights</p>
             </div>
-            <InsightCard title="Strengths" items={activeData.strengths} icon={CheckCircle2} tone="positive" />
-            <InsightCard title="Concerns" items={activeData.concerns} icon={AlertTriangle} tone="negative" />
+            <InsightCard
+              title="Strengths"
+              items={activeData.strengths}
+              icon={CheckCircle2}
+              tone="positive"
+            />
+            <InsightCard
+              title="Concerns"
+              items={activeData.concerns}
+              icon={AlertTriangle}
+              tone="negative"
+            />
           </div>
 
           <div

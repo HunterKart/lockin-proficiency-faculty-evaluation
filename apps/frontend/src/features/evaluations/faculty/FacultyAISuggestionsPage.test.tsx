@@ -14,9 +14,7 @@ describe('FacultyAISuggestionsPage', () => {
       'aria-checked',
       'true',
     )
-    expect(
-      screen.getByRole('button', { name: 'Generate Suggestions' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Generate Report' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Academic Year' })).not.toBeInTheDocument()
     expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
