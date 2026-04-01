@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   CirclePause,
   Eye,
-  type LucideIcon,
   Search,
   TrendingUp,
 } from 'lucide-react'
@@ -17,7 +16,6 @@ import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -27,11 +25,13 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import SuperAdminMetricCard, {
+  type SuperAdminMetricCardDefinition,
+} from '@/features/super-admin/SuperAdminMetricCard'
 import UniversityProfileDialog from '@/features/super-admin/UniversityProfileDialog'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { cn } from '@/lib/utils'
 import {
   buildDirectoryRowPresentation,
   formatDirectoryStatus,
@@ -48,14 +48,7 @@ const STATUS_FILTER_OPTIONS: Array<{
   { value: 'inactive', label: 'Inactive' },
 ]
 
-type DirectoryMetricCardDefinition = {
-  title: string
-  value: number
-  icon: LucideIcon
-  accentClassName: string
-  iconContainerClassName: string
-  iconClassName: string
-}
+type DirectoryMetricCardDefinition = SuperAdminMetricCardDefinition
 
 type DecoratedDirectoryRow = RegistrationListItem & {
   operationalStatus: DirectoryOperationalStatus
@@ -146,41 +139,6 @@ function buildMetrics(rows: DecoratedDirectoryRow[], totalItems: number) {
     inactiveUniversities,
     recentlyAdded,
   }
-}
-
-function DirectoryMetricCard({
-  definition,
-}: {
-  definition: DirectoryMetricCardDefinition
-}): JSX.Element {
-  const Icon = definition.icon
-
-  return (
-    <Card className="relative gap-4 overflow-hidden border-border/80 py-5 shadow-sm">
-      <span
-        aria-hidden="true"
-        className={cn('absolute inset-x-0 top-0 h-1', definition.accentClassName)}
-      />
-      <div className="flex items-start justify-between gap-4 px-5">
-        <div className="space-y-2">
-          <p className="text-sm font-semibold text-foreground/80">
-            {definition.title}
-          </p>
-          <p className="text-3xl font-semibold tracking-tight text-foreground sm:text-[2.15rem]">
-            {new Intl.NumberFormat('en-US').format(definition.value)}
-          </p>
-        </div>
-        <div
-          className={cn(
-            'inline-flex size-11 items-center justify-center rounded-lg',
-            definition.iconContainerClassName,
-          )}
-        >
-          <Icon className={cn('size-5', definition.iconClassName)} aria-hidden="true" />
-        </div>
-      </div>
-    </Card>
-  )
 }
 
 export default function UniversityDirectoryPage(): JSX.Element {
@@ -361,7 +319,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
         <>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {metricCards.map((card) => (
-              <DirectoryMetricCard key={card.title} definition={card} />
+              <SuperAdminMetricCard key={card.title} definition={card} />
             ))}
           </div>
 

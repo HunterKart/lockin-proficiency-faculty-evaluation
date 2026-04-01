@@ -15,6 +15,7 @@ import type { EChartsOption } from 'echarts'
 import ReactECharts from 'echarts-for-react'
 import type { CallbackDataParams } from 'echarts/types/dist/shared'
 
+import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import {
   dashboardAcademicYearFilterContainerClassName,
@@ -972,50 +973,6 @@ function buildWordCloudOption(
   }
 }
 
-type StatCardProps = {
-  title: string
-  value: string
-  icon: LucideIcon
-  accentClassName: string
-  badgeClassName: string
-  valueClassName?: string
-}
-
-function StatCard({
-  title,
-  value,
-  icon: Icon,
-  accentClassName,
-  badgeClassName,
-  valueClassName,
-}: StatCardProps): JSX.Element {
-  return (
-    <article
-      className={cn(
-        'rounded-2xl border border-border bg-card p-5 shadow-sm transition-transform duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md',
-        accentClassName,
-      )}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <p className="max-w-[14rem] text-sm font-semibold text-foreground">{title}</p>
-        <span
-          className={cn(
-            'inline-flex size-11 shrink-0 items-center justify-center rounded-xl border',
-            badgeClassName,
-          )}
-        >
-          <Icon className="size-5" />
-        </span>
-      </div>
-      <div className="mt-6">
-        <p className={cn('text-4xl font-semibold tracking-tight text-foreground', valueClassName)}>
-          {value}
-        </p>
-      </div>
-    </article>
-  )
-}
-
 type InsightCardProps = {
   title: string
   items: string[]
@@ -1433,36 +1390,36 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
       </section>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <StatCard
+        <MetricCard
           title={activeData.overallScoreTitle}
           value={activeData.overallScoreValue}
-          icon={Building2}
-          accentClassName="border-t-4 border-t-primary"
-          badgeClassName="border-primary/15 bg-primary/10 text-primary dark:border-primary/20 dark:bg-primary/15 dark:text-primary"
+          icon={<Building2 className="size-5 text-primary" />}
+          accentClassName="bg-primary"
+          iconContainerClassName="bg-primary/12"
           valueClassName="text-[2.8rem]"
         />
-        <StatCard
+        <MetricCard
           title="Change from Previous Term"
           value={activeData.changeValue}
-          icon={ArrowUpRight}
-          accentClassName="border-t-4 border-t-emerald-500"
-          badgeClassName="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/12 dark:text-emerald-200"
+          icon={<ArrowUpRight className="size-5 text-emerald-600" />}
+          accentClassName="bg-emerald-500"
+          iconContainerClassName="bg-emerald-500/12"
           valueClassName="text-emerald-700 dark:text-emerald-200"
         />
-        <StatCard
+        <MetricCard
           title="Feedback Tone"
           value={activeData.feedbackTone}
-          icon={MessageSquareText}
-          accentClassName="border-t-4 border-t-amber-500"
-          badgeClassName="border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-500/25 dark:bg-amber-500/12 dark:text-amber-200"
+          icon={<MessageSquareText className="size-5 text-amber-600" />}
+          accentClassName="bg-amber-500"
+          iconContainerClassName="bg-amber-500/14"
           valueClassName="text-[2rem] leading-tight"
         />
-        <StatCard
+        <MetricCard
           title="Response Count"
           value={formatNumber(activeData.responseCount)}
-          icon={Users}
-          accentClassName="border-t-4 border-t-sky-500"
-          badgeClassName="border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/25 dark:bg-sky-500/12 dark:text-sky-200"
+          icon={<Users className="size-5 text-sky-600" />}
+          accentClassName="bg-sky-500"
+          iconContainerClassName="bg-sky-500/14"
           valueClassName="text-[2.8rem]"
         />
       </section>

@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client'
 
 export type RegistrationStatus = 'submitted' | 'in_review' | 'approved' | 'rejected'
+export type RegistrationQueryStatus = 'submitted' | 'in_review' | 'completed' | 'all'
 
 export interface RegistrationListItem {
   id: number
@@ -10,6 +11,12 @@ export interface RegistrationListItem {
   requestedAt: string | null
   decisionAt: string | null
   claimedBy: { id: number; fullName: string } | null
+  registrant?: {
+    fullName: string
+    jobTitle: string
+    email: string
+    phone: string | null
+  }
 }
 
 export interface RegistrationAttachment {
@@ -61,7 +68,7 @@ export interface RegistrationDetail {
 }
 
 export interface ListRegistrationRequestsParams {
-  status?: RegistrationStatus | 'all' | 'completed'
+  status?: RegistrationQueryStatus
   decision?: 'approved' | 'rejected'
   search?: string
   page?: number

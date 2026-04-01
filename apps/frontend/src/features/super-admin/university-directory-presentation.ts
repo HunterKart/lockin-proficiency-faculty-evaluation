@@ -199,10 +199,14 @@ export function buildDirectoryRowPresentation(
   item: RegistrationListItem,
 ): DirectoryRowPresentation {
   const override = getOverride(item.acronym)
+  const registrantName = item.registrant?.fullName?.trim()
 
   return {
     operationalStatus: resolveOperationalStatus(item.status, item.acronym),
-    primaryAdminName: override?.primaryAdminName ?? generatePrimaryAdminName(item.id),
+    primaryAdminName:
+      registrantName && registrantName.length > 0
+        ? registrantName
+        : override?.primaryAdminName ?? generatePrimaryAdminName(item.id),
   }
 }
 
@@ -212,24 +216,21 @@ export function buildDirectoryProfilePresentation(
   const override = getOverride(detail.university.acronym)
   const registrantFullName = `${detail.registrant.firstName} ${detail.registrant.lastName}`.trim()
   const derivedPrimaryAdminName =
-    override?.primaryAdminName || registrantFullName || generatePrimaryAdminName(detail.id)
+    registrantFullName || override?.primaryAdminName || generatePrimaryAdminName(detail.id)
   const primaryDomain =
     override?.primaryDomain ??
     extractPrimaryDomain(detail.university.website, detail.university.acronym)
 
-  const derivedContacts: DirectoryContact[] =
-    override?.contacts && override.contacts.length > 0
-      ? override.contacts
-      : [
-          {
-            fullName: derivedPrimaryAdminName,
-            role: detail.registrant.jobTitle || 'Primary Administrator',
-            contact: detail.registrant.phone ?? '—',
-            email:
-              detail.registrant.email ||
-              `${toNameSlug(derivedPrimaryAdminName)}@${primaryDomain.replace(/^www\./, '')}`,
-          },
-        ]
+  const derivedContacts: DirectoryContact[] = [
+    {
+      fullName: derivedPrimaryAdminName,
+      role: detail.registrant.jobTitle || 'Primary Administrator',
+      contact: detail.registrant.phone ?? '—',
+      email:
+        detail.registrant.email ||
+        `${toNameSlug(derivedPrimaryAdminName)}@${primaryDomain.replace(/^www\./, '')}`,
+    },
+  ]
 
   return {
     institutionId:

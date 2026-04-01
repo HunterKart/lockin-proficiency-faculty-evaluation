@@ -48,6 +48,7 @@ import {
   toReportCenterSemester,
   toReportCenterSubject,
 } from '@/features/evaluations/shared/report-center-prefill'
+import MetricCard from '@/components/common/MetricCard'
 import { cn } from '@/lib/utils'
 
 type EvaluationScope = 'department' | 'self'
@@ -1494,39 +1495,6 @@ function getCommentCount(question: OpenEndedQuestion, sentiment: FeedbackFilter)
   return question.comments.filter((comment) => comment.sentiment === sentiment).length
 }
 
-function SummaryCard({
-  title,
-  value,
-  icon: Icon,
-  accentClassName,
-}: {
-  title: string
-  value: string
-  icon: typeof CalendarDays
-  accentClassName: string
-}): JSX.Element {
-  return (
-    <article
-      className={cn(
-        'rounded-[1.35rem] border border-border bg-card p-5 shadow-sm',
-        accentClassName,
-      )}
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-            {title}
-          </p>
-          <p className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">{value}</p>
-        </div>
-        <span className="inline-flex size-11 items-center justify-center rounded-xl bg-background text-primary shadow-sm ring-1 ring-border">
-          <Icon className="size-5" />
-        </span>
-      </div>
-    </article>
-  )
-}
-
 function ScopeControl({
   scope,
   onChange,
@@ -2093,23 +2061,29 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
         </section>
 
         <section className="grid gap-4 lg:grid-cols-3">
-          <SummaryCard
+          <MetricCard
             title="Term"
             value={`${selectedRecord.academicYear} | ${selectedRecord.semester} | ${selectedRecord.term}`}
-            icon={CalendarDays}
-            accentClassName="border-t-4 border-t-primary"
+            icon={<CalendarDays className="size-5 text-primary" />}
+            accentClassName="bg-primary"
+            iconContainerClassName="bg-primary/12"
+            valueClassName="text-lg sm:text-xl"
           />
-          <SummaryCard
+          <MetricCard
             title="Participants"
             value={formatParticipants(summaryDataset.respondentsCount)}
-            icon={Users}
-            accentClassName="border-t-4 border-t-emerald-500"
+            icon={<Users className="size-5 text-emerald-600" />}
+            accentClassName="bg-emerald-500"
+            iconContainerClassName="bg-emerald-500/12"
+            valueClassName="text-lg sm:text-xl"
           />
-          <SummaryCard
+          <MetricCard
             title="Overall Rating"
             value={`${formatScore(summaryDataset.overallRating)} / 5.0`}
-            icon={Trophy}
-            accentClassName="border-t-4 border-t-amber-500"
+            icon={<Trophy className="size-5 text-amber-600" />}
+            accentClassName="bg-amber-500"
+            iconContainerClassName="bg-amber-500/14"
+            valueClassName="text-lg sm:text-xl"
           />
         </section>
 

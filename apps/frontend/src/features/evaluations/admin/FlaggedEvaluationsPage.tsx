@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
@@ -550,46 +551,6 @@ function exportRecords(records: FlaggedEvaluationRecord[], filename: string): vo
   triggerBlobDownload(blob, filename)
 }
 
-function MetricCard({
-  label,
-  value,
-  icon: Icon,
-  accentClassName,
-  iconClassName,
-}: {
-  label: string
-  value: number
-  icon: typeof AlertTriangle
-  accentClassName: string
-  iconClassName: string
-}): JSX.Element {
-  return (
-    <article
-      className={cn(
-        'rounded-2xl border border-border bg-card px-5 py-4 shadow-sm transition-transform duration-200 hover:-translate-y-0.5',
-        accentClassName,
-      )}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="space-y-2">
-          <p className="text-xs font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-            {label}
-          </p>
-          <p className="text-5xl font-semibold tracking-tight text-foreground">{value}</p>
-        </div>
-        <span
-          className={cn(
-            'inline-flex size-10 items-center justify-center rounded-lg border',
-            iconClassName,
-          )}
-        >
-          <Icon className="size-5" />
-        </span>
-      </div>
-    </article>
-  )
-}
-
 function MetadataItem({
   label,
   value,
@@ -1074,32 +1035,32 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
         <>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <MetricCard
-              label="Total Flagged"
-              value={summaryMetrics.totalFlagged}
-              icon={AlertTriangle}
-              accentClassName="border-t-4 border-t-primary"
-              iconClassName="border-blue-200 bg-blue-100 text-primary"
+              title="Total Flagged"
+              value={summaryMetrics.totalFlagged.toLocaleString()}
+              icon={<AlertTriangle className="size-5 text-primary" />}
+              accentClassName="bg-primary"
+              iconContainerClassName="bg-primary/12"
             />
             <MetricCard
-              label="Pending Review"
-              value={summaryMetrics.pendingReview}
-              icon={Clock3}
-              accentClassName="border-t-4 border-t-amber-500"
-              iconClassName="border-amber-200 bg-amber-100 text-amber-700"
+              title="Pending Review"
+              value={summaryMetrics.pendingReview.toLocaleString()}
+              icon={<Clock3 className="size-5 text-amber-600" />}
+              accentClassName="bg-amber-500"
+              iconContainerClassName="bg-amber-500/14"
             />
             <MetricCard
-              label="Resolved"
-              value={summaryMetrics.resolved}
-              icon={CheckCircle2}
-              accentClassName="border-t-4 border-t-emerald-500"
-              iconClassName="border-emerald-200 bg-emerald-100 text-emerald-700"
+              title="Resolved"
+              value={summaryMetrics.resolved.toLocaleString()}
+              icon={<CheckCircle2 className="size-5 text-emerald-600" />}
+              accentClassName="bg-emerald-500"
+              iconContainerClassName="bg-emerald-500/12"
             />
             <MetricCard
-              label="High Risk"
-              value={summaryMetrics.highRisk}
-              icon={AlertCircle}
-              accentClassName="border-t-4 border-t-red-500"
-              iconClassName="border-red-200 bg-red-100 text-red-700"
+              title="High Risk"
+              value={summaryMetrics.highRisk.toLocaleString()}
+              icon={<AlertCircle className="size-5 text-rose-600" />}
+              accentClassName="bg-rose-500"
+              iconContainerClassName="bg-rose-500/14"
             />
           </section>
 

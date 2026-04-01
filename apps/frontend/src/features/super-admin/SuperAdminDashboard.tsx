@@ -2,12 +2,13 @@ import { type JSX, useState } from 'react'
 
 import type { EChartsOption } from 'echarts'
 import ReactECharts from 'echarts-for-react'
-import { ArrowRight, Building2, CheckCircle2, FileClock, MapPinned, Users } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { Building2, CheckCircle2, FileClock, Users } from 'lucide-react'
 
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { Card } from '@/components/ui/card'
+import SuperAdminMetricCard, {
+  type SuperAdminMetricCardDefinition,
+} from '@/features/super-admin/SuperAdminMetricCard'
 import {
   Select,
   SelectContent,
@@ -15,7 +16,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
 
 type SnapshotRange = 'last_30_days' | 'quarter_to_date' | 'year_to_date'
 type GrowthRange = 'last_6_months' | 'last_12_months' | 'this_year'
@@ -34,28 +34,8 @@ type RegionDatum = {
   label: string
   value: number
 }
-type ActivityTone = 'success' | 'warning' | 'info'
-type ActivityItem = {
-  activity: string
-  university: string
-  timestamp: string
-  status: string
-  tone: ActivityTone
-}
-type MetricCardDefinition = {
+type MetricCardDefinition = Omit<SuperAdminMetricCardDefinition, 'value'> & {
   key: MetricKey
-  title: string
-  description: string
-  icon: LucideIcon
-  accentClassName: string
-  iconContainerClassName: string
-  iconClassName: string
-}
-type QuickAction = {
-  title: string
-  description: string
-  view: 'university_registration_requests' | 'university_directory'
-  icon: LucideIcon
 }
 
 const SNAPSHOT_OPTIONS: Array<{ value: SnapshotRange; label: string }> = [
@@ -74,7 +54,6 @@ const METRIC_CARDS: MetricCardDefinition[] = [
   {
     key: 'partnered',
     title: 'Total Partnered Universities',
-    description: 'All approved and onboarded universities on the platform.',
     icon: Building2,
     accentClassName: 'bg-primary',
     iconContainerClassName: 'bg-primary/12',
@@ -83,7 +62,6 @@ const METRIC_CARDS: MetricCardDefinition[] = [
   {
     key: 'active',
     title: 'Active Universities',
-    description: 'Universities currently active and operational in the system.',
     icon: CheckCircle2,
     accentClassName: 'bg-emerald-500',
     iconContainerClassName: 'bg-emerald-500/12',
@@ -92,7 +70,6 @@ const METRIC_CARDS: MetricCardDefinition[] = [
   {
     key: 'pending',
     title: 'Pending Registrations',
-    description: 'University applications awaiting review or approval.',
     icon: FileClock,
     accentClassName: 'bg-amber-500',
     iconContainerClassName: 'bg-amber-500/14',
@@ -101,7 +78,6 @@ const METRIC_CARDS: MetricCardDefinition[] = [
   {
     key: 'users',
     title: 'Total Platform Users',
-    description: 'All users across partnered universities.',
     icon: Users,
     accentClassName: 'bg-yellow-500',
     iconContainerClassName: 'bg-yellow-500/14',
@@ -223,71 +199,7 @@ const REGION_DISTRIBUTION: Record<SnapshotRange, RegionDatum[]> = {
   ],
 }
 
-const QUICK_ACTIONS: QuickAction[] = [
-  {
-    title: 'Review Pending Registrations',
-    description: 'Go straight to the application queue that needs review.',
-    view: 'university_registration_requests',
-    icon: FileClock,
-  },
-  {
-    title: 'Open University Directory',
-    description: 'Browse approved and partnered institutions on the platform.',
-    view: 'university_directory',
-    icon: Building2,
-  },
-  {
-    title: 'View All Universities',
-    description: 'Open the current directory list and scan the partnered roster.',
-    view: 'university_directory',
-    icon: MapPinned,
-  },
-]
-
-const RECENT_ACTIVITY: ActivityItem[] = [
-  {
-    activity: 'New university registration submitted',
-    university: 'South Harbor Polytechnic College',
-    timestamp: 'Apr 2, 2026 · 9:12 AM',
-    status: 'Pending',
-    tone: 'warning',
-  },
-  {
-    activity: 'University approved and added to directory',
-    university: 'Northfield State University',
-    timestamp: 'Apr 2, 2026 · 8:26 AM',
-    status: 'Approved',
-    tone: 'success',
-  },
-  {
-    activity: 'University profile updated',
-    university: 'Central Ridge University',
-    timestamp: 'Apr 1, 2026 · 4:05 PM',
-    status: 'Updated',
-    tone: 'info',
-  },
-  {
-    activity: 'Application returned for document correction',
-    university: 'St. Helena College of Education',
-    timestamp: 'Apr 1, 2026 · 1:47 PM',
-    status: 'Under Review',
-    tone: 'warning',
-  },
-]
-
 const REGION_BAR_COLORS = ['#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa', '#2563eb']
-
-function searchToObject(search: unknown): Record<string, unknown> {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  return search as Record<string, unknown>
-}
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value)
@@ -314,16 +226,6 @@ function getStatusColor(tone: StatusTone): string {
   if (tone === 'rejected') return '#ef4444'
   if (tone === 'pending') return '#f59e0b'
   return '#2563eb'
-}
-
-function getActivityToneClassName(tone: ActivityTone): string {
-  if (tone === 'success') {
-    return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-  }
-  if (tone === 'warning') {
-    return 'border-amber-200 bg-amber-50 text-amber-700'
-  }
-  return 'border-sky-200 bg-sky-50 text-sky-700'
 }
 
 function buildGrowthChartOption(points: GrowthPoint[]): EChartsOption {
@@ -545,41 +447,6 @@ function buildRegionChartOption(items: RegionDatum[]): EChartsOption {
   }
 }
 
-function MetricCard({
-  definition,
-  value,
-}: {
-  definition: MetricCardDefinition
-  value: number
-}): JSX.Element {
-  const Icon = definition.icon
-
-  return (
-    <Card className="relative gap-4 overflow-hidden border-border/80 py-5 shadow-sm">
-      <span
-        aria-hidden="true"
-        className={cn('absolute inset-x-0 top-0 h-1', definition.accentClassName)}
-      />
-      <div className="flex items-start justify-between gap-4 px-5">
-        <div className="space-y-2">
-          <p className="text-sm font-semibold text-foreground/80">{definition.title}</p>
-          <p className="text-3xl font-semibold tracking-tight text-foreground sm:text-[2.15rem]">
-            {formatNumber(value)}
-          </p>
-        </div>
-        <div
-          className={cn(
-            'inline-flex size-11 items-center justify-center rounded-lg',
-            definition.iconContainerClassName,
-          )}
-        >
-          <Icon className={cn('size-5', definition.iconClassName)} aria-hidden="true" />
-        </div>
-      </div>
-    </Card>
-  )
-}
-
 function GrowthFallback({ points }: { points: GrowthPoint[] }): JSX.Element {
   const max = Math.max(...points.map((point) => point.value))
 
@@ -660,32 +527,15 @@ function RegionFallback({ items }: { items: RegionDatum[] }): JSX.Element {
 }
 
 export default function SuperAdminDashboard(): JSX.Element {
-  const navigate = useNavigate()
-  const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const search = useRouterState({
-    select: (state) => state.location.searchStr,
-    structuralSharing: false,
-  })
   const [snapshotRange, setSnapshotRange] = useState<SnapshotRange>('last_30_days')
   const [growthRange, setGrowthRange] = useState<GrowthRange>('last_6_months')
 
-  const currentSearch = searchToObject(search)
   const summaryMetrics = SNAPSHOT_METRICS[snapshotRange]
   const growthSeries = GROWTH_SERIES[growthRange]
   const registrationStatus = REGISTRATION_STATUS[snapshotRange]
   const regionDistribution = REGION_DISTRIBUTION[snapshotRange]
   const canRenderCharts = supportsChartRuntime()
   const registrationTotal = registrationStatus.reduce((sum, item) => sum + item.value, 0)
-
-  const buildViewSearch = (view: QuickAction['view']) => {
-    const next: Record<string, unknown> = { ...currentSearch, view }
-    delete next.templateMode
-    delete next.templateId
-    delete next.templateStatus
-    delete next.templateSearch
-    delete next.registrationMode
-    return next
-  }
 
   return (
     <section className="space-y-6 lg:space-y-7">
@@ -718,7 +568,10 @@ export default function SuperAdminDashboard(): JSX.Element {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {METRIC_CARDS.map((card) => (
-          <MetricCard key={card.key} definition={card} value={summaryMetrics[card.key]} />
+          <SuperAdminMetricCard
+            key={card.key}
+            definition={{ ...card, value: summaryMetrics[card.key] }}
+          />
         ))}
       </div>
 
@@ -840,87 +693,6 @@ export default function SuperAdminDashboard(): JSX.Element {
           </div>
         </Card>
       </div>
-
-      <Card className="gap-4 border-border/80 py-5 shadow-sm">
-        <div className="space-y-1 px-5 sm:px-6">
-          <h3 className="text-lg font-semibold tracking-tight text-foreground">Quick Actions</h3>
-          <p className="text-sm leading-6 text-muted-foreground">
-            Move directly into the platform work that usually needs attention first.
-          </p>
-        </div>
-        <div className="grid gap-3 px-5 sm:px-6 lg:grid-cols-3">
-          {QUICK_ACTIONS.map((action) => {
-            const Icon = action.icon
-
-            return (
-              <button
-                key={action.title}
-                type="button"
-                onClick={() =>
-                  navigate({
-                    to: pathname,
-                    search: buildViewSearch(action.view),
-                  } as { to: string; search: Record<string, unknown> })
-                }
-                className="flex cursor-pointer flex-col items-start gap-3 rounded-xl border border-border bg-background px-4 py-4 text-left transition-colors duration-150 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <div className="flex w-full items-center justify-between gap-3">
-                  <span className="inline-flex size-10 items-center justify-center rounded-lg bg-muted text-foreground">
-                    <Icon className="size-5" aria-hidden="true" />
-                  </span>
-                  <ArrowRight className="size-4 text-muted-foreground" aria-hidden="true" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-foreground">{action.title}</p>
-                  <p className="text-sm leading-6 text-muted-foreground">{action.description}</p>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </Card>
-
-      <Card className="gap-0 border-border/80 py-0 shadow-sm">
-        <div className="space-y-1 border-b border-border/70 px-5 py-5 sm:px-6">
-          <h3 className="text-lg font-semibold tracking-tight text-foreground">
-            Recent University Activity
-          </h3>
-          <p className="text-sm leading-6 text-muted-foreground">
-            Recent business actions tied to onboarding, approvals, and partner updates.
-          </p>
-        </div>
-        <div className="hidden border-b border-border/70 px-5 py-3 text-xs font-semibold tracking-[0.02em] text-muted-foreground md:grid md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_auto] md:gap-4 lg:px-6">
-          <span>Activity</span>
-          <span>University Name</span>
-          <span>Date / Time</span>
-          <span>Status</span>
-        </div>
-        <div className="divide-y divide-border">
-          {RECENT_ACTIVITY.map((item) => (
-            <div
-              key={`${item.activity}-${item.university}-${item.timestamp}`}
-              className="grid gap-3 px-5 py-4 transition-colors duration-150 hover:bg-muted/30 md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-4 lg:px-6"
-            >
-              <div className="space-y-1">
-                <p className="text-sm font-medium text-foreground">{item.activity}</p>
-                <p className="text-xs text-muted-foreground md:hidden">{item.university}</p>
-              </div>
-              <p className="hidden text-sm text-muted-foreground md:block">{item.university}</p>
-              <p className="text-sm text-muted-foreground">{item.timestamp}</p>
-              <div className="flex items-center justify-start md:justify-end">
-                <span
-                  className={cn(
-                    'inline-flex rounded-md border px-2.5 py-1 text-xs font-medium',
-                    getActivityToneClassName(item.tone),
-                  )}
-                >
-                  {item.status}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
     </section>
   )
 }

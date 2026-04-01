@@ -37,6 +37,12 @@ describe('UniversityDirectoryPage', () => {
           requestedAt: '2026-03-20T08:00:00+08:00',
           decisionAt: '2026-03-24T10:30:00+08:00',
           claimedBy: { id: 4, fullName: 'Riley Reviewer' },
+          registrant: {
+            fullName: 'Nina Lopez',
+            jobTitle: 'VP for Administration',
+            email: 'nina.lopez@nsu.edu',
+            phone: '+63-917-123-4567',
+          },
         },
       ],
     })

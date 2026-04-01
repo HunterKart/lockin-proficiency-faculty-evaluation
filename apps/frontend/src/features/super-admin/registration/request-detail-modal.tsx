@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -441,6 +441,7 @@ export default function RequestDetailModal({
   onActionComplete,
 }: RequestDetailModalProps): JSX.Element {
   const queryClient = useQueryClient()
+  const decisionFormRef = useRef<HTMLDivElement | null>(null)
   const [selectedDecision, setSelectedDecision] = useState<ReviewDecision | null>(null)
   const [approvalReason, setApprovalReason] = useState('')
   const [approvalNote, setApprovalNote] = useState('')
@@ -585,6 +586,27 @@ export default function RequestDetailModal({
     'the assigned reviewer'
   const decisionMetaTimestamp =
     detail?.decision.decidedAt ?? detail?.claim.lastHeartbeatAt ?? detail?.claim.claimStartedAt
+
+  useEffect(() => {
+    if (selectedDecision == null || isDecisionRecorded) {
+      return
+    }
+
+    const target = decisionFormRef.current
+    if (!target) {
+      return
+    }
+
+    const requestAnimationFrameId = window.requestAnimationFrame(() => {
+      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      target.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'start',
+      })
+    })
+
+    return () => window.cancelAnimationFrame(requestAnimationFrameId)
+  }, [isDecisionRecorded, selectedDecision])
 
   const handleDecisionSelect = (decision: ReviewDecision) => {
     if (!isClaimed || isDecisionRecorded || isSubmitting) {
@@ -1119,7 +1141,10 @@ export default function RequestDetailModal({
                       </div>
 
                       {selectedDecision === 'approve' ? (
-                        <div className="grid gap-4 rounded-2xl border border-border bg-background p-5 md:max-w-xl">
+                        <div
+                          ref={decisionFormRef}
+                          className="grid w-full gap-4 rounded-2xl border border-border bg-background p-5"
+                        >
                           <SelectField
                             id="approval-primary-reason"
                             label="Primary reason for decision"
@@ -1165,7 +1190,10 @@ export default function RequestDetailModal({
                       ) : null}
 
                       {selectedDecision === 'reject' ? (
-                        <div className="grid gap-4 rounded-2xl border border-border bg-background p-5 md:max-w-xl">
+                        <div
+                          ref={decisionFormRef}
+                          className="grid w-full gap-4 rounded-2xl border border-border bg-background p-5"
+                        >
                           <SelectField
                             id="rejection-primary-reason"
                             label="Primary reason for decision"
