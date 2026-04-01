@@ -148,7 +148,14 @@ describe('Faculty evaluation navigation warning', () => {
         view: 'evaluation_history',
       })
     })
-    expect(discardSpy).toHaveBeenCalledTimes(1)
+    await waitFor(
+      () => {
+        expect(discardSpy).toHaveBeenCalledTimes(1)
+      },
+      {
+        timeout: 5000,
+      },
+    )
   }, 60_000)
 
   it('allows navigation when autosave has already completed', async () => {

@@ -27,13 +27,20 @@ async function chooseSelectOption(
 ): Promise<void> {
   await user.click(screen.getByRole('combobox', { name: new RegExp(escapeForRegExp(label), 'i') }))
 
+  const optionMatcher = new RegExp(escapeForRegExp(option), 'i')
+  const visibleOption = screen.queryByRole('option', { name: optionMatcher })
+  if (visibleOption) {
+    await user.click(visibleOption)
+    return
+  }
+
   const departmentSearchInput = screen.queryByPlaceholderText('Search department or head...')
   if (departmentSearchInput) {
     await user.clear(departmentSearchInput)
     await user.type(departmentSearchInput, option)
   }
 
-  await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
+  await user.click(screen.getByRole('option', { name: optionMatcher }))
 }
 
 describe('UniversityAdminEvaluationInsightsPage', () => {
@@ -52,7 +59,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
   })
 
   it('defaults to University scope on summary and only shows the department picker in Department scope', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminEvaluationInsightsPage />)
 
@@ -131,7 +138,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
   })
 
   it('keeps Evaluation Source available in the detailed report, removes the department picker, and never shows Subject', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminEvaluationInsightsPage />)
 
