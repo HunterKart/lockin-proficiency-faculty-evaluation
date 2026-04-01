@@ -14,13 +14,13 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import {
+  EvaluationLikertChoiceGrid,
+  EvaluationLikertScaleHeader,
+} from '@/features/evaluations/components/EvaluationLikertMatrix'
 import { questionPromptClass } from '@/features/evaluations/components/question-prompt'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
-import {
-  templateLikertOptionsClass,
-  templateLikertRowClass,
-  templateLikertRowSpacerClass,
-} from '@/features/evaluations/components/template-preview-layout'
 
 type TemplatePreviewAndArchiveProps = {
   previewTemplate: TemplateDetail | null
@@ -248,82 +248,75 @@ function TemplatePreviewDetails({ template }: { template: TemplateDetail }) {
           </div>
         </dl>
       </div>
-      <div className="space-y-6">
-        {template.criteria.map((criterion, criterionIndex) => {
-          const criterionQuestions = likertByCriterion.get(criterion.id) ?? []
-          const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
-          const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
-          const criterionTitle = criterion.title || 'Untitled criterion'
+      <TooltipProvider>
+        <div className="space-y-6">
+          {template.criteria.map((criterion, criterionIndex) => {
+            const criterionQuestions = likertByCriterion.get(criterion.id) ?? []
+            const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+            const romanIndex = romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
+            const criterionTitle = criterion.title || 'Untitled criterion'
 
-          return (
-            <section
-              key={criterion.id}
-              className="overflow-hidden rounded-xl border border-border/60 bg-background"
-              aria-label={criterionTitle}
-            >
-              <div className="border-b border-border/50 bg-muted/10 px-4 py-3">
-                <h3 className="text-base font-semibold tracking-tight text-foreground">
-                  <span>{romanIndex}. </span>
-                  <span>{criterionTitle}</span>
-                  <span> ({criterion.weight_pct}%)</span>
-                </h3>
-                {criterion.description ? (
-                  <p className="mt-1 text-sm leading-5 text-muted-foreground">
-                    {criterion.description}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="divide-y">
-                {criterionQuestions.length > 0 ? (
-                  criterionQuestions.map((question) => (
-                    <div key={question.id} className={templateLikertRowClass}>
-                      <div className="min-w-0 flex-1">
-                        <p className={`${questionPromptClass} sm:pr-4`}>
-                          {question.prompt}
-                          {question.is_required ? (
-                            <span className="text-destructive">*</span>
-                          ) : null}
-                        </p>
-                      </div>
-
-                      <div aria-hidden="true" className={templateLikertRowSpacerClass} />
-
-                      <div
-                        className={templateLikertOptionsClass}
-                        style={{
-                          gridTemplateColumns: `repeat(${likertScaleOptions.length}, minmax(0, 1fr))`,
-                        }}
-                        aria-hidden="true"
-                      >
-                        {likertScaleOptions.map((option) => (
-                          <div
-                            key={option.value}
-                            className="flex min-w-[64px] flex-col items-center text-center"
-                          >
-                            <div className="flex h-10 w-10 items-center justify-center rounded-full border border-border text-sm font-semibold text-muted-foreground">
-                              {option.value}
-                            </div>
-                            <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                              {option.label}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="px-4 py-4">
-                    <p className="text-sm leading-5 text-muted-foreground">
-                      No rating questions yet.
-                    </p>
+            return (
+              <section
+                key={criterion.id}
+                className="overflow-hidden rounded-xl border border-border/60 bg-background"
+                aria-label={criterionTitle}
+              >
+                <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/10 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
+                  <div>
+                    <h3 className="text-base font-semibold tracking-tight text-foreground">
+                      <span>{romanIndex}. </span>
+                      <span>{criterionTitle}</span>
+                      <span> ({criterion.weight_pct}%)</span>
+                    </h3>
+                    {criterion.description ? (
+                      <p className="mt-1 text-sm leading-5 text-muted-foreground">
+                        {criterion.description}
+                      </p>
+                    ) : null}
                   </div>
-                )}
-              </div>
-            </section>
-          )
-        })}
-      </div>
+                  <div aria-hidden="true" className="hidden sm:block" />
+                  <EvaluationLikertScaleHeader options={likertScaleOptions} />
+                </div>
+
+                <div className="divide-y">
+                  {criterionQuestions.length > 0 ? (
+                    criterionQuestions.map((question) => (
+                      <div
+                        key={question.id}
+                        className="flex flex-col gap-4 px-4 py-4 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-start sm:gap-0"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className={`${questionPromptClass} sm:pr-4`}>
+                            {question.prompt}
+                            {question.is_required ? (
+                              <span className="text-destructive">*</span>
+                            ) : null}
+                          </p>
+                        </div>
+
+                        <div aria-hidden="true" className="hidden sm:block" />
+
+                        <EvaluationLikertChoiceGrid
+                          mode="readonly"
+                          options={likertScaleOptions}
+                          questionText={question.prompt?.trim() || 'Likert question'}
+                        />
+                      </div>
+                    ))
+                  ) : (
+                    <div className="px-4 py-4">
+                      <p className="text-sm leading-5 text-muted-foreground">
+                        No rating questions yet.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )
+          })}
+        </div>
+      </TooltipProvider>
       <section className="overflow-hidden rounded-xl border border-border/60 bg-background">
         <div className="flex items-center justify-between border-b border-border/50 bg-muted/10 px-4 py-3">
           <h3 className="text-base font-semibold tracking-tight text-foreground">

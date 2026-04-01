@@ -42,7 +42,6 @@ export const templateListQueryOptions = (params: TemplateListParams) =>
   queryOptions({
     queryKey: [...TEMPLATE_QUERY_KEY, params] as const,
     queryFn: () => listTemplates(params),
-    // Keep previous page/filter data rendered while the next result is loading.
     placeholderData: keepPreviousData,
   })
 

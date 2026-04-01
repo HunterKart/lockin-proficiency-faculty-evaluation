@@ -8,7 +8,7 @@ export default function ContactView(): JSX.Element {
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
 
   const initialName = profile ? `${profile.first_name} ${profile.last_name}` : ''
-  const initialEmail = profile?.email ?? undefined
+  const initialEmail = profile?.email
 
   return (
     <div className="mx-auto w-full max-w-3xl">

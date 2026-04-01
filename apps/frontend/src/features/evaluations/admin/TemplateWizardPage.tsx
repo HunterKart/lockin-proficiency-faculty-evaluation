@@ -78,10 +78,10 @@ function TemplateWizardPage({
           <p className="text-xs font-medium leading-5 text-muted-foreground">Evaluations</p>
           <h2 className="text-3xl font-semibold tracking-tight">
             {mode === 'create'
-              ? 'New evaluation template'
+              ? 'New Evaluation Template'
               : mode === 'import'
                 ? 'Import Evaluation Template'
-                : 'Edit evaluation template'}
+                : 'Edit Evaluation Template'}
           </h2>
           <p className="text-base leading-7 text-muted-foreground">
             Use the multi-step builder to configure criteria, questions, and preview before saving.

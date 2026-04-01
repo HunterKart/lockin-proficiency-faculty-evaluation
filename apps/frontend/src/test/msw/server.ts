@@ -3,6 +3,10 @@ import { setupServer } from 'msw/node'
 
 import { getTestApiBase } from '@/test/api'
 import {
+  getEvaluationExecutionHandlers,
+  resetEvaluationExecutionState,
+} from '@/test/api/evaluation-execution'
+import {
   getAcademicReferenceHandlers,
   getEvaluationHandlers,
   resetEvaluationTestState,
@@ -144,6 +148,7 @@ export const server = setupServer(
       )
     }
   }),
+  ...getEvaluationExecutionHandlers(),
   ...getAcademicReferenceHandlers(),
   ...getEvaluationHandlers(),
   ...getManualSignupHandlers(),
@@ -152,6 +157,7 @@ export const server = setupServer(
 
 export function resetServerState(): void {
   currentPrefs = { ...defaultPrefs }
+  resetEvaluationExecutionState()
   resetEvaluationTestState()
   resetManualSignupState()
   resetUniversityAdminAccessCodesState()

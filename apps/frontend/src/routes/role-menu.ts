@@ -54,6 +54,8 @@ const departmentHeadMenu: RoleMenu = {
     {
       items: [
         dashboardItem(),
+        { label: 'Evaluate Faculty', view: 'evaluate_faculty' },
+        { label: 'Evaluation History', view: 'evaluation_history' },
         {
           label: 'Evaluation Analytics',
           children: [

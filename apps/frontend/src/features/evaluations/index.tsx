@@ -8,8 +8,17 @@ const FlaggedEvaluationsPage = lazy(
   () => import('@/features/evaluations/admin/FlaggedEvaluationsPage'),
 )
 const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
+const DepartmentHeadDashboard = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadDashboard'),
+)
+const DepartmentHeadEvaluationHistory = lazy(
+  () => import('@/features/evaluations/department-head/EvaluationHistory'),
+)
+const StudentEvaluationHistory = lazy(
+  () => import('@/features/evaluations/student/EvaluationHistory'),
+)
 
-type EvaluationViewId =
+export type EvaluationViewId =
   | 'evaluation_form'
   | 'evaluation_assignment'
   | 'flagged_evaluations'
@@ -67,11 +76,13 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     description:
       'View your pending evaluator tasks, launch the guided form, and submit once per faculty/subject pairing.',
     hint: 'Reminders and countdown timers will surface according to the evaluation window settings.',
+    allowedRoles: ['department_head'],
   },
   evaluation_history: {
     title: 'Evaluation History',
     description:
       'Browse previous submissions, filter by term or faculty, and open a read-only detail view for auditing.',
+    allowedRoles: ['student', 'department_head'],
   },
   evaluation_insights: {
     title: 'Evaluation Insights',
@@ -126,7 +137,7 @@ function renderEvaluationViewFallback(): JSX.Element {
   return <div className="px-4 py-10 text-sm text-muted-foreground">Loading evaluation view…</div>
 }
 
-export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
+export function renderEvaluationView(view: EvaluationViewId, role: RoleName): JSX.Element {
   const config = evaluationViewRegistry[view]
   if (view === 'evaluation_form') {
     return (
@@ -148,6 +159,31 @@ export function renderEvaluationView(view: EvaluationViewId): JSX.Element {
         <FlaggedEvaluationsPage />
       </Suspense>
     )
+  }
+  if (view === 'evaluation_history') {
+    if (role === 'department_head') {
+      return (
+        <Suspense fallback={renderEvaluationViewFallback()}>
+          <DepartmentHeadEvaluationHistory />
+        </Suspense>
+      )
+    }
+    if (role === 'student') {
+      return (
+        <Suspense fallback={renderEvaluationViewFallback()}>
+          <StudentEvaluationHistory />
+        </Suspense>
+      )
+    }
+  }
+  if (view === 'evaluate_faculty') {
+    if (role === 'department_head') {
+      return (
+        <Suspense fallback={renderEvaluationViewFallback()}>
+          <DepartmentHeadDashboard />
+        </Suspense>
+      )
+    }
   }
   return (
     <section className="space-y-6">

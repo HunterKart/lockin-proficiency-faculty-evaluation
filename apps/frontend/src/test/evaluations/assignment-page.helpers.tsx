@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, vi } from 'vitest'
+import { afterEach, beforeEach, expect, vi } from 'vitest'
 
 import { apiClient } from '@/api/client'
 import { createAppRouter } from '@/routes/router'
@@ -131,6 +131,18 @@ export async function waitForAssignmentPageReady(router?: { load: () => Promise<
     { name: /evaluation assignment/i },
     { timeout: ROUTING_STARTUP_TIMEOUT_MS },
   )
+}
+
+export function setupAssignmentPageSuite() {
+  beforeEach(() => {
+    resetServerState()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    resetServerState()
+  })
 }
 
 export async function fillAcademicSlice(

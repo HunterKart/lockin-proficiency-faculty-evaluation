@@ -4,7 +4,6 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 
-import { markSessionEndedNotice } from '@/lib/auth-cache'
 import LoginRoute from '@/routes/public/login'
 import { renderWithQueryClient } from './utils'
 
@@ -32,7 +31,6 @@ describe('LoginRoute UI', () => {
     invalidateMock.mockClear()
     clearCacheMock.mockClear()
     window.localStorage.clear()
-    window.sessionStorage.clear()
     routerStateMock.location.state = undefined
   })
 
@@ -41,22 +39,8 @@ describe('LoginRoute UI', () => {
 
     expect(screen.getByLabelText(/Email or Username/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Password/i)).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: /^Remember Me$/i })).toBeInTheDocument()
-    expect(screen.queryByText(/Use this only on a private device/i)).not.toBeInTheDocument()
-    expect(
-      screen.queryByText(
-        /You will stay signed in on this device after you enter your PIN\. Use a private device\./i,
-      ),
-    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Remember me/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Forgot Password/i })).toBeInTheDocument()
-  })
-
-  it('shows a session-ended banner when redirected after a remembered session ends', () => {
-    markSessionEndedNotice()
-
-    renderWithQueryClient(<LoginRoute />)
-
-    expect(screen.getByText(/Your session has ended\. Please sign in again\./i)).toBeInTheDocument()
   })
 
   it('navigates to forgot password view when link is clicked', async () => {

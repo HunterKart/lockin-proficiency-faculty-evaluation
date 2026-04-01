@@ -33,6 +33,8 @@ describe('role-menu', () => {
 
     expect(menu.sections[0]?.items).toEqual([
       { label: 'Dashboard', view: 'home' },
+      { label: 'Evaluate Faculty', view: 'evaluate_faculty' },
+      { label: 'Evaluation History', view: 'evaluation_history' },
       {
         label: 'Evaluation Analytics',
         children: [
@@ -44,6 +46,8 @@ describe('role-menu', () => {
       },
     ])
 
+    expect(allowedViewsForRole('department_head')).toContain('evaluate_faculty')
+    expect(allowedViewsForRole('department_head')).toContain('evaluation_history')
     expect(allowedViewsForRole('department_head')).toContain('faculty_directory')
     expect(allowedViewsForRole('department_head')).toContain('reports_center')
     expect(allowedViewsForRole('department_head')).not.toContain('performance_trends')

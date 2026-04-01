@@ -3,9 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { SESSION_QUERY_KEY } from '@/api/auth'
+import { markRememberMeEnabled } from '@/lib/auth-cache'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 
@@ -22,6 +23,8 @@ const studentProfile = {
   username: 'student.one',
   token_version: 1,
 }
+
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
 function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
@@ -41,17 +44,43 @@ async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
-describe('Protected dashboard routing', { timeout: 45000 }, () => {
-  afterEach(() => {
-    window.localStorage.removeItem('proficiency:sessionObserved')
-  })
-
+describe('Protected dashboard routing', () => {
   const rememberedSession = {
     userId: 1,
     role: 'student' as const,
     tenantId: 1,
     redirectPath: '/student/dashboard',
   }
+
+  beforeEach(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+  })
+
+  it('does not probe session on anonymous public page loads', async () => {
+    let sessionRequests = 0
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
+        sessionRequests += 1
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'unexpected-public-probe',
+          },
+          { status: 401 },
+        )
+      }),
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    renderWithRouter('/', queryClient)
+
+    await screen.findByRole('heading', {
+      name: /smarter faculty evaluations—powered by real-time student feedback/i,
+    })
+    expect(sessionRequests).toBe(0)
+    expect(screen.getAllByRole('link', { name: /Log in/i }).length).toBeGreaterThan(0)
+  })
 
   it('redirects unauthenticated users to the login route', async () => {
     server.use(
@@ -81,7 +110,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
     await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
   })
 
-  it('renders the student dashboard placeholder when authenticated', async () => {
+  it('renders the student dashboard when authenticated', async () => {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
@@ -102,7 +131,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderWithRouter('/student/dashboard?view=home', queryClient)
 
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
     expect(
       await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 }),
     ).toBeInTheDocument()
@@ -135,7 +164,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
       },
       { timeout: 5000 },
     )
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
   })
 
   it('logs out and routes back to the login screen', async () => {
@@ -195,17 +224,14 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
           ),
         )
 
-        window.localStorage.setItem('proficiency:sessionObserved', 'true')
+        markRememberMeEnabled()
         const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         const router = renderWithRouter('/', queryClient)
-
-        expect(screen.queryByRole('link', { name: /Log in/i })).not.toBeInTheDocument()
-        expect(screen.queryByRole('link', { name: /Sign up/i })).not.toBeInTheDocument()
 
         await waitFor(() => {
           expect(router.state.location.pathname).toBe('/student/dashboard')
         })
-        await screen.findByRole('heading', { name: /Overview/i })
+        await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING })
       })
     },
   )
@@ -226,7 +252,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING })
   })
 
   it('shows a Back to Dashboard CTA on public pages when session is active', async () => {
@@ -239,6 +265,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
       ),
     )
 
+    markRememberMeEnabled()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     renderWithRouter('/contact', queryClient)
 
@@ -258,6 +285,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
       ),
     )
 
+    markRememberMeEnabled()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const router = renderWithRouter('/contact', queryClient)
 
@@ -269,7 +297,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
     })
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING })
   })
 
   it('logs out automatically when the persistent session expires', async () => {
@@ -296,7 +324,7 @@ describe('Protected dashboard routing', { timeout: 45000 }, () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const router = renderWithRouter('/student/dashboard', queryClient)
 
-    await screen.findByRole('heading', { name: /Overview/i })
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING })
 
     await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
 

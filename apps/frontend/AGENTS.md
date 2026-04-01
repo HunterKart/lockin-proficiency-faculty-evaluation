@@ -36,6 +36,7 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Use `src/api/client.ts` for HTTP and keep `VITE_API_BASE_URL` environment-driven.
 - Use TanStack Query for server state and TanStack Router for navigation.
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
+- Public-route auth shells should only probe `["auth","session"]` when the route requires auth or browser-local hints suggest a session may still exist. Keep the remembered-session hint in sync with remember-me login success, logout, and session-expiry cleanup.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
 - Use the tokens in `src/styles/globals.css`; keep placeholder text on the muted-foreground token. Project-defined tokens, typography, and visual language outrank generic skill defaults.
 - Keep the shared sans font contract on Satoshi. It is self-hosted from `public/fonts/satoshi/`, declared with `@font-face` in `src/styles/globals.css`, and exposed through `--font-sans`; do not add page-local font loading, runtime CDN font CSS, or parallel sans stacks.
@@ -67,7 +68,13 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Unit tier: colocated `src/**/*.test.*` outside `src/test/**`
 - Integration tier: `src/test/**/*.test.*`
 - Shared setup lives in `src/test/setup.shared.ts`, `src/test/setup.unit.ts`, and `src/test/setup.integration.ts`
+- Choose the smallest tier that proves the behavior. Keep a case in integration only when route, query, MSW, or multi-component boundaries are part of what must be verified.
 - Reuse the shared setup files instead of re-implementing jsdom polyfills or cleanup in individual tests.
+- Keep integration suites behavior-scoped. Prefer several smaller files grouped by user flow or concern over one large catch-all route test file.
+- Extract repeated route bootstrapping, React Query wiring, MSW defaults, fixtures, and common readiness waits into nearby `*.helpers.ts` or `*.helpers.tsx` modules instead of duplicating large setup blocks across files.
+- Use the shared setup to clear browser storage, auth hints, timers, query clients, and global stubs between tests; do not rely on file order or residue from earlier cases.
+- `npm --prefix apps/frontend run test:integration -- --run` goes through the batched integration runner for whole-suite execution. If you pass explicit file targets, the runner preserves direct execution for focused debugging.
+- If an integration file becomes a repeat timeout hotspot or starts mixing unrelated behaviors, split it before adding more cases. Prefer behavior-based slices and shared helpers over global timeout increases.
 - MSW runs with `onUnhandledRequest: 'error'`; every network call in a test needs a handler or explicit mock.
 - Derive handler URLs from `getTestApiBase()` in `src/test/api.ts`.
 - Do not use real `setTimeout` sleeps for async timing; use controlled deferred responses instead.

@@ -111,11 +111,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     const view = currentSearch.view
     return typeof view === 'string' && view.length > 0 ? view : 'home'
   }, [currentSearch])
-  const [selectedView, setSelectedView] = useState(viewFromSearch)
-  useEffect(() => {
-    setSelectedView(viewFromSearch)
-  }, [viewFromSearch])
-  const activeView = selectedView ?? viewFromSearch
+  const activeView = viewFromSearch
   const { openOverlay } = useNotificationsOverlay()
   const buildViewSearch = (view: string) => {
     const next: Record<string, unknown> = { ...currentSearch, view }
@@ -175,12 +171,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
             asChild
             className="text-sm font-medium data-[active=true]:font-semibold group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
           >
-            <Link
-              to={pathname}
-              search={buildViewSearch(item.view)}
-              role="button"
-              onClick={() => setSelectedView(item.view)}
-            >
+            <Link to={pathname} search={buildViewSearch(item.view)} role="button">
               <Icon />
               <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
             </Link>
@@ -227,11 +218,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
                       isActive={activeView === sub.view}
                       className="font-medium data-[active=true]:font-semibold"
                     >
-                      <Link
-                        to={pathname}
-                        search={buildViewSearch(sub.view)}
-                        onClick={() => setSelectedView(sub.view)}
-                      >
+                      <Link to={pathname} search={buildViewSearch(sub.view)}>
                         <span>{sub.label}</span>
                       </Link>
                     </SidebarMenuSubButton>

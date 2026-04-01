@@ -221,12 +221,12 @@ cython_debug/
 #  exclude from AI features like autocomplete and code analysis. Recommended for sensitive data
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
+.codex/agents/
 
 # Editors and OS
 .idea/
 .DS_Store
 Thumbs.db
-*.tmp
 *.swp
 .cursorindexingignore
 *:Zone.Identifier*
