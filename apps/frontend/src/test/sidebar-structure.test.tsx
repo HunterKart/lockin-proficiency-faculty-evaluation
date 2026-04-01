@@ -65,8 +65,8 @@ describe('Sidebar structure and collapsed behavior', () => {
 
     setupRouter('/super-admin/dashboard?view=home')
 
-    // Wait for dashboard home card
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    // Wait for dashboard home view
+    await screen.findByRole('heading', { name: /^Dashboard$/i }, { timeout: 5000 })
 
     const user = userEvent.setup()
 

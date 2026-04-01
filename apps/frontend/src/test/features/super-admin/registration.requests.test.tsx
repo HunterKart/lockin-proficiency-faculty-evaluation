@@ -148,14 +148,20 @@ describe('Super Admin registration requests workbench', () => {
     expect(rows).toHaveLength(2) // header + one row
 
     await user.click(screen.getByRole('button', { name: /View details/i }))
-    expect(await screen.findByRole('dialog', { name: /Request details/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: /University Registration Review/i }),
+    ).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Claim request/i }))
     await waitFor(() => expect(claimSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Claim request/i })).not.toBeInTheDocument(),
+    )
 
-    await selectOptionByLabel(user, /Approval reason/i, /Verified documentation/i)
+    await user.click(screen.getByRole('button', { name: /Approve Registration/i }))
+    await selectOptionByLabel(user, /Primary reason for decision/i, /Verified documentation/i)
 
-    await user.click(screen.getByRole('button', { name: /Approve/i }))
+    await user.click(screen.getByRole('button', { name: /Finalize & Submit Review/i }))
     await waitFor(() =>
       expect(approveSpy).toHaveBeenCalledWith({
         reasonCode: 'verified_documentation',
@@ -163,9 +169,9 @@ describe('Super Admin registration requests workbench', () => {
       }),
     )
 
-    await screen.findByText(/Request approved successfully/i)
+    await screen.findByText(/Registration Approved Successfully/i)
 
-    await user.click(screen.getByRole('button', { name: /Close/i }))
+    await user.click(screen.getByRole('button', { name: /Go to University Directory/i }))
 
     await user.click(screen.getByRole('button', { name: /Completed/i }))
     const completedTable = await screen.findByRole('table', { name: /Registration requests/i })
@@ -274,14 +280,17 @@ describe('Super Admin registration requests workbench', () => {
     renderWithQueryClient(<RequestsWorkbench />)
 
     await user.click(await screen.findByRole('button', { name: /View details/i }))
-    expect(await screen.findByRole('dialog', { name: /Request details/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: /University Registration Review/i }),
+    ).toBeInTheDocument()
 
-    await selectOptionByLabel(user, /Rejection reason/i, /Insufficient documentation/i)
+    await user.click(screen.getByRole('button', { name: /Reject Application/i }))
+    await selectOptionByLabel(user, /Primary reason for decision/i, /Insufficient documentation/i)
     await user.type(
-      screen.getByLabelText(/Additional notes/i, { selector: '#rejection-note' }),
+      screen.getByLabelText(/Internal Feedback/i, { selector: '#rejection-note' }),
       'Please submit government ID proof.',
     )
-    await user.click(screen.getByRole('button', { name: /Reject/i }))
+    await user.click(screen.getByRole('button', { name: /Finalize & Submit Review/i }))
 
     await waitFor(() =>
       expect(rejectSpy).toHaveBeenCalledWith({
@@ -290,9 +299,9 @@ describe('Super Admin registration requests workbench', () => {
       }),
     )
 
-    await screen.findByText(/Request rejected/i)
+    await screen.findByText(/Application Rejected/i)
 
-    await user.click(screen.getByRole('button', { name: /Close/i }))
+    await user.click(screen.getByRole('button', { name: /Return to Registration Queue/i }))
 
     await user.click(screen.getByRole('button', { name: /Completed/i }))
     const completedTable = await screen.findByRole('table', { name: /Registration requests/i })
@@ -421,11 +430,15 @@ describe('Super Admin registration requests workbench', () => {
 
     await user.click(await screen.findByRole('button', { name: /View details/i }))
     await user.click(screen.getByRole('button', { name: /Claim request/i }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Claim request/i })).not.toBeInTheDocument(),
+    )
 
-    await selectOptionByLabel(user, /Approval reason/i, /Other \(document in note\)/i)
+    await user.click(screen.getByRole('button', { name: /Approve Registration/i }))
+    await selectOptionByLabel(user, /Primary reason for decision/i, /Other \(document in note\)/i)
 
-    const approvalNotes = await screen.findByLabelText(/Additional notes \(required\)/i)
-    const approveButton = screen.getByRole('button', { name: /^Approve$/i })
+    const approvalNotes = await screen.findByLabelText(/Additional Audit Notes/i)
+    const approveButton = screen.getByRole('button', { name: /Finalize & Submit Review/i })
 
     expect(approveButton).toBeDisabled()
 
@@ -442,7 +455,7 @@ describe('Super Admin registration requests workbench', () => {
       }),
     )
 
-    await screen.findByText(/Request approved successfully/i)
+    await screen.findByText(/Registration Approved Successfully/i)
   })
 
   it('requires a note before rejecting with the Other reason', async () => {
@@ -564,11 +577,15 @@ describe('Super Admin registration requests workbench', () => {
 
     await user.click(await screen.findByRole('button', { name: /View details/i }))
     await user.click(screen.getByRole('button', { name: /Claim request/i }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Claim request/i })).not.toBeInTheDocument(),
+    )
 
-    await selectOptionByLabel(user, /Rejection reason/i, /Other \(document in note\)/i)
+    await user.click(screen.getByRole('button', { name: /Reject Application/i }))
+    await selectOptionByLabel(user, /Primary reason for decision/i, /Other \(document in note\)/i)
 
-    const rejectionNotes = await screen.findByLabelText(/Additional notes \(required\)/i)
-    const rejectButton = screen.getByRole('button', { name: /^Reject$/i })
+    const rejectionNotes = await screen.findByLabelText(/Internal Feedback/i)
+    const rejectButton = screen.getByRole('button', { name: /Finalize & Submit Review/i })
 
     expect(rejectButton).toBeDisabled()
 
@@ -585,7 +602,7 @@ describe('Super Admin registration requests workbench', () => {
       }),
     )
 
-    await screen.findByText(/Request rejected/i)
+    await screen.findByText(/Application Rejected/i)
   })
 
   it('shows an inline error when approval fails due to duplicate email', async () => {
@@ -673,9 +690,10 @@ describe('Super Admin registration requests workbench', () => {
 
     await user.click(await screen.findByRole('button', { name: /View details/i }))
 
-    await selectOptionByLabel(user, /Approval reason/i, /Verified documentation/i)
+    await user.click(screen.getByRole('button', { name: /Approve Registration/i }))
+    await selectOptionByLabel(user, /Primary reason for decision/i, /Verified documentation/i)
 
-    await user.click(screen.getByRole('button', { name: /^Approve$/i }))
+    await user.click(screen.getByRole('button', { name: /Finalize & Submit Review/i }))
 
     await screen.findByRole('alert')
     expect(

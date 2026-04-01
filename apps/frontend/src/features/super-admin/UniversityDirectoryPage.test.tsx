@@ -86,7 +86,8 @@ describe('UniversityDirectoryPage', () => {
     const table = await screen.findByRole('table', { name: /University directory/i })
     expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
     expect(within(table).getByText('NSU')).toBeInTheDocument()
-    expect(within(table).getByText('Partnered')).toBeInTheDocument()
+    expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
+    expect(within(table).getByText('Active')).toBeInTheDocument()
     expect(listRegistrationRequestsMock).toHaveBeenCalledWith({
       status: 'completed',
       decision: 'approved',
@@ -97,12 +98,15 @@ describe('UniversityDirectoryPage', () => {
 
     const user = userEvent.setup()
     await user.click(
-      screen.getByRole('button', { name: /View registration for Northfield State University/i }),
+      screen.getByRole('button', { name: /View details for Northfield State University/i }),
     )
 
-    const dialog = await screen.findByRole('dialog', { name: /Request details/i })
+    const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
     expect(getRegistrationRequestDetailMock).toHaveBeenCalledWith(21)
-    expect(within(dialog).getByText('Northfield State University')).toBeInTheDocument()
+    expect(within(dialog).getByText(/University Details/i)).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('heading', { name: 'Northfield State University' }),
+    ).toBeInTheDocument()
     expect(within(dialog).getByText(/Nina Lopez/i)).toBeInTheDocument()
   })
 })

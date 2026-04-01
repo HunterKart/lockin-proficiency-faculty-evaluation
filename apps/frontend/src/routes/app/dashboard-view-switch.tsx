@@ -47,6 +47,7 @@ const FacultyDirectoryPage = lazy(
 const RequestsWorkbench = lazy(
   () => import('@/features/super-admin/registration/requests-workbench'),
 )
+const SuperAdminDashboard = lazy(() => import('@/features/super-admin/SuperAdminDashboard'))
 const UniversityDirectoryPage = lazy(() => import('@/features/super-admin/UniversityDirectoryPage'))
 const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
@@ -120,6 +121,15 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
         </Suspense>
       )
     }
+
+    if (role === 'super_admin') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('platform dashboard')}>
+          <SuperAdminDashboard />
+        </Suspense>
+      )
+    }
+
     return (
       <div className="space-y-2">
         <h2 className="text-xl font-semibold text-foreground">Overview</h2>
