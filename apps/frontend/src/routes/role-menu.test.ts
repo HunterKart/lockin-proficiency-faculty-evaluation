@@ -72,4 +72,21 @@ describe('role-menu', () => {
     expect(allowedViews).not.toContain('ai_suggestions')
     expect(allowedViews).not.toContain('performance_trends')
   })
+
+  it('keeps super admin navigation flat with registration and directory modules only', () => {
+    const menu = getMenuForRole('super_admin')
+
+    expect(menu.sections[0]?.items).toEqual([
+      { label: 'Dashboard', view: 'home' },
+      { label: 'University Registration', view: 'university_registration_requests' },
+      { label: 'University Directory', view: 'university_directory' },
+    ])
+
+    expect(allowedViewsForRole('super_admin')).toEqual([
+      'home',
+      'university_registration_requests',
+      'university_directory',
+      'profile',
+    ])
+  })
 })

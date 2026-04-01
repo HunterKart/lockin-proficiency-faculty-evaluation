@@ -47,6 +47,7 @@ const FacultyDirectoryPage = lazy(
 const RequestsWorkbench = lazy(
   () => import('@/features/super-admin/registration/requests-workbench'),
 )
+const UniversityDirectoryPage = lazy(() => import('@/features/super-admin/UniversityDirectoryPage'))
 const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
@@ -144,8 +145,23 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
       )
     }
     return (
-      <Suspense fallback={renderDashboardViewFallback('registration workbench')}>
+      <Suspense fallback={renderDashboardViewFallback('university registration')}>
         <RequestsWorkbench />
+      </Suspense>
+    )
+  }
+
+  if (view === 'university_directory') {
+    if (role !== 'super_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to the University Directory.
+        </div>
+      )
+    }
+    return (
+      <Suspense fallback={renderDashboardViewFallback('university directory')}>
+        <UniversityDirectoryPage />
       </Suspense>
     )
   }

@@ -102,14 +102,14 @@ export default function RequestsWorkbench(): JSX.Element {
   }
 
   return (
-    <section aria-label="Super Admin registration requests" className="space-y-6">
+    <section aria-label="Super Admin university registration" className="space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-foreground">
-            Registration requests
+            University Registration
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Claim, review, and decide on new university registrations.
+            Review incoming and pending university applications.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

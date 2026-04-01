@@ -103,10 +103,8 @@ const superAdminMenu: RoleMenu = {
     {
       items: [
         dashboardItem(),
-        { label: 'University Registration Requests', view: 'university_registration_requests' },
-        { label: 'User Management', view: 'user_management' },
-        { label: 'System Logs', view: 'system_logs' },
-        { label: 'Tickets', view: 'tickets' },
+        { label: 'University Registration', view: 'university_registration_requests' },
+        { label: 'University Directory', view: 'university_directory' },
       ],
     },
   ],

@@ -5,17 +5,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Home,
   History,
-  TrendingUp,
   Bot,
   FileText,
   Flag,
   Users,
+  Building,
   Building2,
+  ClipboardCheck,
   Settings as SettingsIcon,
   ScrollText,
   User as UserIcon,
   Inbox,
-  Ticket,
   BarChart3,
   ChevronRight,
   MoreVertical,
@@ -73,7 +73,6 @@ function iconForView(view: string) {
   if (view === 'evaluation_history') return History
   if (view === 'evaluation_insights') return BarChart3
   if (view === 'faculty_directory') return Users
-  if (view === 'performance_trends') return TrendingUp
   if (view === 'ai_suggestions') return Bot
   if (view === 'reports_center') return ScrollText
   if (view === 'evaluate_faculty') return Users
@@ -82,10 +81,8 @@ function iconForView(view: string) {
   if (view === 'flagged_evaluations') return Flag
   if (view === 'university_setup') return SettingsIcon
   if (view === 'registration_management') return KeySquareIconFallback
-  if (view === 'university_registration_requests') return Inbox
-  if (view === 'user_management') return Users
-  if (view === 'system_logs') return ScrollText
-  if (view === 'tickets') return Ticket
+  if (view === 'university_registration_requests') return ClipboardCheck
+  if (view === 'university_directory') return Building
   if (view === 'profile') return UserIcon
   if (view === 'users') return Users
   if (view === 'departments') return Building2

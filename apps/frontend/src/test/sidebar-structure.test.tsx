@@ -50,6 +50,17 @@ describe('Sidebar structure and collapsed behavior', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/super-admin/requests`, () =>
+        HttpResponse.json(
+          {
+            page: 1,
+            pageSize: 25,
+            total: 0,
+            items: [],
+          },
+          { status: 200 },
+        ),
+      ),
     )
 
     setupRouter('/super-admin/dashboard?view=home')
@@ -59,10 +70,17 @@ describe('Sidebar structure and collapsed behavior', () => {
 
     const user = userEvent.setup()
 
+    expect(screen.getByRole('button', { name: 'University Registration' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'University Directory' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'User Management' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'System Logs' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Tickets' })).not.toBeInTheDocument()
+
     // Click an item and ensure active state updates immediately
-    const ticketsBtn = screen.getByRole('button', { name: 'Tickets' })
-    await user.click(ticketsBtn)
-    await waitFor(() => expect(ticketsBtn).toHaveAttribute('data-active', 'true'))
+    const directoryBtn = screen.getByRole('button', { name: 'University Directory' })
+    await user.click(directoryBtn)
+    await screen.findByRole('heading', { name: /University Directory/i })
+    await waitFor(() => expect(directoryBtn).toHaveAttribute('data-active', 'true'))
 
     // Collapse via rail button (aria-label Toggle Sidebar)
     const toggle = screen.getByLabelText(/Toggle Sidebar/i)
