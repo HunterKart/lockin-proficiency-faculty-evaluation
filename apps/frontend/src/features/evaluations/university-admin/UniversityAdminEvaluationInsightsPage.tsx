@@ -41,10 +41,8 @@ import {
 } from '@/features/evaluations/shared/dashboard-control-bar'
 import { UNIVERSITY_DEPARTMENT_DEFINITIONS } from '@/features/evaluations/shared/department-directory'
 import { DepartmentFilterDropdown } from '@/features/evaluations/shared/DepartmentFilterDropdown'
-import {
-  DetailedCommentsModal,
-  getDefaultDetailedCommentsFilter,
-} from '@/features/evaluations/shared/DetailedCommentsModal'
+import { DetailedCommentsModal } from '@/features/evaluations/shared/DetailedCommentsModal'
+import { getDefaultDetailedCommentsFilter } from '@/features/evaluations/shared/detailed-comments-filter'
 import {
   redirectToReportCenter,
   toReportCenterAcademicYear,
@@ -2124,7 +2122,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                     <Checkbox
                       aria-label="Select all visible university insight rows"
                       checked={allVisibleSelected}
-                      onCheckedChange={(checked) => handleSelectAll(Boolean(checked))}
+                      onChange={(event) => handleSelectAll(event.target.checked)}
                     />
                   </TableHead>
                   <TableHead className="px-5 py-4 text-primary">Academic Year</TableHead>
@@ -2153,9 +2151,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                         <Checkbox
                           aria-label={`Select ${record.semester} ${record.academicYear} ${record.term}`}
                           checked={selectedRowIds.includes(record.id)}
-                          onCheckedChange={(checked) =>
-                            handleSelectRow(record.id, Boolean(checked))
-                          }
+                          onChange={(event) => handleSelectRow(record.id, event.target.checked)}
                         />
                       </TableCell>
                       <TableCell className="px-5 py-4 font-medium text-foreground">

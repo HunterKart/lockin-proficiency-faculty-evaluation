@@ -36,10 +36,8 @@ import {
   dashboardControlBarRightGroupClassName,
   dashboardEnabledTriggerClassName,
 } from '@/features/evaluations/shared/dashboard-control-bar'
-import {
-  DetailedCommentsModal,
-  getDefaultDetailedCommentsFilter,
-} from '@/features/evaluations/shared/DetailedCommentsModal'
+import { DetailedCommentsModal } from '@/features/evaluations/shared/DetailedCommentsModal'
+import { getDefaultDetailedCommentsFilter } from '@/features/evaluations/shared/detailed-comments-filter'
 import {
   redirectToReportCenter,
   toReportCenterAcademicYear,

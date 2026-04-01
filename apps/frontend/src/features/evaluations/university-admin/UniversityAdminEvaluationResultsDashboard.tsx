@@ -13,6 +13,7 @@ import type { LucideIcon } from 'lucide-react'
 
 import type { EChartsOption } from 'echarts'
 import ReactECharts from 'echarts-for-react'
+import type { CallbackDataParams } from 'echarts/types/dist/shared'
 
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import {
@@ -74,6 +75,18 @@ type WordCloudEntry = {
   value: number
   sentiment: 'positive' | 'neutral' | 'negative'
   positionClassName: string
+}
+type TrendChartDatum = {
+  name: string
+  value: number
+}
+type SentimentChartDatum = {
+  name: string
+  value: number
+  itemStyle: {
+    color: string
+    borderRadius: [number, number, number, number]
+  }
 }
 type DashboardPalette = {
   background: string
@@ -651,6 +664,19 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(value)
 }
 
+function getNumericChartValue(params: CallbackDataParams): number | null {
+  if (typeof params.value === 'number') {
+    return params.value
+  }
+
+  if (Array.isArray(params.value)) {
+    const numericValue = params.value.find((value) => typeof value === 'number')
+    return typeof numericValue === 'number' ? numericValue : null
+  }
+
+  return null
+}
+
 function getWordCloudEntries(
   words: WordCloudEntry[],
   filter: FeedbackCloudFilter,
@@ -678,6 +704,8 @@ function buildTrendChartOption(
   trends: TrendPoint[],
   ariaDescription: string,
 ): EChartsOption {
+  const trendsByLabel = new Map(trends.map((point) => [point.label, point]))
+
   return {
     backgroundColor: 'transparent',
     animationDuration: 220,
@@ -704,13 +732,16 @@ function buildTrendChartOption(
       },
       formatter: (params: unknown) => {
         const point = Array.isArray(params) ? params[0] : params
-        const data = (point as { data?: TrendPoint }).data
+        const data = (point as { data?: TrendChartDatum }).data
         if (!data) return ''
 
+        const trendPoint = trendsByLabel.get(data.name)
+        if (!trendPoint) return ''
+
         return [
-          `<div style="font-weight:700; margin-bottom:4px;">${data.label}</div>`,
-          `<div>Rating: <strong>${data.score.toFixed(1)}</strong></div>`,
-          `<div style="color:#bfdbfe; margin-top:2px;">${data.changeLabel}</div>`,
+          `<div style="font-weight:700; margin-bottom:4px;">${trendPoint.label}</div>`,
+          `<div>Rating: <strong>${data.value.toFixed(1)}</strong></div>`,
+          `<div style="color:#bfdbfe; margin-top:2px;">${trendPoint.changeLabel}</div>`,
         ].join('')
       },
     },
@@ -755,10 +786,7 @@ function buildTrendChartOption(
         showSymbol: true,
         symbol: 'circle',
         symbolSize: 10,
-        data: trends.map((point) => ({
-          value: point.score,
-          ...point,
-        })),
+        data: trends.map((point) => ({ name: point.label, value: point.score })),
         lineStyle: {
           width: 3,
           color: palette.primary,
@@ -813,9 +841,9 @@ function buildSentimentChartOption(
         fontFamily: 'Satoshi, sans-serif',
       },
       formatter: (params: unknown) => {
-        const data = (params as { data?: SentimentItem }).data
-        if (!data) return ''
-        return `<strong>${data.label}</strong><br />${formatNumber(data.value)} respondents`
+        const data = (params as { data?: SentimentChartDatum }).data
+        if (!data || data.value === undefined) return ''
+        return `<strong>${data.name}</strong><br />${formatNumber(data.value)} respondents`
       },
     },
     xAxis: {
@@ -852,8 +880,8 @@ function buildSentimentChartOption(
         type: 'bar',
         barWidth: '34%',
         data: sentiments.map((item) => ({
+          name: item.label,
           value: item.value,
-          ...item,
           itemStyle: {
             color:
               item.tone === 'positive'
@@ -861,7 +889,7 @@ function buildSentimentChartOption(
                 : item.tone === 'negative'
                   ? palette.negative
                   : palette.neutral,
-            borderRadius: [12, 12, 0, 0],
+            borderRadius: [12, 12, 0, 0] as [number, number, number, number],
           },
         })),
         label: {
@@ -869,7 +897,10 @@ function buildSentimentChartOption(
           position: 'top',
           color: palette.foreground,
           fontFamily: 'Satoshi, sans-serif',
-          formatter: ({ value }: { value?: number }) => (value ? formatNumber(value) : ''),
+          formatter: (params: CallbackDataParams) => {
+            const value = getNumericChartValue(params)
+            return value === null ? '' : formatNumber(value)
+          },
         },
       },
     ],
@@ -909,7 +940,6 @@ function buildWordCloudOption(
       {
         type: 'wordCloud',
         shape: 'circle',
-        keepAspect: true,
         left: 'center',
         top: 'center',
         width: '95%',
@@ -926,8 +956,8 @@ function buildWordCloudOption(
         emphasis: {
           focus: 'self',
           textStyle: {
-            shadowBlur: 12,
-            shadowColor: `${palette.primary}55`,
+            textShadowBlur: 12,
+            textShadowColor: `${palette.primary}55`,
           },
         },
         data: getWordCloudEntries(words, feedbackCloudFilter).map((entry) => ({

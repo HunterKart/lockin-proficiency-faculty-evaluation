@@ -6,8 +6,23 @@ vi.mock('@/features/evaluations/admin/download-utils', () => ({
   triggerBlobDownload: vi.fn(),
 }))
 
+vi.mock(
+  '@/features/evaluations/university-admin/report-center-summary-print',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('@/features/evaluations/university-admin/report-center-summary-print')
+      >()
+    return {
+      ...actual,
+      printReportCenterSummaryPayload: vi.fn(),
+    }
+  },
+)
+
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import UniversityAdminReportCenterPage from '@/features/evaluations/university-admin/UniversityAdminReportCenterPage'
+import { printReportCenterSummaryPayload } from '@/features/evaluations/university-admin/report-center-summary-print'
 
 function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -33,14 +48,10 @@ async function chooseDepartmentOption(
   await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
 }
 
-function getPrintableTitle(markup: string): string | null {
-  const titleMatch = markup.match(/<title>(.*?)<\/title>/i)
-  return titleMatch?.[1] ?? null
-}
-
 describe('UniversityAdminReportCenterPage', () => {
   beforeEach(() => {
     vi.mocked(triggerBlobDownload).mockClear()
+    vi.mocked(printReportCenterSummaryPayload).mockClear()
     window.history.replaceState({}, '', '/')
   })
 
@@ -139,10 +150,8 @@ describe('UniversityAdminReportCenterPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
-    const printFrame = document.querySelector(
-      '#report-center-summary-print-frame',
-    ) as HTMLIFrameElement | null
-    const printHtml = printFrame?.srcdoc ?? ''
+    const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
+    const printHtml = printPayload?.markup ?? ''
 
     expect(printHtml).toContain('<div class="report-meta-label">Subject</div>')
     expect(printHtml).toContain('<div class="report-meta-value">Distributed Systems</div>')
@@ -283,20 +292,18 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Review' }))
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
-    const printFrame = document.querySelector(
-      '#report-center-summary-print-frame',
-    ) as HTMLIFrameElement | null
-    const printHtml = printFrame?.srcdoc ?? ''
+    const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
+    const printHtml = printPayload?.markup ?? ''
 
     expect(triggerBlobDownload).not.toHaveBeenCalled()
-    expect(printFrame).not.toBeNull()
+    expect(printReportCenterSummaryPayload).toHaveBeenCalledTimes(1)
     expect(printHtml).toContain('Evaluation Report')
     expect(printHtml).toContain('UNIVERSITY OF CEBU LAPU-LAPU AND MANDAUE')
     expect(printHtml).toContain('Rating Scale Legend')
     expect(printHtml).toContain('Open-Ended Questions')
     expect(printHtml).toContain('Evaluation Result')
     expect(printHtml).toContain('Section Rating Average')
-    expect(getPrintableTitle(printHtml)).toBe('2nd Semester AY 2025 - 2026 Final')
+    expect(printPayload?.title).toBe('2nd Semester AY 2025 - 2026 Final')
   })
 
   it('uses faculty printable title with faculty name suffix', async () => {
@@ -312,14 +319,9 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Review' }))
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
-    const printFrame = document.querySelector(
-      '#report-center-summary-print-frame',
-    ) as HTMLIFrameElement | null
-    const printHtml = printFrame?.srcdoc ?? ''
+    const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
 
-    expect(getPrintableTitle(printHtml)).toBe(
-      '2nd Semester AY 2025 - 2026 Final - Dr.Alexander Y. Bucol',
-    )
+    expect(printPayload?.title).toBe('2nd Semester AY 2025 - 2026 Final - Dr.Alexander Y. Bucol')
   })
 
   it('uses department printable title with department name suffix', async () => {
@@ -337,12 +339,9 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Review' }))
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
-    const printFrame = document.querySelector(
-      '#report-center-summary-print-frame',
-    ) as HTMLIFrameElement | null
-    const printHtml = printFrame?.srcdoc ?? ''
+    const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
 
-    expect(getPrintableTitle(printHtml)).toBe(
+    expect(printPayload?.title).toBe(
       '2nd Semester AY 2025 - 2026 Final - College of Computer Studies',
     )
   }, 20_000)

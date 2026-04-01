@@ -15,11 +15,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { DetailedCommentsModal } from '@/features/evaluations/shared/DetailedCommentsModal'
 import {
-  DetailedCommentsModal,
   getDefaultDetailedCommentsFilter,
   type DetailedCommentsFeedbackFilter,
-} from '@/features/evaluations/shared/DetailedCommentsModal'
+} from '@/features/evaluations/shared/detailed-comments-filter'
 import {
   redirectToReportCenter,
   toReportCenterAcademicYear,

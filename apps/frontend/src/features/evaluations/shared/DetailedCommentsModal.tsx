@@ -12,9 +12,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Separator } from '@/components/ui/separator'
+import {
+  getDefaultDetailedCommentsFilter,
+  type DetailedCommentsFeedbackFilter,
+} from '@/features/evaluations/shared/detailed-comments-filter'
 import { cn } from '@/lib/utils'
-
-export type DetailedCommentsFeedbackFilter = 'all' | 'positive' | 'neutral' | 'constructive'
 
 type DetailedCommentsTone = Exclude<DetailedCommentsFeedbackFilter, 'all'>
 
@@ -38,12 +40,6 @@ function getCommentCount(
   }
 
   return question.comments.filter((comment) => comment.sentiment === sentiment).length
-}
-
-export function getDefaultDetailedCommentsFilter(
-  questionPrompt: string,
-): DetailedCommentsFeedbackFilter {
-  return questionPrompt.toLowerCase().includes('improve') ? 'constructive' : 'all'
 }
 
 function getVisibleQuestionComments(

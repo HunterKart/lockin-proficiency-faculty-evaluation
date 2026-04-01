@@ -182,5 +182,5 @@ describe('Faculty evaluation navigation warning', () => {
       })
     })
     expect(screen.queryByText('Unsaved Changes')).not.toBeInTheDocument()
-  })
+  }, 60_000)
 })

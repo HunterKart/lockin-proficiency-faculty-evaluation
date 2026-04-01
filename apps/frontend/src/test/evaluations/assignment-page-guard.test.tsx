@@ -228,29 +228,36 @@ describe('AssignmentPage navigation guard', () => {
   })
 
   it.each([
-    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment'],
-    ['department_head', '/department-head/dashboard?view=evaluation_assignment'],
-  ] as const)('redirects %s away from the assignment surface', async (role, entry) => {
-    mockSession(role)
+    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment', /overview/i],
+    [
+      'department_head',
+      '/department-head/dashboard?view=evaluation_assignment',
+      /evaluation results/i,
+    ],
+  ] as const)(
+    'redirects %s away from the assignment surface',
+    async (role, entry, expectedHeading) => {
+      mockSession(role)
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createBrowserHistoryWithEntry(entry)
-    const router = createAppRouter(queryClient, { history })
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const history = createBrowserHistoryWithEntry(entry)
+      const router = createAppRouter(queryClient, { history })
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+      render(
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      )
 
-    await screen.findByText(/showing home instead/i, {}, { timeout: 10000 })
-    await waitFor(() => {
-      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
-        view: 'home',
-        notice: 'invalid_view',
+      await screen.findByText(/showing home instead/i, {}, { timeout: 10000 })
+      await waitFor(() => {
+        expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+          view: 'home',
+          notice: 'invalid_view',
+        })
       })
-    })
-    expect(screen.getByRole('heading', { name: /overview/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /new assignment/i })).not.toBeInTheDocument()
-  })
+      expect(await screen.findByRole('heading', { name: expectedHeading })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /new assignment/i })).not.toBeInTheDocument()
+    },
+  )
 })
