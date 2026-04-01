@@ -46,6 +46,7 @@ import {
   toReportCenterSemester,
   toReportCenterSubject,
 } from '@/features/evaluations/shared/report-center-prefill'
+import EvaluationBarChart from '@/features/evaluations/shared/EvaluationBarChart'
 import MetricCard from '@/components/common/MetricCard'
 import { cn } from '@/lib/utils'
 
@@ -1892,40 +1893,28 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                 Your Score vs. Department Average
               </h3>
             </div>
-            <div className="mt-8 grid gap-8 lg:grid-cols-[15rem_1fr] lg:items-center">
-              <div className="flex h-56 items-end justify-center gap-7 rounded-[1.25rem] bg-background/70 px-6 py-5">
-                <div className="flex flex-col items-center gap-3">
-                  <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
-                    <div
-                      className="w-full rounded-t-[1rem] bg-primary"
-                      style={{
-                        height: `${Math.max(18, (activeDataset.overallRating / 5) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="text-center">
-                    <p className="text-sm font-semibold text-foreground">You</p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatScore(activeDataset.overallRating)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex flex-col items-center gap-3">
-                  <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
-                    <div
-                      className="w-full rounded-t-[1rem] bg-primary/35"
-                      style={{
-                        height: `${Math.max(18, (activeDataset.departmentAverage / 5) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="text-center">
-                    <p className="text-sm font-semibold text-foreground">Dept</p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatScore(activeDataset.departmentAverage)}
-                    </p>
-                  </div>
-                </div>
+            <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center">
+              <div className="rounded-[1.25rem] border border-border/80 bg-background/60 p-3 sm:p-4">
+                <EvaluationBarChart
+                  points={[
+                    {
+                      label: 'You',
+                      value: activeDataset.overallRating,
+                      highlighted: true,
+                    },
+                    {
+                      label: 'Dept',
+                      value: activeDataset.departmentAverage,
+                    },
+                  ]}
+                  ariaLabel="Your score versus department average chart"
+                  height={280}
+                  max={5}
+                  interval={1}
+                  barWidth={42}
+                  valueFormatter={formatScore}
+                  yAxisFormatter={(value) => value.toFixed(0)}
+                />
               </div>
               <div className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">

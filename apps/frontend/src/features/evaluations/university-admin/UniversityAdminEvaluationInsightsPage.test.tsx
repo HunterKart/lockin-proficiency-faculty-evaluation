@@ -76,6 +76,8 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     expect(
       screen.getByRole('heading', { name: 'University Overall Average', level: 3 }),
     ).toBeInTheDocument()
+    expect(screen.getByText('CBA')).toBeInTheDocument()
+    expect(screen.getByText('UNI AVG')).toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Select Department/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Evaluation Source' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()

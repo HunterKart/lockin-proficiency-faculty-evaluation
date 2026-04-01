@@ -50,6 +50,9 @@ import {
   toReportCenterPeriod,
   toReportCenterSemester,
 } from '@/features/evaluations/shared/report-center-prefill'
+import EvaluationBarChart, {
+  type EvaluationBarPoint,
+} from '@/features/evaluations/shared/EvaluationBarChart'
 import MetricCard from '@/components/common/MetricCard'
 import { cn } from '@/lib/utils'
 
@@ -1430,6 +1433,26 @@ function ReportSectionTable({ section }: { section: ReportSection }): JSX.Elemen
   )
 }
 
+function getDepartmentChartCode(department: DepartmentAggregate): string {
+  if (department.code.length <= 4) {
+    return department.code
+  }
+
+  const fillerWords = new Set(['college', 'of', 'and', 'school'])
+  const meaningfulWords = department.label
+    .split(/\s+/)
+    .map((word) => word.replace(/[^A-Za-z]/g, ''))
+    .filter(Boolean)
+    .filter((word) => !fillerWords.has(word.toLowerCase()))
+
+  if (meaningfulWords.length >= 2) {
+    return meaningfulWords.map((word) => word[0]?.toUpperCase() ?? '').join('')
+  }
+
+  const fallbackWord = meaningfulWords[0] ?? department.label
+  return fallbackWord.slice(0, 3).toUpperCase()
+}
+
 function UniversityOverallAverageChart({ record }: { record: EvaluationRecord }): JSX.Element {
   const universityAverage = record.university.combined.overallRating
   const strongestDepartment = record.departments.reduce((current, department) =>
@@ -1438,52 +1461,47 @@ function UniversityOverallAverageChart({ record }: { record: EvaluationRecord })
   const lowestDepartment = record.departments.reduce((current, department) =>
     department.combined.overallRating < current.combined.overallRating ? department : current,
   )
+  const useDepartmentCodes = record.departments.some((department) => department.shortLabel.length > 14)
+  const chartPoints: EvaluationBarPoint[] = [
+    ...record.departments.map((department) => ({
+      label: useDepartmentCodes ? getDepartmentChartCode(department) : department.shortLabel,
+      tooltipLabel: department.label,
+      value: department.combined.overallRating,
+    })),
+    {
+      label: 'UNI AVG',
+      tooltipLabel: 'University Average',
+      value: universityAverage,
+      highlighted: true,
+    },
+  ]
 
   return (
-    <article className="rounded-[1.5rem] border border-border bg-card p-6 shadow-sm">
-      <div className="flex items-center gap-3">
-        <BookOpenText className="size-5 text-primary" />
-        <h3 className="text-2xl font-semibold tracking-tight text-foreground">
-          University Overall Average
-        </h3>
-      </div>
-      <div className="mt-8 overflow-x-auto">
-        <div className="flex min-w-[92rem] items-end justify-between gap-6">
-          {record.departments.map((department) => {
-            const height = `${Math.max(32, (department.combined.overallRating / 5) * 280)}px`
-
-            return (
-              <div
-                key={department.value}
-                className="flex min-w-[6.5rem] flex-1 flex-col items-center gap-3"
-              >
-                <span className="text-lg font-semibold text-primary">
-                  {formatScore(department.combined.overallRating)}
-                </span>
-                <div className="flex h-[18.5rem] items-end">
-                  <div className="w-24 rounded-[1rem] bg-primary shadow-sm" style={{ height }} />
-                </div>
-                <span className="text-center text-sm font-semibold text-foreground">
-                  {department.shortLabel}
-                </span>
-              </div>
-            )
-          })}
-          <div className="flex min-w-[7rem] flex-1 flex-col items-center gap-3">
-            <span className="text-lg font-semibold text-foreground">
-              {formatScore(universityAverage)}
-            </span>
-            <div className="flex h-[18.5rem] items-end">
-              <div
-                className="w-24 rounded-[1rem] border-2 border-dashed border-border bg-muted/20"
-                style={{ height: `${Math.max(32, (universityAverage / 5) * 280)}px` }}
-              />
-            </div>
-            <span className="text-center text-sm font-semibold text-foreground">Uni. Avg.</span>
-          </div>
+    <article className="rounded-[1.5rem] border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-6 py-6">
+        <div className="flex items-center gap-3">
+          <BookOpenText className="size-5 text-primary" />
+          <h3 className="text-2xl font-semibold tracking-tight text-foreground">
+            University Overall Average
+          </h3>
         </div>
+        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          Department-level overall evaluation averages for the selected period.
+        </p>
       </div>
-      <div className="mt-6 border-t border-border pt-5 text-sm leading-7 text-muted-foreground">
+      <div className="px-4 py-4 sm:px-6 sm:py-6">
+        <EvaluationBarChart
+          points={chartPoints}
+          ariaLabel="University overall average chart"
+          height={360}
+          max={5}
+          interval={1}
+          barWidth={chartPoints.length > 8 ? 26 : 32}
+          valueFormatter={formatScore}
+          yAxisFormatter={(value) => value.toFixed(0)}
+        />
+      </div>
+      <div className="border-t border-border px-6 py-5 text-sm leading-7 text-muted-foreground">
         {strongestDepartment.label} remains the strongest department for this cycle, while{' '}
         {lowestDepartment.label} sits closest to the university improvement threshold.
       </div>
@@ -1514,28 +1532,29 @@ function DepartmentVsUniversityPanel({
           Department vs. University Average
         </h3>
       </div>
-      <div className="mt-8 grid gap-8 lg:grid-cols-[15rem_1fr] lg:items-center">
-        <div className="flex h-56 items-end justify-center gap-7 rounded-[1.25rem] bg-background/70 px-6 py-5">
-          {[
-            { label: 'Department', value: departmentValue, isPrimary: true },
-            { label: 'University Average', value: universityAverage, isPrimary: false },
-          ].map((bar) => (
-            <div key={bar.label} className="flex flex-col items-center gap-3">
-              <div className="flex h-36 w-16 items-end rounded-t-[1rem] bg-primary/12">
-                <div
-                  className={cn(
-                    'w-full rounded-t-[1rem]',
-                    bar.isPrimary ? 'bg-primary' : 'bg-primary/35',
-                  )}
-                  style={{ height: `${Math.max(18, (bar.value / 5) * 100)}%` }}
-                />
-              </div>
-              <div className="text-center">
-                <p className="text-sm font-semibold text-foreground">{bar.label}</p>
-                <p className="text-sm text-muted-foreground">{formatScore(bar.value)}</p>
-              </div>
-            </div>
-          ))}
+      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center">
+        <div className="rounded-[1.25rem] border border-border/80 bg-background/60 p-3 sm:p-4">
+          <EvaluationBarChart
+            points={[
+              {
+                label: 'Department',
+                tooltipLabel: department.label,
+                value: departmentValue,
+                highlighted: true,
+              },
+              {
+                label: 'University Average',
+                value: universityAverage,
+              },
+            ]}
+            ariaLabel="Department versus university average chart"
+            height={280}
+            max={5}
+            interval={1}
+            barWidth={42}
+            valueFormatter={formatScore}
+            yAxisFormatter={(value) => value.toFixed(0)}
+          />
         </div>
 
         <div className="space-y-5">
