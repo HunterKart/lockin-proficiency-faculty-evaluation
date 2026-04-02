@@ -134,3 +134,58 @@ def test_main_reports_pull_failures_with_actionable_output(
     assert 'git lfs pull' in captured.err
     assert 'batch response: repository not found' in captured.err
     assert 'make bootstrap' in captured.err
+
+
+def test_main_continues_when_git_lfs_install_hits_existing_hook(
+    monkeypatch,
+    capsys,
+) -> None:
+    calls: list[tuple[str, ...]] = []
+    responses = {
+        ('--version',): _completed(('--version',), stdout='git version 2.49.0\n'),
+        ('lfs', 'version'): _completed(('lfs', 'version'), stdout='git-lfs/3.7.1\n'),
+        ('lfs', 'install'): _completed(
+            ('lfs', 'install'),
+            returncode=2,
+            stderr=(
+                'Hook already exists: pre-push\n'
+                'Run `git lfs update --manual` for instructions on how to merge hooks.\n'
+                'Run `git lfs update --force` to overwrite your hook.\n'
+            ),
+        ),
+        ('lfs', 'install', '--skip-repo'): _completed(
+            ('lfs', 'install', '--skip-repo'),
+            stdout='Git LFS initialized.\n',
+        ),
+        (
+            'lfs',
+            'pull',
+            f'--include={bootstrap_git_lfs.LFS_INCLUDE_PATH}',
+            '--exclude=',
+        ): _completed(('lfs', 'pull'), stdout=''),
+    }
+
+    def fake_run_git_command(*args: str) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return responses[args]
+
+    monkeypatch.setattr(bootstrap_git_lfs, 'run_git_command', fake_run_git_command)
+
+    exit_code = bootstrap_git_lfs.main()
+    captured = capsys.readouterr()
+
+    assert exit_code == 0
+    assert calls == [
+        ('--version',),
+        ('lfs', 'version'),
+        ('lfs', 'install'),
+        ('lfs', 'install', '--skip-repo'),
+        ('lfs', 'pull', f'--include={bootstrap_git_lfs.LFS_INCLUDE_PATH}', '--exclude='),
+    ]
+    assert 'Initializing Git LFS' in captured.out
+    assert 'without modifying repository hooks' in captured.out
+    assert 'future reruns of `make bootstrap`' in captured.out
+    assert 'git lfs update --manual' in captured.out
+    assert 'git lfs update --force' in captured.out
+    assert 'Fetching Staged Model Assets' in captured.out
+    assert captured.err == ''

@@ -250,7 +250,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    ```
 
    - This will:
-     - Check whether `git-lfs` is installed, run `git lfs install`, and fetch the staged sentiment-model release payload automatically.
+     - Check whether `git-lfs` is installed, initialize Git LFS, and fetch the staged sentiment-model release payload automatically. `make bootstrap` is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies; if an existing Git hook blocks repo-hook installation, bootstrap now falls back to `git lfs install --skip-repo` so setup can continue without overwriting the hook, and it points you to `git lfs update --manual` or `git lfs update --force` only if you later want Git LFS to manage hooks in that clone.
      - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
      - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
@@ -576,7 +576,7 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
    make bootstrap
    ```
 
-   - `make bootstrap` checks for `git-lfs`, runs `git lfs install`, and fetches the staged sentiment-model release payload automatically.
+   - `make bootstrap` checks for `git-lfs`, initializes Git LFS, and fetches the staged sentiment-model release payload automatically. It is safe to rerun when you need to resync local setup. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to `git lfs install --skip-repo` so setup can continue and then tells you about the `git lfs update --manual` / `git lfs update --force` follow-up options only if you later want Git LFS to manage hooks in that clone.
 
 4. Start the Docker dev stack (optional but recommended for DB + Redis):
 

@@ -73,7 +73,7 @@ For VS Code-family editors on Linux/WSL, `make bootstrap` creates `apps/backend/
 
 The repository now stages the approved sentiment-model release payload under `apps/backend/models/sentiment/releases/` for later integration work. That payload is present for asset ownership and provenance only; this iteration does not enable backend inference or runtime loading yet.
 
-`make bootstrap` now checks for the `git-lfs` binary, runs `git lfs install`, and fetches the staged model release automatically. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance.
+`make bootstrap` now checks for the `git-lfs` binary, initializes Git LFS, and fetches the staged model release automatically. It is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to a non-destructive `git lfs install --skip-repo` flow so setup can continue, then points contributors to `git lfs update --manual` or `git lfs update --force` only if they later want Git LFS to manage hooks in that clone.
 
 For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit users should follow the `.specify` scripts and templates for `/speckit.*` artifact generation.
 

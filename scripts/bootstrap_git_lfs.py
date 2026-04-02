@@ -41,6 +41,24 @@ def completed_output(completed: subprocess.CompletedProcess[str]) -> list[str]:
     return lines
 
 
+def is_git_lfs_hook_conflict(problem_lines: list[str]) -> bool:
+    joined_output = '\n'.join(problem_lines).lower()
+    return 'hook already exists:' in joined_output
+
+
+def git_lfs_hook_conflict_fallback_lines() -> list[str]:
+    return [
+        'Git LFS filters were initialized without modifying repository hooks because an existing hook is already present.',
+        'This is sufficient for `make bootstrap` and future reruns of `make bootstrap`.',
+        '',
+        'If you later need Git LFS to manage repository hooks in this clone, inspect the merge instructions with:',
+        '  git lfs update --manual',
+        '',
+        'Or overwrite the existing hook with:',
+        '  git lfs update --force',
+    ]
+
+
 def missing_git_lines() -> list[str]:
     return [
         'Git is required before make bootstrap can continue.',
@@ -106,6 +124,35 @@ def command_failure_lines(
     return lines
 
 
+def git_lfs_hook_conflict_fallback_failure_lines(
+    *,
+    install_result: subprocess.CompletedProcess[str],
+    skip_repo_result: subprocess.CompletedProcess[str],
+) -> list[str]:
+    lines = [
+        'Git LFS found an existing Git hook, and the non-destructive fallback did not complete successfully.',
+        '',
+        'Initial command: git lfs install',
+    ]
+    install_output_lines = completed_output(install_result)
+    if install_output_lines:
+        lines.extend(['', 'Initial command output:'])
+        lines.extend(install_output_lines)
+    else:
+        lines.extend(['', 'The initial command did not return additional output.'])
+
+    lines.extend(['', 'Fallback command: git lfs install --skip-repo'])
+    skip_repo_output_lines = completed_output(skip_repo_result)
+    if skip_repo_output_lines:
+        lines.extend(['', 'Fallback command output:'])
+        lines.extend(skip_repo_output_lines)
+    else:
+        lines.extend(['', 'The fallback command did not return additional output.'])
+
+    lines.extend(['', 'Resolve the issue above and rerun:', '  make bootstrap'])
+    return lines
+
+
 def main() -> int:
     try:
         git_version = run_git_command('--version')
@@ -136,21 +183,44 @@ def main() -> int:
 
     install_result = run_git_command('lfs', 'install')
     if install_result.returncode != 0:
-        emit_block(
-            'Git LFS Initialization Failed',
-            command_failure_lines(
-                action='Initializing Git LFS',
-                command=['git', 'lfs', 'install'],
-                completed=install_result,
-            ),
-            stream=sys.stderr,
-        )
-        return 1
+        if is_git_lfs_hook_conflict(completed_output(install_result)):
+            skip_repo_result = run_git_command('lfs', 'install', '--skip-repo')
+            if skip_repo_result.returncode != 0:
+                emit_block(
+                    'Git LFS Initialization Failed',
+                    git_lfs_hook_conflict_fallback_failure_lines(
+                        install_result=install_result,
+                        skip_repo_result=skip_repo_result,
+                    ),
+                    stream=sys.stderr,
+                )
+                return 1
 
-    emit_block(
-        'Initializing Git LFS',
-        completed_output(install_result) or ['Git LFS is initialized for this machine and repository.'],
-    )
+            fallback_lines = completed_output(skip_repo_result) or [
+                'Git LFS filters are initialized for this machine.',
+            ]
+            emit_block(
+                'Initializing Git LFS',
+                fallback_lines + [''] + git_lfs_hook_conflict_fallback_lines(),
+            )
+        else:
+            emit_block(
+                'Git LFS Initialization Failed',
+                command_failure_lines(
+                    action='Initializing Git LFS',
+                    command=['git', 'lfs', 'install'],
+                    completed=install_result,
+                ),
+                stream=sys.stderr,
+            )
+            return 1
+    else:
+        emit_block(
+            'Initializing Git LFS',
+            completed_output(install_result) or [
+                'Git LFS is initialized for this machine and repository.',
+            ],
+        )
 
     pull_command = ['git', 'lfs', 'pull', f'--include={LFS_INCLUDE_PATH}', '--exclude=']
     pull_result = run_git_command(
