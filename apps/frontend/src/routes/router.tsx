@@ -338,6 +338,7 @@ const pruneViewLocalSearch = (search: Record<string, unknown>) => {
   delete cleaned.templateStatus
   delete cleaned.templateSearch
   delete cleaned.registrationMode
+  delete cleaned.onboardingHistory
   return cleaned
 }
 

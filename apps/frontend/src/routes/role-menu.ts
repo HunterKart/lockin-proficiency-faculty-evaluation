@@ -91,7 +91,16 @@ const universityAdminMenu: RoleMenu = {
             { label: 'Flagged Evaluations', view: 'flagged_evaluations' },
           ],
         },
-        { label: 'University Setup', view: 'university_setup' },
+        {
+          label: 'University Setup',
+          children: [
+            { label: 'Departments & Programs', view: 'university_setup_departments_programs' },
+            { label: 'Users', view: 'university_setup_users' },
+            { label: 'Subjects', view: 'university_setup_subjects' },
+            { label: 'Subject Offerings', view: 'university_setup_subject_offerings' },
+            { label: 'Historical Data', view: 'university_setup_historical_data' },
+          ],
+        },
         { label: 'Registration Management', view: 'registration_management' },
       ],
     },
@@ -128,7 +137,12 @@ export function allowedViewsForRole(role: RoleName): string[] {
   for (const section of sections) {
     for (const item of section.items) {
       if ('view' in item) views.push(item.view)
-      if ('children' in item) views.push(...item.children.map((c) => c.view))
+      if ('children' in item) {
+        views.push(...item.children.map((c) => c.view))
+        if (item.label === 'University Setup') {
+          views.push('university_setup')
+        }
+      }
     }
   }
   // Always allow profile from account footer

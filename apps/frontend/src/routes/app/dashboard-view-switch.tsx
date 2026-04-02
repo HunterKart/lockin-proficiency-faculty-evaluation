@@ -52,6 +52,7 @@ const UniversityDirectoryPage = lazy(() => import('@/features/super-admin/Univer
 const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
+const UniversitySetupView = lazy(() => import('@/features/university-setup/UniversitySetupView'))
 const StudentDashboard = lazy(() => import('@/features/evaluations/student/StudentDashboard'))
 
 type DashboardViewSwitchProps = {
@@ -195,6 +196,22 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     return (
       <Suspense fallback={renderDashboardViewFallback('registration management')}>
         <RegistrationManagementView />
+      </Suspense>
+    )
+  }
+
+  if (view === 'university_setup' || view.startsWith('university_setup_')) {
+    if (role !== 'university_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to University Setup.
+        </div>
+      )
+    }
+
+    return (
+      <Suspense fallback={renderDashboardViewFallback('university setup')}>
+        <UniversitySetupView />
       </Suspense>
     )
   }

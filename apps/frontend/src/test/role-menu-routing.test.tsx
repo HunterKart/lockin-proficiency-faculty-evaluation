@@ -180,4 +180,76 @@ describe('Role menu routing & unauthorized view redirects', () => {
       timeout: 5000,
     })
   })
+
+  it('renders university setup overview and navigates to a child setup page for university admins', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'university_admin',
+            tenantId: 1,
+            redirectPath: '/university-admin/dashboard',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'UA-1001',
+            first_name: 'Alice',
+            last_name: 'Reeves',
+            middle_name: null,
+            username: 'alice.reeves',
+            token_version: 1,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false, new_email: null }, { status: 200 }),
+      ),
+      http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({}, { status: 200 }),
+      ),
+    )
+
+    const queryClient = createTestQueryClient()
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=university_setup'],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText(/review the current setup footprint/i, undefined, { timeout: 5000 })
+    await screen.findByRole('button', { name: 'University Setup' }, { timeout: 5000 })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('link', { name: 'Departments & Programs' }))
+
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toMatchObject({
+          view: 'university_setup_departments_programs',
+        })
+      },
+      { timeout: 5000 },
+    )
+
+    await screen.findByRole('heading', { name: /Departments & Programs/i }, { timeout: 5000 })
+    await screen.findByRole('button', { name: /Add department/i }, { timeout: 5000 })
+  })
 })

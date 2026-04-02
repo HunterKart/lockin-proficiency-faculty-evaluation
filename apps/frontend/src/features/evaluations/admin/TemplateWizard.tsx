@@ -1006,6 +1006,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [analysisProgress, setAnalysisProgress] = useState(0)
     const [analysisStepLabel, setAnalysisStepLabel] = useState<string | null>(null)
     const analysisAbortRef = useRef<AbortController | null>(null)
+    const metadataPromiseRef = useRef<Promise<void> | null>(null)
     const metadataRequestIdRef = useRef(0)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
@@ -1330,7 +1331,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (onImportMetadata) {
           const requestId = metadataRequestIdRef.current + 1
           metadataRequestIdRef.current = requestId
-          void (async () => {
+          const metadataPromise = (async () => {
             try {
               const response = await onImportMetadata({ file })
               if (metadataRequestIdRef.current !== requestId) return
@@ -1349,6 +1350,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               logger.error({ error, context: 'TemplateWizard:importMetadata' })
             }
           })()
+          metadataPromiseRef.current = metadataPromise
         }
       },
       [markPreviewStale, onImportMetadata, setInlineImportError, updateName],
@@ -1356,6 +1358,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const handleRemoveImportFile = useCallback(() => {
       metadataRequestIdRef.current += 1
+      metadataPromiseRef.current = null
       if (analysisAbortRef.current) {
         analysisAbortRef.current.abort()
         analysisAbortRef.current = null
@@ -1533,6 +1536,8 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
     const isStep1Editable = isImportMode && step1Status === 'analyzed'
+    const shouldShowStep1Verification =
+      isImportMode && step1Status !== 'idle' && step1Status !== 'error'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
       const mappedCriteria = preview.criteria.map((criterion, index) => {
@@ -1577,6 +1582,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
+
+      const pendingMetadata = metadataPromiseRef.current
+      if (pendingMetadata) {
+        await pendingMetadata
+      }
+
       if (analysisAbortRef.current) {
         analysisAbortRef.current.abort()
       }
@@ -2561,7 +2572,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </PopoverContent>
                     </Popover>
 
-                    {isStep1Editable ? (
+                    {shouldShowStep1Verification ? (
                       <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-xl font-bold">Verify & Adjust</h3>

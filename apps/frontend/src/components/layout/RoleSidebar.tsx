@@ -38,6 +38,7 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from '@/components/ui/sidebar'
+import { useSidebar } from '@/components/ui/use-sidebar'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   DropdownMenu,
@@ -91,6 +92,13 @@ function iconForView(view: string) {
   return ScrollText
 }
 
+function iconForGroupLabel(label: string) {
+  if (label === 'Evaluation Results') return BarChart3
+  if (label === 'Evaluation Management') return FileText
+  if (label === 'University Setup') return SettingsIcon
+  return ScrollText
+}
+
 function KeySquareIconFallback() {
   // Use a simple key-like glyph using FileText as fallback
   return <FileText />
@@ -98,6 +106,7 @@ function KeySquareIconFallback() {
 
 export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.Element {
   const navigate = useNavigate()
+  const { state: sidebarState } = useSidebar()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const searchStr = useRouterState({
     select: (s) => s.location.searchStr,
@@ -117,6 +126,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     delete next.templateStatus
     delete next.templateSearch
     delete next.registrationMode
+    delete next.onboardingHistory
     return next
   }
 
@@ -177,8 +187,15 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
       )
     }
     // group with Collapsible
-    const isGroupActive = item.children.some((c) => c.view === activeView)
+    const isGroupActive =
+      item.children.some((c) => c.view === activeView) ||
+      (item.label === 'University Setup' && activeView === 'university_setup')
+    const shouldHighlightGroupTrigger =
+      sidebarState === 'collapsed'
+        ? isGroupActive
+        : item.label === 'University Setup' && activeView === 'university_setup'
     const open = groupState[item.label] ?? isGroupActive
+    const GroupIcon = iconForGroupLabel(item.label)
     return (
       <SidebarMenuItem key={item.label}>
         <Collapsible
@@ -197,10 +214,17 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
             <SidebarMenuButton
               tooltip={item.label}
               size="lg"
-              isActive={false}
+              isActive={shouldHighlightGroupTrigger}
               className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
+              onClick={() => {
+                if (item.label !== 'University Setup') return
+                navigate({
+                  to: pathname,
+                  search: buildViewSearch('university_setup'),
+                } as { to: string; search: Record<string, unknown> })
+              }}
             >
-              <ScrollText />
+              <GroupIcon />
               <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
               <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>
