@@ -1,0 +1,3 @@
+This directory vendors the `echarts-wordcloud@2.1.0` source and adapts it to the shared modular ECharts runtime in [`runtime.tsx`](/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/apps/frontend/src/lib/echarts/runtime.tsx) and [`instance.ts`](/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/apps/frontend/src/lib/echarts/instance.ts).
+
+The upstream package is ISC-licensed. Its bundled layout helper is derived from `wordcloud2.js`, which keeps its original MIT license header in [layout.js](/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/apps/frontend/src/lib/echarts/wordcloud/layout.js).

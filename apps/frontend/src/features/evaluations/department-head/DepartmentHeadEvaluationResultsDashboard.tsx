@@ -13,7 +13,6 @@ import {
 import type { LucideIcon } from 'lucide-react'
 
 import type { EChartsOption } from 'echarts'
-import ReactECharts from 'echarts-for-react'
 import type { CallbackDataParams } from 'echarts/types/dist/shared'
 
 import MetricCard from '@/components/common/MetricCard'
@@ -40,6 +39,8 @@ import {
 } from '@/features/evaluations/shared/feedback-cloud-filter'
 import { Button } from '@/components/ui/button'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import ReactECharts from '@/lib/echarts/runtime'
+import { loadWordCloudChart } from '@/lib/echarts/wordcloud'
 import {
   Select,
   SelectContent,
@@ -738,7 +739,7 @@ function buildWordCloudOption(
           },
         })),
       },
-    ],
+    ] as EChartsOption['series'],
   }
 }
 
@@ -974,7 +975,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
 
     let cancelled = false
 
-    void import('echarts-wordcloud')
+    void loadWordCloudChart()
       .then(() => {
         if (!cancelled) {
           setWordCloudReady(true)
@@ -1336,6 +1337,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
                       feedbackCloudFilter,
                       feedbackCloudAriaDescription,
                     )}
+                    opts={{ renderer: 'svg' }}
                     style={{ height: '100%', width: '100%' }}
                   />
                 ) : (

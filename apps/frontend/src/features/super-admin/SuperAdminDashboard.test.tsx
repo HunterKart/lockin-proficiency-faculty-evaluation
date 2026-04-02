@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import SuperAdminDashboard from '@/features/super-admin/SuperAdminDashboard'
 import { renderWithQueryClient } from '@/test/utils'
 
-vi.mock('echarts-for-react', () => ({
+vi.mock('@/lib/echarts/super-admin-runtime', () => ({
   default: ({
     option,
   }: {

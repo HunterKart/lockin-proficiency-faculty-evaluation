@@ -1,7 +1,6 @@
 import { type JSX, useState } from 'react'
 
 import type { EChartsOption } from 'echarts'
-import ReactECharts from 'echarts-for-react'
 import { Building2, CheckCircle2, FileClock, Users } from 'lucide-react'
 
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
@@ -16,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import ReactECharts from '@/lib/echarts/super-admin-runtime'
 
 type SnapshotRange = 'last_30_days' | 'quarter_to_date' | 'year_to_date'
 type GrowthRange = 'last_6_months' | 'last_12_months' | 'this_year'
@@ -608,6 +608,7 @@ export default function SuperAdminDashboard(): JSX.Element {
           {canRenderCharts ? (
             <ReactECharts
               option={buildGrowthChartOption(growthSeries.points)}
+              opts={{ renderer: 'svg' }}
               style={{ height: growthSeries.points.length > 8 ? 380 : 340, width: '100%' }}
             />
           ) : (
@@ -631,6 +632,7 @@ export default function SuperAdminDashboard(): JSX.Element {
               {canRenderCharts ? (
                 <ReactECharts
                   option={buildStatusChartOption(registrationStatus)}
+                  opts={{ renderer: 'svg' }}
                   style={{ height: 240, width: '100%' }}
                 />
               ) : (
@@ -685,6 +687,7 @@ export default function SuperAdminDashboard(): JSX.Element {
             {canRenderCharts ? (
               <ReactECharts
                 option={buildRegionChartOption(regionDistribution)}
+                opts={{ renderer: 'svg' }}
                 style={{ height: 270, width: '100%' }}
               />
             ) : (

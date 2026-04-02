@@ -1,7 +1,7 @@
 import type { JSX } from 'react'
 
 import type { EChartsOption } from 'echarts'
-import ReactECharts from 'echarts-for-react'
+import ReactECharts from '@/lib/echarts/runtime'
 
 export type EvaluationBarPoint = {
   label: string
@@ -222,6 +222,7 @@ export default function EvaluationBarChart({
         valueFormatter,
         yAxisFormatter,
       })}
+      opts={{ renderer: 'svg' }}
       style={{ height, width: '100%' }}
     />
   )
