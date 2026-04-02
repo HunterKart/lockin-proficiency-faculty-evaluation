@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Check,
   ChevronLeft,
@@ -127,6 +128,8 @@ const SEMESTER_OPTIONS = [
   { value: 'Summer', label: 'Summer' },
 ]
 
+const IMPORT_ACADEMIC_YEAR_SEED = ['2026-2027', '2025-2026', '2024-2025', '2023-2024']
+
 function newId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`
 }
@@ -157,50 +160,53 @@ function isAllowedImportFile(file: File): boolean {
   return okExt && file.size <= maxBytes
 }
 
-function normalizeYearInput(value: string): string {
-  return value.replace(/\D/g, '').slice(0, 4)
-}
-
-function getAcademicYearRangeError(start: string, end: string): string | null {
-  if (!start || !end) return 'Academic year range is required.'
-
-  const startYear = Number.parseInt(start, 10)
-  const endYear = Number.parseInt(end, 10)
-
-  if (
-    !Number.isFinite(startYear) ||
-    !Number.isFinite(endYear) ||
-    start.length !== 4 ||
-    end.length !== 4
-  ) {
-    return 'Use a valid 4-digit year range.'
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
   }
-
-  if (endYear <= startYear) {
-    return 'End year must be greater than start year.'
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
   }
-
-  return null
+  return search as Record<string, unknown>
 }
 
 function SelectField(props: {
   id: string
+  label?: string
   value: string
   onChange: (next: string) => void
   options: Array<{ value: string; label: string }>
+  placeholder?: string
   disabled?: boolean
+  ariaInvalid?: boolean
+  containerClassName?: string
 }): JSX.Element {
-  const { id, value, onChange, options, disabled } = props
-  const placeholder = options[0]?.label ?? 'Select an option'
+  const {
+    id,
+    label,
+    value,
+    onChange,
+    options,
+    placeholder,
+    disabled,
+    ariaInvalid,
+    containerClassName,
+  } = props
+  const resolvedPlaceholder = placeholder ?? options[0]?.label ?? 'Select an option'
   const selectOptions = options.filter((option) => option.value !== '')
   return (
     <SharedSelectField
       id={id}
+      label={label}
       value={value}
       onValueChange={onChange}
       options={selectOptions}
       disabled={disabled}
-      placeholder={placeholder}
+      placeholder={resolvedPlaceholder}
+      ariaInvalid={ariaInvalid}
+      containerClassName={containerClassName}
       triggerClassName="h-11 px-4"
     />
   )
@@ -259,6 +265,8 @@ function HistoricalImportStepIndicator({
 }
 
 export default function HistoricalDataPage(): JSX.Element {
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (state) => state.location })
   const [archiveRows, setArchiveRows] = useState<HistoricalArchiveRow[]>(() => BASE_ROWS)
   const [search, setSearch] = useState('')
   const [yearFilter, setYearFilter] = useState('all')
@@ -279,8 +287,7 @@ export default function HistoricalDataPage(): JSX.Element {
   const [importError, setImportError] = useState<string | null>(null)
 
   const [metaType, setMetaType] = useState<HistoricalRowType | ''>('')
-  const [metaYearStart, setMetaYearStart] = useState('')
-  const [metaYearEnd, setMetaYearEnd] = useState('')
+  const [metaAcademicYear, setMetaAcademicYear] = useState('')
   const [metaSemester, setMetaSemester] = useState('')
   const [showMetaValidation, setShowMetaValidation] = useState(false)
 
@@ -293,11 +300,7 @@ export default function HistoricalDataPage(): JSX.Element {
     semester: string
     sizeLabel: string
   } | null>(null)
-  const metaAcademicYearError = getAcademicYearRangeError(metaYearStart, metaYearEnd)
-  const metaReady =
-    metaType !== '' &&
-    metaSemester !== '' &&
-    getAcademicYearRangeError(metaYearStart, metaYearEnd) == null
+  const metaReady = metaType !== '' && metaAcademicYear !== '' && metaSemester !== ''
   const analyzedRowCount = analyzeRowsDetected ?? 0
   const analyzedIssueCount =
     analyzeStatus === 'errors' ? analyzeErrorCount : analyzeStatus === 'warnings' ? 1 : 0
@@ -324,9 +327,20 @@ export default function HistoricalDataPage(): JSX.Element {
           ]
         : [
             'Required file structure was validated.',
-            'Archive metadata aligns with the selected academic term.',
+            'Archive metadata aligns with the selected academic year and semester.',
             'The file can be stored as a historical reference archive.',
           ]
+
+  const importAcademicYearOptions = useMemo(() => {
+    const years = Array.from(
+      new Set([
+        ...IMPORT_ACADEMIC_YEAR_SEED,
+        ...archiveRows.filter((row) => !row.deleted).map((row) => row.academicYear),
+      ]),
+    ).sort((a, b) => b.localeCompare(a))
+
+    return years.map((academicYear) => ({ value: academicYear, label: academicYear }))
+  }, [archiveRows])
 
   const yearOptions = useMemo(() => {
     const years = Array.from(
@@ -424,8 +438,7 @@ export default function HistoricalDataPage(): JSX.Element {
     setImportDragging(false)
     setImportError(null)
     setMetaType('')
-    setMetaYearStart('')
-    setMetaYearEnd('')
+    setMetaAcademicYear('')
     setMetaSemester('')
     setShowMetaValidation(false)
     setAnalyzeRowsDetected(null)
@@ -446,14 +459,14 @@ export default function HistoricalDataPage(): JSX.Element {
 
   const confirmArchive = () => {
     if (!importFile) return
-    if (!metaType || !metaSemester || !metaYearStart || !metaYearEnd) return
+    if (!metaType || !metaAcademicYear || !metaSemester) return
 
     const uploadedAt = new Date().toLocaleDateString(undefined, {
       year: 'numeric',
       month: 'short',
       day: '2-digit',
     })
-    const academicYear = `${metaYearStart}-${metaYearEnd}`
+    const academicYear = metaAcademicYear
     const nextRow: HistoricalArchiveRow = {
       id: newId('hist'),
       academicYear,
@@ -471,6 +484,17 @@ export default function HistoricalDataPage(): JSX.Element {
       sizeLabel: formatBytes(nextRow.sizeBytes),
     })
     setImportStep('success')
+  }
+
+  const openSchoolYearManager = () => {
+    void navigate({
+      to: location.pathname,
+      search: {
+        ...searchToObject(location.search),
+        view: 'evaluation_assignment',
+        manageSchoolYears: 'open',
+      },
+    })
   }
 
   return (
@@ -739,10 +763,7 @@ export default function HistoricalDataPage(): JSX.Element {
 
             {importStep === 'meta' ? (
               <>
-                <div
-                  data-testid="historical-import-modal-body"
-                  className="min-h-0 overflow-y-auto"
-                >
+                <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
                   <div className="divide-y divide-border">
                     <div className="space-y-3 px-6 py-5">
                       <div className="space-y-1">
@@ -794,50 +815,45 @@ export default function HistoricalDataPage(): JSX.Element {
                       </div>
                     </div>
 
-                    <div className="space-y-3 px-6 py-5">
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">Academic Term</p>
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Set the year range and semester for the file you are archiving.
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-                        <div className="space-y-2">
-                          <Label>Academic Year</Label>
-                          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-                            <Input
-                              inputMode="numeric"
-                              value={metaYearStart}
-                              onChange={(e) => setMetaYearStart(normalizeYearInput(e.target.value))}
-                              placeholder="Start Year"
-                              aria-label="Start year"
-                              className="h-11"
-                            />
-                            <span className="text-sm text-muted-foreground">—</span>
-                            <Input
-                              inputMode="numeric"
-                              value={metaYearEnd}
-                              onChange={(e) => setMetaYearEnd(normalizeYearInput(e.target.value))}
-                              placeholder="End Year"
-                              aria-label="End year"
-                              className="h-11"
-                            />
+                    <div className="px-6 py-5">
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <Label htmlFor="historical-academic-year">Academic Year</Label>
+                            <Button
+                              type="button"
+                              variant="link"
+                              className="h-auto p-0 text-[11px] font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700"
+                              onClick={openSchoolYearManager}
+                            >
+                              Year Not Found? Click Here
+                            </Button>
                           </div>
+                          <SharedSelectField
+                            id="historical-academic-year"
+                            value={metaAcademicYear}
+                            onValueChange={setMetaAcademicYear}
+                            options={importAcademicYearOptions}
+                            placeholder="Select academic year"
+                            ariaInvalid={showMetaValidation && metaAcademicYear === ''}
+                            triggerClassName="h-11 px-4"
+                          />
                           <div className="min-h-4">
-                            {showMetaValidation && metaAcademicYearError ? (
-                              <p className="text-xs text-destructive">{metaAcademicYearError}</p>
+                            {showMetaValidation && metaAcademicYear === '' ? (
+                              <p className="text-xs text-destructive">Academic year is required.</p>
                             ) : null}
                           </div>
                         </div>
 
                         <div className="space-y-2">
-                          <Label htmlFor="historicalSemester">Semester</Label>
                           <SelectField
                             id="historicalSemester"
+                            label="Semester"
                             value={metaSemester}
                             onChange={setMetaSemester}
                             options={SEMESTER_OPTIONS}
+                            placeholder="Select semester"
+                            ariaInvalid={showMetaValidation && !metaSemester}
                           />
                           <div className="min-h-4">
                             {showMetaValidation && !metaSemester ? (
@@ -867,10 +883,7 @@ export default function HistoricalDataPage(): JSX.Element {
               </>
             ) : importStep === 'upload' ? (
               <>
-                <div
-                  data-testid="historical-import-modal-body"
-                  className="min-h-0 overflow-y-auto"
-                >
+                <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
                   <div className="space-y-4 px-6 py-6">
                     <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/10 p-4 text-sm sm:grid-cols-3">
                       <div>
@@ -879,9 +892,7 @@ export default function HistoricalDataPage(): JSX.Element {
                       </div>
                       <div>
                         <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
-                        <p className="font-medium text-foreground">
-                          {metaYearStart && metaYearEnd ? `${metaYearStart}–${metaYearEnd}` : '—'}
-                        </p>
+                        <p className="font-medium text-foreground">{metaAcademicYear || '—'}</p>
                       </div>
                       <div>
                         <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
@@ -1069,10 +1080,7 @@ export default function HistoricalDataPage(): JSX.Element {
               </>
             ) : (
               <>
-                <div
-                  data-testid="historical-import-modal-body"
-                  className="min-h-0 overflow-y-auto"
-                >
+                <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
                   <div className="space-y-6 px-6 py-6">
                     <div className="space-y-4">
                       <div className="rounded-xl border border-border bg-muted/10 p-5">
@@ -1159,9 +1167,7 @@ export default function HistoricalDataPage(): JSX.Element {
                               )}
                             </div>
                             <div className="space-y-1">
-                              <p className="font-medium text-foreground">
-                                {analyzeSummaryMessage}
-                              </p>
+                              <p className="font-medium text-foreground">{analyzeSummaryMessage}</p>
                               <ul className="space-y-1 text-sm text-muted-foreground">
                                 {analyzeSummaryDetails.map((detail) => (
                                   <li key={detail}>{detail}</li>
@@ -1199,9 +1205,7 @@ export default function HistoricalDataPage(): JSX.Element {
                           <div className="flex items-start justify-between gap-3">
                             <span className="text-muted-foreground">Academic Year</span>
                             <span className="font-medium text-foreground">
-                              {metaYearStart && metaYearEnd
-                                ? `${metaYearStart}–${metaYearEnd}`
-                                : '-'}
+                              {metaAcademicYear || '-'}
                             </span>
                           </div>
                           <div className="flex items-start justify-between gap-3">

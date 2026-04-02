@@ -183,7 +183,7 @@ describe(
       const user = userEvent.setup()
       await screen.findByRole(
         'heading',
-        { name: /evaluation templates/i },
+        { name: /evaluation form/i },
         { timeout: ROUTING_STARTUP_TIMEOUT_MS },
       )
 

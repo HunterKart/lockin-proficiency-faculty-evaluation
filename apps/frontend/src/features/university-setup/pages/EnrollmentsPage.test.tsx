@@ -1,10 +1,37 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const navigateMock = vi.fn()
+const routerStateMock = {
+  location: {
+    pathname: '/university-admin/dashboard',
+    search: {
+      view: 'university_setup_enrollments',
+    } as Record<string, unknown>,
+  },
+}
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: typeof routerStateMock) => unknown
+  } = {}) => (select ? select(routerStateMock) : routerStateMock),
+}))
 
 import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
 
 describe('EnrollmentsPage', () => {
+  beforeEach(() => {
+    navigateMock.mockReset()
+    routerStateMock.location.pathname = '/university-admin/dashboard'
+    routerStateMock.location.search = {
+      view: 'university_setup_enrollments',
+    }
+  })
+
   it('keeps the page import-only with batch-level table columns', () => {
     render(<EnrollmentsPage />)
 
@@ -124,5 +151,22 @@ describe('EnrollmentsPage', () => {
     expect(
       screen.queryByRole('button', { name: /Archive record for 2025-2026 1st Semester/i }),
     ).not.toBeInTheDocument()
+  })
+
+  it('links academic year helper to manage school years modal in evaluation assignment', async () => {
+    const user = userEvent.setup()
+
+    render(<EnrollmentsPage />)
+
+    await user.click(screen.getByRole('button', { name: /Import Enrollments/i }))
+    await user.click(screen.getByRole('button', { name: /Year Not Found\? Click Here/i }))
+
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/university-admin/dashboard',
+      search: {
+        view: 'evaluation_assignment',
+        manageSchoolYears: 'open',
+      },
+    })
   })
 })

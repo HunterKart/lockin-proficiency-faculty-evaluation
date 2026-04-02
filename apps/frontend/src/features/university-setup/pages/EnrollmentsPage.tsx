@@ -1,6 +1,7 @@
 import type { ChangeEvent, DragEvent, JSX, KeyboardEvent } from 'react'
 import { useMemo, useState } from 'react'
 
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Archive,
   Check,
@@ -28,6 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SelectField as SharedSelectField } from '@/components/ui/select-field'
@@ -229,6 +231,18 @@ function stepLabel(step: ImportStep): string {
   return 'Analyze File'
 }
 
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
 function StepIndicator({ currentStep }: { currentStep: ImportStep }): JSX.Element {
   const steps: ImportStep[] = ['select', 'upload', 'analyze']
   const currentIndex = steps.indexOf(currentStep)
@@ -330,6 +344,8 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
 }
 
 export default function EnrollmentsPage(): JSX.Element {
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (state) => state.location })
   const [uiState] = useState<UiState>('loaded')
   const [batches, setBatches] = useState<EnrollmentBatchRow[]>(() => BASE_BATCHES)
   const [search, setSearch] = useState('')
@@ -483,6 +499,17 @@ export default function EnrollmentsPage(): JSX.Element {
     })
     setArchiveOpen(false)
     setArchiveTarget(null)
+  }
+
+  const openSchoolYearManager = () => {
+    void navigate({
+      to: location.pathname,
+      search: {
+        ...searchToObject(location.search),
+        view: 'evaluation_assignment',
+        manageSchoolYears: 'open',
+      },
+    })
   }
 
   return (
@@ -731,21 +758,31 @@ export default function EnrollmentsPage(): JSX.Element {
 
           {importStep === 'select' ? (
             <>
-              <div
-                data-testid="enrollments-import-modal-body"
-                className="min-h-0 overflow-y-auto"
-              >
+              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
                 <div className="space-y-6 px-6 py-6">
                   <div className="grid gap-4 md:grid-cols-2">
-                    <SelectField
-                      id="enrollment-import-academic-year"
-                      label="Academic Year"
-                      value={selectedAcademicYear}
-                      onChange={setSelectedAcademicYear}
-                      options={IMPORT_ACADEMIC_YEAR_OPTIONS}
-                      placeholder="Select academic year"
-                      ariaInvalid={showImportValidation && selectedAcademicYear === ''}
-                    />
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="enrollment-import-academic-year">Academic Year</Label>
+                        <Button
+                          type="button"
+                          variant="link"
+                          className="h-auto p-0 text-[11px] font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700"
+                          onClick={openSchoolYearManager}
+                        >
+                          Year Not Found? Click Here
+                        </Button>
+                      </div>
+                      <SharedSelectField
+                        id="enrollment-import-academic-year"
+                        value={selectedAcademicYear}
+                        onValueChange={setSelectedAcademicYear}
+                        options={IMPORT_ACADEMIC_YEAR_OPTIONS}
+                        placeholder="Select academic year"
+                        ariaInvalid={showImportValidation && selectedAcademicYear === ''}
+                        triggerClassName="h-11 px-4"
+                      />
+                    </div>
                     <SelectField
                       id="enrollment-import-semester"
                       label="Semester"
@@ -784,10 +821,7 @@ export default function EnrollmentsPage(): JSX.Element {
             </>
           ) : importStep === 'upload' ? (
             <>
-              <div
-                data-testid="enrollments-import-modal-body"
-                className="min-h-0 overflow-y-auto"
-              >
+              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
                 <div className="space-y-6 px-6 py-6">
                   <div className="space-y-2">
                     <div className="space-y-1">
@@ -944,10 +978,7 @@ export default function EnrollmentsPage(): JSX.Element {
             </>
           ) : (
             <>
-              <div
-                data-testid="enrollments-import-modal-body"
-                className="min-h-0 overflow-y-auto"
-              >
+              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
                 <div className="space-y-6 px-6 py-6">
                   <div className="space-y-4">
                     <div className="rounded-xl border border-border bg-muted/10 p-5">
@@ -986,9 +1017,7 @@ export default function EnrollmentsPage(): JSX.Element {
                           </p>
                         </div>
                         <div className="rounded-lg border border-border bg-background px-4 py-3">
-                          <p className="text-xs font-semibold text-muted-foreground">
-                            VALID ROWS
-                          </p>
+                          <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
                           <p className="mt-1 text-lg font-semibold text-foreground">
                             {analysis?.validRows ?? 0}
                           </p>

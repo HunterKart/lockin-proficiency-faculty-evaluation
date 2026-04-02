@@ -190,6 +190,10 @@ function formatIntendedEvaluator(value: TemplateSummary['intended_evaluator']): 
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
+function formatLikertScale(value: TemplateSummary['likert_scale']): string {
+  return value.replace('_', '-').replace('point', 'point')
+}
+
 function formatUpdatedDate(value: string): string {
   try {
     return new Intl.DateTimeFormat('en-US', {
@@ -896,14 +900,14 @@ export default function TemplatesPage() {
     <section className="space-y-6">
       <PageSectionIntro
         eyebrow="Evaluation Management"
-        title="Evaluation Templates"
-        description="Create reusable forms, keep assignments in sync, and archive templates safely."
+        title="Evaluation Form"
+        description="Create reusable evaluation templates for different evaluator roles."
         actions={
           <>
             <Button variant="outline" onClick={openImportWizard}>
-              Import form
+              Import Form
             </Button>
-            <Button onClick={openCreateWizard}>Create template</Button>
+            <Button onClick={openCreateWizard}>Create Template</Button>
             {!templatesKpisHidden ? (
               <KpiVisibilityToggleButton
                 hidden={templatesKpisHidden}
@@ -979,7 +983,7 @@ export default function TemplatesPage() {
             <Input
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Search by name or code"
+              placeholder="Search templates"
               className="h-11 bg-background pl-10"
             />
           </div>
@@ -1020,13 +1024,13 @@ export default function TemplatesPage() {
                     className="h-11 w-11 shrink-0"
                     onClick={resetTemplateFilters}
                     disabled={!hasActiveTemplateFilters}
-                    aria-label="Reset filters"
+                    aria-label="Reset Filters"
                   >
                     <RotateCcw className="size-4" aria-hidden />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="top" sideOffset={6}>
-                  Reset filters
+                  Reset Filters
                 </TooltipContent>
               </Tooltip>
             ) : null}
@@ -1055,7 +1059,7 @@ export default function TemplatesPage() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="secondary" size="sm" disabled={isBatchExporting}>
-                  {isBatchExporting ? 'Exporting…' : 'Bulk export'}
+                  {isBatchExporting ? 'Exporting…' : 'Bulk Export'}
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -1065,7 +1069,7 @@ export default function TemplatesPage() {
                     onClick={() => handleBulkExport(fmt)}
                     disabled={isBatchExporting}
                   >
-                    Export as {fmt.toUpperCase()}
+                    Export As {fmt.toUpperCase()}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>
@@ -1077,7 +1081,7 @@ export default function TemplatesPage() {
                 disabled={isBatchUnarchiving}
                 onClick={handleBulkUnarchive}
               >
-                {isBatchUnarchiving ? 'Unarchiving…' : 'Bulk unarchive'}
+                {isBatchUnarchiving ? 'Unarchiving…' : 'Bulk Unarchive'}
               </Button>
             ) : null}
             <Tooltip>
@@ -1089,7 +1093,7 @@ export default function TemplatesPage() {
                     disabled={isBatchArchiving || Boolean(bulkArchiveDisabledReason)}
                     onClick={() => setBulkArchiveOpen(true)}
                   >
-                    {isBatchArchiving ? 'Archiving…' : 'Bulk archive'}
+                    {isBatchArchiving ? 'Archiving…' : 'Bulk Archive'}
                   </Button>
                 </span>
               </TooltipTrigger>
@@ -1129,7 +1133,7 @@ export default function TemplatesPage() {
                 Try adjusting your search or create a new template.
               </p>
             </div>
-            <Button onClick={openCreateWizard}>Create template</Button>
+            <Button onClick={openCreateWizard}>Create Template</Button>
           </div>
         ) : (
           <>
@@ -1147,6 +1151,9 @@ export default function TemplatesPage() {
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span className="text-xs leading-5 text-muted-foreground">
                           {formatTemplateUsageLabel(template)}
+                        </span>
+                        <span className="text-xs leading-5 text-muted-foreground">
+                          Likert: {formatLikertScale(template.likert_scale)} • v{template.version}
                         </span>
                         {(template.assigned_counts?.active ?? 0) +
                           (template.assigned_counts?.scheduled ?? 0) >
@@ -1230,7 +1237,7 @@ export default function TemplatesPage() {
               })}
             </div>
 
-            <Table className="hidden table-fixed sm:table" aria-label="Evaluation templates">
+            <Table className="hidden table-fixed sm:table" aria-label="Evaluation form templates">
               <TableHeader className="bg-muted/40">
                 <TableRow>
                   <TableHead className="w-[5%] px-4 py-3 text-center">
@@ -1247,11 +1254,15 @@ export default function TemplatesPage() {
                       className="align-middle"
                     />
                   </TableHead>
-                  <TableHead className="w-[35%] px-4 py-3">Name</TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center">Intended</TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center">Status</TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-right">Updated</TableHead>
-                  <TableHead className="w-[15%] px-4 py-3 text-center">Action</TableHead>
+                  <TableHead className="w-[24%] px-4 py-3">Template Name</TableHead>
+                  <TableHead className="w-[14%] px-4 py-3 text-center">
+                    Intended Evaluator
+                  </TableHead>
+                  <TableHead className="w-[11%] px-4 py-3 text-center">Likert Scale</TableHead>
+                  <TableHead className="w-[10%] px-4 py-3 text-center">Status</TableHead>
+                  <TableHead className="w-[8%] px-4 py-3 text-center">Version</TableHead>
+                  <TableHead className="w-[14%] px-4 py-3 text-right">Last Updated</TableHead>
+                  <TableHead className="w-[14%] px-4 py-3 text-center">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1272,7 +1283,7 @@ export default function TemplatesPage() {
                           onChange={(event) => toggleSelectOne(template.id, event.target.checked)}
                         />
                       </TableCell>
-                      <TableCell className="w-[35%] px-4 py-3 align-middle">
+                      <TableCell className="w-[24%] px-4 py-3 align-middle">
                         <div className="min-w-0">
                           <p className="truncate font-medium text-foreground">{template.name}</p>
                           <p className="truncate text-xs leading-5 text-muted-foreground">
@@ -1300,7 +1311,10 @@ export default function TemplatesPage() {
                       <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
                         {formatIntendedEvaluator(template.intended_evaluator)}
                       </TableCell>
-                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                      <TableCell className="w-[11%] px-4 py-3 text-center align-middle">
+                        {formatLikertScale(template.likert_scale)}
+                      </TableCell>
+                      <TableCell className="w-[10%] px-4 py-3 text-center align-middle">
                         <div className="flex justify-center">
                           <span
                             className={cn(
@@ -1312,10 +1326,13 @@ export default function TemplatesPage() {
                           </span>
                         </div>
                       </TableCell>
-                      <TableCell className="w-[15%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
+                      <TableCell className="w-[8%] px-4 py-3 text-center text-sm text-muted-foreground whitespace-nowrap">
+                        v{template.version}
+                      </TableCell>
+                      <TableCell className="w-[14%] px-4 py-3 text-right text-sm text-muted-foreground whitespace-nowrap">
                         {formatUpdatedDate(template.updated_at)}
                       </TableCell>
-                      <TableCell className="w-[15%] px-4 py-3 text-center align-middle">
+                      <TableCell className="w-[14%] px-4 py-3 text-center align-middle">
                         <div className="flex items-center justify-center gap-1.5">
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -1670,7 +1687,7 @@ function RowActionsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={disableExport}>Export template</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger disabled={disableExport}>Export Template</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             {EXPORT_FORMATS.map((fmt) => (
               <DropdownMenuItem
@@ -1678,7 +1695,7 @@ function RowActionsMenu({
                 onClick={() => onExport(template, fmt)}
                 disabled={disableExport}
               >
-                Export as {fmt.toUpperCase()}
+                Export As {fmt.toUpperCase()}
               </DropdownMenuItem>
             ))}
           </DropdownMenuSubContent>

@@ -269,7 +269,9 @@ describe('TemplateWizard import mode', { timeout: 90000 }, () => {
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Upload Template/i })).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: /Import Template\s+—\s+Upload File/i }),
+    ).toBeVisible()
   })
 
   it('keeps the import wizard on the upload step after analyzing a PDF with structural warnings', async () => {
@@ -320,7 +322,9 @@ describe('TemplateWizard import mode', { timeout: 90000 }, () => {
     expect(
       screen.queryByRole('dialog', { name: /Import warnings detected/i }),
     ).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Upload Template/i })).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: /Import Template\s+—\s+Upload File/i }),
+    ).toBeVisible()
   })
 
   it('reminds admins to review General grouping when warnings mention it', async () => {
@@ -475,7 +479,9 @@ describe('TemplateWizard import mode', { timeout: 90000 }, () => {
     )
 
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: /Modify Criteria/i })).toBeInTheDocument(),
+      expect(
+        screen.getByRole('heading', { name: /Import Template\s+—\s+Criteria/i }),
+      ).toBeInTheDocument(),
     )
     expect(onSubmit).not.toHaveBeenCalled()
   })
