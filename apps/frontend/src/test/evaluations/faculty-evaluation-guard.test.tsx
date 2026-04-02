@@ -87,26 +87,29 @@ describe('Faculty evaluation navigation warning', () => {
     const discardSpy = vi.fn()
     const saveDraftResponseGate = createDeferred<void>()
     server.use(
-      http.put(`${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`, async ({ params, request }) => {
-        const payload = (await request.json()) as {
-          responses?: unknown[]
-          progress_pct?: number
-          started_at?: string | null
-        }
+      http.put(
+        `${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`,
+        async ({ params, request }) => {
+          const payload = (await request.json()) as {
+            responses?: unknown[]
+            progress_pct?: number
+            started_at?: string | null
+          }
 
-        await saveDraftResponseGate.promise
+          await saveDraftResponseGate.promise
 
-        return HttpResponse.json(
-          {
-            task_id: Number(params.evaluationId),
-            responses: payload.responses ?? [],
-            progress_pct: payload.progress_pct ?? 0,
-            started_at: payload.started_at ?? new Date().toISOString(),
-            draft_saved_at: new Date().toISOString(),
-          },
-          { status: 200 },
-        )
-      }),
+          return HttpResponse.json(
+            {
+              task_id: Number(params.evaluationId),
+              responses: payload.responses ?? [],
+              progress_pct: payload.progress_pct ?? 0,
+              started_at: payload.started_at ?? new Date().toISOString(),
+              draft_saved_at: new Date().toISOString(),
+            },
+            { status: 200 },
+          )
+        },
+      ),
       http.delete(
         `${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`,
         ({ params }) => {
