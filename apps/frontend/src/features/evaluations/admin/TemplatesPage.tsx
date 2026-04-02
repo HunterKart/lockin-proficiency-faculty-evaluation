@@ -20,6 +20,7 @@ import {
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
@@ -156,40 +157,18 @@ function KpiCard({
   onClick?: () => void
   ariaLabel?: string
 }) {
-  const cardContent = (
-    <>
-      <div className={cn('h-1 w-full', accentClass)} />
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <span
-            className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
-          >
-            {icon}
-          </span>
-        </div>
-        <p className="mt-2 text-2xl font-semibold text-foreground">{value.toLocaleString()}</p>
-      </div>
-    </>
-  )
-
-  if (onClick == null) {
-    return (
-      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-        {cardContent}
-      </div>
-    )
-  }
-
   return (
-    <button
-      type="button"
+    <MetricCard
+      title={label}
+      value={value.toLocaleString()}
+      icon={icon}
+      accentClassName={accentClass}
+      iconContainerClassName={cn('size-10 rounded-md', iconClass)}
+      valueClassName="text-[2rem] sm:text-[2rem]"
+      interactive={onClick != null}
       onClick={onClick}
-      aria-label={ariaLabel ?? label}
-      className="w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-background text-left shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {cardContent}
-    </button>
+      ariaLabel={ariaLabel ?? label}
+    />
   )
 }
 
@@ -916,7 +895,7 @@ export default function TemplatesPage() {
   return (
     <section className="space-y-6">
       <PageSectionIntro
-        eyebrow="Evaluations"
+        eyebrow="Evaluation Management"
         title="Evaluation Templates"
         description="Create reusable forms, keep assignments in sync, and archive templates safely."
         actions={

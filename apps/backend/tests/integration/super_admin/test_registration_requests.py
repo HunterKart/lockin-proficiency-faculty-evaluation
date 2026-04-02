@@ -219,6 +219,9 @@ async def test_request_list_returns_paged_shape(
     assert found['status'] == 'submitted'
     assert found['claimedBy'] is None
     assert found['requestedAt']
+    assert found['registrant']['fullName'] == 'Jordan Castillo'
+    assert found['registrant']['jobTitle'] == 'Director'
+    assert found['registrant']['email'].endswith('@sample.edu')
 
 
 @pytest.mark.asyncio

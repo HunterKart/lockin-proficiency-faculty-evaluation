@@ -54,12 +54,12 @@ describe('Sidebar collapsed indicator and group state persistence', () => {
 
     setupRouter('/university-admin/dashboard?view=home')
 
-    // Wait for dashboard home card
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    // Wait for the university admin evaluation results dashboard home screen
+    await screen.findByRole('heading', { name: /Evaluation Results/i }, { timeout: 5000 })
     const user = userEvent.setup()
 
     // Expand the admin results group and ensure sub-items appear
-    const groupTriggerPre = await screen.findByRole('button', { name: 'Evaluation Results' })
+    const groupTriggerPre = await screen.findByRole('button', { name: 'Evaluation Analytics' })
     await user.click(groupTriggerPre)
     await screen.findByRole('link', { name: 'Reports Center' })
 

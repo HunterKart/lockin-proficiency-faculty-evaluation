@@ -95,8 +95,11 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
 
   const { data: notificationsResponse, isLoading: notificationsLoading } =
     useSuperAdminNotifications(20, { enabled: isSuperAdmin })
-  const { mutate: acknowledgeNotification, isPending: acknowledgingNotification } =
-    useAcknowledgeNotification()
+  const {
+    mutate: acknowledgeNotification,
+    mutateAsync: acknowledgeNotificationAsync,
+    isPending: acknowledgingNotification,
+  } = useAcknowledgeNotification()
   const {
     data: userNotificationsResponse,
     isLoading: userNotificationsLoading,
@@ -111,6 +114,18 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
   const unreadCount = isSuperAdmin
     ? (notificationsResponse?.unreadCount ?? 0)
     : (userNotificationsResponse?.unreadCount ?? 0)
+  const superAdminUnreadIds =
+    notificationsResponse?.items
+      .filter((notification) => notification.status === 'unread')
+      .map((notification) => notification.id) ?? []
+
+  const handleMarkAllSuperAdminNotificationsRead = async () => {
+    if (superAdminUnreadIds.length === 0) return
+
+    for (const id of superAdminUnreadIds) {
+      await acknowledgeNotificationAsync(id)
+    }
+  }
 
   const notificationsContent = isSuperAdmin ? (
     <SuperAdminNotificationsPanel
@@ -153,8 +168,26 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
             </div>
             <div className="flex items-center gap-2">
               <NotificationsOverlay
-                title={isSuperAdmin ? 'Registration notifications' : 'Notifications'}
+                title="Notifications"
                 content={notificationsContent}
+                headerAction={
+                  isSuperAdmin && unreadCount > 0 ? (
+                    <button
+                      type="button"
+                      className="cursor-pointer text-sm font-semibold text-primary transition-colors duration-150 hover:text-primary/80 disabled:cursor-not-allowed disabled:text-muted-foreground"
+                      disabled={acknowledgingNotification}
+                      onClick={() => {
+                        handleMarkAllSuperAdminNotificationsRead().catch(() => {})
+                      }}
+                    >
+                      Mark all as read
+                    </button>
+                  ) : undefined
+                }
+                contentClassName={
+                  isSuperAdmin ? 'flex min-h-0 flex-col overflow-hidden p-0' : undefined
+                }
+                panelClassName={isSuperAdmin ? 'md:w-[32rem]' : undefined}
               >
                 <Button
                   id="header-notifications-trigger"

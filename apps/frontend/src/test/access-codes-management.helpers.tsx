@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 
 import { http as mswHttp, HttpResponse as MswHttpResponse } from 'msw'
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import type userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import AccessCodesPageComponent from '@/features/university-admin/registration/access-codes/AccessCodesPage'
@@ -49,7 +49,14 @@ export function shiftDateByDays(value: Date, days: number): Date {
   return next
 }
 
-export async function waitForAccessCodesReady(): Promise<HTMLElement> {
+export async function waitForAccessCodesReady(router?: {
+  load: () => Promise<void>
+}): Promise<HTMLElement> {
+  if (router) {
+    await act(async () => {
+      await router.load()
+    })
+  }
   return await screen.findByRole('heading', { name: /access codes/i }, { timeout: 5000 })
 }
 

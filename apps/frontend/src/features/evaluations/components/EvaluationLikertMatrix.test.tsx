@@ -22,7 +22,7 @@ describe('EvaluationLikertChoiceGrid', () => {
     const handleValueChange = vi.fn()
 
     render(
-      <TooltipProvider>
+      <TooltipProvider delayDuration={0} skipDelayDuration={0}>
         <EvaluationLikertChoiceGrid
           mode="interactive"
           options={options}
@@ -49,7 +49,7 @@ describe('EvaluationLikertChoiceGrid', () => {
     const user = userEvent.setup()
 
     render(
-      <TooltipProvider>
+      <TooltipProvider delayDuration={0} skipDelayDuration={0}>
         <EvaluationLikertChoiceGrid
           mode="readonly"
           options={options}

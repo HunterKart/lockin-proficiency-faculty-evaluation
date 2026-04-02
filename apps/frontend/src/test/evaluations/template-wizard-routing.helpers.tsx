@@ -48,6 +48,33 @@ export function createBrowserHistoryWithEntry(entry: string) {
   return createBrowserHistory()
 }
 
+export async function waitForTemplateListReady(
+  router?: { state: { location: { href: string } } },
+  options?: { waitForLegacyFilterCleanup?: boolean },
+) {
+  await screen.findByRole(
+    'heading',
+    { name: /evaluation templates/i },
+    { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+  )
+
+  if (!router) {
+    return
+  }
+
+  await waitFor(() => {
+    const search = getSearchFromHref(router.state.location.href)
+    expect(search).toMatchObject({
+      view: 'evaluation_form',
+    })
+
+    if (options?.waitForLegacyFilterCleanup) {
+      expect(search).not.toHaveProperty('templateStatus')
+      expect(search).not.toHaveProperty('templateSearch')
+    }
+  })
+}
+
 export async function fillLikertPrompts(user: ReturnType<typeof userEvent.setup>) {
   const fields = screen.getAllByLabelText(/likert question/i)
   for (const [index, field] of fields.entries()) {

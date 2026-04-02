@@ -164,7 +164,7 @@ export default function EvaluationHistory() {
           }
           filtersClassName="justify-start lg:justify-end"
           filters={
-            <div className="flex w-full flex-col gap-2 md:flex-row">
+            <div className="flex w-full flex-col gap-2 md:flex-row md:justify-end">
               <Select value={yearFilter} onValueChange={setYearFilter}>
                 <SelectTrigger className="h-11 min-w-[160px] bg-background">
                   <SelectValue placeholder="Academic year" />

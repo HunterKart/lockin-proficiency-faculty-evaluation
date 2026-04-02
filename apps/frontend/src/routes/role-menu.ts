@@ -36,10 +36,14 @@ const facultyMenu: RoleMenu = {
     {
       items: [
         dashboardItem(),
-        { label: 'Evaluation Insights', view: 'evaluation_insights' },
-        { label: 'Performance Trends', view: 'performance_trends' },
-        { label: 'AI Suggestions', view: 'ai_suggestions' },
-        { label: 'Reports Center', view: 'reports_center' },
+        {
+          label: 'Evaluation Analytics',
+          children: [
+            { label: 'Evaluation Result', view: 'evaluation_insights' },
+            { label: 'AI Suggestions', view: 'ai_suggestions' },
+            { label: 'Reports Center', view: 'reports_center' },
+          ],
+        },
       ],
     },
   ],
@@ -52,10 +56,15 @@ const departmentHeadMenu: RoleMenu = {
         dashboardItem(),
         { label: 'Evaluate Faculty', view: 'evaluate_faculty' },
         { label: 'Evaluation History', view: 'evaluation_history' },
-        { label: 'Evaluation Insights', view: 'evaluation_insights' },
-        { label: 'Performance Trends', view: 'performance_trends' },
-        { label: 'AI Suggestions', view: 'ai_suggestions' },
-        { label: 'Reports Center', view: 'reports_center' },
+        {
+          label: 'Evaluation Analytics',
+          children: [
+            { label: 'Evaluation Result', view: 'evaluation_insights' },
+            { label: 'Faculty Directory', view: 'faculty_directory' },
+            { label: 'AI Suggestions', view: 'ai_suggestions' },
+            { label: 'Reports Center', view: 'reports_center' },
+          ],
+        },
       ],
     },
   ],
@@ -67,11 +76,10 @@ const universityAdminMenu: RoleMenu = {
       items: [
         dashboardItem(),
         {
-          label: 'Evaluation Results',
+          label: 'Evaluation Analytics',
           children: [
-            { label: 'Evaluation Insights', view: 'evaluation_insights' },
-            { label: 'Performance Trends', view: 'performance_trends' },
-            { label: 'AI Suggestions', view: 'ai_suggestions' },
+            { label: 'Evaluation Result', view: 'evaluation_insights' },
+            { label: 'Faculty Directory', view: 'faculty_directory' },
             { label: 'Reports Center', view: 'reports_center' },
           ],
         },
@@ -95,10 +103,8 @@ const superAdminMenu: RoleMenu = {
     {
       items: [
         dashboardItem(),
-        { label: 'University Registration Requests', view: 'university_registration_requests' },
-        { label: 'User Management', view: 'user_management' },
-        { label: 'System Logs', view: 'system_logs' },
-        { label: 'Tickets', view: 'tickets' },
+        { label: 'University Registration', view: 'university_registration_requests' },
+        { label: 'University Directory', view: 'university_directory' },
       ],
     },
   ],

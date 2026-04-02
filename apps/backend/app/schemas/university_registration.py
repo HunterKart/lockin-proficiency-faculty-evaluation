@@ -135,6 +135,15 @@ class RegistrationListClaim(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
+class RegistrationListRegistrant(BaseModel):
+    full_name: str = Field(..., alias='fullName')
+    job_title: str = Field(..., alias='jobTitle')
+    email: EmailStr
+    phone: str | None = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
 class RegistrationRequestListItem(BaseModel):
     id: int
     university_name: str = Field(..., alias='universityName')
@@ -143,6 +152,7 @@ class RegistrationRequestListItem(BaseModel):
     requested_at: datetime = Field(..., alias='requestedAt')
     decision_at: datetime | None = Field(None, alias='decisionAt')
     claimed_by: RegistrationListClaim | None = Field(None, alias='claimedBy')
+    registrant: RegistrationListRegistrant
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -198,6 +208,7 @@ __all__ = [
     'RegistrationClaimStatus',
     'RegistrationDecisionOutcome',
     'RegistrationListClaim',
+    'RegistrationListRegistrant',
     'RegistrationRequestDetail',
     'RegistrationRequestListItem',
     'RegistrationRequestStatus',

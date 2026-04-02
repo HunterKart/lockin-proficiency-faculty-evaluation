@@ -1,0 +1,85 @@
+import { createMemoryHistory } from '@tanstack/react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider } from '@tanstack/react-router'
+import { render, screen } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+
+import { createAppRouter } from '@/routes/router'
+import { getTestApiBase } from '@/test/api'
+import { http, HttpResponse } from 'msw'
+
+import { server } from './msw/server'
+
+const API_BASE_URL = getTestApiBase()
+
+function setupRouter(initial: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const history = createMemoryHistory({ initialEntries: [initial] })
+  const router = createAppRouter(queryClient, { history })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+  return { router }
+}
+
+describe('Faculty AI Suggestions view routing', () => {
+  function mockFacultySession() {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'faculty',
+            tenantId: 1,
+            redirectPath: '/faculty/dashboard',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'FAC-001',
+            first_name: 'Luis',
+            last_name: 'Ramirez',
+            token_version: 1,
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+  }
+
+  it('renders the faculty AI Suggestions page for the ai_suggestions view', async () => {
+    mockFacultySession()
+
+    setupRouter('/faculty/dashboard?view=ai_suggestions')
+
+    expect(
+      await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
+  })
+
+  it('renders the reports center for the reports_center view', async () => {
+    mockFacultySession()
+
+    setupRouter('/faculty/dashboard?view=reports_center')
+
+    expect(
+      await screen.findByRole('heading', { name: 'Report Center', level: 2 }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Generate and export academic performance reports.'),
+    ).toBeInTheDocument()
+  })
+})

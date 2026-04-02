@@ -1,8 +1,12 @@
 import { Suspense, lazy, type JSX } from 'react'
 
 import type { RoleName } from '@/api/auth'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 
 const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
+const FlaggedEvaluationsPage = lazy(
+  () => import('@/features/evaluations/admin/FlaggedEvaluationsPage'),
+)
 const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
 const DepartmentHeadDashboard = lazy(
   () => import('@/features/evaluations/department-head/DepartmentHeadDashboard'),
@@ -21,6 +25,7 @@ export type EvaluationViewId =
   | 'evaluate_faculty'
   | 'evaluation_history'
   | 'evaluation_insights'
+  | 'faculty_directory'
   | 'performance_trends'
   | 'ai_suggestions'
   | 'reports_center'
@@ -31,6 +36,20 @@ type EvaluationViewConfig = {
   hint?: string
   allowedRoles?: RoleName[]
 }
+
+const analyticsViews: ReadonlySet<EvaluationViewId> = new Set([
+  'evaluation_insights',
+  'faculty_directory',
+  'performance_trends',
+  'ai_suggestions',
+  'reports_center',
+])
+
+const managementViews: ReadonlySet<EvaluationViewId> = new Set([
+  'evaluation_form',
+  'evaluation_assignment',
+  'flagged_evaluations',
+])
 
 const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
   evaluation_form: {
@@ -50,6 +69,7 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     title: 'Flagged Evaluations',
     description:
       'Monitor integrity nudges (low variance, empty qualitative answers, recycled responses) requiring review.',
+    allowedRoles: ['university_admin'],
   },
   evaluate_faculty: {
     title: 'Faculty Evaluations',
@@ -68,6 +88,12 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     title: 'Evaluation Insights',
     description:
       'Explore aggregated scores by department or faculty once anonymity thresholds are satisfied.',
+  },
+  faculty_directory: {
+    title: 'Faculty Directory',
+    description:
+      'Locate faculty members by department or term context and open their evaluation results.',
+    allowedRoles: ['department_head', 'university_admin'],
   },
   performance_trends: {
     title: 'Performance Trends',
@@ -95,6 +121,18 @@ export function canAccessEvaluationView(view: EvaluationViewId, role: RoleName):
   return !allowedRoles || allowedRoles.includes(role)
 }
 
+function getEvaluationEyebrow(
+  view: EvaluationViewId,
+): 'Evaluation Analytics' | 'Evaluation Management' | 'Dashboard' {
+  if (analyticsViews.has(view)) {
+    return 'Evaluation Analytics'
+  }
+  if (managementViews.has(view)) {
+    return 'Evaluation Management'
+  }
+  return 'Dashboard'
+}
+
 function renderEvaluationViewFallback(): JSX.Element {
   return <div className="px-4 py-10 text-sm text-muted-foreground">Loading evaluation view…</div>
 }
@@ -112,6 +150,13 @@ export function renderEvaluationView(view: EvaluationViewId, role: RoleName): JS
     return (
       <Suspense fallback={renderEvaluationViewFallback()}>
         <AssignmentPage />
+      </Suspense>
+    )
+  }
+  if (view === 'flagged_evaluations') {
+    return (
+      <Suspense fallback={renderEvaluationViewFallback()}>
+        <FlaggedEvaluationsPage />
       </Suspense>
     )
   }
@@ -141,20 +186,23 @@ export function renderEvaluationView(view: EvaluationViewId, role: RoleName): JS
     }
   }
   return (
-    <div className="space-y-3">
-      <div>
-        <p className="text-sm font-medium text-muted-foreground">Evaluations</p>
-        <h2 className="text-xl font-semibold text-foreground">{config.title}</h2>
+    <section className="space-y-6">
+      <PageSectionIntro
+        eyebrow={getEvaluationEyebrow(view)}
+        title={config.title}
+        description={config.description}
+      />
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        {config.hint ? (
+          <div className="rounded-lg border border-border/70 bg-muted/20 px-3.5 py-3 text-sm text-muted-foreground">
+            {config.hint}
+          </div>
+        ) : null}
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">
+          Placeholder view only. Existing routes and logic remain unchanged while UI buildout is in
+          progress.
+        </p>
       </div>
-      <p className="text-base text-muted-foreground">{config.description}</p>
-      {config.hint ? (
-        <div className="rounded-lg border border-dashed border-muted-foreground/40 bg-muted/30 p-3 text-sm text-muted-foreground">
-          {config.hint}
-        </div>
-      ) : null}
-      <p className="text-sm leading-5 text-muted-foreground">
-        Placeholder view — full UI will follow contracts in specs/006-faculty-evaluation-flow.
-      </p>
-    </div>
+    </section>
   )
 }

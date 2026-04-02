@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 
+import { waitForAccessCodesReady } from './access-codes-management.helpers'
 import { resetServerState, server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
@@ -67,7 +68,7 @@ describe('Registration management generation guard', () => {
     )
 
     const user = userEvent.setup()
-    await screen.findByRole('heading', { name: /access codes/i }, { timeout: 5000 })
+    await waitForAccessCodesReady(router)
     await user.click(screen.getByRole('button', { name: /generate access code/i }))
     await screen.findByRole('heading', { name: /generate access code/i })
 
@@ -88,7 +89,7 @@ describe('Registration management generation guard', () => {
       })
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('registrationMode')
     })
-    expect(screen.getByRole('heading', { name: /access codes/i })).toBeInTheDocument()
+    expect(await waitForAccessCodesReady()).toBeInTheDocument()
   }, 45000)
 
   it('supports continue editing or discard when leaving to another sidebar destination', async () => {
@@ -107,7 +108,7 @@ describe('Registration management generation guard', () => {
     )
 
     const user = userEvent.setup()
-    await screen.findByRole('heading', { name: /access codes/i }, { timeout: 5000 })
+    await waitForAccessCodesReady(router)
     await user.click(screen.getByRole('button', { name: /generate access code/i }))
     await screen.findByRole('heading', { name: /generate access code/i })
 
