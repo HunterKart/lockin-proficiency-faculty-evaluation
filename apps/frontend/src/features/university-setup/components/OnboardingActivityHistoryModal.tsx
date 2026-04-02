@@ -283,13 +283,6 @@ export default function OnboardingActivityHistoryModal({
     return filtered.slice(start, start + pageSize)
   }, [filtered, pageSize, safePage])
 
-  const rangeLabel = useMemo(() => {
-    if (total === 0) return 'Showing 0 entries'
-    const from = (safePage - 1) * pageSize + 1
-    const to = Math.min(safePage * pageSize, total)
-    return `Showing ${from}–${to} of ${total} entries`
-  }, [pageSize, safePage, total])
-
   const resetToFirstPage = () => setPage(1)
 
   return (
@@ -451,7 +444,6 @@ export default function OnboardingActivityHistoryModal({
           </div>
 
           <div className="border-t border-border p-4">
-            <div className="mb-3 text-xs text-muted-foreground">{rangeLabel}</div>
             <TablePagination
               pagination={{
                 page: safePage,
@@ -465,6 +457,7 @@ export default function OnboardingActivityHistoryModal({
                 setPage(1)
               }}
               pageSizeOptions={[5, 10, 25]}
+              showFirstLastButtons={false}
             />
           </div>
         </div>

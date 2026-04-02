@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react'
 import {
   Check,
   CircleAlert,
-  ChevronLeft,
   ChevronRight,
   Download,
   FileSpreadsheet,
@@ -701,6 +700,7 @@ export default function UsersPage(): JSX.Element {
               setPage(1)
             }}
             pageSizeOptions={[5, 10, 25]}
+            showFirstLastButtons={false}
           />
         </div>
       </div>
@@ -1222,50 +1222,19 @@ export default function UsersPage(): JSX.Element {
                       </TableBody>
                     </Table>
 
-                    <div className="flex items-center justify-between border-t border-border px-4 py-3">
-                      <p className="text-xs text-muted-foreground">Showing 1 to 5 of 24 results</p>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="h-8 w-8"
-                          disabled
-                          aria-label="Previous"
-                        >
-                          <ChevronLeft className="size-4" />
-                        </Button>
-                        <Button size="icon" className="h-8 w-8" disabled aria-label="Page 1">
-                          1
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="h-8 w-8"
-                          disabled
-                          aria-label="Page 2"
-                        >
-                          2
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="h-8 w-8"
-                          disabled
-                          aria-label="Page 3"
-                        >
-                          3
-                        </Button>
-                        <span className="px-1 text-xs text-muted-foreground">…</span>
-                        <Button
-                          size="icon"
-                          variant="outline"
-                          className="h-8 w-8"
-                          disabled
-                          aria-label="Next"
-                        >
-                          <ChevronRight className="size-4" />
-                        </Button>
-                      </div>
+                    <div className="border-t border-border bg-background px-4 py-3">
+                      <TablePagination
+                        pagination={{
+                          page: 1,
+                          pageSize: Math.max(IMPORT_PREVIEW_ROWS.length, 1),
+                          totalItems: IMPORT_PREVIEW_ROWS.length,
+                          totalPages: IMPORT_PREVIEW_ROWS.length > 0 ? 1 : 0,
+                        }}
+                        onPageChange={() => {}}
+                        onPageSizeChange={() => {}}
+                        pageSizeOptions={[Math.max(IMPORT_PREVIEW_ROWS.length, 1)]}
+                        showFirstLastButtons={false}
+                      />
                     </div>
                   </div>
                 </div>

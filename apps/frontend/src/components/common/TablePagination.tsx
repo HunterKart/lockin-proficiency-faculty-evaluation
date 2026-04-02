@@ -28,6 +28,7 @@ type TablePaginationProps = {
   disabled?: boolean
   isUpdating?: boolean
   updatingLabel?: string
+  showFirstLastButtons?: boolean
 }
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
@@ -45,6 +46,7 @@ export function TablePagination({
   disabled = false,
   isUpdating = false,
   updatingLabel = 'Updating...',
+  showFirstLastButtons = true,
 }: TablePaginationProps): JSX.Element {
   const totalPages = Math.max(pagination.totalPages, 0)
   const hasResults = pagination.totalItems > 0
@@ -112,7 +114,7 @@ export function TablePagination({
           </span>
         ) : null}
         <div className="flex items-center gap-1">
-          {canGoToFirst ? (
+          {showFirstLastButtons && canGoToFirst ? (
             <Button
               type="button"
               variant="outline"
@@ -146,7 +148,7 @@ export function TablePagination({
           >
             Next
           </Button>
-          {canGoToLast ? (
+          {showFirstLastButtons && canGoToLast ? (
             <Button
               type="button"
               variant="outline"

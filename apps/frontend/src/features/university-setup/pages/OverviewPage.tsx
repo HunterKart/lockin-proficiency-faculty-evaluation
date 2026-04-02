@@ -294,7 +294,10 @@ export default function OverviewPage(): JSX.Element {
     typeof currentSearch.activityQuery === 'string' ? currentSearch.activityQuery : undefined
 
   const openOnboardingHistory = (activityQuery?: string) => {
-    const nextSearch = { ...currentSearch, onboardingHistory: '1' }
+    const nextSearch: Record<string, unknown> = {
+      ...currentSearch,
+      onboardingHistory: '1',
+    }
 
     if (activityQuery) {
       nextSearch.activityQuery = activityQuery
@@ -309,7 +312,7 @@ export default function OverviewPage(): JSX.Element {
   }
 
   const closeOnboardingHistory = () => {
-    const nextSearch = { ...currentSearch }
+    const nextSearch: Record<string, unknown> = { ...currentSearch }
     delete nextSearch.onboardingHistory
     delete nextSearch.activityQuery
     navigate({
@@ -324,7 +327,10 @@ export default function OverviewPage(): JSX.Element {
       return
     }
 
-    const nextSearch = { ...currentSearch, view: card.action.view }
+    const nextSearch: Record<string, unknown> = {
+      ...currentSearch,
+      view: card.action.view,
+    }
     delete nextSearch.onboardingHistory
     delete nextSearch.activityQuery
 
