@@ -1,18 +1,25 @@
 import type { JSX } from 'react'
 import { useMemo } from 'react'
 
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { Archive, BookOpen, Building2, Clock, Upload, Users, AlertTriangle } from 'lucide-react'
-
-import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { Button } from '@/components/ui/button'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import type { LucideIcon } from 'lucide-react'
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+  BookOpen,
+  Building2,
+  CheckCircle2,
+  CircleAlert,
+  Clock3,
+  Database,
+  Eye,
+  Link2,
+  Upload,
+  Users,
+} from 'lucide-react'
+
+import MetricCard from '@/components/common/MetricCard'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -21,25 +28,43 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import OnboardingActivityHistoryModal from '@/features/university-setup/components/OnboardingActivityHistoryModal'
+
+type SetupCardAction =
+  | {
+      type: 'view'
+      view: string
+    }
+  | {
+      type: 'history'
+      activityQuery?: string
+    }
 
 type SetupCard = {
   key: string
   label: string
   count: number
-  icon: (props: { className?: string }) => JSX.Element
-  view: string
+  description: string
+  icon: LucideIcon
+  accentClassName: string
+  iconContainerClassName: string
+  iconClassName: string
+  action: SetupCardAction
+  actionLabel: string
+  tooltip?: string
 }
 
 type ActivityStatus = 'success' | 'failed' | 'processing'
 
 type ActivityRow = {
   id: string
-  kind: 'import' | 'update' | 'archive' | 'failed'
+  kind: 'enrollments' | 'users' | 'subjects' | 'departments' | 'historical'
   activity: string
   user: string
-  timestamp: string
+  timestampIso: string
   status: ActivityStatus
+  detailSearch: string
 }
 
 const CARDS: SetupCard[] = [
@@ -47,36 +72,76 @@ const CARDS: SetupCard[] = [
     key: 'departments',
     label: 'Departments',
     count: 12,
-    icon: (props) => <Building2 className={props.className} />,
-    view: 'university_setup_departments_programs',
+    description: 'Total academic departments configured for institutional setup.',
+    icon: Building2,
+    accentClassName: 'bg-sky-600 dark:bg-sky-400',
+    iconContainerClassName: 'bg-sky-500/10',
+    iconClassName: 'size-5 text-sky-700 dark:text-sky-200',
+    action: { type: 'view', view: 'university_setup_departments_programs' },
+    actionLabel: 'Open departments and programs setup',
   },
   {
     key: 'users',
     label: 'Users',
     count: 1240,
-    icon: (props) => <Users className={props.className} />,
-    view: 'university_setup_users',
+    description: 'Total users across student, faculty, and admin roles.',
+    icon: Users,
+    accentClassName: 'bg-indigo-600 dark:bg-indigo-400',
+    iconContainerClassName: 'bg-indigo-500/10',
+    iconClassName: 'size-5 text-indigo-700 dark:text-indigo-200',
+    action: { type: 'view', view: 'university_setup_users' },
+    actionLabel: 'Open users setup',
   },
   {
     key: 'subjects',
     label: 'Subjects',
     count: 350,
-    icon: (props) => <BookOpen className={props.className} />,
-    view: 'university_setup_subjects',
+    description: 'Total subjects available for offerings, imports, and evaluation coverage.',
+    icon: BookOpen,
+    accentClassName: 'bg-violet-600 dark:bg-violet-400',
+    iconContainerClassName: 'bg-violet-500/10',
+    iconClassName: 'size-5 text-violet-700 dark:text-violet-200',
+    action: { type: 'view', view: 'university_setup_subjects' },
+    actionLabel: 'Open subjects setup',
   },
   {
     key: 'offerings',
     label: 'Offerings',
     count: 50,
-    icon: (props) => <Clock className={props.className} />,
-    view: 'university_setup_subject_offerings',
+    description: 'Active subject offerings currently available for operational use.',
+    icon: Clock3,
+    accentClassName: 'bg-amber-500 dark:bg-amber-400',
+    iconContainerClassName: 'bg-amber-500/10',
+    iconClassName: 'size-5 text-amber-700 dark:text-amber-200',
+    action: { type: 'view', view: 'university_setup_subject_offerings' },
+    actionLabel: 'Open subject offerings setup',
+  },
+  {
+    key: 'enrollments',
+    label: 'Enrollments',
+    count: 4862,
+    description:
+      'Imported mappings linking students to enrolled subjects for evaluator eligibility.',
+    icon: Link2,
+    accentClassName: 'bg-emerald-600 dark:bg-emerald-400',
+    iconContainerClassName: 'bg-emerald-500/10',
+    iconClassName: 'size-5 text-emerald-700 dark:text-emerald-200',
+    action: { type: 'history', activityQuery: 'enrollments_sy_2026_term1.csv' },
+    actionLabel: 'Open enrollment import activity history',
+    tooltip:
+      'Enrollment data represents the relationship between students and their enrolled subjects. This mapping is used to determine which faculty members a student is eligible to evaluate.',
   },
   {
     key: 'historical',
     label: 'Historical Data',
     count: 8,
-    icon: (props) => <Archive className={props.className} />,
-    view: 'university_setup_historical_data',
+    description: 'Imported historical datasets retained for audit and archival review.',
+    icon: Database,
+    accentClassName: 'bg-slate-600 dark:bg-slate-400',
+    iconContainerClassName: 'bg-slate-500/10',
+    iconClassName: 'size-5 text-slate-700 dark:text-slate-200',
+    action: { type: 'view', view: 'university_setup_historical_data' },
+    actionLabel: 'Open historical data setup',
   },
 ]
 
@@ -95,68 +160,126 @@ function searchToObject(search: unknown): Record<string, unknown> {
 const RECENT_ACTIVITY: ActivityRow[] = [
   {
     id: '1',
-    kind: 'import',
-    activity: 'Imported historical_2022.zip',
-    user: 'Jane Doe',
-    timestamp: 'Oct 24, 2023 at 11:30 AM',
+    kind: 'enrollments',
+    activity: 'Imported enrollments_sy_2026_term1.csv',
+    user: 'Registrar Office',
+    timestampIso: '2026-04-01T09:15:00+08:00',
     status: 'success',
+    detailSearch: 'enrollments_sy_2026_term1.csv',
   },
   {
     id: '2',
-    kind: 'import',
-    activity: 'Imported user_list_2023.csv',
+    kind: 'historical',
+    activity: 'Imported historical_faculty_2025.zip',
     user: 'Jane Doe',
-    timestamp: 'Oct 24, 2023 at 10:45 AM',
+    timestampIso: '2026-03-31T14:42:00+08:00',
     status: 'success',
+    detailSearch: 'historical_faculty_2025.zip',
   },
   {
     id: '3',
-    kind: 'failed',
-    activity: 'Failed Subject Import',
+    kind: 'users',
+    activity: 'Imported users_q2_2026.csv',
     user: 'Jane Doe',
-    timestamp: 'Oct 23, 2023 at 2:15 PM',
-    status: 'failed',
+    timestampIso: '2026-03-31T10:18:00+08:00',
+    status: 'success',
+    detailSearch: 'users_q2_2026.csv',
   },
   {
     id: '4',
-    kind: 'update',
-    activity: 'Updated Department: College of Engineering',
+    kind: 'subjects',
+    activity: 'Subject import validation failed',
+    user: 'Jane Doe',
+    timestampIso: '2026-03-30T16:05:00+08:00',
+    status: 'failed',
+    detailSearch: 'subjects_q2_2026.csv',
+  },
+  {
+    id: '5',
+    kind: 'departments',
+    activity: 'Updated department mapping: College of Engineering',
     user: 'Admin User',
-    timestamp: 'Oct 23, 2023 at 9:08 AM',
+    timestampIso: '2026-03-30T09:08:00+08:00',
     status: 'processing',
+    detailSearch: 'departments_programs_seed.csv',
   },
 ]
 
 function iconForActivityKind(kind: ActivityRow['kind']) {
-  if (kind === 'import') return Upload
-  if (kind === 'update') return Building2
-  if (kind === 'archive') return Archive
-  return AlertTriangle
+  if (kind === 'enrollments') return Link2
+  if (kind === 'users') return Users
+  if (kind === 'subjects') return BookOpen
+  if (kind === 'departments') return Building2
+  return Database
 }
 
-function StatusBadge({ status }: { status: ActivityStatus }): JSX.Element {
-  const config = useMemo(() => {
-    if (status === 'success') {
-      return {
-        label: 'Success',
-        className: 'bg-primary/10 text-primary',
-      }
+function formatActivityTimestamp(timestampIso: string): string {
+  try {
+    const date = new Date(timestampIso)
+    if (Number.isNaN(date.getTime())) {
+      return '—'
     }
-    if (status === 'failed') {
-      return { label: 'Failed', className: 'bg-destructive/10 text-destructive' }
-    }
-    return {
-      label: 'Processing',
-      className: 'bg-accent/60 text-accent-foreground',
-    }
-  }, [status])
+
+    const dateLabel = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    }).format(date)
+    const timeLabel = new Intl.DateTimeFormat('en-US', {
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(date)
+
+    return `${dateLabel} at ${timeLabel}`
+  } catch {
+    return '—'
+  }
+}
+
+function getActivityStatusBadgeClassName(status: ActivityStatus): string {
+  if (status === 'success') {
+    return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+  }
+
+  if (status === 'failed') {
+    return 'border-destructive/30 bg-destructive/10 text-destructive'
+  }
+
+  return 'border-primary/30 bg-primary/10 text-primary'
+}
+
+function getActivityStatusIcon(status: ActivityStatus): JSX.Element {
+  if (status === 'success') {
+    return <CheckCircle2 className="size-3.5" aria-hidden="true" />
+  }
+
+  if (status === 'failed') {
+    return <CircleAlert className="size-3.5" aria-hidden="true" />
+  }
+
+  return <Upload className="size-3.5" aria-hidden="true" />
+}
+
+function getActivityIconContainerClassName(status: ActivityStatus): string {
+  if (status === 'success') {
+    return 'bg-primary/10 text-primary'
+  }
+
+  if (status === 'failed') {
+    return 'bg-destructive/10 text-destructive'
+  }
+
+  return 'bg-primary/10 text-primary'
+}
+
+function ActivityStatusBadge({ status }: { status: ActivityStatus }): JSX.Element {
+  const label = status === 'success' ? 'Success' : status === 'failed' ? 'Failed' : 'Processing'
 
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${config.className}`}
-    >
-      {config.label}
-    </span>
+    <Badge variant="outline" className={getActivityStatusBadgeClassName(status)}>
+      {getActivityStatusIcon(status)}
+      {label}
+    </Badge>
   )
 }
 
@@ -167,17 +290,44 @@ export default function OverviewPage(): JSX.Element {
   const currentSearch = useMemo(() => searchToObject(location.search), [location.search])
   const onboardingHistoryOpen =
     currentSearch.onboardingHistory === '1' || currentSearch.onboardingHistory === 1
+  const onboardingActivityQuery =
+    typeof currentSearch.activityQuery === 'string' ? currentSearch.activityQuery : undefined
 
-  const openOnboardingHistory = () => {
+  const openOnboardingHistory = (activityQuery?: string) => {
+    const nextSearch = { ...currentSearch, onboardingHistory: '1' }
+
+    if (activityQuery) {
+      nextSearch.activityQuery = activityQuery
+    } else {
+      delete nextSearch.activityQuery
+    }
+
     navigate({
       to: pathname,
-      search: { ...currentSearch, onboardingHistory: '1' },
+      search: nextSearch,
     } as { to: string; search: Record<string, unknown> })
   }
 
   const closeOnboardingHistory = () => {
     const nextSearch = { ...currentSearch }
     delete nextSearch.onboardingHistory
+    delete nextSearch.activityQuery
+    navigate({
+      to: pathname,
+      search: nextSearch,
+    } as { to: string; search: Record<string, unknown> })
+  }
+
+  const handleCardAction = (card: SetupCard) => {
+    if (card.action.type === 'history') {
+      openOnboardingHistory(card.action.activityQuery)
+      return
+    }
+
+    const nextSearch = { ...currentSearch, view: card.action.view }
+    delete nextSearch.onboardingHistory
+    delete nextSearch.activityQuery
+
     navigate({
       to: pathname,
       search: nextSearch,
@@ -185,41 +335,48 @@ export default function OverviewPage(): JSX.Element {
   }
 
   return (
-    <section aria-label="University setup overview" className="space-y-8">
+    <section aria-label="University setup overview" className="space-y-6 lg:space-y-7">
       <PageSectionIntro
         eyebrow="University Setup"
         title="Overview"
-        description="Review the current setup footprint, recent onboarding activity, and the next administrative area that needs attention."
+        description="Review the current setup footprint, recent onboarding activity, and key configuration areas that require attention."
         actions={
-          <Button type="button" variant="outline" onClick={openOnboardingHistory}>
-            View all history
+          <Button type="button" variant="outline" onClick={() => openOnboardingHistory()}>
+            View All History
           </Button>
         }
+        contentClassName="space-y-2"
       />
 
-      <section aria-label="Setup summary" className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <section aria-label="Setup summary" className="space-y-4">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
           {CARDS.map((card) => {
             const Icon = card.icon
+            const cardNode = (
+              <MetricCard
+                title={card.label}
+                value={card.count.toLocaleString()}
+                icon={<Icon className={card.iconClassName} aria-hidden="true" />}
+                accentClassName={card.accentClassName}
+                iconContainerClassName={card.iconContainerClassName}
+                className="h-full border-border/80"
+                interactive
+                onClick={() => handleCardAction(card)}
+                ariaLabel={card.actionLabel}
+              />
+            )
+
+            if (!card.tooltip) {
+              return <div key={card.key}>{cardNode}</div>
+            }
+
             return (
-              <Link
-                key={card.key}
-                to={pathname}
-                search={{ view: card.view }}
-                className="group rounded-xl border border-border bg-background p-4 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="flex size-11 items-center justify-center rounded-lg bg-muted/30 text-primary">
-                    <Icon className="size-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-muted-foreground">{card.label}</p>
-                    <p className="mt-0.5 text-lg font-semibold text-foreground">
-                      {card.count.toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-              </Link>
+              <Tooltip key={card.key}>
+                <TooltipTrigger asChild>{cardNode}</TooltipTrigger>
+                <TooltipContent side="top" sideOffset={8} className="max-w-xs">
+                  {card.tooltip}
+                </TooltipContent>
+              </Tooltip>
             )
           })}
         </div>
@@ -230,72 +387,86 @@ export default function OverviewPage(): JSX.Element {
           <h3 className="text-base font-semibold text-foreground">Recent Setup Activity</h3>
           <button
             type="button"
-            onClick={openOnboardingHistory}
+            onClick={() => openOnboardingHistory()}
             className="text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             View All History
           </button>
         </div>
 
-        <div className="overflow-hidden rounded-xl border border-border bg-background">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Activity</TableHead>
-                <TableHead>User</TableHead>
-                <TableHead>Date &amp; Time</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {RECENT_ACTIVITY.map((row) => {
-                const KindIcon = iconForActivityKind(row.kind)
-                return (
-                  <TableRow key={row.id}>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`flex size-8 items-center justify-center rounded-full ${
-                            row.kind === 'failed'
-                              ? 'bg-destructive/10 text-destructive'
-                              : 'bg-accent/60 text-accent-foreground'
-                          }`}
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          {RECENT_ACTIVITY.length === 0 ? (
+            <div className="px-6 py-14 text-center">
+              <h3 className="text-lg font-semibold text-foreground">No recent setup activity</h3>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Recent setup actions will appear here.
+              </p>
+            </div>
+          ) : (
+            <Table aria-label="Recent setup activity" className="min-w-[54rem]">
+              <TableHeader className="bg-primary/5">
+                <TableRow className="hover:bg-primary/5">
+                  <TableHead className="px-5 py-3">Activity</TableHead>
+                  <TableHead className="px-5 py-3">User</TableHead>
+                  <TableHead className="px-5 py-3">Date &amp; Time</TableHead>
+                  <TableHead className="px-5 py-3">Status</TableHead>
+                  <TableHead className="px-5 py-3 text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="bg-background">
+                {RECENT_ACTIVITY.map((row) => {
+                  const KindIcon = iconForActivityKind(row.kind)
+                  return (
+                    <TableRow
+                      key={row.id}
+                      className="transition-colors duration-150 hover:bg-muted/30"
+                    >
+                      <TableCell className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`flex size-9 shrink-0 items-center justify-center rounded-full ${getActivityIconContainerClassName(row.status)}`}
+                          >
+                            <KindIcon className="size-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-foreground">{row.activity}</p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-muted-foreground">{row.user}</TableCell>
+                      <TableCell className="px-5 py-4 text-muted-foreground">
+                        <time dateTime={row.timestampIso}>
+                          {formatActivityTimestamp(row.timestampIso)}
+                        </time>
+                      </TableCell>
+                      <TableCell className="px-5 py-4">
+                        <ActivityStatusBadge status={row.status} />
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="text-primary hover:bg-primary/10 hover:text-primary"
+                          aria-label={`View details for ${row.activity}`}
+                          onClick={() => openOnboardingHistory(row.detailSearch)}
                         >
-                          <KindIcon className="size-4" />
-                        </span>
-                        <span className="font-medium text-foreground">{row.activity}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{row.user}</TableCell>
-                    <TableCell className="text-muted-foreground">{row.timestamp}</TableCell>
-                    <TableCell>
-                      <StatusBadge status={row.status} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button size="sm" variant="ghost" aria-label="Open activity actions">
-                            Details
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem disabled>View details</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem disabled>Download related file</DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
+                          <Eye className="mr-2 size-4" aria-hidden="true" />
+                          Details
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          )}
         </div>
       </section>
 
       <OnboardingActivityHistoryModal
         open={!!onboardingHistoryOpen}
+        initialSearch={onboardingActivityQuery}
         onOpenChange={(next) => {
           if (next) {
             openOnboardingHistory()

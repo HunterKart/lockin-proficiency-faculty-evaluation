@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { AlertTriangle, FileText, MoreVertical, Upload } from 'lucide-react'
 
@@ -34,7 +34,13 @@ import { useDebouncedValue } from '@/hooks/use-debounce'
 
 type ActivityStatus = 'success' | 'failed' | 'processing'
 
-type ModuleType = 'Departments' | 'Users' | 'Subjects' | 'Offerings' | 'Historical Data'
+type ModuleType =
+  | 'Departments'
+  | 'Users'
+  | 'Subjects'
+  | 'Offerings'
+  | 'Enrollments'
+  | 'Historical Data'
 
 type ActivityRow = {
   id: string
@@ -55,32 +61,42 @@ type DateRangeFilter = 'all' | 'last_7_days' | 'last_30_days'
 
 const SAMPLE_ACTIVITY: ActivityRow[] = [
   {
+    id: '0',
+    filename: 'enrollments_sy_2026_term1.csv',
+    detail: 'Batch Import',
+    module: 'Enrollments',
+    user: 'Registrar Office',
+    timestampIso: '2026-04-01T01:15:00.000Z',
+    affectedRecords: 4862,
+    status: 'success',
+  },
+  {
     id: '1',
-    filename: 'historical_2022.zip',
+    filename: 'historical_faculty_2025.zip',
     detail: 'Batch Import',
     module: 'Historical Data',
     user: 'Jane Doe',
-    timestampIso: '2023-10-24T03:30:00.000Z',
+    timestampIso: '2026-03-31T06:42:00.000Z',
     affectedRecords: 4250,
     status: 'success',
   },
   {
     id: '2',
-    filename: 'user_list_2023.csv',
+    filename: 'users_q2_2026.csv',
     detail: 'Standard Upload',
     module: 'Users',
     user: 'Jane Doe',
-    timestampIso: '2023-10-24T02:45:00.000Z',
+    timestampIso: '2026-03-31T02:18:00.000Z',
     affectedRecords: 1240,
     status: 'success',
   },
   {
     id: '3',
-    filename: 'subjects_q4.csv',
+    filename: 'subjects_q2_2026.csv',
     detail: 'Validation Failed',
     module: 'Subjects',
     user: 'Jane Doe',
-    timestampIso: '2023-10-23T06:15:00.000Z',
+    timestampIso: '2026-03-30T08:05:00.000Z',
     affectedRecords: 0,
     status: 'failed',
   },
@@ -100,7 +116,7 @@ const SAMPLE_ACTIVITY: ActivityRow[] = [
     detail: 'Batch Import',
     module: 'Departments',
     user: 'Admin User',
-    timestampIso: '2023-10-20T09:03:00.000Z',
+    timestampIso: '2026-03-30T01:08:00.000Z',
     affectedRecords: 18,
     status: 'processing',
   },
@@ -149,6 +165,7 @@ const MODULE_FILTERS: Array<{ value: ModuleFilter; label: string }> = [
   { value: 'Users', label: 'Users' },
   { value: 'Subjects', label: 'Subjects' },
   { value: 'Offerings', label: 'Offerings' },
+  { value: 'Enrollments', label: 'Enrollments' },
   { value: 'Historical Data', label: 'Historical Data' },
 ]
 
@@ -205,9 +222,11 @@ function iconForStatus(status: ActivityStatus) {
 
 export default function OnboardingActivityHistoryModal({
   open,
+  initialSearch,
   onOpenChange,
 }: {
   open: boolean
+  initialSearch?: string
   onOpenChange: (next: boolean) => void
 }): JSX.Element {
   const [search, setSearch] = useState('')
@@ -217,6 +236,18 @@ export default function OnboardingActivityHistoryModal({
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const debouncedSearch = useDebouncedValue(search, 250)
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+
+    setSearch(initialSearch ?? '')
+    setStatusFilter('all')
+    setModuleFilter('all')
+    setDateRangeFilter('all')
+    setPage(1)
+  }, [initialSearch, open])
 
   const filtered = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase()
