@@ -34,7 +34,9 @@ describe('UsersPage', () => {
       'import-users-file',
     ) as HTMLInputElement
     const file = new File(
-      ['id,last_name,first_name,role,department,program\nUCLM-ADM-001,BAUTISTA,HELEN,Dept Head,CCS,\n'],
+      [
+        'id,last_name,first_name,role,department,program\nUCLM-ADM-001,BAUTISTA,HELEN,Dept Head,CCS,\n',
+      ],
       'users.csv',
       {
         type: 'text/csv',

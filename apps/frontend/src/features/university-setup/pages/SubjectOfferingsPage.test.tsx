@@ -49,8 +49,12 @@ describe('SubjectOfferingsPage', () => {
     expect(within(dialog).getByLabelText(/^Course Code$/i)).toHaveAttribute('type', 'text')
     expect(within(dialog).getByLabelText(/^Room$/i)).toBeInTheDocument()
     expect(within(dialog).getByLabelText(/^Instructor$/i)).toHaveAttribute('type', 'text')
-    expect(within(dialog).queryByRole('combobox', { name: /^Course Code$/i })).not.toBeInTheDocument()
-    expect(within(dialog).queryByRole('combobox', { name: /^Instructor$/i })).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('combobox', { name: /^Course Code$/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('combobox', { name: /^Instructor$/i }),
+    ).not.toBeInTheDocument()
     expect(within(dialog).getByLabelText(/^Start time$/i)).toHaveAttribute('type', 'time')
     expect(within(dialog).getByLabelText(/^End time$/i)).toHaveAttribute('type', 'time')
     expect(
@@ -92,7 +96,9 @@ describe('SubjectOfferingsPage', () => {
       'import-offerings-file',
     ) as HTMLInputElement
     const file = new File(
-      ['edp_code,course_code,days,start_time,end_time,program,instructor\n49626,CC-ACCTG21,MWF,02:30 PM,03:30 PM,BSIT,Dr. Janette Tanquis\n'],
+      [
+        'edp_code,course_code,days,start_time,end_time,program,instructor\n49626,CC-ACCTG21,MWF,02:30 PM,03:30 PM,BSIT,Dr. Janette Tanquis\n',
+      ],
       'subject_offerings.csv',
       {
         type: 'text/csv',

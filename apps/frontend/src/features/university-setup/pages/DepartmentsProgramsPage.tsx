@@ -604,8 +604,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const [majorDepartmentModalOpen, setMajorDepartmentModalOpen] = useState(false)
   const [majorDepartmentSearch, setMajorDepartmentSearch] = useState('')
   const [majorDepartmentFormOpen, setMajorDepartmentFormOpen] = useState(false)
-  const [majorDepartmentForm, setMajorDepartmentForm] =
-    useState<MajorDepartmentFormState>(INITIAL_MAJOR_DEPARTMENT_FORM)
+  const [majorDepartmentForm, setMajorDepartmentForm] = useState<MajorDepartmentFormState>(
+    INITIAL_MAJOR_DEPARTMENT_FORM,
+  )
   const [majorDepartmentFormErrors, setMajorDepartmentFormErrors] = useState<{
     name?: string
     code?: string
@@ -712,7 +713,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     return pagedDepartments.map((department) => rowIdForDepartment(department.id))
   }, [pagedDepartments])
 
-  const totalProgramPages = Math.max(1, Math.ceil(departmentForm.programs.length / programTablePageSize))
+  const totalProgramPages = Math.max(
+    1,
+    Math.ceil(departmentForm.programs.length / programTablePageSize),
+  )
   const safeProgramPage = Math.min(Math.max(programTablePage, 1), totalProgramPages)
 
   useEffect(() => {
@@ -727,7 +731,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   }, [departmentForm.programs, programTablePageSize, safeProgramPage])
 
   const bulkSelection = usePageBulkSelection(pageRowIds)
-  const modalProgramSelection = usePageBulkSelection(pagedDraftPrograms.map((program) => program.id))
+  const modalProgramSelection = usePageBulkSelection(
+    pagedDraftPrograms.map((program) => program.id),
+  )
 
   const majorDepartmentOptions = useMemo(() => {
     return majorDepartments.map((major) => ({ value: major.id, label: major.name }))
@@ -748,7 +754,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       return null
     }
 
-    return departments.find((department) => department.id === departmentForm.targetDepartmentId) ?? null
+    return (
+      departments.find((department) => department.id === departmentForm.targetDepartmentId) ?? null
+    )
   }, [departmentForm.targetDepartmentId, departments])
 
   const selectedImportConfig = useMemo(() => {
@@ -825,10 +833,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     const counts = new Map<string, number>()
 
     departments.forEach((department) => {
-      counts.set(
-        department.majorDepartmentId,
-        (counts.get(department.majorDepartmentId) ?? 0) + 1,
-      )
+      counts.set(department.majorDepartmentId, (counts.get(department.majorDepartmentId) ?? 0) + 1)
     })
 
     return counts
@@ -864,7 +869,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     const editingDepartmentId =
       editingTarget?.kind === 'department' ? editingTarget.departmentId : null
     const duplicateCode = departments.some((department) => {
-      return normalizeCode(department.code) === normalizedCode && department.id !== editingDepartmentId
+      return (
+        normalizeCode(department.code) === normalizedCode && department.id !== editingDepartmentId
+      )
     })
 
     if (!errors.departmentCode && normalizedCode && duplicateCode) {
@@ -900,7 +907,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     }
 
     return errors
-  }, [departmentForm.majorDepartmentId, departmentForm.setupType, departmentForm.targetDepartmentId])
+  }, [
+    departmentForm.majorDepartmentId,
+    departmentForm.setupType,
+    departmentForm.targetDepartmentId,
+  ])
 
   const majorDepartmentValidationErrors = useMemo(() => {
     const errors: { name?: string; code?: string } = {}
@@ -938,7 +949,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     }
 
     return errors
-  }, [editingMajorDepartmentId, majorDepartmentForm.code, majorDepartmentForm.name, majorDepartments])
+  }, [
+    editingMajorDepartmentId,
+    majorDepartmentForm.code,
+    majorDepartmentForm.name,
+    majorDepartments,
+  ])
 
   const deleteInfo = (() => {
     if (!deleteTarget) {
@@ -989,7 +1005,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         return null
       }
 
-      const cannotDelete = department.linked || department.programs.some((program) => program.linked)
+      const cannotDelete =
+        department.linked || department.programs.some((program) => program.linked)
 
       return {
         title: 'Delete department?',
@@ -1214,7 +1231,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     })
     const existingDepartmentDuplicate =
       departmentForm.setupType === 'programs' && targetDepartment
-        ? targetDepartment.programs.some((program) => normalizeCode(program.code) === normalizedCode)
+        ? targetDepartment.programs.some(
+            (program) => normalizeCode(program.code) === normalizedCode,
+          )
         : false
 
     if (!errors.code && normalizedCode && (duplicateCode || existingDepartmentDuplicate)) {
@@ -1279,8 +1298,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       name: majorDepartmentForm.name.trim(),
       code: normalizeCode(majorDepartmentForm.code),
       tone:
-        majorDepartments.find((majorDepartment) => majorDepartment.id === editingMajorDepartmentId)?.tone ??
-        'neutral',
+        majorDepartments.find((majorDepartment) => majorDepartment.id === editingMajorDepartmentId)
+          ?.tone ?? 'neutral',
     } satisfies MajorDepartmentRow
 
     setMajorDepartments((previous) => {
@@ -1374,7 +1393,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     setDepartments((previous) => {
       if (editingTarget?.kind === 'department') {
         return previous.map((department) =>
-          department.id === editingTarget.departmentId ? { ...department, ...nextDepartment } : department,
+          department.id === editingTarget.departmentId
+            ? { ...department, ...nextDepartment }
+            : department,
         )
       }
 
@@ -1422,7 +1443,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   }
 
   function triggerImportFilePicker() {
-    const input = document.getElementById('department-program-import-file') as HTMLInputElement | null
+    const input = document.getElementById(
+      'department-program-import-file',
+    ) as HTMLInputElement | null
     input?.click()
   }
 
@@ -1455,11 +1478,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     setImportValidation({ status: 'validating', progress: 35 })
 
     window.setTimeout(() => {
-      const readyRows = selectedImportConfig.previewRows.filter((row) => row.status === 'ready').length
+      const readyRows = selectedImportConfig.previewRows.filter(
+        (row) => row.status === 'ready',
+      ).length
       const warningRows = selectedImportConfig.previewRows.filter(
         (row) => row.status === 'warning',
       ).length
-      const errorRows = selectedImportConfig.previewRows.filter((row) => row.status === 'error').length
+      const errorRows = selectedImportConfig.previewRows.filter(
+        (row) => row.status === 'error',
+      ).length
 
       setImportValidation({
         status: 'validated',
@@ -1500,7 +1527,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       const normalizedDepartmentCode = normalizeCode(row.code)
       const normalizedDepartmentName = row.name.trim().toLowerCase()
       const existingDepartment =
-        nextDepartments.find((department) => normalizeCode(department.code) === normalizedDepartmentCode) ??
+        nextDepartments.find(
+          (department) => normalizeCode(department.code) === normalizedDepartmentCode,
+        ) ??
         nextDepartments.find(
           (department) =>
             department.majorDepartmentId === majorDepartmentId &&
@@ -1591,10 +1620,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     showValidation && isProgramOnlySetup && departmentForm.programs.length === 0
       ? 'Add at least one program.'
       : undefined
-  const programStepDepartmentName =
-    isProgramOnlySetup
-      ? targetDepartment?.name ?? 'Selected Department'
-      : departmentForm.departmentName.trim() || 'Selected Department'
+  const programStepDepartmentName = isProgramOnlySetup
+    ? (targetDepartment?.name ?? 'Selected Department')
+    : departmentForm.departmentName.trim() || 'Selected Department'
   const programStepDescription =
     departmentModalMode === 'edit'
       ? 'Programs under this department can be added, updated, or removed.'
@@ -1610,14 +1638,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         ? importActionLabel
         : importStep === 'analyze'
           ? 'Analyze File'
-        : 'Import Complete'
+          : 'Import Complete'
   const importDialogDescription =
     importStep === 'select_type'
       ? 'Choose what to import.'
       : importStep === 'upload'
-        ? selectedImportConfig?.uploadDescription ?? 'Upload your file.'
+        ? (selectedImportConfig?.uploadDescription ?? 'Upload your file.')
         : importStep === 'analyze'
-          ? selectedImportConfig?.analyzeDescription ?? 'Review what will be imported and what will be skipped.'
+          ? (selectedImportConfig?.analyzeDescription ??
+            'Review what will be imported and what will be skipped.')
           : 'The selected records have been applied to the current hierarchy.'
   const validatedImportState = importValidation.status === 'validated' ? importValidation : null
   const importReviewButtonLabel = validatedImportState
@@ -1631,7 +1660,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     importType === 'programs' || importType === 'departments_and_programs'
 
   return (
-    <section aria-label="University setup departments and programs" className="space-y-6 lg:space-y-7">
+    <section
+      aria-label="University setup departments and programs"
+      className="space-y-6 lg:space-y-7"
+    >
       <PageSectionIntro
         eyebrow="University Setup"
         title="Departments & Programs"
@@ -1981,7 +2013,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                               No major departments found
                             </h3>
                             <p className="text-sm text-muted-foreground">
-                              Add a major department to organize departments into top-level academic groups.
+                              Add a major department to organize departments into top-level academic
+                              groups.
                             </p>
                             <Button type="button" onClick={openAddMajorDepartmentForm}>
                               <Plus className="mr-2 size-4" aria-hidden="true" />
@@ -1992,7 +2025,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       </TableRow>
                     ) : (
                       pagedMajorDepartments.map((majorDepartment) => {
-                        const linkedDepartments = linkedDepartmentCounts.get(majorDepartment.id) ?? 0
+                        const linkedDepartments =
+                          linkedDepartmentCounts.get(majorDepartment.id) ?? 0
 
                         return (
                           <TableRow key={majorDepartment.id}>
@@ -2068,7 +2102,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
               <p className="text-sm text-muted-foreground">
                 Changes here affect department forms, imports, filters, and tags shown on this page.
               </p>
-              <Button type="button" variant="outline" onClick={() => closeMajorDepartmentModal(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => closeMajorDepartmentModal(false)}
+              >
                 Close
               </Button>
             </div>
@@ -2076,7 +2114,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={majorDepartmentFormOpen} onOpenChange={(next) => !next && resetMajorDepartmentForm()}>
+      <Dialog
+        open={majorDepartmentFormOpen}
+        onOpenChange={(next) => !next && resetMajorDepartmentForm()}
+      >
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle>
@@ -2145,7 +2186,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-4xl">
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle>
-              {departmentModalMode === 'edit' ? 'Edit Department & Program' : 'Add Academic Structure'}
+              {departmentModalMode === 'edit'
+                ? 'Edit Department & Program'
+                : 'Add Academic Structure'}
             </DialogTitle>
           </DialogHeader>
 
@@ -2209,10 +2252,13 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     </p>
                   ) : majorDepartmentOptions.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No managed major departments are available yet. Use Manage Major Departments first.
+                      No managed major departments are available yet. Use Manage Major Departments
+                      first.
                     </p>
                   ) : (
-                    <p className="text-xs text-muted-foreground">Select an existing major department.</p>
+                    <p className="text-xs text-muted-foreground">
+                      Select an existing major department.
+                    </p>
                   )}
                 </div>
 
@@ -2307,7 +2353,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     </p>
                   ) : majorDepartmentOptions.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No managed major departments are available yet. Use Manage Major Departments first.
+                      No managed major departments are available yet. Use Manage Major Departments
+                      first.
                     </p>
                   ) : (
                     <p className="text-xs text-muted-foreground">
@@ -2331,7 +2378,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     }
                     options={targetDepartmentOptions}
                     placeholder="Select a department"
-                    disabled={!departmentForm.majorDepartmentId || targetDepartmentOptions.length === 0}
+                    disabled={
+                      !departmentForm.majorDepartmentId || targetDepartmentOptions.length === 0
+                    }
                     ariaInvalid={showValidation && !!programDetailsErrors.targetDepartmentId}
                   />
                   {showValidation && programDetailsErrors.targetDepartmentId ? (
@@ -2351,7 +2400,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             {departmentModalStep === 'programs' && requiresProgramsStep ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-border bg-muted/15 px-4 py-4">
-                  <p className="text-sm font-semibold text-foreground">{programStepDepartmentName}</p>
+                  <p className="text-sm font-semibold text-foreground">
+                    {programStepDepartmentName}
+                  </p>
                   <p className="mt-1 text-xs text-muted-foreground">{programStepDescription}</p>
                 </div>
 
@@ -2571,7 +2622,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 </Button>
               ) : null}
 
-              {departmentModalStep === 'details' && (isProgramOnlySetup || isDepartmentWithProgramsSetup) ? (
+              {departmentModalStep === 'details' &&
+              (isProgramOnlySetup || isDepartmentWithProgramsSetup) ? (
                 <Button
                   type="button"
                   onClick={() => {
@@ -2814,7 +2866,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                             <Download className="size-5" aria-hidden="true" />
                           </div>
                           <div>
-                            <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                            <p className="text-sm font-semibold text-foreground">
+                              Need a template?
+                            </p>
                             <p className="text-xs text-muted-foreground">
                               Download the correct file format before importing.
                             </p>
@@ -2974,9 +3028,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         <Table aria-label="Import analysis preview" className="min-w-[62rem]">
                           <TableHeader className="bg-primary/5">
                             <TableRow className="hover:bg-primary/5">
-                              <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">Type</TableHead>
-                              <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">Name</TableHead>
-                              <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">Code</TableHead>
+                              <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">
+                                Type
+                              </TableHead>
+                              <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">
+                                Name
+                              </TableHead>
+                              <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">
+                                Code
+                              </TableHead>
                               {showTargetMajorDepartmentColumn ? (
                                 <TableHead className="sticky top-0 px-4 py-3 bg-primary/5">
                                   Target Major Department
@@ -3025,10 +3085,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                   ) : null}
                                   <TableCell className="px-4 py-3">
                                     <div className="space-y-2">
-                                      <Badge
-                                        variant="outline"
-                                        className={statusMeta.className}
-                                      >
+                                      <Badge variant="outline" className={statusMeta.className}>
                                         {statusMeta.label}
                                       </Badge>
                                       {row.message ? (
@@ -3057,8 +3114,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       {validatedImportState ? (
                         <p className="text-sm text-muted-foreground">
                           {validatedImportState.importableRows} row
-                          {validatedImportState.importableRows === 1 ? '' : 's'} will be imported.
-                          {' '}
+                          {validatedImportState.importableRows === 1 ? '' : 's'} will be imported.{' '}
                           {validatedImportState.errorRows} row
                           {validatedImportState.errorRows === 1 ? '' : 's'} will be skipped due to
                           errors.
@@ -3103,9 +3159,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       <Button
                         type="button"
                         disabled={
-                          !importFile ||
-                          importValidation.status === 'upload_error' ||
-                          importPending
+                          !importFile || importValidation.status === 'upload_error' || importPending
                         }
                         onClick={startValidation}
                       >
@@ -3181,7 +3235,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         {importValidation.warningRows === 1 ? '' : 's'} updated existing records
                       </p>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Review merged records if you want to confirm the final hierarchy after import.
+                        Review merged records if you want to confirm the final hierarchy after
+                        import.
                       </p>
                     </div>
                   ) : null}

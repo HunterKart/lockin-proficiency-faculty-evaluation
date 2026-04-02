@@ -22,13 +22,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 vi.mock('@/features/university-setup/components/OnboardingActivityHistoryModal', () => ({
-  default: ({
-    open,
-    initialSearch,
-  }: {
-    open: boolean
-    initialSearch?: string
-  }) =>
+  default: ({ open, initialSearch }: { open: boolean; initialSearch?: string }) =>
     open ? (
       <div data-testid="mock-onboarding-history-modal">
         Mock history modal {initialSearch ?? 'all activity'}

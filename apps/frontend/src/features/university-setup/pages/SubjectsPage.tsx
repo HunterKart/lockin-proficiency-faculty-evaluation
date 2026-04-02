@@ -572,7 +572,6 @@ export default function SubjectsPage(): JSX.Element {
                 <p className="text-xs text-destructive">{requiredErrors.descriptiveTitle}</p>
               )}
             </div>
-
           </div>
 
           <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">

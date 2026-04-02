@@ -938,10 +938,13 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     <Input
                       type="time"
                       value={offeringForm.startTime}
-                      onChange={(e) => setOfferingForm((p) => ({ ...p, startTime: e.target.value }))}
+                      onChange={(e) =>
+                        setOfferingForm((p) => ({ ...p, startTime: e.target.value }))
+                      }
                       disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
                       className={
-                        showValidation && (fieldErrors.startTime || validateOfferingForm().startTime)
+                        showValidation &&
+                        (fieldErrors.startTime || validateOfferingForm().startTime)
                           ? 'border-destructive'
                           : ''
                       }
@@ -949,11 +952,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       step={60}
                     />
                   </div>
-                  {showValidation && (fieldErrors.startTime || validateOfferingForm().startTime) && (
-                    <p className="text-xs text-destructive">
-                      {fieldErrors.startTime ?? validateOfferingForm().startTime}
-                    </p>
-                  )}
+                  {showValidation &&
+                    (fieldErrors.startTime || validateOfferingForm().startTime) && (
+                      <p className="text-xs text-destructive">
+                        {fieldErrors.startTime ?? validateOfferingForm().startTime}
+                      </p>
+                    )}
                 </div>
 
                 <span className="text-sm text-muted-foreground">-</span>
@@ -1027,12 +1031,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     : ''
                 }
               />
-              {showValidation &&
-                (fieldErrors.instructor || validateOfferingForm().instructor) && (
-                  <p className="text-xs text-destructive">
-                    {fieldErrors.instructor ?? validateOfferingForm().instructor}
-                  </p>
-                )}
+              {showValidation && (fieldErrors.instructor || validateOfferingForm().instructor) && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.instructor ?? validateOfferingForm().instructor}
+                </p>
+              )}
             </div>
 
             <div className="sm:col-span-2">
