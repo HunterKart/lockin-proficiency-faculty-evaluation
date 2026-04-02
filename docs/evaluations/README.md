@@ -75,6 +75,8 @@ Removed endpoints:
   - archive remains blocked while any `scheduled` or `active` assignment still references the template
 - The old selective-cascade flow has been removed.
 
+This document is the surviving operational note for assigned-template behavior. Older planning docs that previously described the same rules were retired during repository cleanup.
+
 ## School-Year Rules
 
 - School years remain tenant-scoped operational records used inside Assignment.
@@ -101,5 +103,4 @@ Removed endpoints:
 - Quickstart: `specs/009-evaluation-assignment/quickstart.md`
 - Data model: `specs/009-evaluation-assignment/data-model.md`
 - API contract: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
-- Assigned-template note: `docs/planning/plans/plan-evaluation-template-assigned-edit-and-selective-cascade.md`
 - Manual QA seed and checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`

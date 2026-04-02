@@ -9,9 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKIP_PATHS = {
-    'docs/security-audit-report.md',
-}
+SKIP_PATHS = set()
 
 TEXT_EXTENSIONS_TO_SKIP = {
     '.csv',

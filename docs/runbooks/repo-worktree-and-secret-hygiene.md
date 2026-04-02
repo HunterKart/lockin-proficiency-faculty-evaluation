@@ -56,7 +56,7 @@ Treat it as an incident until proven otherwise.
 4. Remove the secret from tracked files and regenerate local env files from the examples if needed.
 5. Re-run `make repo-sanity` and `make secret-scan`.
 
-Use `docs/security-audit-report.md` as the historical reference for the previous env exposure findings and the required rotation mindset.
+Treat any likely tracked secret as compromised immediately. Rotate it first, then review whether it was committed, pushed, or shared elsewhere before deciding whether history scrubbing is required.
 
 ## 4. Additional platform protection
 

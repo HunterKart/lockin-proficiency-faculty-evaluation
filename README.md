@@ -158,8 +158,7 @@ Run `make help` for the full list.
 
 - Evaluations reference: `docs/evaluations/README.md`
 - Geo reference seeding + endpoints: `docs/geo-reference.md`
-- Storage/imports notes: `docs/storage-and-imports.md`
-- Security audit report: `docs/security-audit-report.md`
+- Manual QA seed + checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - Auth throttling runbooks: `docs/runbooks/`
 
 ## CI
