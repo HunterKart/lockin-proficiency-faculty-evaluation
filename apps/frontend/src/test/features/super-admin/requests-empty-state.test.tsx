@@ -20,9 +20,7 @@ describe('Requests workbench empty state', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    expect(
-      await screen.findByText(/All caught up!/i),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/All caught up!/i)).toBeInTheDocument()
     expect(screen.getByText(/No registration requests to review right now./i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
   })

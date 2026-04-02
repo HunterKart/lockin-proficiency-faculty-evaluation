@@ -224,9 +224,7 @@ export default function RequestsWorkbench(): JSX.Element {
   const inReviewCount = inReviewMetricQuery.data?.total ?? 0
   const totalUniversities = approvedCount + pendingCount + inReviewCount
   const hasActiveFilters = statusFilter !== 'all' || searchInput.trim().length > 0
-  const emptyStateTitle = hasActiveFilters
-    ? 'No registration requests found'
-    : 'All caught up!'
+  const emptyStateTitle = hasActiveFilters ? 'No registration requests found' : 'All caught up!'
   const emptyStateDescription = hasActiveFilters
     ? 'No university applications match your current search or filter criteria.'
     : 'No registration requests to review right now.'
