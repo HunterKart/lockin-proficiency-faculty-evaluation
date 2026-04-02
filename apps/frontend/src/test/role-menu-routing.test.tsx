@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 
 import { server } from './msw/server'
 
@@ -21,6 +22,20 @@ function getSearchObject(search: unknown): Record<string, unknown> {
     return Object.fromEntries(params.entries())
   }
   return search as Record<string, unknown>
+}
+
+function renderWithRouter(initialEntry: string) {
+  const queryClient = createTestQueryClient()
+  const history = createMemoryHistory({ initialEntries: [initialEntry] })
+  const router = createAppRouter(queryClient, { history })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return router
 }
 
 describe('Role menu routing & unauthorized view redirects', () => {
@@ -65,15 +80,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=home'] })
-    const router = createAppRouter(queryClient, { history })
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+    const router = renderWithRouter('/student/dashboard?view=home')
 
     await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
     await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
@@ -155,15 +162,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=unknown'] })
-    const router = createAppRouter(queryClient, { history })
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+    const router = renderWithRouter('/student/dashboard?view=unknown')
 
     await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
 
@@ -223,7 +222,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = createTestQueryClient()
     const history = createMemoryHistory({
       initialEntries: ['/university-admin/dashboard?view=university_setup'],
     })

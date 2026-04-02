@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -9,6 +9,7 @@ import { SESSION_QUERY_KEY } from '@/api/auth'
 import { markRememberMeEnabled } from '@/lib/auth-cache'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 
 import { server } from './msw/server'
 
@@ -26,7 +27,11 @@ const studentProfile = {
 
 const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
 
-function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
+function renderWithRouter(initialEntry: string): {
+  queryClient: QueryClient
+  router: ReturnType<typeof createAppRouter>
+} {
+  const queryClient = createTestQueryClient()
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
   const router = createAppRouter(queryClient, { history })
 
@@ -36,7 +41,7 @@ function renderWithRouter(initialEntry: string, queryClient: QueryClient) {
     </QueryClientProvider>,
   )
 
-  return router
+  return { queryClient, router }
 }
 
 async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
@@ -72,8 +77,7 @@ describe('Protected dashboard routing', () => {
       }),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/', queryClient)
+    renderWithRouter('/')
 
     await screen.findByRole('heading', {
       name: /smarter faculty evaluations—powered by real-time student feedback/i,
@@ -104,9 +108,14 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/student/dashboard?view=home', queryClient)
+    const { router } = renderWithRouter('/student/dashboard?view=home')
 
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/login')
+      },
+      { timeout: 5000 },
+    )
     await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
   })
 
@@ -128,8 +137,7 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/student/dashboard?view=home', queryClient)
+    renderWithRouter('/student/dashboard?view=home')
 
     await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
     expect(
@@ -155,8 +163,7 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/faculty/dashboard?view=home', queryClient)
+    const { router } = renderWithRouter('/faculty/dashboard?view=home')
 
     await waitFor(
       () => {
@@ -191,8 +198,7 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/student/dashboard?view=home', queryClient)
+    const { router } = renderWithRouter('/student/dashboard?view=home')
     const user = userEvent.setup()
 
     await clickLogout(user)
@@ -225,8 +231,7 @@ describe('Protected dashboard routing', () => {
         )
 
         markRememberMeEnabled()
-        const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        const router = renderWithRouter('/', queryClient)
+        const { router } = renderWithRouter('/')
 
         await waitFor(() => {
           expect(router.state.location.pathname).toBe('/student/dashboard')
@@ -246,8 +251,8 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/login', queryClient)
+    markRememberMeEnabled()
+    const { router } = renderWithRouter('/login')
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/student/dashboard')
@@ -266,8 +271,7 @@ describe('Protected dashboard routing', () => {
     )
 
     markRememberMeEnabled()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    renderWithRouter('/contact', queryClient)
+    renderWithRouter('/contact')
 
     const backToDashboardLink = await screen.findByRole('link', { name: /Back to Dashboard/i })
     expect(backToDashboardLink).toHaveAttribute('href', '/student/dashboard?view=home')
@@ -286,8 +290,7 @@ describe('Protected dashboard routing', () => {
     )
 
     markRememberMeEnabled()
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/contact', queryClient)
+    const { router } = renderWithRouter('/contact')
 
     await screen.findByRole('link', { name: /Back to Dashboard/i })
 
@@ -321,8 +324,7 @@ describe('Protected dashboard routing', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const router = renderWithRouter('/student/dashboard', queryClient)
+    const { queryClient, router } = renderWithRouter('/student/dashboard')
 
     await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING })
 

@@ -32,13 +32,13 @@ export function PageSectionIntro({
   bodyClassName,
 }: PageSectionIntroProps) {
   return (
-    <div className={cn('space-y-6', className)}>
+    <div className={cn('space-y-5', className)}>
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className={cn('space-y-1', contentClassName)}>
+        <div className={cn('space-y-1.5', contentClassName)}>
           {eyebrow ? (
             <p
               className={cn(
-                'text-xs font-medium leading-5 text-muted-foreground',
+                'text-sm font-semibold leading-6 text-primary uppercase',
                 eyebrowClassName,
               )}
             >
@@ -46,12 +46,20 @@ export function PageSectionIntro({
             </p>
           ) : null}
           <h2
-            className={cn('text-3xl font-semibold tracking-tight text-foreground', titleClassName)}
+            className={cn(
+              'text-3xl font-semibold tracking-tight text-foreground sm:text-4xl',
+              titleClassName,
+            )}
           >
             {title}
           </h2>
           {description ? (
-            <p className={cn('text-base leading-7 text-muted-foreground', descriptionClassName)}>
+            <p
+              className={cn(
+                'max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg',
+                descriptionClassName,
+              )}
+            >
               {description}
             </p>
           ) : null}

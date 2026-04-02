@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 
 import UniversityRegisterRoute from '@/routes/public/signup/university-register'
@@ -30,13 +29,12 @@ describe('Placeholder primary actions remain non-destructive', () => {
     routerStateMock.location.state = undefined
   })
 
-  it('keeps Step 2 registration button as a coming soon placeholder', async () => {
-    const user = userEvent.setup()
+  it('keeps Step 2 registration button as a coming soon placeholder', () => {
     render(<UniversityRegisterRoute />)
 
-    await user.click(screen.getByRole('button', { name: /Submit registration request/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Submit registration request/i }))
 
-    expect(screen.getByText(/Coming soon/i)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/Coming soon/i)
     expect(navigateMock).not.toHaveBeenCalled()
   })
 })

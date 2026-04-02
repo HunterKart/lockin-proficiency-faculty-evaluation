@@ -2,6 +2,7 @@ import { Suspense, lazy, type JSX } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import {
   canAccessEvaluationView,
   hasEvaluationView,
@@ -10,9 +11,44 @@ import {
 
 const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
 const ContactView = lazy(() => import('@/features/shell/ContactView'))
+const DepartmentHeadEvaluationResultsDashboard = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'),
+)
+const DepartmentHeadAISuggestionsPage = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'),
+)
+const DepartmentHeadEvaluationInsightsPage = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'),
+)
+const DepartmentHeadFacultyDirectoryPage = lazy(
+  () => import('@/features/evaluations/department-head/DepartmentHeadFacultyDirectoryPage'),
+)
+const FacultyEvaluationResultsDashboard = lazy(
+  () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
+)
+const FacultyEvaluationInsightsPage = lazy(
+  () => import('@/features/evaluations/faculty/FacultyEvaluationInsightsPage'),
+)
+const FacultyAISuggestionsPage = lazy(
+  () => import('@/features/evaluations/faculty/FacultyAISuggestionsPage'),
+)
+const UniversityAdminEvaluationResultsDashboard = lazy(
+  () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'),
+)
+const UniversityAdminEvaluationInsightsPage = lazy(
+  () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage'),
+)
+const UniversityAdminReportCenterPage = lazy(
+  () => import('@/features/evaluations/university-admin/UniversityAdminReportCenterPage'),
+)
+const FacultyDirectoryPage = lazy(
+  () => import('@/features/evaluations/shared/FacultyDirectoryPage'),
+)
 const RequestsWorkbench = lazy(
   () => import('@/features/super-admin/registration/requests-workbench'),
 )
+const SuperAdminDashboard = lazy(() => import('@/features/super-admin/SuperAdminDashboard'))
+const UniversityDirectoryPage = lazy(() => import('@/features/super-admin/UniversityDirectoryPage'))
 const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
@@ -39,6 +75,14 @@ function renderDashboardViewFallback(label: string): JSX.Element {
   return <div className="px-4 py-10 text-sm text-muted-foreground">Loading {label}…</div>
 }
 
+function toFallbackTitle(view: string): string {
+  return view
+    .split('_')
+    .filter((segment) => segment.length > 0)
+    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
+    .join(' ')
+}
+
 export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps): JSX.Element {
   const location = useRouterState({ select: (s) => s.location })
   const search = searchToObject(location.search) as { view?: unknown }
@@ -54,6 +98,39 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
         </Suspense>
       )
     }
+
+    if (role === 'university_admin') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
+          <UniversityAdminEvaluationResultsDashboard />
+        </Suspense>
+      )
+    }
+
+    if (role === 'department_head') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
+          <DepartmentHeadEvaluationResultsDashboard />
+        </Suspense>
+      )
+    }
+
+    if (role === 'faculty') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('evaluation results')}>
+          <FacultyEvaluationResultsDashboard />
+        </Suspense>
+      )
+    }
+
+    if (role === 'super_admin') {
+      return (
+        <Suspense fallback={renderDashboardViewFallback('platform dashboard')}>
+          <SuperAdminDashboard />
+        </Suspense>
+      )
+    }
+
     return (
       <div className="space-y-2">
         <h2 className="text-xl font-semibold text-foreground">Overview</h2>
@@ -79,8 +156,23 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
       )
     }
     return (
-      <Suspense fallback={renderDashboardViewFallback('registration workbench')}>
+      <Suspense fallback={renderDashboardViewFallback('university registration')}>
         <RequestsWorkbench />
+      </Suspense>
+    )
+  }
+
+  if (view === 'university_directory') {
+    if (role !== 'super_admin') {
+      return (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
+          You do not have access to the University Directory.
+        </div>
+      )
+    }
+    return (
+      <Suspense fallback={renderDashboardViewFallback('university directory')}>
+        <UniversityDirectoryPage />
       </Suspense>
     )
   }
@@ -124,6 +216,73 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     )
   }
 
+  if (view === 'ai_suggestions' && role === 'faculty') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('AI suggestions')}>
+        <FacultyAISuggestionsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'evaluation_insights' && role === 'faculty') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('evaluation insights')}>
+        <FacultyEvaluationInsightsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'faculty_directory' && role === 'department_head') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('faculty directory')}>
+        <DepartmentHeadFacultyDirectoryPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'ai_suggestions' && role === 'department_head') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('AI suggestions')}>
+        <DepartmentHeadAISuggestionsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'evaluation_insights' && role === 'department_head') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('evaluation insights')}>
+        <DepartmentHeadEvaluationInsightsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'evaluation_insights' && role === 'university_admin') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('evaluation insights')}>
+        <UniversityAdminEvaluationInsightsPage />
+      </Suspense>
+    )
+  }
+
+  if (view === 'faculty_directory' && role === 'university_admin') {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('faculty directory')}>
+        <FacultyDirectoryPage />
+      </Suspense>
+    )
+  }
+
+  if (
+    view === 'reports_center' &&
+    (role === 'university_admin' || role === 'department_head' || role === 'faculty')
+  ) {
+    return (
+      <Suspense fallback={renderDashboardViewFallback('reports center')}>
+        <UniversityAdminReportCenterPage role={role} />
+      </Suspense>
+    )
+  }
+
   if (hasEvaluationView(view)) {
     if (!canAccessEvaluationView(view, role)) {
       return (
@@ -136,10 +295,18 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   }
 
   return (
-    <div className="text-sm text-muted-foreground">
-      <p>
-        View <span className="font-medium">{view}</span> placeholder.
-      </p>
-    </div>
+    <section className="space-y-6">
+      <PageSectionIntro
+        eyebrow="Dashboard"
+        title={toFallbackTitle(view)}
+        description="This workspace is available in navigation and follows the current routing and permissions."
+      />
+      <div className="rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
+        <p className="text-sm leading-6 text-muted-foreground">
+          View <span className="font-medium text-foreground">{view}</span> is currently rendered as
+          a placeholder shell.
+        </p>
+      </div>
+    </section>
   )
 }

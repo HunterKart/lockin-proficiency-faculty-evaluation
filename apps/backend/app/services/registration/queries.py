@@ -24,6 +24,7 @@ from app.schemas.university_registration import (
     DecisionSummary,
     PagedRegistrationRequestList,
     RegistrationListClaim,
+    RegistrationListRegistrant,
     RegistrationRequestDetail,
     RegistrationRequestListItem,
     ResubmissionInfo,
@@ -147,6 +148,16 @@ async def list_registration_requests(
                 requested_at=requested_at,
                 decision_at=decision_at,
                 claimed_by=claimed_by,
+                registrant=RegistrationListRegistrant(
+                    full_name=' '.join(
+                        part
+                        for part in [record.registrant_first_name, record.registrant_last_name]
+                        if part
+                    ).strip(),
+                    job_title=record.registrant_job_title,
+                    email=record.registrant_email,
+                    phone=record.registrant_phone,
+                ),
             )
         )
 

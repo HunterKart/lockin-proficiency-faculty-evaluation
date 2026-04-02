@@ -109,7 +109,7 @@ describe(
       expect(
         screen.getByText(/University\/School ID must contain letters and numbers only/i),
       ).toBeInTheDocument()
-    }, 25000)
+    })
 
     it('keeps partial contact phone input non-blocking and allows clearing it', async () => {
       const user = userEvent.setup()
