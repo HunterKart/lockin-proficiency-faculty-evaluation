@@ -41,7 +41,9 @@ export default function MetricCard({
       <div className={cn('flex flex-col gap-4 px-5 py-5', bodyClassName)}>
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-2">
-            <p className={cn('text-sm font-semibold text-foreground/80', titleClassName)}>{title}</p>
+            <p className={cn('text-sm font-semibold text-foreground/80', titleClassName)}>
+              {title}
+            </p>
             <p
               className={cn(
                 'text-3xl font-semibold tracking-tight text-foreground sm:text-[2.15rem]',

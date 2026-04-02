@@ -2,14 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import {
-  Building2,
-  CheckCircle2,
-  CirclePause,
-  Eye,
-  Search,
-  TrendingUp,
-} from 'lucide-react'
+import { Building2, CheckCircle2, CirclePause, Eye, Search, TrendingUp } from 'lucide-react'
 
 import { listRegistrationRequests, type RegistrationListItem } from '@/api/admin/registration'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'

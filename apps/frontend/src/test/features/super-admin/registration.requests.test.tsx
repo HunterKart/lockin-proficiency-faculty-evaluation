@@ -260,9 +260,7 @@ describe('Super Admin registration requests workbench', () => {
     const approvedTable = await screen.findByRole('table', {
       name: /University registration requests/i,
     })
-    await waitFor(() =>
-      expect(within(approvedTable).getByText(/Approved/i)).toBeInTheDocument(),
-    )
+    await waitFor(() => expect(within(approvedTable).getByText(/Approved/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /View Sample Tech 101/i })).toBeInTheDocument()
   })
 
@@ -375,9 +373,7 @@ describe('Super Admin registration requests workbench', () => {
     const rejectedTable = await screen.findByRole('table', {
       name: /University registration requests/i,
     })
-    await waitFor(() =>
-      expect(within(rejectedTable).getByText(/Rejected/i)).toBeInTheDocument(),
-    )
+    await waitFor(() => expect(within(rejectedTable).getByText(/Rejected/i)).toBeInTheDocument())
     expect(screen.getByRole('button', { name: /View Metro Arts College/i })).toBeInTheDocument()
   })
 

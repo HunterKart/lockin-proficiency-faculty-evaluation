@@ -99,8 +99,7 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
     mutate: acknowledgeNotification,
     mutateAsync: acknowledgeNotificationAsync,
     isPending: acknowledgingNotification,
-  } =
-    useAcknowledgeNotification()
+  } = useAcknowledgeNotification()
   const {
     data: userNotificationsResponse,
     isLoading: userNotificationsLoading,
@@ -185,7 +184,9 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
                     </button>
                   ) : undefined
                 }
-                contentClassName={isSuperAdmin ? 'flex min-h-0 flex-col overflow-hidden p-0' : undefined}
+                contentClassName={
+                  isSuperAdmin ? 'flex min-h-0 flex-col overflow-hidden p-0' : undefined
+                }
                 panelClassName={isSuperAdmin ? 'md:w-[32rem]' : undefined}
               >
                 <Button

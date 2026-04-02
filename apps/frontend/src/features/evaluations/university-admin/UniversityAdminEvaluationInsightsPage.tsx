@@ -1461,7 +1461,9 @@ function UniversityOverallAverageChart({ record }: { record: EvaluationRecord })
   const lowestDepartment = record.departments.reduce((current, department) =>
     department.combined.overallRating < current.combined.overallRating ? department : current,
   )
-  const useDepartmentCodes = record.departments.some((department) => department.shortLabel.length > 14)
+  const useDepartmentCodes = record.departments.some(
+    (department) => department.shortLabel.length > 14,
+  )
   const chartPoints: EvaluationBarPoint[] = [
     ...record.departments.map((department) => ({
       label: useDepartmentCodes ? getDepartmentChartCode(department) : department.shortLabel,

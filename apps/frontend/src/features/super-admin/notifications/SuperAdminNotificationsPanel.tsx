@@ -140,10 +140,13 @@ export default function SuperAdminNotificationsPanel({
   acknowledge,
   acknowledging = false,
 }: SuperAdminNotificationsPanelProps): JSX.Element {
-  const unreadItems = response?.items.filter((notification) => notification.status === 'unread') ?? []
+  const unreadItems =
+    response?.items.filter((notification) => notification.status === 'unread') ?? []
 
   if (isLoading) {
-    return <div className="px-5 py-4 text-sm text-muted-foreground">Fetching notifications&hellip;</div>
+    return (
+      <div className="px-5 py-4 text-sm text-muted-foreground">Fetching notifications&hellip;</div>
+    )
   }
 
   if (!response || unreadItems.length === 0) {

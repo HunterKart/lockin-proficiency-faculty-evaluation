@@ -2,14 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  Building2,
-  CheckCircle2,
-  CircleX,
-  Clock3,
-  Eye,
-  Search,
-} from 'lucide-react'
+import { Building2, CheckCircle2, CircleX, Clock3, Eye, Search } from 'lucide-react'
 
 import {
   listRegistrationRequests,
@@ -173,7 +166,8 @@ export default function RequestsWorkbench(): JSX.Element {
       page,
       pageSize,
     ],
-    queryFn: () => listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
+    queryFn: () =>
+      listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   })
@@ -230,6 +224,12 @@ export default function RequestsWorkbench(): JSX.Element {
   const inReviewCount = inReviewMetricQuery.data?.total ?? 0
   const totalUniversities = approvedCount + pendingCount + inReviewCount
   const hasActiveFilters = statusFilter !== 'all' || searchInput.trim().length > 0
+  const emptyStateTitle = hasActiveFilters
+    ? 'No registration requests found'
+    : 'All caught up!'
+  const emptyStateDescription = hasActiveFilters
+    ? 'No university applications match your current search or filter criteria.'
+    : 'No registration requests to review right now.'
 
   const metricCards: RegistrationMetricCardDefinition[] = useMemo(
     () => [
@@ -419,12 +419,8 @@ export default function RequestsWorkbench(): JSX.Element {
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             {rows.length === 0 ? (
               <div className="px-6 py-14 text-center">
-                <h3 className="text-lg font-semibold text-foreground">
-                  No registration requests found
-                </h3>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  No university applications match your current search or filter criteria.
-                </p>
+                <h3 className="text-lg font-semibold text-foreground">{emptyStateTitle}</h3>
+                <p className="mt-2 text-sm text-muted-foreground">{emptyStateDescription}</p>
                 {hasActiveFilters ? (
                   <Button type="button" variant="outline" className="mt-5" onClick={clearFilters}>
                     Clear filters
@@ -448,10 +444,7 @@ export default function RequestsWorkbench(): JSX.Element {
                           </h3>
                           <p className="text-sm text-muted-foreground">{item.acronym}</p>
                         </div>
-                        <Badge
-                          variant="outline"
-                          className={getStatusBadgeClassName(item.status)}
-                        >
+                        <Badge variant="outline" className={getStatusBadgeClassName(item.status)}>
                           {getStatusIcon(item.status)}
                           {formatStatusLabel(item.status)}
                         </Badge>

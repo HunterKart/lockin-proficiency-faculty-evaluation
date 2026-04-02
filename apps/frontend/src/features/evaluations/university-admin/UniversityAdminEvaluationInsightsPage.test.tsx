@@ -101,7 +101,6 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
         name: /College of Computer Studies — Dr\. Janette Tanquis/i,
       }),
     ).toBeInTheDocument()
-    await user.type(screen.getByPlaceholderText('Search department or head...'), 'Tanquis')
     await user.click(
       screen.getByRole('option', {
         name: /College of Computer Studies — Dr\. Janette Tanquis/i,

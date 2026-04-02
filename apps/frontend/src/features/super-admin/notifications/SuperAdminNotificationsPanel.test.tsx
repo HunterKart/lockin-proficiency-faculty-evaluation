@@ -59,7 +59,9 @@ describe('SuperAdminNotificationsPanel', () => {
         'The registration request has been approved and the university can move into onboarding.',
       ),
     ).toBeInTheDocument()
-    expect(screen.queryByText('Read University (Request #4) claimed for review')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Read University (Request #4) claimed for review'),
+    ).not.toBeInTheDocument()
     expect(screen.getByText('2 minutes ago')).toBeInTheDocument()
     expect(screen.getByText('1 hour ago')).toBeInTheDocument()
 

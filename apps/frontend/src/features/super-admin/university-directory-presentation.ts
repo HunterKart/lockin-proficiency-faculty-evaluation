@@ -206,7 +206,7 @@ export function buildDirectoryRowPresentation(
     primaryAdminName:
       registrantName && registrantName.length > 0
         ? registrantName
-        : override?.primaryAdminName ?? generatePrimaryAdminName(item.id),
+        : (override?.primaryAdminName ?? generatePrimaryAdminName(item.id)),
   }
 }
 
