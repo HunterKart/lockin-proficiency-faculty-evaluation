@@ -93,6 +93,15 @@ def test_tracked_layout_rejects_misplaced_frontend_code() -> None:
     assert findings == ['Frontend code files must live under apps/frontend/: scripts/oops.ts']
 
 
+def test_tracked_layout_allows_gitattributes_root_file() -> None:
+    tracked_paths = ['.gitattributes', 'apps/backend/app/main.py', 'apps/frontend/src/App.tsx']
+    roots = {'apps'}
+
+    findings = repo_sanity.tracked_layout_findings(tracked_paths, roots)
+
+    assert findings == []
+
+
 def test_workspace_settings_findings_accepts_expected_backend_terminal_profile(
     tmp_path: Path,
 ) -> None:

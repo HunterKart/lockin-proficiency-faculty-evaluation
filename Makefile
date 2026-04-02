@@ -12,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -28,6 +28,9 @@ setup: repo-sanity ## Install backend and frontend dependencies
 env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
 	python3 scripts/bootstrap_env.py
 
+bootstrap-lfs: ## Initialize Git LFS and fetch staged model release assets
+	python3 scripts/bootstrap_git_lfs.py
+
 bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python dev dependencies
 	@if [ -d apps/backend/.venv ]; then \
 		echo "apps/backend/.venv exists; skipping venv creation"; \
@@ -42,7 +45,8 @@ bootstrap-frontend: ## Install frontend dependencies from the committed lockfile
 	rm -rf $(FRONTEND_DIR)/node_modules
 	npm --prefix $(FRONTEND_DIR) ci
 
-bootstrap: ## Post-clone setup (env file sync, backend venv/deps, frontend deps)
+bootstrap: ## Post-clone setup (Git LFS init/fetch, env sync, backend venv/deps, frontend deps)
+	$(MAKE) bootstrap-lfs
 	$(MAKE) env-bootstrap
 	$(MAKE) bootstrap-backend
 	$(MAKE) bootstrap-frontend

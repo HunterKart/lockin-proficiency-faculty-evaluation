@@ -42,6 +42,7 @@ Guide ownership rule:
 - **Evaluations:** `docs/evaluations/README.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
+- **Staged sentiment model + planned runtime note:** `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
 - **Storage and imports:** `docs/storage-and-imports.md`
 - **Database schema notes:** `docs/database-schema.md`
 - **Manual QA:** `docs/manual-qa/`
