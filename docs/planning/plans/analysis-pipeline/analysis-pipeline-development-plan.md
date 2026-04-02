@@ -1,658 +1,964 @@
 # Analysis Pipeline Development Plan
 
+## 0. Preliminary decisions
+
+This section records the confirmed implementation decisions that must not be re-derived during execution.
+
+### PD-1. Runtime inference max length
+
+- Confirmed runtime cap: `256`
+- Evidence summary:
+  - `training_config.yaml` sets `max_length: 256`
+  - `artifact-manifest.json` mirrors `training_config.max_length: 256`
+  - `tokenizer_config.json` sets `max_length: 128`, which is treated as a tokenizer default hint rather than the release contract
+  - `config.json` does not define `max_length`; its architectural ceiling is `max_position_embeddings = 514`
+- Implementation rule:
+  - The runtime loader must enforce `256` as the authoritative inference cap.
+  - The loader must not silently use the tokenizer default `128`.
+  - The loader must not infer a larger cap from `max_position_embeddings`.
+
+### PD-2. Analysis ORM placement
+
+- Confirmed placement: create analysis ORM tables in a companion model file, not in `apps/backend/app/models/evaluations.py`.
+- Confirmed companion path for planning purposes: `apps/backend/app/models/evaluations_analysis.py`
+- Reasoning summary:
+  - `apps/backend/app/models/evaluations.py` is already large and spans multiple subdomains.
+  - Analysis tables are downstream, derived, and aggregation-oriented rather than part of the evaluator transaction path.
+- Migration convention to follow:
+  - Next 4-digit sequential Alembic prefix after `0033_eval_execution_foundation.py`
+  - Explicit `pk_`, `uq_`, `ck_`, `fk_`, and `ix_` naming
+  - Guarded alters for existing tables
+  - Backfill-then-tighten nullability where a required column is added to populated tables
+
+### PD-3. `score_composition` enum
+
+- Confirmed canonical enum values:
+  - `composite`
+  - `quantitative_only`
+  - `qualitative_only`
+  - `single_source_student`
+  - `single_source_dept_head`
+- Important rule:
+  - `partial_fallback` is not part of `score_composition`; it remains a separate result flag.
+- Naming note:
+  - These singular names correspond to the semantic cases described in the v2.1 spec even where the spec uses slightly different shorthand such as `composite_60_40` or pluralized single-source labels.
+
+### PD-4. Gemini prompt template
+
+- Confirmed prompt contract:
+
+```text
+"You are a sentiment scoring function.\nAnalyze the input text and return only a JSON object with exactly three keys: \"positive\", \"neutral\", and \"negative\".\nEach value must be a float between 0.0 and 1.0.\nThe three values must sum to 1.0.\nIf the input text is empty or whitespace-only, return {\"positive\": 0.0, \"neutral\": 1.0, \"negative\": 0.0}.\nDo not return any other keys, text, explanation, markdown, or code fences.\nInput text:\n<<<INPUT_TEXT>>>\nOutput format:\n{\"positive\": <float>, \"neutral\": <float>, \"negative\": <float>}"
+```
+
+### PD-5. Queue topology
+
+- Existing queues remain unchanged:
+  - `default` for current lifecycle jobs
+  - `email` for email jobs
+- Confirmed new topology:
+  - `analysis` for run orchestration, run-state transitions, period-end enqueueing, and reconciliation jobs
+  - `analysis-ml` for local `transformers` inference and Gemini fallback calls
+- Worker expectations:
+  - `analysis` runs on a separate worker process from `analysis-ml`
+  - `analysis` should stay fast and use a lightweight timeout budget aligned with existing lifecycle work, defaulting to `120` seconds unless an implementation-specific reason is documented
+  - `analysis-ml` should assume a longer timeout budget of `300` to `600` seconds
+  - local and staging environments should run at least one worker per queue
+  - exact worker counts remain deployment-time configuration
+
 ## 1. Executive summary
 
-Build the Analysis Pipeline module as a new post-period evaluations slice that extends the existing evaluation lifecycle, queue, schema, and admin surfaces without changing current evaluator execution behavior. The implementation should treat v2.1 as the behavioral authority, the staged model note as the current repository-state authority for sentiment runtime readiness, and the current codebase as proof that analysis runtime activation is still missing.
+This module is a new post-period evaluations slice that extends the existing evaluation lifecycle, queue, schema, and admin surfaces without changing current evaluator execution behavior.
 
-The safest implementation path is incremental:
+Behavioral authority remains `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`. Repository-state authority for runtime sentiment readiness remains `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`. Current codebase evidence still shows that runtime model activation is not implemented yet.
 
-1. add explicit analysis schema and run-state tracking;
-2. add analysis services and RQ jobs with preflight and reconciliation;
-3. activate the local staged `transformers` model path with strict metadata validation;
-4. add Gemini fallback as the authoritative low-confidence path;
-5. expose admin run-management and result-query APIs;
-6. wire frontend consumers only after backend contracts stabilize.
+The implementation path remains:
+
+1. Add explicit analysis schema and run-state tracking.
+2. Add analysis services and RQ jobs with preflight and reconciliation.
+3. Activate the local staged transformers model path with strict metadata validation.
+4. Add Gemini fallback as the authoritative low-confidence path.
+5. Expose admin run-management and result-query APIs.
+6. Wire frontend consumers only after backend contracts stabilize.
 
 ## 2. Authoritative scope baseline from v2.1
 
-- The canonical document for this run is `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`, whose content version is `2.1 (Revised)`.
-- The module is a batch-oriented, event-triggered, two-phase pipeline that runs after an evaluation period ends.
-- It must support shared and separate template modes, 4/5/7-point Likert scales, and quantitative plus qualitative scoring with v2.1 composition rules.
-- It must retain permanent intermediate records where needed for evaluator-source derivation and recovery-safe aggregation.
-- It must support admin run management, failed/partial visibility, reruns only from `FAILED`, and locked `COMPLETED` / `COMPLETED/PARTIAL` runs unless explicitly escalated.
-- It must treat the local staged Hugging Face/PyTorch model as the intended default sentiment classifier once runtime integration is activated.
-- It must support Gemini fallback for low-confidence qualitative answers and low-confidence multi-word keyphrases.
-- It must persist both primary raw output and authoritative final output using the exact storage fields required in the user instructions.
+The canonical source is `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`, content version `2.1 (Revised)`.
+
+This module is a batch-oriented, event-triggered, two-phase pipeline that runs after an evaluation period ends. It must:
+
+- Support `TemplateMode.SHARED` and `TemplateMode.SEPARATE`
+- Support `4/5/7-point Likert` scales
+- Keep quantitative plus qualitative scoring with v2.1 composition rules
+- Retain permanent intermediate records needed for evaluator-source derivation and recovery-safe aggregation
+- Support admin run management, failed and partial visibility, reruns only from `FAILED`, and locked `COMPLETED` and `COMPLETED/PARTIAL` unless explicitly escalated
+- Treat the staged Hugging Face and PyTorch model as the intended default sentiment classifier once activated
+- Support Gemini fallback for low-confidence qualitative answers and low-confidence multi-word keyphrases
+- Persist both primary raw output and authoritative final output using the exact required storage fields
+
+For naming clarity in this plan:
+
+- `Pipeline Phase 1` means the spec-defined ingestion phase
+- `Pipeline Phase 2` means the spec-defined aggregation phase
+- `Implementation Phase` or `IP` means the execution sequence in this plan
 
 ## 3. Key deltas learned from v1
 
-- v1 described a single post-period pipeline but did not contain the v2.x structural addendum for shared versus separate form handling. v2.1 now requires explicit preflight handling of `TemplateMode.SHARED` and `TemplateMode.SEPARATE`.
-- v1 assumed generic form-scale normalization; v2.1 explicitly binds implementation to 4/5/7-point Likert support already present in the live submission system.
-- v1 described per-subject qualitative and overall results. v2.1 supersedes that and requires subject-level detail to remain quantitative-only.
-- v1 treated low-confidence sentiment as a transparency concept around the classifier. v2.1 replaces the neutral-override style with Gemini fallback, dual storage, `analysis_source`, and `primary_fallback`.
-- v1 referenced the fine-tuned model conceptually. v2.1 plus the staging/runtime note now give a concrete repo-owned local artifact path and packaging baseline.
-- v1 described failure handling and reruns broadly. v2.1 sharpens this into explicit run states, locked completed states, admin escalation semantics, and decisions 23-28.
+- v1 lacked the v2.x structural addendum for shared versus separate evaluator handling.
+- v2.1 now requires explicit preflight handling of `TemplateMode.SHARED` and `TemplateMode.SEPARATE`.
+- v2.1 is explicitly bound to live `4/5/7-point` Likert support.
+- Subject-level detail is now quantitative-only.
+- Low-confidence handling is no longer a neutral override; it now requires Gemini fallback, dual storage, `analysis_source`, and `primary_fallback`.
+- The staged/runtime note now gives a concrete repo-owned local artifact path.
+- Failure and rerun handling is now sharpened into explicit run states, locked completed states, admin escalation semantics, and decisions `23-28`.
 
-## 4. v2.1 decisions-log items 23–28 and their implementation implications
+## 4. v2.1 decisions-log items 23-28 and their implementation implications
 
-- Decision 23
-  Implementation must treat `hunterkart-proficiency-xlm-roberta-sentiment-analysis` as the local runtime release identity. The slash-form provenance name may remain in manifests and docs, but backend loading should resolve from the staged repo path.
-- Decision 24
-  The low-confidence threshold is fixed at `0.55` for the primary model. Anything below that threshold routes to Gemini instead of being force-normalized to neutral.
-- Decision 25
-  Gemini output must be normalized into the same storage contract as the primary model: winning label, full probability distribution, and winning-label probability.
-- Decision 26
-  Persistence must retain both primary raw output and authoritative final output. This is not optional metadata; it is core lineage needed for transparency and future evaluation of the primary model. For successful Gemini fallback, the authoritative final fields carry Gemini's accepted output; v2.1 does not require separate `gemini_*` storage columns.
-- Decision 27
-  Gemini failure does not skip the answer. The pipeline must persist the primary model's low-confidence result as authoritative with `analysis_source = primary_fallback` and `low_confidence = true`.
-- Decision 28
-  The two-stage fallback path also applies to independently analyzed multi-word keyphrases. Single-word keyphrases inherit parent sentiment and never invoke the fallback flow.
+- Decision 23: runtime identity is `hunterkart-proficiency-xlm-roberta-sentiment-analysis`; slash-form provenance can remain in manifests and docs, but backend loading resolves from the staged repo path.
+- Decision 24: primary-model low-confidence threshold is fixed at `0.55`; below that routes to Gemini instead of forcing neutral.
+- Decision 25: Gemini output must normalize into the same storage contract as the primary model: winning label, full probability distribution, and winning-label probability.
+- Decision 26: persist both primary raw output and authoritative final output; for successful Gemini fallback, final authoritative fields carry Gemini output; no separate `gemini_*` storage columns are required.
+- Decision 27: Gemini failure does not skip the answer; persist the primary model's low-confidence result as authoritative with `analysis_source = primary_fallback` and `low_confidence = true`.
+- Decision 28: the same two-stage fallback path applies to independently analyzed multi-word keyphrases; single-word keyphrases inherit parent sentiment and never invoke fallback.
 
 ## 5. Assumptions confirmed from the current codebase
 
-- Evaluation periods, templates, tasks, submissions, and submission items already exist in `apps/backend/app/models/evaluations.py`.
-- `EvaluationSubmissionItem` already stores per-question `response_type`, `likert_value`, and `text_value`, making it the natural analysis input unit.
-- Existing evaluator execution code in `apps/backend/app/services/evaluations/execution.py` already enforces open-ended length bounds and Likert scale limits, so the analysis pipeline can trust submission-shape invariants for new data.
-- Current period lifecycle orchestration uses delayed RQ jobs in `apps/backend/app/jobs/evaluations.py`, not APScheduler. The implementation should satisfy the spec's scheduling intent by extending the current RQ-based pattern rather than introducing APScheduler from scratch.
-- `apps/backend/app/main.py` currently has no startup reconciliation for lifecycle or analysis jobs, so reconciliation is a new requirement.
-- `apps/backend/app/core/config.py` already contains Gemini settings and an unrelated `evaluation_low_confidence_threshold` value; the analysis pipeline should introduce explicit analysis settings instead of overloading that existing field.
-- Frontend execution flows are live, but results pages are still placeholder-driven, so backend contract stability comes before UI integration.
+- `apps/backend/app/models/evaluations.py` already contains periods, templates, tasks, submissions, and submission items.
+- `EvaluationSubmissionItem` already stores `response_type`, `likert_value`, and `text_value`.
+- `apps/backend/app/services/evaluations/execution.py` already enforces open-ended length bounds and Likert scale limits.
+- Current lifecycle orchestration uses delayed RQ jobs in `apps/backend/app/jobs/evaluations.py`, not APScheduler.
+- `apps/backend/app/main.py` has no startup reconciliation yet.
+- `apps/backend/app/core/config.py` already has Gemini settings and an unrelated `evaluation_low_confidence_threshold`.
+- Frontend execution flows are live, while result pages are still placeholder-driven.
+
+Implications:
+
+- Extend the current RQ-based pattern rather than introducing APScheduler.
+- Introduce explicit analysis settings instead of overloading `evaluation_low_confidence_threshold`.
+- Backend contract stability comes before UI integration.
 
 ## 6. Staged sentiment model baseline and current activation status
 
-- The staging/runtime note exists and was used; inline fallback was not needed.
-- Approved staged runtime path:
-  `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`
-- Confirmed staged payload:
-  - `model.safetensors`
-  - `config.json`
-  - `tokenizer.json`
-  - `tokenizer_config.json`
-  - `special_tokens_map.json`
-  - `label_map.json`
-  - `artifact-manifest.json`
-  - `metrics.json`
-  - `training_config.yaml`
-- Confirmed fixed label contract:
-  - `negative`
-  - `neutral`
-  - `positive`
-- Confirmed mapping contract:
-  - `label_map.json` is the inference-time source of label/index alignment.
-  - persisted JSON should use `{ positive, neutral, negative }`.
-- Confirmed current state:
-  - staged only
-  - no backend model loading
-  - no inference services/jobs
-  - no API activation
-  - no schema changes
-  - no Gemini execution
-- Activation caveat:
-  - staging metadata disagrees on max-length values (`128`, `256`, `514`-related capacity). Runtime integration must not silently choose one without an explicit validation checkpoint.
+Approved staged runtime path:
+
+- `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`
+
+Confirmed staged payload set:
+
+- `model.safetensors`
+- `config.json`
+- `tokenizer.json`
+- `tokenizer_config.json`
+- `special_tokens_map.json`
+- `label_map.json`
+- `artifact-manifest.json`
+- `metrics.json`
+- `training_config.yaml`
+
+Fixed label and mapping contracts:
+
+- Canonical labels are `negative`, `neutral`, and `positive`
+- `label_map.json` is the inference-time source of label and index alignment
+- Persisted probability JSON uses `{ positive, neutral, negative }`
+
+Current activation status:
+
+- Staged only
+- No backend model loading
+- No inference services or jobs
+- No API activation
+- No schema changes
+- No Gemini execution
+
+Activation caveat:
+
+- Metadata disagrees on max-length values (`128`, `256`, and `514`-related capacity), so runtime integration must not silently choose a value. This plan resolves that ambiguity through `PD-1`.
 
 ## 7. Final module boundary and responsibilities
 
-The Analysis Pipeline module should own only post-period analysis responsibilities:
+Owned responsibilities:
 
-- creating and tracking analysis runs for ended evaluation periods;
-- preflight validation and run-state transitions;
-- durable phase-1 ingestion and accumulation for quantitative and qualitative data;
-- local primary-model sentiment inference using the staged artifact;
-- Gemini fallback for low-confidence qualitative answers and multi-word keyphrases;
-- phase-2 aggregation and score materialization;
-- admin run-management APIs and alerts;
-- result-query APIs needed by dashboards and reports.
+- Creating and tracking analysis runs for ended periods
+- Preflight validation and run-state transitions
+- Durable Pipeline Phase 1 ingestion and accumulation for quantitative and qualitative data
+- Local primary-model sentiment inference using the staged artifact
+- Gemini fallback for low-confidence qualitative answers and multi-word keyphrases
+- Pipeline Phase 2 aggregation and score materialization
+- Admin run-management APIs and alerts
+- Result-query APIs needed by dashboards and reports
 
-It should not take over:
+Explicit non-goals:
 
-- evaluator task creation or submission collection;
-- template building or assignment validation already handled by current services;
-- real-time scoring during evaluator submission;
-- dashboard rendering logic itself;
-- partial-batch resume, manual per-response overrides, language detection, or additional fine-tuning.
+- Evaluator task creation or submission collection
+- Template building or assignment validation already handled by current services
+- Real-time scoring during evaluator submission
+- Dashboard rendering logic itself
+- Partial-batch resume
+- Manual per-response overrides
+- Language detection
+- Additional fine-tuning
 
-## 8. Proposed implementation workstreams in dependency order
+## 8. Unified implementation phases and tasks
 
-### Workstream 1: Add explicit analysis configuration
+### IP-0. Preliminary: resolve staged model metadata
 
-Extend `apps/backend/app/core/config.py` with analysis-specific settings:
+Flag state: developed and reviewed with `analysis_pipeline_enabled = false`; this phase produces no runnable code.
 
-- `analysis_pipeline_enabled`
-- `analysis_pipeline_queue_name`
-- `analysis_pipeline_batch_size`
-- `analysis_pipeline_retry_limit`
-- `analysis_pipeline_primary_confidence_threshold` default `0.55`
-- `analysis_pipeline_model_release_name` default `hunterkart-proficiency-xlm-roberta-sentiment-analysis`
-- `analysis_pipeline_model_root`
-- `analysis_pipeline_gemini_enabled`
-- `analysis_pipeline_gemini_model`
-- `analysis_pipeline_reconciliation_enabled`
-- `analysis_pipeline_reconciliation_cutover_at`
+Task definition:
 
-Do not reuse `evaluation_low_confidence_threshold`; that field already exists for another concern and would create semantic drift.
+- Record the five confirmed decisions from Section 0 as citable implementation records.
+- Freeze the following contracts before code changes begin:
+  - runtime max length `256`
+  - ORM placement in `apps/backend/app/models/evaluations_analysis.py`
+  - `score_composition` enum values
+  - Gemini prompt template including empty-input fallback
+  - queue topology `analysis` plus `analysis-ml`
 
-### Workstream 2: Add analysis schema and ORM support
+Acceptance criteria:
 
-Preferred first implementation path:
+- Section 0 remains the single reference point for these decisions.
+- No later implementation phase requires re-deriving runtime max length, ORM placement, enum values, prompt contract, or queue topology.
+- `partial_fallback` is explicitly documented as separate from `score_composition`.
 
-- extend `apps/backend/app/models/evaluations.py` with analysis enums and tables so ownership stays inside the current evaluations domain;
-- add one new Alembic migration after `0033_eval_execution_foundation.py`.
+Test guidance:
 
-### Workstream 3: Add analysis services
+- Test type: none; this phase is planning-only and does not produce runnable code.
+- Test file: none.
+- Review assertion style: verify the five decisions are stated explicitly, are internally consistent, and can be cited from later tasks without ambiguity.
 
-Add new service modules under `apps/backend/app/services/evaluations/`:
+Observable milestone:
 
-- `analysis_runs.py`
-- `analysis_preflight.py`
-- `analysis_ingestion.py`
-- `analysis_sentiment.py`
-- `analysis_keyphrases.py`
-- `analysis_aggregation.py`
-- `analysis_results.py`
+- What to run: document review only.
+- Inputs: Section 0 plus the confirmed human decisions.
+- Correct output: all five decisions are written down as named records; no later phase needs to revisit them.
+- Not yet present: schema, code, jobs, APIs, or UI wiring.
 
-Keep each module narrow. Do not build a monolithic service that mixes run state, inference, aggregation, and query logic.
+### IP-1. Foundation: config, schema, enums, ORM models, migration
 
-### Workstream 4: Add RQ job orchestration and reconciliation
+Flag state: developed and tested with `analysis_pipeline_enabled = false`.
 
-- add `apps/backend/app/jobs/evaluation_analysis.py` for analysis job entrypoints;
-- call into it from the existing period-end lifecycle boundary in `apps/backend/app/jobs/evaluations.py`;
-- add startup reconciliation in `apps/backend/app/main.py`.
+Task definition:
 
-### Workstream 5: Add admin run-management and result APIs
+- Extend `apps/backend/app/core/config.py` with the explicit analysis settings carried forward from the original plan:
+  - `analysis_pipeline_enabled`
+  - `analysis_pipeline_queue_name`
+  - `analysis_pipeline_batch_size`
+  - `analysis_pipeline_retry_limit`
+  - `analysis_pipeline_primary_confidence_threshold` defaulting to `0.55`
+  - `analysis_pipeline_model_release_name` defaulting to `hunterkart-proficiency-xlm-roberta-sentiment-analysis`
+  - `analysis_pipeline_model_root`
+  - `analysis_pipeline_gemini_enabled`
+  - `analysis_pipeline_gemini_model`
+  - `analysis_pipeline_reconciliation_enabled`
+  - `analysis_pipeline_reconciliation_cutover_at`
+- Document the field distinction in code comments and test coverage:
+  - existing `evaluation_low_confidence_threshold` is an existing non-analysis setting and must not be reused or overridden by the pipeline
+  - new `analysis_pipeline_primary_confidence_threshold` governs only primary-model-to-Gemini routing
+- Add analysis enums and ORM models in `apps/backend/app/models/evaluations_analysis.py`.
+- Keep ownership in the evaluations domain by importing the companion models from the existing model package without adding the tables directly to `apps/backend/app/models/evaluations.py`.
+- Add one additive Alembic migration after `0033_eval_execution_foundation.py`.
+  - Expected slug if no newer migration lands first: `apps/backend/alembic/versions/0034_analysis_pipeline_foundation.py`
+  - If another migration lands first, keep the 4-digit sequential convention and update the prefix accordingly
+- The migration must create the additive analysis run, batch, response, keyphrase, accumulator, and result tables required by later phases.
+- The migration must preserve exact contracts needed later:
+  - run storage captures `no_responses`, weight-normalization audit fields, and `faculty_with_no_results`
+  - constraints enforce `analysis_source = primary | gemini | primary_fallback`
+  - constraints preserve `low_confidence` invariants
+  - analysis tables include the confirmed `score_composition` enum and a separate `partial_fallback` result flag
 
-- add an admin analysis endpoint module, for example `apps/backend/app/api/v1/endpoints/evaluations_analysis.py`;
-- keep result-query routes separate from evaluator execution routes;
-- wire them into `app/api/v1/router.py`.
+Acceptance criteria:
 
-### Workstream 6: Add frontend clients and consumers
+- Config validation accepts valid analysis settings and rejects out-of-range values.
+- A unit test proves `evaluation_low_confidence_threshold` and `analysis_pipeline_primary_confidence_threshold` are independent fields with distinct semantics.
+- ORM models import without error from the companion file arrangement.
+- The migration is append-only, uses explicit names, and follows the guarded-alter and backfill-then-tighten conventions confirmed from `0033_eval_execution_foundation.py`.
+- Existing submission tables remain semantically unchanged.
 
-- add analysis/run-management API clients under `apps/frontend/src/api/evaluations/`;
-- add query hooks under `apps/frontend/src/hooks/`;
-- wire admin run-management UI first;
-- replace mock faculty/department/university result pages only after backend contracts are stable.
+Test guidance:
 
-## 9. Data model / schema / storage plan
+- Test type: unit plus integration.
+- Test files:
+  - extend `apps/backend/tests/unit/test_config_settings.py`
+  - create `apps/backend/tests/unit/test_analysis_models.py`
+  - create `apps/backend/tests/integration/test_evaluation_analysis_schema.py`
+- Assertion style:
+  - unit tests should assert exact accepted and rejected config values, not generic truthiness
+  - the independence test should assert exact field values after `Settings` construction and exact validation failures for out-of-range analysis values
+  - integration tests should assert exact table presence, exact enum values, and exact constraint or invariant behavior rather than only successful migration completion
 
-Add the following analysis tables. Naming can be adjusted to fit existing conventions, but the responsibilities should remain stable.
+Observable milestone:
 
-- `evaluation_analysis_runs`
-  - purpose: period-scoped run attempts and terminal/non-terminal state tracking
-  - core fields:
-    - `id`
-    - `period_id`
-    - `status`
-    - `trigger_type`
-    - `attempt_number`
-    - `triggered_at`
-    - `started_at`
-    - `completed_at`
-    - `error_summary`
-    - `no_responses`
-    - `form_config_type`
-    - `score_composition`
-    - `batch_size`
-    - `batch_count`
-    - `batches_completed`
-    - `batches_skipped`
-    - `faculty_with_no_results`
-    - `weight_normalization_applied`
-    - `original_weights`
-    - `normalized_weights`
-    - `model_release_name`
-    - `primary_confidence_threshold`
-    - `gemini_model_name`
-    - `reconciliation_error_code` nullable
-    - `created_by_admin_id` nullable
-- `evaluation_analysis_batches`
-  - purpose: durable batch progress, counts, retry state, and failure visibility
-  - core fields:
-    - `run_id`
-    - `batch_index`
-    - `state`
-    - `submission_item_start_id`
-    - `submission_item_end_id`
-    - `started_at`
-    - `finished_at`
-    - `error_tier`
-    - `retry_count`
-    - `error_summary`
-    - processed/skipped/fallback counts
-- `evaluation_analysis_responses`
-  - purpose: authoritative response-level qualitative retention
-  - scope: one row per analyzed open-ended `EvaluationSubmissionItem`
-  - core fields:
-    - linkage: `run_id`, `batch_id`, `period_id`, `submission_id`, `submission_item_id`
-    - scope: `faculty_id`, `department_id`, `evaluator_role`, `subject_id`, `subject_offering_id`
-    - raw input: `question_prompt`, `raw_text`, `sanitized_text`
-    - preprocessing flags: `skipped`, `skip_reason`, `below_minimum_length`, `truncated`, `truncated_token_count`
-    - primary output:
-      - `primary_sentiment_label`
-      - `primary_sentiment_distribution`
-      - `primary_confidence_score`
-    - authoritative output:
-      - `sentiment_label`
-      - `sentiment_distribution`
-      - `confidence_score`
-    - lineage:
-      - `analysis_source`
-      - `low_confidence`
-      - `gemini_invoked`
-      - `gemini_failed`
-      - `qualitative_score_per_answer`
-      - `score_contribution_weight`
-      - timestamps
-- `evaluation_analysis_keyphrases`
-  - purpose: retained keyphrase lineage and sentiment
-  - scope: one row per extracted keyphrase
-  - core fields:
-    - `response_analysis_id`
-    - `keyphrase_text`
-    - `token_count`
-    - `analysis_mode` values like `inherited_single_word` or `analyzed_multi_word`
-    - same dual-storage sentiment fields as above when independently analyzed
-    - inherited authoritative values when single-word
-    - `analysis_source`
-    - `low_confidence`
-- `evaluation_analysis_quantitative_accumulators`
-  - purpose: durable phase-1 sums/counts for quantitative rollup
-  - scope: per run, faculty, evaluator role, criterion/question, and subject where applicable
-  - core fields:
-    - `run_id`
-    - `period_id`
-    - `faculty_id`
-    - `evaluator_role`
-    - `subject_id` / `subject_offering_id` nullable
-    - `template_question_id`
-    - `criterion_title`
-    - `likert_scale`
-    - `sum_value`
-    - `response_count`
-- `evaluation_analysis_faculty_results`
-  - purpose: materialized faculty-level results for API reads
-  - store quantitative, qualitative, overall, score composition, `partial_fallback`, `single_source_flag`, low-confidence counts, and rollup metadata
-- `evaluation_analysis_subject_results`
-  - purpose: materialized subject-level quantitative-only results
-  - do not store qualitative or overall subject sentiment metrics; v2.1 rejects subject-level qualitative attribution
-- `evaluation_analysis_department_results`
-  - purpose: department-level rollups
-- `evaluation_analysis_university_results`
-  - purpose: university-level rollups
+- What to run:
+  - `cd apps/backend && .venv/bin/alembic upgrade head`
+  - `pytest apps/backend/tests/unit/test_config_settings.py apps/backend/tests/unit/test_analysis_models.py apps/backend/tests/integration/test_evaluation_analysis_schema.py -q`
+- Inputs: a local test database and config fixtures covering valid and invalid threshold values.
+- Correct output:
+  - migration applies cleanly
+  - models import without error
+  - config validation rejects out-of-range values
+  - a unit test confirms the two low-confidence fields are independent
+- Not yet present: period-end trigger wiring, ingestion, model loading, Gemini fallback, aggregation, or frontend changes.
 
-Storage contract rules:
+### IP-2. Run lifecycle and period-end trigger
 
-- never reuse generic `score` in storage docs without mapping it to a concrete field;
-- map raw primary output explicitly:
+Flag state: this phase introduces the `analysis_pipeline_enabled` guard for automatic period-end enqueueing and reconciliation-triggered re-enqueueing.
+
+Task definition:
+
+- Add narrow service modules under `apps/backend/app/services/evaluations/`:
+  - `analysis_runs.py`
+  - `analysis_preflight.py`
+- Add `apps/backend/app/jobs/evaluation_analysis.py` for analysis job entrypoints.
+- Reuse the existing lifecycle boundary in `apps/backend/app/jobs/evaluations.py` rather than creating a separate scheduler.
+- Reuse the current queue helpers and patterns confirmed by code mapping:
+  - `ensure_period_lifecycle_jobs(...)`
+  - `enqueue_delayed_job(...)`
+  - `cancel_queued_job(...)`
+  - `get_queue(...)`
+- Wire the end-of-period path so that when the existing delayed end job transitions an `EvaluationPeriod` from `active` to `ended`, the analysis run can be created and enqueued on the new `analysis` queue.
+- Keep lifecycle and notification jobs on the existing `default` queue and `email` queue unchanged.
+- Introduce run-state service behavior, including the initial ownership of `COMPLETED/PARTIAL` as a valid terminal state distinct from `COMPLETED`.
+- Own the incomplete-result warning contract here:
+  - define the run-level warning flag that downstream admin and result consumers must display when a run terminates `COMPLETED/PARTIAL`
+- Implement preflight validation before any batch work starts:
+  - one eligible run per ended period
+  - duplicate active or completed triggers are rejected safely
+  - separate-form periods fail preflight if either assigned form chain is invalid
+  - zero-response periods terminate as terminal success with `no_responses = true` and zero result rows
+  - out-of-epsilon criterion weights are normalized and logged rather than failing the run
+  - missing model or config prerequisites fail before any batch starts
+- Keep this phase batch-processing stubbed:
+  - a successful eligible run transitions immediately to terminal completion with no result rows
+
+Acceptance criteria:
+
+- Ending a test period creates one eligible run and reaches terminal success without any analysis result rows.
+- Duplicate trigger attempts are rejected with exact, replay-safe behavior.
+- A zero-response period terminates with `no_responses = true` and zero result rows.
+- `COMPLETED/PARTIAL` is recognized as a valid terminal state distinct from `COMPLETED`.
+- The run record stores actionable error summaries for preflight failures.
+- The run detail contract includes the incomplete-result warning flag definition even before result APIs are added.
+
+Test guidance:
+
+- Test type: unit plus integration.
+- Test files:
+  - create `apps/backend/tests/unit/test_evaluation_analysis_runs.py`
+  - create `apps/backend/tests/integration/test_evaluation_analysis_runs.py`
+- Assertion style:
+  - unit tests should assert exact allowed and blocked state transitions, including exact terminal-state membership for `COMPLETED` and `COMPLETED/PARTIAL`
+  - integration tests should follow the existing workflow pattern: trigger a real ended-period path, then assert exact run counts, exact terminal state, exact `no_responses` flag, exact zero result-row count, and exact replay-safe rejection behavior on duplicate trigger
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/unit/test_evaluation_analysis_runs.py apps/backend/tests/integration/test_evaluation_analysis_runs.py -q`
+- Inputs: synthetic ended periods covering normal, duplicate-trigger, and zero-response cases.
+- Correct output:
+  - one run record is created for an eligible ended period
+  - duplicate trigger is rejected
+  - zero-response case ends with `no_responses = true`
+  - `COMPLETED/PARTIAL` is accepted as a distinct terminal state in unit coverage
+- Not yet present: quantitative accumulation, model loading, qualitative inference, Gemini routing, keyphrases, aggregation, or result-query APIs.
+
+### IP-3. Quantitative ingestion only
+
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
+
+Task definition:
+
+- Add narrow ingestion behavior in `apps/backend/app/services/evaluations/analysis_ingestion.py`.
+- Implement Pipeline Phase 1 quantitative ingestion only.
+- Read quantitative responses from `EvaluationSubmissionItem`.
+- Reuse the existing Likert and open-ended constraints already enforced in `apps/backend/app/services/evaluations/execution.py`.
+- Carry forward the concrete quantitative specifics from the original plan:
+  - reuse `LIKERT_SCALE_LIMITS`
+  - compute per-question averages
+  - compute criterion-level weighted sums using the form template's criterion weights
+  - normalize out-of-epsilon weights instead of failing the run
+- Persist durable quantitative intermediate rows so later aggregation can run without re-reading raw submissions.
+- Handle both `TemplateMode.SHARED` and `TemplateMode.SEPARATE` here.
+- Do not stub the qualitative path in this phase; it is absent.
+
+Acceptance criteria:
+
+- A known rating dataset produces exact persisted sums, counts, averages, and weighted sums that match hand calculations.
+- Shared-template and separate-template periods both ingest correctly.
+- Weight normalization is durable and audit-visible rather than implicit.
+- The run remains restart-safe at the run-state level even though partial-batch resume is still deferred.
+
+Test guidance:
+
+- Test type: integration.
+- Test files:
+  - create `apps/backend/tests/integration/test_evaluation_analysis_ingestion.py`
+- Assertion style:
+  - integration tests should seed real periods, templates, and submissions in the database, then assert exact persisted quantitative totals, exact criterion averages, exact weighted sums, and exact mode-specific behavior for shared versus separate templates
+  - when weights are normalized, assert exact normalized values or exact audit fields rather than only asserting that the run succeeds
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_ingestion.py -q`
+- Inputs: a test period with hand-calculable Likert responses for both shared and separate template modes.
+- Correct output:
+  - quantitative intermediate records are written
+  - averages and weighted sums match the hand-calculated expected values
+  - both template modes pass
+- Not yet present: model loading, open-ended text processing, Gemini fallback, keyphrases, or result materialization.
+
+### IP-4. Model loader and primary inference as a standalone component
+
+Flag state: developed and tested with `analysis_pipeline_enabled = false`; this is a standalone component.
+
+Task definition:
+
+- Add `apps/backend/app/services/evaluations/analysis_sentiment.py`.
+- Activate the local staged transformers model path with strict metadata validation.
+- Load only from `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.
+- Validate the staged payload set before the loader can initialize.
+- Treat `label_map.json` as the sole inference-time mapping source.
+- Enforce `PD-1`: runtime max length `256`.
+- Reject unresolved metadata drift or missing payloads.
+- Do not accept a hub-style or slash-form identifier as the active runtime locator unless later code explicitly proves that indirection.
+- Normalize inference output into the exact stored field contract:
   - `label -> primary_sentiment_label`
   - `score -> primary_confidence_score`
   - `probabilities -> primary_sentiment_distribution`
-- map authoritative final output explicitly:
+- Preserve probability JSON shape `{ positive, neutral, negative }`.
+
+Acceptance criteria:
+
+- The loader fails fast on missing or malformed release files.
+- `label_map.json` is the sole mapping source used to align model output labels.
+- The loader enforces `256` as the truncation cap.
+- Known inputs produce deterministic `primary_*` output shape without any database dependency.
+
+Test guidance:
+
+- Test type: unit.
+- Test files:
+  - create `apps/backend/tests/unit/test_analysis_sentiment.py`
+- Assertion style:
+  - unit tests should assert exact error conditions for missing payload files and malformed metadata
+  - inference tests should assert exact `primary_sentiment_label`, exact `primary_confidence_score` shape, exact probability keys `{ positive, neutral, negative }`, and exact enforcement of the `256` cap
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/unit/test_analysis_sentiment.py -q`
+- Inputs: fixture texts with known expected output shape plus staged-artifact fixtures with missing-file and malformed-metadata variants.
+- Correct output:
+  - correct inference output shape
+  - `label_map.json` is the only mapping authority
+  - missing payloads are rejected
+  - max length `256` is enforced
+- Not yet present: database writes, pipeline-run integration, Gemini routing, keyphrases, or aggregation.
+
+### IP-5. Qualitative ingestion with primary model only
+
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
+
+Task definition:
+
+- Extend `apps/backend/app/services/evaluations/analysis_ingestion.py` and `apps/backend/app/services/evaluations/analysis_sentiment.py`.
+- Wire the IP-4 loader into the Pipeline Phase 1 batch loop for open-ended items.
+- Reuse the existing open-ended constraints already enforced in `apps/backend/app/services/evaluations/execution.py`, including the current minimum-length contract represented there by `OPEN_ENDED_MIN_LENGTH`.
+- Apply text sanitization and tiered skip or truncate logic per the v2.1 rules.
+- Process open-ended answers from `EvaluationSubmissionItem`.
+- Persist:
+  - `primary_sentiment_label`
+  - `primary_confidence_score`
+  - `primary_sentiment_distribution`
+  - authoritative `sentiment_label`
+  - authoritative `confidence_score`
+  - authoritative `sentiment_distribution`
+  - `analysis_source = primary`
+  - `low_confidence` based on the new pipeline threshold only
+- At this phase, authoritative fields equal primary fields for all processed answers.
+- Do not add Gemini routing here and do not stub it.
+
+Acceptance criteria:
+
+- A full run can produce both quantitative and qualitative intermediate rows.
+- Below-threshold primary results are persisted with `low_confidence = true` and `analysis_source = primary`.
+- The path does not read, reuse, or mutate `evaluation_low_confidence_threshold`.
+- Skipped, truncated, and below-minimum open-ended cases are retained with explicit flags.
+
+Test guidance:
+
+- Test type: integration.
+- Test files:
+  - extend `apps/backend/tests/integration/test_evaluation_analysis_ingestion.py`
+- Assertion style:
+  - integration tests should assert exact row counts for quantitative and qualitative intermediates
+  - low-confidence cases should assert exact `analysis_source = primary`, exact `low_confidence = true`, and exact unchanged primary-to-authoritative field equality
+  - config-isolation coverage should assert that changing `evaluation_low_confidence_threshold` does not change analysis behavior
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_ingestion.py -q`
+- Inputs: a completed test period containing open-ended answers with known high-confidence and below-threshold cases.
+- Correct output:
+  - both quantitative and qualitative intermediate records exist
+  - a below-threshold answer is stored with `low_confidence = true` and `analysis_source = primary`
+  - the old config field is not consulted
+- Not yet present: Gemini routing, keyphrase analysis, aggregation, result APIs, or frontend wiring.
+
+### IP-6a. Gemini fallback for main answer sentiment
+
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
+
+Task definition:
+
+- Extend `apps/backend/app/services/evaluations/analysis_sentiment.py`.
+- Implement Gemini client integration using the confirmed prompt template from `PD-4`.
+- Route to Gemini only when primary confidence is `< 0.55` and Gemini is enabled.
+- Normalize Gemini output into the same authoritative final field contract:
   - `label -> sentiment_label`
   - `score -> confidence_score`
   - `probabilities -> sentiment_distribution`
-- persist probability JSON as `{ positive, neutral, negative }`;
-- use `label_map.json` only for inference-time class index mapping;
-- successful Gemini analyses should populate the authoritative final fields and `analysis_source = gemini` without adding separate `gemini_*` columns;
-- keep `analysis_source` constrained to `primary | gemini | primary_fallback`;
-- enforce `low_confidence = true` only when `analysis_source = primary_fallback`;
-- derive `low_confidence_response_count` from authoritative response rows where `analysis_source = primary_fallback`.
-
-## 10. Pipeline execution design
-
-### Trigger model
-
-- Reuse the existing evaluation lifecycle job pattern.
-- When `_run_lifecycle_job` transitions a period to `ended`, call an analysis-run creation service.
-- If `analysis_pipeline_enabled = false`, only log that analysis was skipped by configuration.
-- If the period ended before `analysis_pipeline_reconciliation_cutover_at`, skip automatic startup backfill and require an explicit admin-triggered backfill run.
-- If an eligible non-rerunnable run already exists for the period, reject the duplicate automatic trigger and log it.
-
-### Run state machine
-
-- Persist only the v2.1 `pipeline_run.status` states:
-  - `PENDING`
-  - `IN_PROGRESS`
-  - `COMPLETED`
-  - `COMPLETED/PARTIAL`
-  - `FAILED`
-- Store the enum safely in code as snake_case values, but keep the admin display aligned to the spec labels.
-- Do not add extra persisted run statuses for precheck, ingestion, or aggregation; track those as progress metadata, batch states, and structured logs so the stored state machine remains spec-aligned.
-- `no_responses` is represented as `status = COMPLETED` plus `no_responses = true` and zero result rows written.
-
-### Phase 1: ingestion and accumulation
-
-- After preflight passes, move the run from `PENDING` to `IN_PROGRESS`.
-- If preflight detects zero submitted responses, short-circuit before Phase 1, set `status = COMPLETED`, set `no_responses = true`, and write no intermediate or final result rows.
-- Resolve all submitted `EvaluationSubmissionItem` rows for the ended period.
-- Partition only open-ended items into sequential qualitative batches using `analysis_pipeline_batch_size`.
-- In the same run, accumulate quantitative sums/counts from Likert items into durable quantitative accumulator rows.
-- Do not compute per-faculty averages or final scores in Phase 1.
-- For each qualitative item:
-  - sanitize text;
-  - skip empty or invalid text with retained reason flags;
-  - run primary model inference if the row is eligible;
-  - if the primary confidence is `< 0.55`, invoke Gemini if enabled and available;
-  - persist both primary and authoritative outputs;
-  - extract keyphrases and apply inheritance or independent two-stage analysis per v2.1.
-
-### Phase 2: aggregation
-
-- Compute faculty-level quantitative averages and normalized scores from durable accumulators.
-- Compute qualitative score contributions from authoritative per-answer distributions.
-- Apply score-composition rules for:
-  - quantitative-only forms
-  - composite forms
-  - single-source periods
-  - separate-form periods with missing evaluator types
-- Materialize faculty, subject, department, and university result rows.
-- Finalize run state and notification behavior.
-
-## 11. Preflight / validation / retry / recovery design
-
-Preflight validations before the run leaves `PENDING` and enters Phase 1:
-
-- period exists and is `ended`;
-- run is eligible for automatic creation or rerun;
-- period templates are valid and remain within supported shared/separate plus 4/5/7-point contracts;
-- for `TemplateMode.SEPARATE`, validate both assigned template chains independently; if either side fails preflight, fail the whole run rather than partially analyzing one evaluator source;
-- form criteria weights outside `[99.0, 101.0]` should not fail the run, but must trigger proportional normalization plus run-log retention of original and normalized values;
-- if the period has no submitted responses, mark the run `COMPLETED` with `no_responses = true` and stop without writing results;
-- detect `score_composition` during preflight using the v2.1 rules and persist it on the run row;
-- if a form has no Likert questions, fail preflight even though the schema should normally prevent this; keep `qualitative_only` enum compatibility available only for spec completeness and legacy-data safety, not as an expected newly generated path;
-- staged model directory exists and contains required files;
-- `label_map.json` matches `config.json` label mappings;
-- queue and Gemini settings are syntactically valid;
-- there is no conflicting active analysis run for the same period.
-
-Retry and recovery rules:
-
-- classify batch errors explicitly into transient vs permanent tiers and store the tier on the batch/run error record;
-- batch retries should be explicit and capped by configuration, not implicit queue redelivery;
-- retries operate at the batch level, but v2.1 still forbids partial-batch resume after a failed run;
-- if the process crashes before the run reaches a terminal state, startup reconciliation should mark the stranded run `FAILED`; `COMPLETED/PARTIAL` is reserved for runs that reached Phase 2 finalization with skipped batches, not for mid-run crashes;
-- before Phase 2 begins, identify faculty with zero intermediate records because every relevant batch failed; exclude them from aggregation and store them in `faculty_with_no_results`;
-- admin rerun is allowed only from `FAILED`;
-- `COMPLETED` and `COMPLETED/PARTIAL` remain locked unless explicitly escalated to `FAILED`.
-
-Startup reconciliation in `apps/backend/app/main.py`:
-
-- on application startup, run one reconciliation query for ended periods with missing/stuck analysis runs;
-- scope that query to periods whose effective end timestamp is on or after `analysis_pipeline_reconciliation_cutover_at`, unless the period already has a run row;
-- if a qualifying period is ended and has no run, enqueue one;
-- if a run is in `PENDING` or `IN_PROGRESS` and its expected job is missing, mark it `FAILED` with a reconciliation error code and let the normal admin rerun path or explicit reconciliation policy handle the next step;
-- never silently leave runs in `PENDING` or `IN_PROGRESS` after startup if the owning job no longer exists.
-
-## 12. Scoring and aggregation implementation plan
-
-- Use `EvaluationSubmissionItem.response_type = likert` rows to build quantitative accumulators.
-- Apply criterion-weight proportional normalization when preflight recorded out-of-epsilon sums, and carry both original and normalized weights into the run log for auditability.
-- Normalize Likert scores using the form scale attached to each template; do not assume a 5-point scale.
-- For shared forms:
-  - compute normalized quantitative inputs directly because both evaluator types share one form definition.
-- For separate forms:
-  - normalize each evaluator type on its own form scale first;
-  - combine available evaluator types using the v2.1 equal-weight rule;
-  - if one evaluator type is absent, fall back to the available type and record the composition reason.
-- Use authoritative qualitative distributions to compute `qualitative_score_per_answer` with the weighted formula from v2.1.
-- Preserve score composition flags so APIs can explain:
-  - quantitative-only
-  - composite
-  - single-source student
-  - single-source department_head
-  - partial_fallback
-  - missing qualitative data
-- Keep subject-level result rows quantitative-only.
-- Exclude faculty listed in `faculty_with_no_results` from department and university aggregations while still exposing their absence in run metadata.
-- Compute department and university rollups from materialized faculty-level results plus retained role-scoped intermediates to support evaluator-source filtering without rerunning ML.
-
-## 13. Sentiment model runtime activation and Gemini fallback plan
-
-### Primary local model
-
-- Build a loader in `apps/backend/app/services/evaluations/analysis_sentiment.py` that resolves the staged model from:
-  `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`
-- Use `transformers` for the initial runtime path and validate all required files at load time.
-- Validate these before serving inference:
-  - required files present;
-  - `config.json` and `label_map.json` agree on labels;
-  - manifest/output schema is readable;
-  - runtime dependency versions are available in the worker environment.
-
-### Runtime max-length safeguard
-
-The metadata conflict between `tokenizer_config.json`, `artifact-manifest.json`, and model capacity should remain an explicit blocker to activation until resolved. Implementation task acceptance should require selecting and documenting one authoritative runtime truncation rule, then validating it in the loader.
-
-### Gemini fallback
-
-- Add a Gemini wrapper in the same service area rather than calling `google-genai` directly from job code.
-- Trigger Gemini only when the primary confidence is `< 0.55` and the answer is otherwise eligible.
-- Require structured JSON output that can be normalized to:
-  - final label
-  - final distribution `{ positive, neutral, negative }`
-  - final winning-label probability
-- On Gemini success:
-  - keep the primary raw output untouched in `primary_*`;
-  - write Gemini's accepted output into `sentiment_label`, `sentiment_distribution`, and `confidence_score`;
-  - set `analysis_source = gemini`;
-  - keep `low_confidence = false`.
+- Do not add `gemini_*` storage columns.
+- Preserve the primary-model raw output in the `primary_*` fields.
 - On Gemini failure:
-  - keep the primary raw output untouched;
-  - copy the primary output into the authoritative final fields;
-  - set `analysis_source = primary_fallback`;
-  - set `low_confidence = true`.
+  - keep the primary model's low-confidence result as authoritative
+  - set `analysis_source = primary_fallback`
+  - keep `low_confidence = true`
+- On empty or whitespace-only input reaching Gemini, the client must still enforce the prompt contract's neutral fallback output.
+- ML queue placement:
+  - enqueue Gemini and primary inference work on `analysis-ml`
+  - keep orchestration and run-state work on `analysis`
 
-### Keyphrase flow
+Acceptance criteria:
 
-- Single-word keyphrases inherit the parent answer's authoritative final sentiment and source.
-- Multi-word keyphrases run the same two-stage primary-then-Gemini-fallback path and persist their own dual-storage lineage.
+- A below-threshold answer routes to Gemini and updates authoritative fields while leaving `primary_*` unchanged.
+- A simulated Gemini failure produces `analysis_source = primary_fallback` and `low_confidence = true`.
+- The exact three-key JSON contract is enforced.
+- Empty-input fallback produces the neutral object and no extra keys.
 
-## 14. Admin run-management / observability / alerting plan
+Test guidance:
 
-Add admin endpoints for:
+- Test type: unit plus integration.
+- Test files:
+  - extend `apps/backend/tests/unit/test_analysis_sentiment.py`
+  - create `apps/backend/tests/integration/test_evaluation_analysis_sentiment_fallback.py`
+- Assertion style:
+  - unit tests should assert exact prompt output expectations, exact empty-input neutral fallback behavior, and exact contract rejection for malformed Gemini payloads
+  - integration tests should assert exact authoritative-field updates on success, exact unchanged `primary_*` fields on both success and failure, and exact `analysis_source` values `gemini` versus `primary_fallback`
 
-- list runs by period/state/date;
-- fetch run detail with batch summaries, counts, and errors;
-- re-trigger a `FAILED` run;
-- escalate a `COMPLETED/PARTIAL` run to `FAILED` so it becomes rerunnable;
-- fetch failure summaries and low-confidence statistics.
+Observable milestone:
 
-Observability and admin visibility:
+- What to run:
+  - `pytest apps/backend/tests/unit/test_analysis_sentiment.py apps/backend/tests/integration/test_evaluation_analysis_sentiment_fallback.py -q`
+- Inputs: a below-threshold answer fixture plus one simulated Gemini success and one simulated Gemini failure.
+- Correct output:
+  - Gemini success updates authoritative fields with `analysis_source = gemini`
+  - Gemini failure leaves authoritative fields on the primary result with `analysis_source = primary_fallback`
+  - `primary_*` fields are unchanged in both cases
+- Not yet present: keyphrase extraction, lemmatized frequency normalization, aggregation, or frontend result consumption.
 
-- persist batch counts, skipped counts, Gemini invocation counts, `primary_fallback` counts, and error summaries on the run;
-- surface `no_responses`, `faculty_with_no_results`, and weight-normalization metadata on run detail;
-- log queue job IDs, period IDs, run IDs, batch IDs, model release name, and request IDs;
-- reuse email plus `services/notifications/inbox.py` for `FAILED` and `COMPLETED/PARTIAL` alerts;
-- make `primary_fallback` rate and `low_confidence_response_count` visible in run detail.
-- require every results view for a non-`COMPLETED` run to show the v2.1 incomplete-results warning indicator; admins should get a deep link to run management, non-admins should get the generic advisory only.
+### IP-6b. Keyphrase extraction and two-stage keyphrase analysis
 
-Frontend admin surface:
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
 
-- add a university-admin run table page that follows repo table conventions;
-- add a run detail modal or route with batch summaries;
-- render the re-trigger action only for `FAILED` runs;
-- keep frontend work after backend contract stabilization.
+Task definition:
 
-## 15. Query-time evaluator-source derivation plan
+- Add `apps/backend/app/services/evaluations/analysis_keyphrases.py`.
+- Implement KeyBERT extraction.
+- Persist keyphrase intermediates separately from answer-level sentiment rows.
+- Apply the same two-stage routing contract as IP-6a for multi-word keyphrases.
+- Preserve the single-word inheritance rule:
+  - single-word keyphrases inherit the parent answer's authoritative sentiment
+  - they never invoke fallback
+- Add spaCy lemmatization-based frequency normalization.
+- Keep all ML-heavy keyphrase analysis work on `analysis-ml`.
 
-Implementation decision:
+Acceptance criteria:
 
-- `analysis_source` means where the authoritative final qualitative output came from for a given answer or keyphrase;
-- `evaluator_source` is a separate query concept meaning which evaluator population contributed to a rollup.
+- A known answer produces keyphrase rows with correct single-word inheritance.
+- Multi-word keyphrases are analyzed independently.
+- A below-threshold multi-word keyphrase routes to Gemini.
+- Frequency counts are normalized on the lemmatized form.
 
-To keep these separate and avoid schema confusion:
+Test guidance:
 
-- retain role-scoped quantitative accumulators keyed by `evaluator_role`;
-- retain qualitative answer rows keyed by `evaluator_role`;
-- materialize faculty-level result rows for the default combined view;
-- derive student-only and department-head-only filtered results from retained role-scoped data at query time;
-- materialize department/university default combined rows, but keep enough retained faculty/role data so filtered department/university queries do not require rerunning the pipeline.
+- Test type: unit plus integration.
+- Test files:
+  - create `apps/backend/tests/unit/test_analysis_keyphrases.py`
+  - create `apps/backend/tests/integration/test_evaluation_analysis_keyphrases.py`
+- Assertion style:
+  - unit tests should assert exact keyphrase extraction and exact lemmatized frequency normalization outputs
+  - integration tests should assert exact parent-sentiment inheritance for single-word keys, exact independent analysis for multi-word keys, and exact Gemini routing only for eligible multi-word below-threshold cases
 
-Benefits:
+Observable milestone:
 
-- avoids duplicating every aggregate row for every evaluator-source slice;
-- satisfies v2.1 lineage and filter requirements;
-- preserves enough retained data for later caching if query costs become high.
+- What to run:
+  - `pytest apps/backend/tests/unit/test_analysis_keyphrases.py apps/backend/tests/integration/test_evaluation_analysis_keyphrases.py -q`
+- Inputs: a known open-ended answer with both single-word and multi-word candidate keyphrases.
+- Correct output:
+  - single-word keyphrases inherit parent sentiment
+  - multi-word keyphrases are independently analyzed
+  - lemmatized frequency counts are exact
+- Not yet present: aggregated faculty, subject, department, or university result rows.
 
-## 16. Test strategy
+### IP-7. Pipeline Phase 2: aggregation and result materialization
 
-### Unit tests
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
 
-- config parsing for new analysis settings
-- staged model path resolution and required-file validation
-- `label_map.json` to stored distribution mapping
-- primary confidence threshold decisions
-- Gemini normalization and parse-failure handling
-- keyphrase inheritance versus independent multi-word analysis
-- score composition rules for shared/separate and single-source cases
-- `low_confidence` invariant enforcement
+Task definition:
 
-### Integration tests
+- Add `apps/backend/app/services/evaluations/analysis_aggregation.py` and `apps/backend/app/services/evaluations/analysis_results.py`.
+- Implement Pipeline Phase 2 aggregation and materialization.
+- Produce faculty, subject, department, and university result rows.
+- Preserve the subject-level rule from v2.1:
+  - subject-level results remain quantitative-only
+- Apply `score_composition` using the confirmed enum:
+  - `composite`
+  - `quantitative_only`
+  - `qualitative_only`
+  - `single_source_student`
+  - `single_source_dept_head`
+- Keep `partial_fallback` as a separate result flag rather than an enum value.
+- Implement single-source fallbacks for separate-template periods.
+- Exclude faculty with zero intermediate records from rollups and surface them in run metadata as `faculty_with_no_results`.
+- Derive `low_confidence_response_count` from authoritative response rows.
 
-- Alembic migration creates new tables and constraints correctly
-- period-end lifecycle creates exactly one eligible analysis run
-- analysis run preflight fails cleanly on missing model files or invalid config
-- successful ingestion and aggregation produce expected faculty/subject/department/university rows
-- `FAILED` rerun eligibility and locked `COMPLETED` / `COMPLETED/PARTIAL` behavior
-- startup reconciliation marks or re-enqueues stranded runs correctly
-- admin run-management APIs expose run states and counts correctly
-- query-time evaluator-source filters return correct student-only, department-head-only, and combined results
+Acceptance criteria:
 
-### Operational-failure tests
+- End-to-end test data produces correct faculty, subject, department, and university rows.
+- Subject rows contain no qualitative-only fields.
+- The 60/40 formula is verified against a hand-calculated expected value.
+- `score_composition` is verified for at least `composite`, `quantitative_only`, `qualitative_only`, and `single_source_student`.
+- `partial_fallback` is stored and asserted separately from `score_composition`.
 
-- duplicate enqueue / duplicate period-end trigger
-- worker crash mid-ingestion
-- Gemini timeout or invalid JSON
-- staged model metadata mismatch
-- missing Git LFS payload on worker
-- partial batch failure leading to `COMPLETED/PARTIAL`
+Test guidance:
 
-## 17. Rollout / migration / backfill / operational safety plan
+- Test type: integration.
+- Test files:
+  - create `apps/backend/tests/integration/test_evaluation_analysis_aggregation.py`
+- Assertion style:
+  - integration tests should assert exact aggregated numeric results, exact composition enum values, exact absence of qualitative fields on subject-level rows, exact exclusion counts for faculty with no intermediate records, and exact `low_confidence_response_count`
 
-- Deploy schema and config changes first with `analysis_pipeline_enabled = false`.
-- Validate worker environments can see the staged LFS payload and required ML dependencies.
-- Land run-management APIs before auto-trigger activation so operators can inspect runs.
-- Set `analysis_pipeline_reconciliation_cutover_at` to the production activation timestamp so startup reconciliation does not enqueue historical ended periods by accident.
-- Enable automatic triggering only after:
-  - loader self-check passes;
-  - reconciliation job is live;
-  - alerting paths are tested.
-- Do not backfill historical periods automatically in the first rollout.
-- Treat backfill as explicit admin-initiated runs after the first production validation period.
-- Preserve rollback safety by:
-  - keeping old evaluator execution behavior untouched;
-  - using additive schema changes;
-  - disabling the feature flag instead of removing the schema if runtime issues appear.
+Observable milestone:
 
-## 18. Risks, open questions, and explicit deferrals
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_aggregation.py -q`
+- Inputs: a completed analysis run with hand-calculable quantitative and qualitative data, including one single-source case and one no-intermediate faculty case.
+- Correct output:
+  - result rows exist at all four granularities
+  - 60/40 calculations match the expected values
+  - subject rows stay quantitative-only
+  - composition flags and `partial_fallback` are correct
+- Not yet present: startup reconciliation, admin APIs, result-query APIs, or frontend wiring.
+
+### IP-8. Startup reconciliation
+
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
+
+Task definition:
+
+- Add startup reconciliation in `apps/backend/app/main.py`.
+- Reuse run-state logic from `analysis_runs.py` and enqueueing logic from `apps/backend/app/jobs/evaluation_analysis.py`.
+- Reuse the `analysis` queue for reconciliation work.
+- Detect stranded or missing runs after startup and re-enqueue them when eligible.
+- Enforce the cutover guard through `analysis_pipeline_reconciliation_cutover_at`.
+- Document the local and staging test sentinel:
+  - use a deliberately recent, explicit timestamp during local and staging validation so the "do not re-enqueue pre-cutover periods" behavior is observable before production
+
+Acceptance criteria:
+
+- Restarting with a stranded `IN_PROGRESS` run causes it to be detected and re-enqueued.
+- Restarting with historical ended periods older than the configured cutover does not re-enqueue them.
+- Stranded runs do not remain indefinitely non-terminal.
+
+Test guidance:
+
+- Test type: integration.
+- Test files:
+  - create `apps/backend/tests/integration/test_evaluation_analysis_reconciliation.py`
+- Assertion style:
+  - integration tests should assert exact re-enqueue counts for stranded runs, exact no-op behavior for pre-cutover periods, and exact terminal-state or replay-safe results after reconciliation
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_reconciliation.py -q`
+- Inputs: one stranded `IN_PROGRESS` run plus one ended period timestamped before a chosen cutover sentinel.
+- Correct output:
+  - stranded run is re-enqueued
+  - pre-cutover period is left untouched
+- Not yet present: admin run-management UI, result-query APIs, or frontend integration.
+
+### IP-9. Admin run-management APIs and alerting
+
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
+
+Task definition:
+
+- Add admin API surface in `apps/backend/app/api/v1/endpoints/evaluations_analysis.py`.
+- Keep result-query routes separate from evaluator execution routes and wire them into `app/api/v1/router.py`.
+- Add admin run-management clients later under `apps/frontend/src/api/evaluations/` only after these contracts are stable.
+- Implement run list, run detail, and rerun endpoints.
+- Preserve rerun rule:
+  - reruns only from `FAILED`
+  - `COMPLETED` reruns are rejected
+- Own the admin escalation path for `COMPLETED/PARTIAL` here:
+  - this phase defines how an admin can explicitly escalate a run into `FAILED` when operational follow-up is required
+- Reuse the existing notification infrastructure:
+  - current inbox consumption remains in `apps/backend/app/services/notifications/inbox.py`
+  - existing lifecycle and notification patterns in `apps/backend/app/jobs/evaluations.py` remain the model for enqueueing notifications and emails
+- Trigger email and inbox notifications on `FAILED` and `COMPLETED/PARTIAL`.
+- Run detail must expose batch counts, fallback counts, and error counts.
+
+Acceptance criteria:
+
+- Admins can list runs and retrieve run detail.
+- Only `FAILED` runs can be re-triggered directly.
+- Re-triggering a `COMPLETED` run is rejected with an exact domain error contract.
+- `COMPLETED/PARTIAL` escalation is explicit and auditable.
+- Simulated failed and partial runs produce both inbox and email side effects.
+
+Test guidance:
+
+- Test type: integration.
+- Test files:
+  - create `apps/backend/tests/integration/test_evaluation_analysis_admin_api.py`
+- Assertion style:
+  - integration tests should assert exact HTTP status codes, exact domain error codes, exact visible run metadata fields, and exact side-effect counts for inbox and email notifications
+  - replay and rerun tests should assert exact allowed versus blocked states rather than generic success or failure
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_admin_api.py -q`
+- Inputs: one `FAILED` run, one `COMPLETED` run, and one `COMPLETED/PARTIAL` run fixture.
+- Correct output:
+  - admin list and detail endpoints return real data
+  - rerun succeeds only for `FAILED`
+  - failure and partial cases trigger both email and inbox notifications
+- Not yet present: public result-query APIs wired to frontend screens.
+
+### IP-10. Result query APIs with evaluator-source derivation
+
+Flag state: requires `analysis_pipeline_enabled = true` in local development and integration tests.
+
+Task definition:
+
+- Extend `apps/backend/app/api/v1/endpoints/evaluations_analysis.py` or split a separate result-query module if needed, but keep result-query routes separate from evaluator execution routes and wire them through `app/api/v1/router.py`.
+- Add or extend `apps/backend/app/services/evaluations/analysis_results.py`.
+- Implement faculty, department, and university result endpoints.
+- Derive student-only and department-head-only filters from retained intermediates without rerunning analysis.
+- Own downstream `COMPLETED/PARTIAL` visibility here:
+  - result-query responses must carry the incomplete-result warning flag contract introduced in IP-2 so downstream consumers can display it
+- Validate backend contracts against the current frontend shell expectations.
+
+Named API contract gaps from current frontend shells:
+
+- `CG-1: no existing API wiring`
+  - None of the six result shells currently call a backend endpoint, repo API client, Axios, TanStack Query, or `fetch`.
+  - IP-10 must therefore define backend contracts explicitly rather than assuming any current runtime shape already exists.
+- `CG-2: results dashboards expect nested trend, sentiment, and word-cloud shapes`
+  - Faculty dashboard effectively expects fields such as `academicYear`, `semester`, `period`, metric values, `trends[].label|score|changeLabel`, `sentiments[].label|value|tone`, and `words[].text|value|sentiment`
+  - Department-head and university dashboards add scope and department wrappers on top of similar nested arrays
+- `CG-3: insights pages expect preloaded record collections with nested report datasets`
+  - Faculty insights expect record-level fields including `studentRating`, `deptHeadRating`, `overallRating`, `subjects`, `deptHead`, and nested report data such as `criteria`, `studentFeedback`, `departmentHeadRemark`, `reportSections`, `openEndedQuestions`, `numericalAverage`, `commentsAverage`, and `finalOverallAverage`
+  - Department-head and university-admin insights expect similar nested collections with scope-specific branches
+- `CG-4: current shells do not yet handle incomplete-result warnings`
+  - The backend must include this flag in a stable contract so IP-11 can render it explicitly
+- `CG-5: current shells do not yet handle loading, request failure, or truly empty backend payloads`
+  - IP-10 must document the response shape for successful empty states so IP-11 can distinguish "empty but valid" from failure
+- `CG-6: some current shells assume local keys or local department identifiers`
+  - University-admin screens currently assume local department keys and preloaded department arrays; if backend identifiers differ, IP-11 must include a mapping step instead of silent reuse
+
+Acceptance criteria:
+
+- Default combined results are available for faculty, department, and university scopes.
+- Student-only and department-head-only filters derive correctly from retained data with no rerun.
+- Result contracts explicitly document how the incomplete-result warning flag is returned.
+- Each named contract gap is either resolved in the endpoint shape or carried forward as an explicit IP-11 UI adaptation item.
+
+Test guidance:
+
+- Test type: integration.
+- Test files:
+  - create `apps/backend/tests/integration/test_evaluation_analysis_results_api.py`
+- Assertion style:
+  - integration tests should assert exact response keys, exact evaluator-source filter behavior, exact incomplete-result warning visibility, and exact empty-state payload shape for valid no-data responses
+  - filter tests should assert exact subset counts and exact no-rerun behavior
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_results_api.py -q`
+- Inputs: one completed run with combined data, one single-source run, and one `COMPLETED/PARTIAL` run.
+- Correct output:
+  - result endpoints return real data
+  - evaluator-source filters return correct subsets
+  - the API contract and remaining gap list are explicit
+- Not yet present: frontend pages wired to these endpoints.
+
+### IP-11. Frontend wiring
+
+Flag state: requires `analysis_pipeline_enabled = true` in the local backend environment to be testable end to end.
+
+Task definition:
+
+- Add analysis and run-management API clients under `apps/frontend/src/api/evaluations/`.
+- Add query hooks under `apps/frontend/src/hooks/`.
+- Wire admin run-management UI first.
+- Replace mock or placeholder data in the existing result shells only after IP-10 contracts are stable:
+  - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.tsx`
+  - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.tsx`
+  - `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.tsx`
+  - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationInsightsPage.tsx`
+  - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.tsx`
+  - `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.tsx`
+- Resolve or explicitly adapt each carried contract gap from IP-10.
+- Add UI handling for:
+  - loading
+  - empty
+  - failure
+  - incomplete-result warning states
+
+Acceptance criteria:
+
+- Existing result shells render real API data without silent contract drift.
+- Empty states are explicit rather than implicit fallbacks.
+- Request failures are explicit rather than chart-library fallbacks only.
+- `COMPLETED/PARTIAL` warning state is visible on affected views.
+- Any local-key or local-shape assumptions that cannot match the backend exactly are replaced by explicit mapping code rather than hidden coupling.
+
+Test guidance:
+
+- Test type: integration.
+- Test files:
+  - create `apps/frontend/src/test/evaluations/analysis-results-pages.test.tsx`
+- Assertion style:
+  - tests should assert exact visible states for loading, empty, failure, and incomplete-result warnings
+  - tests should assert exact rendered contract data for at least one successful faculty, department-head, and university-admin case
+  - tests should assert that a valid empty response does not render a failure state
+
+Observable milestone:
+
+- What to run:
+  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx`
+- Inputs: mocked API responses matching IP-10 contracts for success, empty, failure, and `COMPLETED/PARTIAL` warning cases.
+- Correct output:
+  - results pages display real pipeline output
+  - incomplete-result warning is visible for a partial run
+  - empty and failure states are explicit and distinct
+- Not yet present: production rollout activation.
+
+### IP-12. Rollout validation
+
+Flag state: requires `analysis_pipeline_enabled = true` only in the dedicated validation environment; production remains disabled until this phase passes.
+
+Task definition:
+
+- Validate the full feature-flagged path end to end.
+- Preserve the original rollout requirements:
+  - one successful normal-path run
+  - one failure-path run
+  - one reconciliation-path run
+- Include the queue topology from `PD-5` in validation:
+  - `analysis` worker available
+  - `analysis-ml` worker available
+  - staged model payload present to workers
+- Validate that the loader self-check passes, reconciliation is live, and alerting works before any production activation.
+
+Acceptance criteria:
+
+- Migrations apply cleanly.
+- Worker self-checks pass with the staged model payload present.
+- Normal, failure, and reconciliation paths all complete with expected operational signals.
+- Production activation remains disabled until the three validation paths pass.
+
+Test guidance:
+
+- Test type: integration plus operational validation.
+- Test files:
+  - create `apps/backend/tests/integration/test_evaluation_analysis_rollout.py`
+- Assertion style:
+  - integration tests should assert exact terminal states, exact alerting side effects, and exact reconciliation behavior for the three paths
+  - operational validation should record exact queue availability and exact worker-self-check outcomes rather than generic "healthy" status
+
+Observable milestone:
+
+- What to run:
+  - `pytest apps/backend/tests/integration/test_evaluation_analysis_rollout.py -q`
+  - `make test-backend`
+  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx`
+- Inputs: one normal-path period, one induced-failure run, and one reconciliation scenario in a feature-flagged validation environment.
+- Correct output:
+  - all three validation paths pass
+  - notifications and reconciliation behavior are observable
+  - production remains disabled until explicitly activated after validation
+- Not yet present: automatic production enablement.
+
+## 9. Testing and validation approach
+
+Apply the backend testing conventions already established in the repository:
+
+- Unit tests live under `apps/backend/tests/unit/` with `test_*.py` names and focus on a single seam or contract.
+- Integration tests live under `apps/backend/tests/integration/` with `test_*.py` names and validate workflow behavior through real DB and service paths.
+- Use shared fixtures and helper builders rather than large inline setup blocks.
+- Patch only scheduler or outbound side effects when the workflow under test should still hit real DB and service logic.
+- Assert exact postconditions:
+  - exact status codes
+  - exact domain error codes
+  - exact state flags
+  - exact counts
+  - exact side-effect counts
+  - exact replay or idempotency behavior
+
+Per-phase milestone commands in Section 8 are intentionally smaller than the full ready-to-merge gate. Before handoff or merge readiness, run the full repo gate required by the repository guide.
+
+## 10. Rollout and operational sequencing
+
+Rollout sequencing remains backend-first and additive:
+
+1. Land schema and config first with `analysis_pipeline_enabled = false`.
+2. Validate worker environments can see the staged LFS payload and required ML dependencies.
+3. Land run-management APIs before auto-trigger activation.
+4. Set `analysis_pipeline_reconciliation_cutover_at` to the intended production activation timestamp so startup reconciliation does not enqueue historical ended periods by accident.
+5. Enable automatic triggering only after loader self-check passes, reconciliation is live, and alerting paths are tested.
+6. Do not backfill historical periods automatically in the first rollout.
+7. Treat backfill as explicit admin-initiated runs after the first production validation period.
+
+Queue rollout guidance:
+
+- Keep current `default` and `email` queues unchanged.
+- Bring up a dedicated `analysis` worker before enabling automatic triggering.
+- Bring up a separate `analysis-ml` worker before enabling any primary-model or Gemini processing.
+- In local and staging, run at least one worker per queue.
+- In production, size workers separately; do not assume `analysis-ml` latency is acceptable on the orchestration worker.
+
+Rollback safety remains additive:
+
+- Old evaluator execution behavior stays untouched.
+- Schema changes remain additive.
+- Disable the feature flag rather than removing schema if runtime issues appear.
+
+## 11. Risks, open questions, and explicit deferrals
 
 ### Risks
 
-- runtime truncation mismatch for the staged model;
-- confusion between submission-level and analysis-level `low_confidence`;
-- query cost for evaluator-source filters if intermediates are under-modeled;
-- long-running ML jobs saturating workers without queue isolation;
-- frontend teams assuming existing mock dashboards reflect final backend contracts.
+- Runtime truncation mismatch is now resolved in the plan, but the loader still needs strict enforcement and tests so the staged model metadata cannot drift silently.
+- Confusion between submission-level and analysis-level `low_confidence` remains a real implementation risk if config and storage fields are named loosely.
+- Evaluator-source filters may become expensive if intermediate storage is under-modeled.
+- Long-running ML jobs can still saturate workers if `analysis-ml` is underprovisioned even though queue isolation is now planned.
+- Frontend teams may still assume existing mock dashboards imply final backend contracts unless IP-10 contract gaps are treated as authoritative.
 
 ### Open questions
 
-- Which exact runtime max length should be authoritative for the primary model.
-- What exact response payload shape current frontend result pages need once placeholders are replaced.
-- Whether operations wants raw Gemini request/response payloads retained in structured logs beyond the v2.1-required stored fields.
+- Whether operations wants raw Gemini request and response payloads retained in structured logs beyond the v2.1-required stored fields remains unresolved and should be decided before production rollout.
+- Exact frontend payload shapes are no longer an abstract open question; they are now owned concretely by IP-10 contract definition and IP-11 gap resolution.
 
 ### Explicit deferrals
 
-- partial-batch resume;
-- language detection;
-- sarcasm-aware re-fine-tuning;
-- manual per-response sentiment overrides;
-- dashboard redesign beyond wiring existing screens to real APIs.
-
-## 19. Ordered task checklist with acceptance criteria per task
-
-1. Add analysis config surface in `apps/backend/app/core/config.py`.
-   Acceptance criteria:
-   - explicit analysis settings exist for enablement, batching, retries, model path, and Gemini behavior;
-   - config tests cover both valid and invalid values;
-   - no existing submission-quality threshold is repurposed.
-
-2. Add additive analysis schema and ORM models.
-   Acceptance criteria:
-   - new Alembic migration is append-only and follows repo conventions;
-   - run, batch, response, keyphrase, accumulator, and result tables exist;
-   - run storage captures `no_responses`, weight-normalization audit fields, and `faculty_with_no_results`;
-   - constraints enforce `analysis_source` and `low_confidence` invariants;
-   - existing submission tables remain semantically unchanged.
-
-3. Implement run-state service and preflight validation.
-   Acceptance criteria:
-   - ended periods can create one eligible run;
-   - duplicate active/completed triggers are rejected safely;
-   - separate-form periods fail preflight if either assigned form chain is invalid;
-   - zero-response periods terminate as `COMPLETED` plus `no_responses = true` with no result rows written;
-   - out-of-epsilon criterion weights are normalized and logged rather than failing the run;
-   - missing model/config prerequisites fail before any batch starts;
-   - run rows capture actionable error summaries.
-
-4. Implement phase-1 ingestion and durable accumulation.
-   Acceptance criteria:
-   - qualitative answers are processed from `EvaluationSubmissionItem`;
-   - quantitative sums/counts are persisted durably;
-   - skipped, truncated, and below-minimum cases are retained with flags;
-   - batches are sequential and restart-safe at the run-state level.
-
-5. Implement local primary-model loader and inference normalization.
-   Acceptance criteria:
-   - staged model loads only from the repo-owned path;
-   - label/index mapping follows `label_map.json`;
-   - stored `primary_*` fields use explicit mappings;
-   - loader rejects unresolved metadata drift or missing payloads;
-   - no hub-style or slash-form identifier is treated as the active runtime locator unless later code explicitly proves that indirection.
-
-6. Implement Gemini fallback and keyphrase analysis.
-   Acceptance criteria:
-   - answers below `0.55` primary confidence invoke Gemini when enabled;
-   - Gemini success stores accepted output in the authoritative final fields without introducing `gemini_*` storage columns;
-   - Gemini failure produces `primary_fallback` plus `low_confidence = true`;
-   - multi-word keyphrases follow the same two-stage path while single-word keyphrases inherit parent sentiment.
-
-7. Implement phase-2 aggregation and result materialization.
-   Acceptance criteria:
-   - faculty, subject, department, and university rows are produced correctly;
-   - subject-level results remain quantitative-only;
-   - score composition reflects shared/separate, single-source, and `partial_fallback` rules;
-   - faculty with zero intermediate records are excluded from rollups and surfaced in run metadata;
-   - `low_confidence_response_count` is derived from authoritative response rows.
-
-8. Implement startup reconciliation and queue orchestration.
-   Acceptance criteria:
-   - period-end lifecycle enqueues analysis runs through the existing RQ pattern;
-   - startup reconciliation detects missing/stuck runs without auto-enqueueing pre-cutover historical periods;
-   - stranded runs do not remain indefinitely non-terminal;
-   - rerun eligibility matches v2.1 state rules.
-
-9. Implement admin run-management and alerting APIs.
-   Acceptance criteria:
-   - admins can list runs, inspect details, and re-trigger only `FAILED` runs;
-   - `COMPLETED/PARTIAL` escalation path exists and is explicit;
-   - failed or partial runs trigger email and inbox notifications;
-   - run detail exposes batch/fallback/error counts.
-
-10. Implement result-query APIs with evaluator-source derivation.
-    Acceptance criteria:
-    - default combined results are available for faculty, department, and university scopes;
-    - student-only and department-head-only filters derive correctly from retained data;
-    - no rerun is needed to answer evaluator-source filter changes;
-    - APIs return stable contracts suitable for frontend wiring.
-
-11. Wire frontend admin and result consumers.
-    Acceptance criteria:
-    - admin run-management UI is backed by real APIs;
-    - existing mock result pages can switch to API data without contract drift;
-    - loading, empty, and failure states are explicit;
-    - frontend tests cover the new API-driven states.
-
-12. Validate rollout in a feature-flagged environment.
-    Acceptance criteria:
-    - migrations apply cleanly;
-    - worker self-checks pass with the staged model payload present;
-    - one successful normal-path run, one failure-path run, and one reconciliation-path run are exercised;
-    - production activation stays disabled until those validations pass.
+- Partial-batch resume
+- Language detection
+- Sarcasm-aware re-fine-tuning
+- Manual per-response sentiment overrides
+- Dashboard redesign beyond wiring existing screens to real APIs
