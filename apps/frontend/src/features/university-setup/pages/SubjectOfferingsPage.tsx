@@ -5,7 +5,6 @@ import {
   Check,
   CircleAlert,
   ChevronRight,
-  Clock,
   Download,
   FileSpreadsheet,
   Loader2,
@@ -56,6 +55,10 @@ type OfferingRow = {
   days: string
   startTime: string
   endTime: string
+  room: string
+  classType: string
+  academicYear: string
+  semester: string
   program: string
   instructor: string
   locked?: boolean
@@ -69,8 +72,9 @@ type OfferingFormState = {
   days: string
   startTime: string
   endTime: string
+  room: string
+  classType: string
   instructor: string
-  program: string
 }
 
 type ImportStep = 'upload' | 'review' | 'complete'
@@ -130,15 +134,10 @@ const DAYS_OPTIONS = [
   { value: 'TTHSU', label: 'TTHSU' },
 ]
 
-const SUBJECT_OPTIONS = [
-  ...SUBJECT_CATALOG.map((s) => ({ value: s.courseCode, label: s.courseCode })),
-]
-
-const PROGRAM_FULL_OPTIONS = [
-  { value: '', label: 'Select program' },
-  { value: 'BSIT', label: 'BSIT (Bachelor of Science in Information Technology)' },
-  { value: 'BSCS', label: 'BSCS (Bachelor of Science in Computer Science)' },
-  { value: 'BSBA', label: 'BSBA (Bachelor of Science in Business Administration)' },
+const CLASS_TYPE_OPTIONS = [
+  { value: 'Lecture', label: 'Lecture' },
+  { value: 'Lab', label: 'Lab' },
+  { value: 'Both', label: 'Both' },
 ]
 
 const IMPORT_PREVIEW_ROWS: ImportPreviewRow[] = [
@@ -252,16 +251,6 @@ function toMinutes(time: string): number {
   return NaN
 }
 
-function formatTimeValue(value: string): string {
-  const minutes = toMinutes(value)
-  if (!Number.isFinite(minutes)) return value
-  const hh24 = Math.floor(minutes / 60)
-  const mm = minutes % 60
-  const mer = hh24 >= 12 ? 'PM' : 'AM'
-  const h12 = ((hh24 + 11) % 12) + 1
-  return `${String(h12).padStart(2, '0')}:${String(mm).padStart(2, '0')} ${mer}`
-}
-
 function formatTimeRange(start: string, end: string): string {
   const fmt = (t: string) => {
     const minutes = toMinutes(t)
@@ -277,6 +266,15 @@ function formatTimeRange(start: string, end: string): string {
   return `${fmt(start)} - ${fmt(end)}`
 }
 
+function formatSchedule(days: string, start: string, end: string): string {
+  const timeRange = formatTimeRange(start, end).replace(' - ', ' – ')
+  return `${days} • ${timeRange}`
+}
+
+function formatAcademicTerm(academicYear: string, semester: string): string {
+  return `${academicYear} · ${semester}`
+}
+
 function emptyOfferingForm(): OfferingFormState {
   return {
     edpCode: '',
@@ -284,8 +282,9 @@ function emptyOfferingForm(): OfferingFormState {
     days: '',
     startTime: '',
     endTime: '',
+    room: '',
+    classType: '',
     instructor: '',
-    program: '',
   }
 }
 
@@ -327,6 +326,10 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'TTHSU',
     startTime: '14:30',
     endTime: '15:30',
+    room: 'Room 302',
+    classType: 'Lecture',
+    academicYear: '2025-2026',
+    semester: '1st Semester',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -338,6 +341,10 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'TTH',
     startTime: '13:30',
     endTime: '14:30',
+    room: 'Lab 204',
+    classType: 'Both',
+    academicYear: '2025-2026',
+    semester: '1st Semester',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -349,6 +356,10 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'MW',
     startTime: '12:00',
     endTime: '13:00',
+    room: 'Room 214',
+    classType: 'Lecture',
+    academicYear: '2025-2026',
+    semester: '1st Semester',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -360,6 +371,10 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'TTH',
     startTime: '07:30',
     endTime: '09:00',
+    room: 'Room 118',
+    classType: 'Lecture',
+    academicYear: '2025-2026',
+    semester: '1st Semester',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
     locked: true,
@@ -372,6 +387,10 @@ const BASE_OFFERINGS: OfferingRow[] = [
     days: 'MW',
     startTime: '16:30',
     endTime: '18:00',
+    room: 'Lab 310',
+    classType: 'Lab',
+    academicYear: '2025-2026',
+    semester: '1st Semester',
     program: 'BSIT',
     instructor: 'Dr. Janette Tanquis',
   },
@@ -472,10 +491,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
       edpCode: row.edpCode,
       courseCode: row.courseCode,
       days: row.days,
-      startTime: formatTimeValue(row.startTime),
-      endTime: formatTimeValue(row.endTime),
+      startTime: row.startTime,
+      endTime: row.endTime,
+      room: row.room,
+      classType: row.classType,
       instructor: row.instructor,
-      program: row.program,
     })
     setFieldErrors({})
     setShowValidation(false)
@@ -553,14 +573,22 @@ export default function SubjectOfferingsPage(): JSX.Element {
     Record<keyof OfferingFormState | 'timeRange', string>
   > => {
     const errors: Partial<Record<keyof OfferingFormState | 'timeRange', string>> = {}
+    const schedulingFieldsChangedFromOriginal =
+      offeringModalMode !== 'edit' ||
+      !offeringBeingEdited ||
+      offeringForm.days !== offeringBeingEdited.days ||
+      offeringForm.startTime !== offeringBeingEdited.startTime ||
+      offeringForm.endTime !== offeringBeingEdited.endTime ||
+      offeringForm.instructor.trim() !== offeringBeingEdited.instructor.trim()
     const required: Array<keyof OfferingFormState> = [
       'edpCode',
       'courseCode',
       'days',
       'startTime',
       'endTime',
+      'room',
+      'classType',
       'instructor',
-      'program',
     ]
     for (const k of required) {
       if (!offeringForm[k].trim()) errors[k] = 'This field is required.'
@@ -578,6 +606,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
     }
 
     if (
+      schedulingFieldsChangedFromOriginal &&
       offeringForm.days &&
       offeringForm.startTime &&
       offeringForm.endTime &&
@@ -597,7 +626,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
     }
 
     return errors
-  }, [offeringEditingId, offeringForm, offeringModalMode])
+  }, [offeringBeingEdited, offeringEditingId, offeringForm, offeringModalMode])
 
   const canSave = useMemo(() => {
     if (offeringModalMode === 'edit' && offeringIsLocked) return false
@@ -686,19 +715,18 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   }}
                 />
               </TableHead>
-              <TableHead>EDP Code</TableHead>
-              <TableHead>Course Code</TableHead>
-              <TableHead>Days</TableHead>
-              <TableHead>Time</TableHead>
-              <TableHead>Program</TableHead>
-              <TableHead>Instructor</TableHead>
-              <TableHead className="text-right">Action</TableHead>
+              <TableHead className="w-[8.5rem]">EDP Code</TableHead>
+              <TableHead className="w-[11rem]">Course Code</TableHead>
+              <TableHead className="w-[15rem]">Schedule</TableHead>
+              <TableHead className="w-[14rem]">Academic Term</TableHead>
+              <TableHead className="w-[13rem]">Instructor</TableHead>
+              <TableHead className="w-[6.5rem] text-right">Action</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {uiState === 'loading' ? (
               <TableRow>
-                <TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <Loader2 className="size-4 animate-spin" />
                     Loading offerings…
@@ -707,13 +735,13 @@ export default function SubjectOfferingsPage(): JSX.Element {
               </TableRow>
             ) : uiState === 'error' ? (
               <TableRow>
-                <TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
                   Unable to load offerings. Please try again.
                 </TableCell>
               </TableRow>
             ) : totalResults === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
                   {search.trim() || courseFilter !== 'all' || teacherFilter !== 'all'
                     ? 'No offerings match your current filters.'
                     : 'No offerings available yet.'}
@@ -733,13 +761,16 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         }}
                       />
                     </TableCell>
-                    <TableCell className="font-medium text-foreground">{row.edpCode}</TableCell>
-                    <TableCell className="text-muted-foreground">{row.courseCode}</TableCell>
-                    <TableCell className="text-muted-foreground">{row.days}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {formatTimeRange(row.startTime, row.endTime)}
+                    <TableCell className="font-semibold text-foreground tabular-nums">
+                      {row.edpCode}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{row.program}</TableCell>
+                    <TableCell className="font-medium text-foreground">{row.courseCode}</TableCell>
+                    <TableCell className="font-medium text-foreground">
+                      {formatSchedule(row.days, row.startTime, row.endTime)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {formatAcademicTerm(row.academicYear, row.semester)}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{row.instructor}</TableCell>
                     <TableCell className="text-right">
                       <div className="inline-flex items-center gap-1">
@@ -824,7 +855,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
         }}
       >
         <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>
               <span className="inline-flex items-center gap-2">
                 {offeringModalMode === 'edit' ? 'Edit Offering Details' : 'Add Offering Details'}
@@ -841,191 +872,188 @@ export default function SubjectOfferingsPage(): JSX.Element {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="edpCode" className="text-sm font-medium text-foreground">
-                    EDP Code
-                  </label>
-                  <Input
-                    id="edpCode"
-                    value={offeringForm.edpCode}
-                    onChange={(e) => setOfferingForm((p) => ({ ...p, edpCode: e.target.value }))}
-                    placeholder="e.g., 49626"
-                    disabled={savePending || offeringModalMode === 'edit'}
-                    className={
-                      showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode)
-                        ? 'border-destructive'
-                        : ''
-                    }
-                  />
-                  {showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode) && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="edpCode" className="text-sm font-medium text-foreground">
+                EDP Code
+              </label>
+              <Input
+                id="edpCode"
+                value={offeringForm.edpCode}
+                onChange={(e) => setOfferingForm((p) => ({ ...p, edpCode: e.target.value }))}
+                placeholder="e.g., 49626"
+                disabled={savePending || offeringModalMode === 'edit'}
+                className={
+                  showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode)
+                    ? 'border-destructive'
+                    : ''
+                }
+              />
+              {showValidation && (fieldErrors.edpCode || validateOfferingForm().edpCode) && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.edpCode ?? validateOfferingForm().edpCode}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="courseCode" className="text-sm font-medium text-foreground">
+                Course Code
+              </label>
+              <Input
+                id="courseCode"
+                value={offeringForm.courseCode}
+                onChange={(e) => setOfferingForm((p) => ({ ...p, courseCode: e.target.value }))}
+                placeholder="e.g., CC-ACCTG21"
+                disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                className={
+                  showValidation && (fieldErrors.courseCode || validateOfferingForm().courseCode)
+                    ? 'border-destructive'
+                    : ''
+                }
+              />
+              {showValidation && (fieldErrors.courseCode || validateOfferingForm().courseCode) && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.courseCode ?? validateOfferingForm().courseCode}
+                </p>
+              )}
+            </div>
+
+            <SelectField
+              id="days"
+              label="Days"
+              value={offeringForm.days}
+              placeholder="Select days"
+              options={DAYS_OPTIONS}
+              disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+              onChange={(v) => setOfferingForm((p) => ({ ...p, days: v }))}
+              error={showValidation ? (fieldErrors.days ?? validateOfferingForm().days) : undefined}
+            />
+
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium text-foreground">Time</p>
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <div className="space-y-1">
+                  <div className="relative">
+                    <Input
+                      type="time"
+                      value={offeringForm.startTime}
+                      onChange={(e) => setOfferingForm((p) => ({ ...p, startTime: e.target.value }))}
+                      disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                      className={
+                        showValidation && (fieldErrors.startTime || validateOfferingForm().startTime)
+                          ? 'border-destructive'
+                          : ''
+                      }
+                      aria-label="Start time"
+                      step={60}
+                    />
+                  </div>
+                  {showValidation && (fieldErrors.startTime || validateOfferingForm().startTime) && (
                     <p className="text-xs text-destructive">
-                      {fieldErrors.edpCode ?? validateOfferingForm().edpCode}
+                      {fieldErrors.startTime ?? validateOfferingForm().startTime}
                     </p>
                   )}
                 </div>
 
-                <SelectField
-                  id="days"
-                  label="Days"
-                  value={offeringForm.days}
-                  placeholder="Select days"
-                  options={DAYS_OPTIONS}
-                  disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                  onChange={(v) => setOfferingForm((p) => ({ ...p, days: v }))}
-                  error={
-                    showValidation ? (fieldErrors.days ?? validateOfferingForm().days) : undefined
-                  }
-                />
+                <span className="text-sm text-muted-foreground">-</span>
 
-                <SelectField
-                  id="program"
-                  label="Program"
-                  value={offeringForm.program}
-                  placeholder="Select program"
-                  options={PROGRAM_FULL_OPTIONS}
-                  disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                  onChange={(v) => setOfferingForm((p) => ({ ...p, program: v }))}
-                  error={
-                    showValidation
-                      ? (fieldErrors.program ?? validateOfferingForm().program)
-                      : undefined
-                  }
-                />
-              </div>
-
-              <div className="space-y-4">
-                {offeringModalMode === 'edit' ? (
-                  <div className="space-y-1.5">
-                    <label htmlFor="courseCode" className="text-sm font-medium text-foreground">
-                      Subject / Descriptive Title
-                    </label>
+                <div className="space-y-1">
+                  <div className="relative">
                     <Input
-                      id="courseCode"
-                      value={offeringForm.courseCode}
-                      disabled
-                      className="bg-muted/30"
+                      type="time"
+                      value={offeringForm.endTime}
+                      onChange={(e) => setOfferingForm((p) => ({ ...p, endTime: e.target.value }))}
+                      disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                      className={
+                        showValidation && (fieldErrors.endTime || validateOfferingForm().endTime)
+                          ? 'border-destructive'
+                          : ''
+                      }
+                      aria-label="End time"
+                      step={60}
                     />
                   </div>
-                ) : (
-                  <SelectField
-                    id="courseCode"
-                    label="Subject / Descriptive Title"
-                    value={offeringForm.courseCode}
-                    placeholder="Select course code"
-                    options={SUBJECT_OPTIONS}
-                    disabled={savePending}
-                    onChange={(v) => setOfferingForm((p) => ({ ...p, courseCode: v }))}
-                    error={
-                      showValidation
-                        ? (fieldErrors.courseCode ?? validateOfferingForm().courseCode)
-                        : undefined
-                    }
-                  />
-                )}
-
-                <div className="space-y-1.5">
-                  <p className="text-sm font-medium text-foreground">Days</p>
-                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                    <div className="space-y-1">
-                      <div className="relative">
-                        <Input
-                          value={offeringForm.startTime}
-                          onChange={(e) =>
-                            setOfferingForm((p) => ({ ...p, startTime: e.target.value }))
-                          }
-                          onBlur={(e) => {
-                            const v = e.target.value.trim()
-                            if (!v) return
-                            setOfferingForm((p) => ({ ...p, startTime: formatTimeValue(v) }))
-                          }}
-                          placeholder="02:30 PM"
-                          disabled={
-                            savePending || (offeringModalMode === 'edit' && offeringIsLocked)
-                          }
-                          className={
-                            showValidation &&
-                            (fieldErrors.startTime || validateOfferingForm().startTime)
-                              ? 'pr-9 border-destructive'
-                              : 'pr-9'
-                          }
-                          aria-label="Start time"
-                        />
-                        <Clock className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                      </div>
-                      {showValidation &&
-                        (fieldErrors.startTime || validateOfferingForm().startTime) && (
-                          <p className="text-xs text-destructive">
-                            {fieldErrors.startTime ?? validateOfferingForm().startTime}
-                          </p>
-                        )}
-                    </div>
-
-                    <span className="text-sm text-muted-foreground">-</span>
-
-                    <div className="space-y-1">
-                      <div className="relative">
-                        <Input
-                          value={offeringForm.endTime}
-                          onChange={(e) =>
-                            setOfferingForm((p) => ({ ...p, endTime: e.target.value }))
-                          }
-                          onBlur={(e) => {
-                            const v = e.target.value.trim()
-                            if (!v) return
-                            setOfferingForm((p) => ({ ...p, endTime: formatTimeValue(v) }))
-                          }}
-                          placeholder="03:30 PM"
-                          disabled={
-                            savePending || (offeringModalMode === 'edit' && offeringIsLocked)
-                          }
-                          className={
-                            showValidation &&
-                            (fieldErrors.endTime || validateOfferingForm().endTime)
-                              ? 'pr-9 border-destructive'
-                              : 'pr-9'
-                          }
-                          aria-label="End time"
-                        />
-                        <Clock className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                      </div>
-                      {showValidation &&
-                        (fieldErrors.endTime || validateOfferingForm().endTime) && (
-                          <p className="text-xs text-destructive">
-                            {fieldErrors.endTime ?? validateOfferingForm().endTime}
-                          </p>
-                        )}
-                    </div>
-                  </div>
-                  {showValidation &&
-                    (fieldErrors.timeRange || validateOfferingForm().timeRange) && (
-                      <p className="text-xs text-destructive">
-                        {fieldErrors.timeRange ?? validateOfferingForm().timeRange}
-                      </p>
-                    )}
+                  {showValidation && (fieldErrors.endTime || validateOfferingForm().endTime) && (
+                    <p className="text-xs text-destructive">
+                      {fieldErrors.endTime ?? validateOfferingForm().endTime}
+                    </p>
+                  )}
                 </div>
-
-                <SelectField
-                  id="instructor"
-                  label="Instructor"
-                  value={offeringForm.instructor}
-                  placeholder="Select instructor"
-                  options={INSTRUCTOR_OPTIONS.filter((o) => o.value !== 'all')}
-                  disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
-                  onChange={(v) => setOfferingForm((p) => ({ ...p, instructor: v }))}
-                  error={
-                    showValidation
-                      ? (fieldErrors.instructor ?? validateOfferingForm().instructor)
-                      : undefined
-                  }
-                />
               </div>
+              {showValidation && (fieldErrors.timeRange || validateOfferingForm().timeRange) && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.timeRange ?? validateOfferingForm().timeRange}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="room" className="text-sm font-medium text-foreground">
+                Room
+              </label>
+              <Input
+                id="room"
+                value={offeringForm.room}
+                onChange={(e) => setOfferingForm((p) => ({ ...p, room: e.target.value }))}
+                placeholder="e.g., Room 302"
+                disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                className={
+                  showValidation && (fieldErrors.room || validateOfferingForm().room)
+                    ? 'border-destructive'
+                    : ''
+                }
+              />
+              {showValidation && (fieldErrors.room || validateOfferingForm().room) && (
+                <p className="text-xs text-destructive">
+                  {fieldErrors.room ?? validateOfferingForm().room}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="instructor" className="text-sm font-medium text-foreground">
+                Instructor
+              </label>
+              <Input
+                id="instructor"
+                value={offeringForm.instructor}
+                onChange={(e) => setOfferingForm((p) => ({ ...p, instructor: e.target.value }))}
+                placeholder="e.g., Dr. Janette Tanquis"
+                disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                className={
+                  showValidation && (fieldErrors.instructor || validateOfferingForm().instructor)
+                    ? 'border-destructive'
+                    : ''
+                }
+              />
+              {showValidation &&
+                (fieldErrors.instructor || validateOfferingForm().instructor) && (
+                  <p className="text-xs text-destructive">
+                    {fieldErrors.instructor ?? validateOfferingForm().instructor}
+                  </p>
+                )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <SelectField
+                id="classType"
+                label="Class Type"
+                value={offeringForm.classType}
+                placeholder="Select class type"
+                options={CLASS_TYPE_OPTIONS}
+                disabled={savePending || (offeringModalMode === 'edit' && offeringIsLocked)}
+                onChange={(v) => setOfferingForm((p) => ({ ...p, classType: v }))}
+                error={
+                  showValidation
+                    ? (fieldErrors.classType ?? validateOfferingForm().classType)
+                    : undefined
+                }
+              />
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
             <Button
               variant="outline"
               onClick={() => setOfferingModalOpen(false)}
@@ -1062,7 +1090,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
         }}
       >
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>Delete offering?</DialogTitle>
             <DialogDescription>
               This will remove the offering from active schedules. You can restore it later if
@@ -1075,7 +1103,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
               {deleteTarget ? `${deleteTarget.courseCode} · ${deleteTarget.program}` : ''}
             </p>
           </div>
-          <DialogFooter>
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
@@ -1099,10 +1127,18 @@ export default function SubjectOfferingsPage(): JSX.Element {
           setImportOpen(next)
         }}
       >
-        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : 'sm:max-w-3xl'}>
+        <DialogContent
+          className={
+            importStep === 'complete'
+              ? 'sm:max-w-md'
+              : importStep === 'review'
+                ? 'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] overflow-hidden sm:max-w-6xl lg:max-w-[78rem] grid-rows-[auto_minmax(0,1fr)_auto]'
+                : 'sm:max-w-3xl'
+          }
+        >
           {importStep === 'upload' ? (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Subject Offerings</DialogTitle>
                 <DialogDescription>
                   Upload your CSV or XLSX file to bulk add subject offerings and class schedules.
@@ -1234,7 +1270,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 </div>
               </div>
 
-              <DialogFooter className="sm:justify-between">
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Cancel
                 </Button>
@@ -1249,14 +1285,17 @@ export default function SubjectOfferingsPage(): JSX.Element {
             </>
           ) : importStep === 'review' ? (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Subject Offerings</DialogTitle>
                 <DialogDescription>
                   Review and validate your data before importing.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4">
+              <div
+                data-testid="subject-offerings-import-review-body"
+                className="min-h-0 space-y-4 overflow-y-auto pr-2"
+              >
                 <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3">
                     <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -1335,7 +1374,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   </div>
 
                   <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                    <Table>
+                    <Table className="min-w-[58rem]">
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-10 text-xs font-semibold text-primary">
@@ -1450,7 +1489,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="-mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="ghost"
                   className="justify-start px-0 text-destructive hover:bg-transparent hover:text-destructive/90"
@@ -1489,7 +1528,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
             </>
           ) : (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Complete</DialogTitle>
               </DialogHeader>
 
@@ -1536,7 +1575,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 )}
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
                 <Button
                   className="w-full"
                   onClick={() => {

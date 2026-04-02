@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   Check,
+  ChevronLeft,
   ChevronRight,
   CircleAlert,
   Download,
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { SelectField as SharedSelectField } from '@/components/ui/select-field'
 import {
   Table,
@@ -37,6 +39,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebouncedValue } from '@/hooks/use-debounce'
+import { cn } from '@/lib/utils'
 
 type HistoricalRowType = 'College' | 'Senior High' | 'Basic Ed'
 
@@ -59,6 +62,7 @@ type DeleteTarget = {
 }
 
 type ImportStep = 'meta' | 'upload' | 'analyze' | 'success'
+type ImportFlowStep = Exclude<ImportStep, 'success'>
 
 type AnalyzeStatus = 'valid' | 'warnings' | 'errors'
 
@@ -110,6 +114,19 @@ const BASE_ROWS: HistoricalArchiveRow[] = [
   },
 ]
 
+const TYPE_OPTIONS: Array<{ value: HistoricalRowType; label: string; description: string }> = [
+  { value: 'Basic Ed', label: 'Basic Ed', description: 'Basic education archive records' },
+  { value: 'Senior High', label: 'Senior High', description: 'Senior high archive records' },
+  { value: 'College', label: 'College', description: 'College archive records' },
+]
+
+const SEMESTER_OPTIONS = [
+  { value: '', label: 'Select semester' },
+  { value: '1st Semester', label: '1st Semester' },
+  { value: '2nd Semester', label: '2nd Semester' },
+  { value: 'Summer', label: 'Summer' },
+]
+
 function newId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`
 }
@@ -140,6 +157,32 @@ function isAllowedImportFile(file: File): boolean {
   return okExt && file.size <= maxBytes
 }
 
+function normalizeYearInput(value: string): string {
+  return value.replace(/\D/g, '').slice(0, 4)
+}
+
+function getAcademicYearRangeError(start: string, end: string): string | null {
+  if (!start || !end) return 'Academic year range is required.'
+
+  const startYear = Number.parseInt(start, 10)
+  const endYear = Number.parseInt(end, 10)
+
+  if (
+    !Number.isFinite(startYear) ||
+    !Number.isFinite(endYear) ||
+    start.length !== 4 ||
+    end.length !== 4
+  ) {
+    return 'Use a valid 4-digit year range.'
+  }
+
+  if (endYear <= startYear) {
+    return 'End year must be greater than start year.'
+  }
+
+  return null
+}
+
 function SelectField(props: {
   id: string
   value: string
@@ -158,8 +201,60 @@ function SelectField(props: {
       options={selectOptions}
       disabled={disabled}
       placeholder={placeholder}
-      triggerClassName="h-10 px-3"
+      triggerClassName="h-11 px-4"
     />
+  )
+}
+
+function stepLabel(step: ImportFlowStep): string {
+  if (step === 'meta') return 'Fill Up'
+  if (step === 'upload') return 'Upload File'
+  return 'Analyze File'
+}
+
+function HistoricalImportStepIndicator({
+  currentStep,
+}: {
+  currentStep: ImportFlowStep
+}): JSX.Element {
+  const steps: ImportFlowStep[] = ['meta', 'upload', 'analyze']
+  const currentIndex = steps.indexOf(currentStep)
+
+  return (
+    <ol className="grid gap-2 border-b border-border px-6 py-4 sm:grid-cols-3">
+      {steps.map((step, index) => {
+        const isCurrent = step === currentStep
+        const isComplete = index < currentIndex
+
+        return (
+          <li
+            key={step}
+            className={cn(
+              'flex items-center gap-3 rounded-lg border px-3 py-3 text-sm',
+              isCurrent
+                ? 'border-primary/40 bg-primary/5 text-foreground'
+                : isComplete
+                  ? 'border-border bg-muted/20 text-foreground'
+                  : 'border-border/80 bg-background text-muted-foreground',
+            )}
+          >
+            <span
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded-md border text-xs font-semibold',
+                isCurrent
+                  ? 'border-primary/40 bg-primary text-primary-foreground'
+                  : isComplete
+                    ? 'border-border bg-background'
+                    : 'border-border bg-muted/30',
+              )}
+            >
+              {isComplete ? <Check className="size-4" /> : index + 1}
+            </span>
+            <span className="font-medium">{stepLabel(step)}</span>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
@@ -198,6 +293,40 @@ export default function HistoricalDataPage(): JSX.Element {
     semester: string
     sizeLabel: string
   } | null>(null)
+  const metaAcademicYearError = getAcademicYearRangeError(metaYearStart, metaYearEnd)
+  const metaReady =
+    metaType !== '' &&
+    metaSemester !== '' &&
+    getAcademicYearRangeError(metaYearStart, metaYearEnd) == null
+  const analyzedRowCount = analyzeRowsDetected ?? 0
+  const analyzedIssueCount =
+    analyzeStatus === 'errors' ? analyzeErrorCount : analyzeStatus === 'warnings' ? 1 : 0
+  const analyzedValidRows =
+    analyzeStatus === 'errors'
+      ? Math.max(analyzedRowCount - analyzeErrorCount, 0)
+      : analyzedRowCount
+  const analyzeSummaryMessage =
+    analyzeStatus === 'errors'
+      ? 'File could not be imported due to validation errors.'
+      : analyzeStatus === 'warnings'
+        ? 'Historical file can be imported with warnings.'
+        : 'Historical file is ready to import.'
+  const analyzeSummaryDetails =
+    analyzeStatus === 'errors'
+      ? [
+          `${analyzeErrorCount} critical errors were detected during archive validation.`,
+          'Download the error report, correct the file, and upload it again.',
+        ]
+      : analyzeStatus === 'warnings'
+        ? [
+            'Warnings were detected, but the archive import can still proceed.',
+            'Please verify the file format for audit accuracy before confirming.',
+          ]
+        : [
+            'Required file structure was validated.',
+            'Archive metadata aligns with the selected academic term.',
+            'The file can be stored as a historical reference archive.',
+          ]
 
   const yearOptions = useMemo(() => {
     const years = Array.from(
@@ -498,7 +627,7 @@ export default function HistoricalDataPage(): JSX.Element {
         }}
       >
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>Delete archived file?</DialogTitle>
             <DialogDescription>
               This will remove the file from the archive list. You can restore later.
@@ -512,7 +641,7 @@ export default function HistoricalDataPage(): JSX.Element {
             </p>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
@@ -530,497 +659,10 @@ export default function HistoricalDataPage(): JSX.Element {
           setImportOpen(next)
         }}
       >
-        <DialogContent className={importStep === 'success' ? 'sm:max-w-md' : 'sm:max-w-3xl'}>
-          {importStep === 'meta' ? (
+        {importStep === 'success' ? (
+          <DialogContent className="sm:max-w-md">
             <>
-              <DialogHeader>
-                <DialogTitle>Historical Data Information</DialogTitle>
-                <DialogDescription>
-                  Provide archive details before uploading the file.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-5">
-                <div className="space-y-2">
-                  <Label>Type</Label>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {(
-                      [
-                        { value: 'Basic Ed', label: 'BASIC ED' },
-                        { value: 'Senior High', label: 'SENIOR HIGH' },
-                        { value: 'College', label: 'COLLEGE' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = metaType === opt.value
-                      return (
-                        <Button
-                          key={opt.value}
-                          type="button"
-                          variant="outline"
-                          onClick={() => setMetaType(opt.value)}
-                          className={
-                            active
-                              ? 'h-11 justify-start gap-2 border-primary bg-primary/5 text-primary'
-                              : 'h-11 justify-start gap-2'
-                          }
-                        >
-                          <span
-                            className={
-                              active
-                                ? 'size-4 rounded-full border-2 border-primary bg-primary/10'
-                                : 'size-4 rounded-full border-2 border-muted-foreground/30'
-                            }
-                          />
-                          <span className="text-xs font-semibold tracking-wide">{opt.label}</span>
-                        </Button>
-                      )
-                    })}
-                  </div>
-                  <div className="min-h-4">
-                    {showMetaValidation && !metaType ? (
-                      <p className="text-xs text-destructive">Type is required.</p>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label>Academic Year</Label>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        inputMode="numeric"
-                        value={metaYearStart}
-                        onChange={(e) => setMetaYearStart(e.target.value)}
-                        placeholder="Start Year"
-                        aria-label="Start year"
-                      />
-                      <span className="text-sm text-muted-foreground">—</span>
-                      <Input
-                        inputMode="numeric"
-                        value={metaYearEnd}
-                        onChange={(e) => setMetaYearEnd(e.target.value)}
-                        placeholder="End Year"
-                        aria-label="End year"
-                      />
-                    </div>
-                    <div className="min-h-4">
-                      {(() => {
-                        if (!showMetaValidation) return null
-                        if (!metaYearStart || !metaYearEnd) {
-                          return (
-                            <p className="text-xs text-destructive">
-                              Academic year range is required.
-                            </p>
-                          )
-                        }
-                        const start = Number.parseInt(metaYearStart, 10)
-                        const end = Number.parseInt(metaYearEnd, 10)
-                        if (
-                          !Number.isFinite(start) ||
-                          !Number.isFinite(end) ||
-                          metaYearStart.length !== 4 ||
-                          metaYearEnd.length !== 4
-                        ) {
-                          return (
-                            <p className="text-xs text-destructive">
-                              Use a valid 4-digit year range.
-                            </p>
-                          )
-                        }
-                        if (end <= start) {
-                          return (
-                            <p className="text-xs text-destructive">
-                              End year must be greater than start year.
-                            </p>
-                          )
-                        }
-                        return null
-                      })()}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Semester</Label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {[
-                        { value: '1st Semester', label: '1st SEM' },
-                        { value: '2nd Semester', label: '2nd SEM' },
-                      ].map((opt) => {
-                        const active = metaSemester === opt.value
-                        return (
-                          <Button
-                            key={opt.value}
-                            type="button"
-                            variant="outline"
-                            onClick={() => setMetaSemester(opt.value)}
-                            className={
-                              active ? 'h-11 border-primary bg-primary/5 text-primary' : 'h-11'
-                            }
-                          >
-                            <span className="text-xs font-semibold tracking-wide">{opt.label}</span>
-                          </Button>
-                        )
-                      })}
-                    </div>
-                    <div className="min-h-4">
-                      {showMetaValidation && !metaSemester ? (
-                        <p className="text-xs text-destructive">Semester is required.</p>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <DialogFooter className="sm:justify-between">
-                <Button variant="outline" onClick={() => setImportOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={() => {
-                    setShowMetaValidation(true)
-                    if (!metaType || !metaSemester || !metaYearStart || !metaYearEnd) return
-                    const start = Number.parseInt(metaYearStart, 10)
-                    const end = Number.parseInt(metaYearEnd, 10)
-                    if (
-                      !Number.isFinite(start) ||
-                      !Number.isFinite(end) ||
-                      metaYearStart.length !== 4 ||
-                      metaYearEnd.length !== 4
-                    )
-                      return
-                    if (end <= start) return
-                    setImportStep('upload')
-                  }}
-                >
-                  Continue
-                </Button>
-              </DialogFooter>
-            </>
-          ) : importStep === 'upload' ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Upload Historical Evaluation File</DialogTitle>
-                <DialogDescription>
-                  Upload legacy evaluation file into secure archive storage.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                {!importFile ? (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Upload CSV/XLS/XLSX"
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return
-                      ;(
-                        document.getElementById('historical-import-file') as HTMLInputElement | null
-                      )?.click()
-                    }}
-                    onClick={() =>
-                      (
-                        document.getElementById('historical-import-file') as HTMLInputElement | null
-                      )?.click()
-                    }
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      setImportDragging(true)
-                    }}
-                    onDragLeave={() => setImportDragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      setImportDragging(false)
-                      const dropped = e.dataTransfer.files?.[0]
-                      if (dropped) selectFile(dropped)
-                    }}
-                    className={
-                      importDragging
-                        ? 'rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
-                        : 'rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
-                    }
-                  >
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-3">
-                      <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-                        <Upload className="size-6" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">
-                          Click to upload or drag and drop
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          CSV/XLS/XLSX only (Max. 10MB)
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {formatBytes(importFile.size)} · READY TO UPLOAD
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-9 w-9"
-                      aria-label="Remove file"
-                      onClick={() => {
-                        setImportFile(null)
-                        setImportError(null)
-                      }}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </div>
-                )}
-
-                <input
-                  id="historical-import-file"
-                  type="file"
-                  accept=".csv,.xls,.xlsx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) selectFile(f)
-                    e.currentTarget.value = ''
-                  }}
-                />
-
-                {importError ? (
-                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                    {importError}
-                  </div>
-                ) : null}
-
-                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/10 p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Download className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                      <p className="text-xs text-muted-foreground">
-                        Download a starter file for consistent columns.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-primary"
-                    onClick={() =>
-                      downloadTextFile(
-                        'historical_data_template.csv',
-                        'academic_year,semester,type\n',
-                        'text/csv;charset=utf-8',
-                      )
-                    }
-                  >
-                    Download Template
-                    <Download className="ml-2 size-4" />
-                  </Button>
-                </div>
-              </div>
-
-              <DialogFooter className="sm:justify-between">
-                <Button variant="outline" onClick={() => setImportOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={() => {
-                    if (!importFile || importError) return
-                    const name = importFile.name.toLowerCase()
-                    setAnalyzeRowsDetected(150)
-                    if (name.includes('error')) {
-                      setAnalyzeStatus('errors')
-                      setAnalyzeErrorCount(12)
-                    } else if (name.includes('warn')) {
-                      setAnalyzeStatus('warnings')
-                      setAnalyzeErrorCount(0)
-                    } else {
-                      setAnalyzeStatus('valid')
-                      setAnalyzeErrorCount(0)
-                    }
-                    setImportStep('analyze')
-                  }}
-                  disabled={!importFile || !!importError}
-                >
-                  Upload & Analyze
-                  <ChevronRight className="ml-2 size-4" />
-                </Button>
-              </DialogFooter>
-            </>
-          ) : importStep === 'analyze' ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Import Historical Data</DialogTitle>
-                <DialogDescription>
-                  Review and confirm the archive metadata before storing this file.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                <div className="rounded-xl border border-border bg-muted/10 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">File Summary</p>
-                        <p className="text-xs text-muted-foreground">
-                          Metadata-only validation (no file content is shown).
-                        </p>
-                      </div>
-                    </div>
-                    <Button size="sm" variant="ghost" onClick={() => setImportStep('upload')}>
-                      Change File
-                    </Button>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-muted-foreground">FILE NAME</p>
-                      <p className="font-medium text-foreground">{importFile?.name ?? '—'}</p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-muted-foreground">FILE SIZE</p>
-                      <p className="font-medium text-foreground">
-                        {importFile ? formatBytes(importFile.size) : '—'}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-muted-foreground">
-                        TOTAL ROWS DETECTED
-                      </p>
-                      <p
-                        className={
-                          analyzeStatus === 'errors'
-                            ? 'rounded-full bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive'
-                            : analyzeStatus === 'warnings'
-                              ? 'rounded-full bg-orange-500/10 px-2 py-1 text-xs font-semibold text-orange-700 dark:text-orange-300'
-                              : 'rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300'
-                        }
-                      >
-                        {(analyzeRowsDetected ?? 0).toString()} rows detected
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-border bg-background p-4 text-sm sm:grid-cols-3">
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground">TYPE</p>
-                      <p className="font-medium text-foreground">{metaType || '—'}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
-                      <p className="font-medium text-foreground">
-                        {metaYearStart && metaYearEnd ? `${metaYearStart}–${metaYearEnd}` : '—'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
-                      <p className="font-medium text-foreground">{metaSemester || '—'}</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-border bg-background p-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Validation Summary</p>
-                      <p className="text-xs text-muted-foreground">
-                        File structure validation, required header checks, corruption/readability
-                        checks.
-                      </p>
-                    </div>
-                    <span
-                      className={
-                        analyzeStatus === 'errors'
-                          ? 'rounded-full bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive'
-                          : analyzeStatus === 'warnings'
-                            ? 'rounded-full bg-orange-500/10 px-2 py-1 text-xs font-semibold text-orange-700 dark:text-orange-300'
-                            : 'rounded-full bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300'
-                      }
-                    >
-                      {analyzeStatus === 'errors'
-                        ? `✖ Errors Found${analyzeErrorCount ? ` (${analyzeErrorCount})` : ''}`
-                        : analyzeStatus === 'warnings'
-                          ? '⚠ Warnings Detected'
-                          : '✔ Structure Valid'}
-                    </span>
-                  </div>
-
-                  {analyzeStatus === 'errors' ? (
-                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-xs text-muted-foreground">
-                        {analyzeErrorCount} critical errors detected. Download the error report and
-                        re-upload a corrected file.
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() =>
-                          downloadTextFile(
-                            'historical_import_error_report.txt',
-                            'ERROR REPORT\n- Missing required headers\n- Invalid file structure\n',
-                            'text/plain;charset=utf-8',
-                          )
-                        }
-                      >
-                        Download Error Report
-                      </Button>
-                    </div>
-                  ) : analyzeStatus === 'warnings' ? (
-                    <p className="mt-3 text-xs text-muted-foreground">
-                      Warnings detected but import can proceed. Please verify the file format for
-                      audit accuracy.
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-4">
-                  <div className="flex items-start gap-3">
-                    <div className="grid size-9 place-items-center rounded-full bg-blue-500/15 text-blue-700 dark:text-blue-300">
-                      <CircleAlert className="size-5" />
-                    </div>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">Security Notice</p>
-                      <p className="text-xs text-muted-foreground">
-                        This file will be stored as an immutable object. Individual records will NOT
-                        be parsed into the active database. The file will be securely archived and
-                        available for audit purposes only.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <DialogFooter className="sm:justify-between">
-                <Button variant="outline" onClick={() => setImportOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={() => {
-                    if (!importFile) return
-                    confirmArchive()
-                  }}
-                  disabled={analyzeStatus === 'errors'}
-                >
-                  Confirm
-                </Button>
-              </DialogFooter>
-            </>
-          ) : (
-            <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>File Successfully Imported</DialogTitle>
               </DialogHeader>
 
@@ -1071,15 +713,552 @@ export default function HistoricalDataPage(): JSX.Element {
                 </div>
               </div>
 
-              <DialogFooter className="sm:flex sm:justify-between">
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:flex sm:justify-between">
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Close
                 </Button>
                 <Button onClick={() => setImportOpen(false)}>Go to Historical Archive</Button>
               </DialogFooter>
             </>
-          )}
-        </DialogContent>
+          </DialogContent>
+        ) : (
+          <DialogContent
+            className={cn(
+              'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
+              importStep === 'meta' ? 'sm:max-w-2xl' : 'sm:max-w-3xl',
+            )}
+          >
+            <DialogHeader className="border-b px-6 py-5">
+              <DialogTitle>Import Historical Data</DialogTitle>
+              <DialogDescription>
+                Upload legacy evaluation file into secure archive storage.
+              </DialogDescription>
+            </DialogHeader>
+
+            <HistoricalImportStepIndicator currentStep={importStep} />
+
+            {importStep === 'meta' ? (
+              <>
+                <div
+                  data-testid="historical-import-modal-body"
+                  className="min-h-0 overflow-y-auto"
+                >
+                  <div className="divide-y divide-border">
+                    <div className="space-y-3 px-6 py-5">
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">Type</p>
+                        <p className="text-sm leading-6 text-muted-foreground">
+                          Choose which archive collection this upload belongs to.
+                        </p>
+                      </div>
+
+                      <div className="space-y-3">
+                        <RadioGroup
+                          value={metaType}
+                          onValueChange={(nextValue) => setMetaType(nextValue as HistoricalRowType)}
+                          className="grid gap-3 md:grid-cols-3"
+                        >
+                          {TYPE_OPTIONS.map((opt) => {
+                            const active = metaType === opt.value
+                            return (
+                              <label
+                                key={opt.value}
+                                htmlFor={`historical-type-${opt.value}`}
+                                className={
+                                  active
+                                    ? 'flex min-h-[6.75rem] cursor-pointer flex-col justify-between rounded-lg border border-primary bg-primary/5 px-4 py-3 transition-colors'
+                                    : 'flex min-h-[6.75rem] cursor-pointer flex-col justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-muted-foreground/40 hover:bg-muted/20'
+                                }
+                              >
+                                <div className="flex items-start justify-between gap-4">
+                                  <p className="font-semibold text-foreground">{opt.label}</p>
+                                  <RadioGroupItem
+                                    id={`historical-type-${opt.value}`}
+                                    value={opt.value}
+                                    aria-label={opt.label}
+                                  />
+                                </div>
+                                <p className="text-sm leading-5 text-muted-foreground">
+                                  {opt.description}
+                                </p>
+                              </label>
+                            )
+                          })}
+                        </RadioGroup>
+
+                        <div className="min-h-4">
+                          {showMetaValidation && !metaType ? (
+                            <p className="text-xs text-destructive">Type is required.</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 px-6 py-5">
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-foreground">Academic Term</p>
+                        <p className="text-sm leading-6 text-muted-foreground">
+                          Set the year range and semester for the file you are archiving.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+                        <div className="space-y-2">
+                          <Label>Academic Year</Label>
+                          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+                            <Input
+                              inputMode="numeric"
+                              value={metaYearStart}
+                              onChange={(e) => setMetaYearStart(normalizeYearInput(e.target.value))}
+                              placeholder="Start Year"
+                              aria-label="Start year"
+                              className="h-11"
+                            />
+                            <span className="text-sm text-muted-foreground">—</span>
+                            <Input
+                              inputMode="numeric"
+                              value={metaYearEnd}
+                              onChange={(e) => setMetaYearEnd(normalizeYearInput(e.target.value))}
+                              placeholder="End Year"
+                              aria-label="End year"
+                              className="h-11"
+                            />
+                          </div>
+                          <div className="min-h-4">
+                            {showMetaValidation && metaAcademicYearError ? (
+                              <p className="text-xs text-destructive">{metaAcademicYearError}</p>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="historicalSemester">Semester</Label>
+                          <SelectField
+                            id="historicalSemester"
+                            value={metaSemester}
+                            onChange={setMetaSemester}
+                            options={SEMESTER_OPTIONS}
+                          />
+                          <div className="min-h-4">
+                            {showMetaValidation && !metaSemester ? (
+                              <p className="text-xs text-destructive">Semester is required.</p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                  <Button variant="outline" onClick={() => setImportOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setShowMetaValidation(true)
+                      if (!metaReady) return
+                      setImportStep('upload')
+                    }}
+                  >
+                    Continue
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : importStep === 'upload' ? (
+              <>
+                <div
+                  data-testid="historical-import-modal-body"
+                  className="min-h-0 overflow-y-auto"
+                >
+                  <div className="space-y-4 px-6 py-6">
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/10 p-4 text-sm sm:grid-cols-3">
+                      <div>
+                        <p className="text-xs font-semibold text-muted-foreground">TYPE</p>
+                        <p className="font-medium text-foreground">{metaType || '—'}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
+                        <p className="font-medium text-foreground">
+                          {metaYearStart && metaYearEnd ? `${metaYearStart}–${metaYearEnd}` : '—'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
+                        <p className="font-medium text-foreground">{metaSemester || '—'}</p>
+                      </div>
+                    </div>
+
+                    {!importFile ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Upload CSV/XLS/XLSX"
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter' && e.key !== ' ') return
+                          ;(
+                            document.getElementById(
+                              'historical-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
+                        }}
+                        onClick={() =>
+                          (
+                            document.getElementById(
+                              'historical-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
+                        }
+                        onDragOver={(e) => {
+                          e.preventDefault()
+                          setImportDragging(true)
+                        }}
+                        onDragLeave={() => setImportDragging(false)}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          setImportDragging(false)
+                          const dropped = e.dataTransfer.files?.[0]
+                          if (dropped) selectFile(dropped)
+                        }}
+                        className={
+                          importDragging
+                            ? 'rounded-xl border border-dashed border-primary bg-primary/5 p-12 text-center transition'
+                            : 'rounded-xl border border-dashed border-border bg-muted/10 p-12 text-center transition'
+                        }
+                      >
+                        <div className="mx-auto flex max-w-md flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV or XLSX files only (Max. 10MB)
+                            </p>
+                          </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importFile.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatBytes(importFile.size)} · READY TO UPLOAD
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() => {
+                              setImportFile(null)
+                              setImportError(null)
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">Uploading progress</span>
+                            <span className="font-medium text-foreground">100%</span>
+                          </div>
+                          <div className="bg-primary/20 relative h-2 w-full overflow-hidden rounded-full">
+                            <div className="bg-primary h-full w-full" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <input
+                      id="historical-import-file"
+                      type="file"
+                      accept=".csv,.xls,.xlsx"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0]
+                        if (f) selectFile(f)
+                        e.currentTarget.value = ''
+                      }}
+                    />
+
+                    {importError ? (
+                      <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                        {importError}
+                      </div>
+                    ) : null}
+
+                    <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
+                      <div className="flex items-center gap-3">
+                        <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                          <Download className="size-5" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                          <p className="text-xs text-muted-foreground">
+                            Download a starter file for consistent columns.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-primary"
+                        onClick={() =>
+                          downloadTextFile(
+                            'historical_data_template.csv',
+                            'academic_year,semester,type\n',
+                            'text/csv;charset=utf-8',
+                          )
+                        }
+                      >
+                        Download Template
+                        <Download className="ml-2 size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                  <Button variant="outline" onClick={() => setImportOpen(false)}>
+                    Cancel
+                  </Button>
+                  <div className="flex items-center gap-3">
+                    <Button variant="outline" onClick={() => setImportStep('meta')}>
+                      <ChevronLeft className="mr-2 size-4" />
+                      Back
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        if (!importFile || importError) return
+                        const name = importFile.name.toLowerCase()
+                        setAnalyzeRowsDetected(150)
+                        if (name.includes('error')) {
+                          setAnalyzeStatus('errors')
+                          setAnalyzeErrorCount(12)
+                        } else if (name.includes('warn')) {
+                          setAnalyzeStatus('warnings')
+                          setAnalyzeErrorCount(0)
+                        } else {
+                          setAnalyzeStatus('valid')
+                          setAnalyzeErrorCount(0)
+                        }
+                        setImportStep('analyze')
+                      }}
+                      disabled={!importFile || !!importError}
+                    >
+                      Analyze File
+                    </Button>
+                  </div>
+                </DialogFooter>
+              </>
+            ) : (
+              <>
+                <div
+                  data-testid="historical-import-modal-body"
+                  className="min-h-0 overflow-y-auto"
+                >
+                  <div className="space-y-6 px-6 py-6">
+                    <div className="space-y-4">
+                      <div className="rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">Validation summary</p>
+                            <p className="text-sm text-muted-foreground">
+                              File structure validation, required header checks, and
+                              archive-readiness checks.
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
+                              analyzeStatus === 'errors'
+                                ? 'bg-destructive/10 text-destructive'
+                                : analyzeStatus === 'warnings'
+                                  ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                  : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                            )}
+                          >
+                            {analyzeStatus === 'errors'
+                              ? 'Validation errors'
+                              : analyzeStatus === 'warnings'
+                                ? 'Warnings detected'
+                                : 'Ready to import'}
+                          </span>
+                        </div>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              ROWS DETECTED
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {analyzedRowCount}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              VALID ROWS
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {analyzedValidRows}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              ISSUES FOUND
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {analyzedIssueCount}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          className={cn(
+                            'mt-5 rounded-lg border px-4 py-4',
+                            analyzeStatus === 'errors'
+                              ? 'border-destructive/30 bg-destructive/10'
+                              : analyzeStatus === 'warnings'
+                                ? 'border-orange-500/30 bg-orange-500/10'
+                                : 'border-emerald-500/30 bg-emerald-500/10',
+                          )}
+                        >
+                          <div className="flex items-start gap-3">
+                            <div
+                              className={cn(
+                                'grid size-9 place-items-center rounded-lg',
+                                analyzeStatus === 'errors'
+                                  ? 'bg-destructive/10 text-destructive'
+                                  : analyzeStatus === 'warnings'
+                                    ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                              )}
+                            >
+                              {analyzeStatus === 'errors' ? (
+                                <CircleAlert className="size-5" />
+                              ) : analyzeStatus === 'warnings' ? (
+                                <CircleAlert className="size-5" />
+                              ) : (
+                                <Check className="size-5" />
+                              )}
+                            </div>
+                            <div className="space-y-1">
+                              <p className="font-medium text-foreground">
+                                {analyzeSummaryMessage}
+                              </p>
+                              <ul className="space-y-1 text-sm text-muted-foreground">
+                                {analyzeSummaryDetails.map((detail) => (
+                                  <li key={detail}>{detail}</li>
+                                ))}
+                              </ul>
+                              {analyzeStatus === 'errors' ? (
+                                <div className="pt-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      downloadTextFile(
+                                        'historical_import_error_report.txt',
+                                        'ERROR REPORT\n- Missing required headers\n- Invalid file structure\n',
+                                        'text/plain;charset=utf-8',
+                                      )
+                                    }
+                                  >
+                                    Download Error Report
+                                  </Button>
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-border bg-background p-5">
+                        <p className="font-medium text-foreground">Import details</p>
+                        <div className="mt-4 space-y-4 text-sm">
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">Type</span>
+                            <span className="font-medium text-foreground">{metaType || '-'}</span>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">Academic Year</span>
+                            <span className="font-medium text-foreground">
+                              {metaYearStart && metaYearEnd
+                                ? `${metaYearStart}–${metaYearEnd}`
+                                : '-'}
+                            </span>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">Semester</span>
+                            <span className="font-medium text-foreground">
+                              {metaSemester || '-'}
+                            </span>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">File name</span>
+                            <span className="text-right font-medium text-foreground">
+                              {importFile?.name ?? '-'}
+                            </span>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">File size</span>
+                            <span className="font-medium text-foreground">
+                              {importFile ? formatBytes(importFile.size) : '-'}
+                            </span>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">Archive policy</span>
+                            <span className="text-right text-muted-foreground">
+                              This file will be stored as an immutable object for audit and
+                              historical reference.
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                  <Button variant="outline" onClick={() => setImportOpen(false)}>
+                    Cancel
+                  </Button>
+                  <div className="flex items-center gap-3">
+                    <Button variant="outline" onClick={() => setImportStep('upload')}>
+                      <ChevronLeft className="mr-2 size-4" />
+                      Back
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        if (!importFile) return
+                        confirmArchive()
+                      }}
+                      disabled={analyzeStatus === 'errors'}
+                    >
+                      Import Historical Data
+                    </Button>
+                  </div>
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        )}
       </Dialog>
     </section>
   )

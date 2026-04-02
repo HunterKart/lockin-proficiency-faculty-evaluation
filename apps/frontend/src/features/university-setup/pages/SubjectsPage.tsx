@@ -17,7 +17,6 @@ import {
 
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -32,7 +31,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { SelectField as SharedSelectField } from '@/components/ui/select-field'
 import {
   Table,
   TableBody,
@@ -47,13 +45,10 @@ import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 
 type UiState = 'loaded' | 'loading' | 'error'
 
-type DepartmentCode = 'CCS' | 'CBA' | 'CHTM' | 'SHS'
-
 type SubjectRow = {
   id: string
   courseCode: string
   descriptiveTitle: string
-  departmentCode: DepartmentCode
 }
 
 type SubjectModalMode = 'add' | 'edit'
@@ -73,64 +68,41 @@ type ImportValidationState =
 type SubjectFormState = {
   courseCode: string
   descriptiveTitle: string
-  departmentCode: DepartmentCode | ''
 }
 
 type ImportPreviewRow = {
   index: number
   courseCode: string
   descriptiveTitle: string
-  departmentCode: string
   isValid: boolean
   errorReason?: string
 }
-
-const DEPARTMENT_FILTERS: Array<{ value: DepartmentCode | 'all'; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'CCS', label: 'CCS' },
-  { value: 'CBA', label: 'CBA' },
-  { value: 'CHTM', label: 'CHTM' },
-  { value: 'SHS', label: 'SHS' },
-]
-
-const DEPARTMENT_OPTIONS: Array<{ value: DepartmentCode | ''; label: string }> = [
-  { value: '', label: 'Select department' },
-  { value: 'CCS', label: 'College of Computer Science' },
-  { value: 'CBA', label: 'College of Business Administration' },
-  { value: 'CHTM', label: 'College of Hospitality and Tourism Management' },
-  { value: 'SHS', label: 'Senior High School' },
-]
 
 const BASE_SUBJECTS: SubjectRow[] = [
   {
     id: 'SUBJ-001',
     courseCode: 'ENGL 100',
     descriptiveTitle: 'Communication Arts',
-    departmentCode: 'CCS',
   },
   {
     id: 'SUBJ-002',
     courseCode: 'ST 101',
     descriptiveTitle: 'Living in the IT Era',
-    departmentCode: 'CCS',
   },
   {
     id: 'SUBJ-003',
     courseCode: 'MATH 100',
     descriptiveTitle: 'College Mathematics',
-    departmentCode: 'CCS',
   },
   {
     id: 'SUBJ-004',
     courseCode: 'PSYCH 101',
     descriptiveTitle: 'Understanding the Self',
-    departmentCode: 'CCS',
   },
   {
     id: 'SUBJ-005',
     courseCode: 'CC-COMPROG11',
     descriptiveTitle: 'Computer Programming 1',
-    departmentCode: 'CCS',
   },
 ]
 
@@ -149,21 +121,18 @@ const IMPORT_PREVIEW_ROWS: ImportPreviewRow[] = [
     index: 1,
     courseCode: 'ENGL 100',
     descriptiveTitle: 'Communication Arts',
-    departmentCode: 'CCS',
     isValid: true,
   },
   {
     index: 2,
     courseCode: 'ST 101',
     descriptiveTitle: 'Living in the IT Era',
-    departmentCode: 'CCS',
     isValid: true,
   },
   {
     index: 3,
     courseCode: '545',
     descriptiveTitle: 'College Mathematics',
-    departmentCode: 'CCS',
     isValid: false,
     errorReason: 'Invalid format',
   },
@@ -171,14 +140,12 @@ const IMPORT_PREVIEW_ROWS: ImportPreviewRow[] = [
     index: 4,
     courseCode: 'PSYCH 101',
     descriptiveTitle: 'Understanding the Self',
-    departmentCode: 'CCS',
     isValid: true,
   },
   {
     index: 5,
     courseCode: 'CC-COMPROG11',
     descriptiveTitle: 'Computer Programming 1',
-    departmentCode: 'CCS',
     isValid: true,
   },
 ]
@@ -216,35 +183,13 @@ function emptySubjectForm(): SubjectFormState {
   return {
     courseCode: '',
     descriptiveTitle: '',
-    departmentCode: '',
   }
-}
-
-function SelectField(props: {
-  id: string
-  value: string
-  onChange: (next: string) => void
-  options: Array<{ value: string; label: string }>
-}): JSX.Element {
-  const { id, value, onChange, options } = props
-  const placeholder = options[0]?.label ?? 'Select an option'
-  const selectOptions = options.filter((option) => option.value !== '')
-  return (
-    <SharedSelectField
-      id={id}
-      value={value}
-      onValueChange={onChange}
-      options={selectOptions}
-      placeholder={placeholder}
-    />
-  )
 }
 
 export default function SubjectsPage(): JSX.Element {
   const [uiState] = useState<UiState>('loaded')
 
   const [search, setSearch] = useState('')
-  const [departmentFilter, setDepartmentFilter] = useState<DepartmentCode | 'all'>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const debouncedSearch = useDebouncedValue(search, 250)
@@ -271,14 +216,13 @@ export default function SubjectsPage(): JSX.Element {
   const filtered = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase()
     return MOCK_SUBJECTS.filter((row) => {
-      if (departmentFilter !== 'all' && row.departmentCode !== departmentFilter) return false
       if (!query) return true
       return (
         row.courseCode.toLowerCase().includes(query) ||
         row.descriptiveTitle.toLowerCase().includes(query)
       )
     })
-  }, [debouncedSearch, departmentFilter])
+  }, [debouncedSearch])
 
   const totalResults = filtered.length
   const totalPages = Math.max(1, Math.ceil(totalResults / pageSize))
@@ -373,7 +317,6 @@ export default function SubjectsPage(): JSX.Element {
     setSubjectForm({
       courseCode: row.courseCode,
       descriptiveTitle: row.descriptiveTitle,
-      departmentCode: row.departmentCode,
     })
     setSavePending(false)
     setShowValidation(false)
@@ -404,16 +347,10 @@ export default function SubjectsPage(): JSX.Element {
     if (!subjectForm.courseCode.trim()) errors.courseCode = 'Course code is required.'
     if (!subjectForm.descriptiveTitle.trim())
       errors.descriptiveTitle = 'Descriptive title is required.'
-    if (!subjectForm.departmentCode) errors.departmentCode = 'Department is required.'
     if (subjectForm.courseCode.trim() && duplicateCourseCode)
       errors.courseCode = 'This course code already exists.'
     return errors
-  }, [
-    duplicateCourseCode,
-    subjectForm.courseCode,
-    subjectForm.departmentCode,
-    subjectForm.descriptiveTitle,
-  ])
+  }, [duplicateCourseCode, subjectForm.courseCode, subjectForm.descriptiveTitle])
 
   const canSubmit = Object.keys(requiredErrors).length === 0 && !savePending
 
@@ -453,20 +390,7 @@ export default function SubjectsPage(): JSX.Element {
             />
           </div>
         }
-        filters={
-          <StatusFilterDropdown
-            value={departmentFilter}
-            options={DEPARTMENT_FILTERS}
-            allValue="all"
-            onValueChange={(next) => {
-              setDepartmentFilter(next)
-              resetToFirstPage()
-            }}
-            triggerPlaceholder="Filter by Department"
-            allOptionLabel="All departments"
-            ariaLabel="Filter subjects by department"
-          />
-        }
+        filters={null}
       />
 
       <div className="overflow-hidden rounded-xl border border-border bg-background">
@@ -486,26 +410,25 @@ export default function SubjectsPage(): JSX.Element {
               </TableHead>
               <TableHead>Course Code</TableHead>
               <TableHead>Descriptive Title</TableHead>
-              <TableHead>Department</TableHead>
               <TableHead className="text-right">Action</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {uiState === 'loading' ? (
               <TableRow>
-                <TableCell colSpan={5} className="p-6 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={4} className="p-6 text-center text-sm text-muted-foreground">
                   Loading subjects...
                 </TableCell>
               </TableRow>
             ) : uiState === 'error' ? (
               <TableRow>
-                <TableCell colSpan={5} className="p-6 text-center text-sm text-destructive">
+                <TableCell colSpan={4} className="p-6 text-center text-sm text-destructive">
                   Unable to load subjects.
                 </TableCell>
               </TableRow>
             ) : pageItems.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="p-6 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={4} className="p-6 text-center text-sm text-muted-foreground">
                   No matching subjects found.
                 </TableCell>
               </TableRow>
@@ -523,7 +446,6 @@ export default function SubjectsPage(): JSX.Element {
                   </TableCell>
                   <TableCell className="font-medium text-foreground">{row.courseCode}</TableCell>
                   <TableCell className="text-muted-foreground">{row.descriptiveTitle}</TableCell>
-                  <TableCell className="text-muted-foreground">{row.departmentCode}</TableCell>
                   <TableCell className="text-right">
                     <div className="inline-flex items-center gap-1">
                       <Button
@@ -573,7 +495,7 @@ export default function SubjectsPage(): JSX.Element {
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>Delete subject?</DialogTitle>
             <DialogDescription>
               This is a soft delete. You can restore this subject later from archived records.
@@ -585,7 +507,7 @@ export default function SubjectsPage(): JSX.Element {
             <p className="text-muted-foreground">{deleteTarget?.descriptiveTitle}</p>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
@@ -607,7 +529,7 @@ export default function SubjectsPage(): JSX.Element {
         }}
       >
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>
               {subjectModalMode === 'edit' ? 'Edit Subject' : 'Add New Subject'}
             </DialogTitle>
@@ -651,28 +573,9 @@ export default function SubjectsPage(): JSX.Element {
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="departmentCode">
-                Department <span className="text-destructive">*</span>
-              </Label>
-              <SelectField
-                id="departmentCode"
-                value={subjectForm.departmentCode}
-                onChange={(next) =>
-                  setSubjectForm((prev) => ({
-                    ...prev,
-                    departmentCode: next as DepartmentCode | '',
-                  }))
-                }
-                options={DEPARTMENT_OPTIONS}
-              />
-              {showValidation && requiredErrors.departmentCode && (
-                <p className="text-xs text-destructive">{requiredErrors.departmentCode}</p>
-              )}
-            </div>
           </div>
 
-          <DialogFooter className="sm:justify-between">
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
             <Button
               variant="ghost"
               onClick={() => setSubjectModalOpen(false)}
@@ -714,10 +617,18 @@ export default function SubjectsPage(): JSX.Element {
           setImportOpen(next)
         }}
       >
-        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : 'sm:max-w-3xl'}>
+        <DialogContent
+          className={
+            importStep === 'complete'
+              ? 'sm:max-w-md'
+              : importStep === 'review'
+                ? 'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] overflow-hidden sm:max-w-5xl lg:max-w-[70rem] grid-rows-[auto_minmax(0,1fr)_auto]'
+                : 'sm:max-w-3xl'
+          }
+        >
           {importStep === 'upload' || importStep === 'ready' ? (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Subjects</DialogTitle>
                 <DialogDescription>
                   Upload your CSV or XLSX file to bulk add subjects to the university prospectus.
@@ -838,7 +749,7 @@ export default function SubjectsPage(): JSX.Element {
                     onClick={() =>
                       downloadTextFile(
                         'subject_import_template.csv',
-                        'course_code,descriptive_title,department\n',
+                        'course_code,descriptive_title\n',
                         'text/csv;charset=utf-8',
                       )
                     }
@@ -849,7 +760,7 @@ export default function SubjectsPage(): JSX.Element {
                 </div>
               </div>
 
-              <DialogFooter className="sm:justify-between">
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Cancel
                 </Button>
@@ -864,14 +775,17 @@ export default function SubjectsPage(): JSX.Element {
             </>
           ) : importStep === 'review' ? (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Subject</DialogTitle>
                 <DialogDescription>
                   Review and validate your data before importing.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4">
+              <div
+                data-testid="subjects-import-review-body"
+                className="min-h-0 space-y-4 overflow-y-auto pr-2"
+              >
                 <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3">
                     <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -953,7 +867,7 @@ export default function SubjectsPage(): JSX.Element {
                   </div>
 
                   <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                    <Table>
+                    <Table className="min-w-[44rem]">
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-10 text-xs font-semibold text-primary">
@@ -964,9 +878,6 @@ export default function SubjectsPage(): JSX.Element {
                           </TableHead>
                           <TableHead className="text-xs font-semibold text-primary">
                             DESCRIPTIVE TITLE
-                          </TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">
-                            DEPARTMENT
                           </TableHead>
                           <TableHead className="text-right text-xs font-semibold text-primary">
                             ACTION
@@ -1006,9 +917,6 @@ export default function SubjectsPage(): JSX.Element {
                               </TableCell>
                               <TableCell className="text-muted-foreground">
                                 {r.descriptiveTitle}
-                              </TableCell>
-                              <TableCell className="text-muted-foreground">
-                                {r.departmentCode}
                               </TableCell>
                               <TableCell className="text-right">
                                 <div className="inline-flex items-center gap-1">
@@ -1056,7 +964,7 @@ export default function SubjectsPage(): JSX.Element {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="-mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="ghost"
                   className="justify-start px-0 text-destructive hover:bg-transparent hover:text-destructive/90"
@@ -1101,7 +1009,7 @@ export default function SubjectsPage(): JSX.Element {
             </>
           ) : (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Complete</DialogTitle>
               </DialogHeader>
 
@@ -1148,7 +1056,7 @@ export default function SubjectsPage(): JSX.Element {
                 )}
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
                 <Button
                   className="w-full"
                   onClick={() => {

@@ -45,7 +45,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 
-type UserRole = 'Student' | 'Faculty' | 'Dept Head' | 'Admin'
+type UserRole = 'Student' | 'Faculty' | 'Dept Head'
 
 type UserRow = {
   id: string
@@ -150,7 +150,6 @@ const ROLE_FILTERS: Array<{ value: UserRole | 'all'; label: string }> = [
   { value: 'Student', label: 'Student' },
   { value: 'Faculty', label: 'Faculty' },
   { value: 'Dept Head', label: 'Dept Head' },
-  { value: 'Admin', label: 'Admin' },
 ]
 
 const DEPARTMENT_FILTERS: Array<{ value: string; label: string }> = [
@@ -181,7 +180,6 @@ const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
   { value: 'Student', label: 'Student' },
   { value: 'Faculty', label: 'Faculty' },
   { value: 'Dept Head', label: 'Dept Head' },
-  { value: 'Admin', label: 'Admin' },
 ]
 
 const IMPORT_PREVIEW_ROWS: ImportPreviewRow[] = [
@@ -707,7 +705,7 @@ export default function UsersPage(): JSX.Element {
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>Delete user?</DialogTitle>
             <DialogDescription>
               This is a soft delete. You can restore this user later from archived records.
@@ -721,7 +719,7 @@ export default function UsersPage(): JSX.Element {
             </p>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
@@ -743,7 +741,7 @@ export default function UsersPage(): JSX.Element {
         }}
       >
         <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>{userModalMode === 'edit' ? 'Edit User' : 'Add New User'}</DialogTitle>
             <DialogDescription>
               {userModalMode === 'edit'
@@ -783,6 +781,34 @@ export default function UsersPage(): JSX.Element {
             </div>
 
             <div className="space-y-2">
+              <Label htmlFor="lastName">
+                Last Name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="lastName"
+                value={userForm.lastName}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, lastName: e.target.value }))}
+              />
+              {showValidation && requiredErrors.lastName && (
+                <p className="text-xs text-destructive">{requiredErrors.lastName}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="firstName">
+                First Name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="firstName"
+                value={userForm.firstName}
+                onChange={(e) => setUserForm((prev) => ({ ...prev, firstName: e.target.value }))}
+              />
+              {showValidation && requiredErrors.firstName && (
+                <p className="text-xs text-destructive">{requiredErrors.firstName}</p>
+              )}
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="department">
                 Department <span className="text-destructive">*</span>
               </Label>
@@ -818,37 +844,9 @@ export default function UsersPage(): JSX.Element {
                 <p className="text-xs text-destructive">{requiredErrors.program}</p>
               )}
             </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="lastName">
-                Last Name <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="lastName"
-                value={userForm.lastName}
-                onChange={(e) => setUserForm((prev) => ({ ...prev, lastName: e.target.value }))}
-              />
-              {showValidation && requiredErrors.lastName && (
-                <p className="text-xs text-destructive">{requiredErrors.lastName}</p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="firstName">
-                First Name <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="firstName"
-                value={userForm.firstName}
-                onChange={(e) => setUserForm((prev) => ({ ...prev, firstName: e.target.value }))}
-              />
-              {showValidation && requiredErrors.firstName && (
-                <p className="text-xs text-destructive">{requiredErrors.firstName}</p>
-              )}
-            </div>
           </div>
 
-          <DialogFooter className="sm:justify-between">
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
             <Button variant="ghost" onClick={() => setUserModalOpen(false)} disabled={savePending}>
               Cancel
             </Button>
@@ -886,10 +884,18 @@ export default function UsersPage(): JSX.Element {
           setImportOpen(next)
         }}
       >
-        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : 'sm:max-w-3xl'}>
+        <DialogContent
+          className={
+            importStep === 'complete'
+              ? 'sm:max-w-md'
+              : importStep === 'review'
+                ? 'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] overflow-hidden sm:max-w-6xl lg:max-w-[78rem] grid-rows-[auto_minmax(0,1fr)_auto]'
+                : 'sm:max-w-3xl'
+          }
+        >
           {importStep === 'upload' ? (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Users</DialogTitle>
                 <DialogDescription>
                   Upload your CSV or XLSX file to begin the onboarding process.
@@ -1021,7 +1027,7 @@ export default function UsersPage(): JSX.Element {
                 </div>
               </div>
 
-              <DialogFooter className="sm:justify-between">
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Cancel
                 </Button>
@@ -1036,14 +1042,17 @@ export default function UsersPage(): JSX.Element {
             </>
           ) : importStep === 'review' ? (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Users</DialogTitle>
                 <DialogDescription>
                   Review and validate your data before importing.
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="space-y-4">
+              <div
+                data-testid="users-import-review-body"
+                className="min-h-0 space-y-4 overflow-y-auto pr-2"
+              >
                 <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-center gap-3">
                     <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
@@ -1122,7 +1131,7 @@ export default function UsersPage(): JSX.Element {
                   </div>
 
                   <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                    <Table>
+                    <Table className="min-w-[60rem]">
                       <TableHeader>
                         <TableRow>
                           <TableHead className="w-10 text-xs font-semibold text-primary">
@@ -1240,7 +1249,7 @@ export default function UsersPage(): JSX.Element {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="-mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <Button
                   variant="ghost"
                   className="justify-start px-0 text-destructive hover:bg-transparent hover:text-destructive/90"
@@ -1277,7 +1286,7 @@ export default function UsersPage(): JSX.Element {
             </>
           ) : (
             <>
-              <DialogHeader>
+              <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
                 <DialogTitle>Import Complete</DialogTitle>
               </DialogHeader>
 
@@ -1324,7 +1333,7 @@ export default function UsersPage(): JSX.Element {
                 )}
               </div>
 
-              <DialogFooter>
+              <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
                 <Button
                   className="w-full"
                   onClick={() => {

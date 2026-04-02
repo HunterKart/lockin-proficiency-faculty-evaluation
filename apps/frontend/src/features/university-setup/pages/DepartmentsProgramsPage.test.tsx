@@ -241,6 +241,9 @@ describe('DepartmentsProgramsPage', () => {
 
       const analyzeDialog = screen.getByRole('dialog', { name: /^Analyze File$/i })
 
+      expect(analyzeDialog).toHaveClass('sm:max-w-6xl')
+      expect(analyzeDialog).toHaveClass('lg:max-w-[78rem]')
+
       expect(within(analyzeDialog).getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
       expect(
         within(analyzeDialog).getByRole('columnheader', { name: 'Target Major Department' }),

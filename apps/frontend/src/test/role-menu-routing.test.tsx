@@ -181,7 +181,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
     })
   })
 
-  it('renders university setup overview and navigates to a child setup page for university admins', async () => {
+  it('renders university setup overview and navigates to the enrollments page for university admins', async () => {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
@@ -238,18 +238,18 @@ describe('Role menu routing & unauthorized view redirects', () => {
     await screen.findByRole('button', { name: 'University Setup' }, { timeout: 5000 })
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole('link', { name: 'Departments & Programs' }))
+    await user.click(screen.getByRole('link', { name: 'Enrollments' }))
 
     await waitFor(
       () => {
         expect(getSearchObject(router.state.location.search)).toMatchObject({
-          view: 'university_setup_departments_programs',
+          view: 'university_setup_enrollments',
         })
       },
       { timeout: 5000 },
     )
 
-    await screen.findByRole('heading', { name: /Departments & Programs/i }, { timeout: 5000 })
-    await screen.findByRole('button', { name: /Add department/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /Enrollments/i }, { timeout: 5000 })
+    await screen.findByRole('button', { name: /Import Enrollments/i }, { timeout: 5000 })
   })
 })

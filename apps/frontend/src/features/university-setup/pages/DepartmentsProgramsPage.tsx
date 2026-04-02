@@ -2130,7 +2130,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             </div>
           </div>
 
-          <DialogFooter className="px-6 pb-5 pt-0">
+          <DialogFooter className="border-t px-6 py-4">
             <Button type="button" variant="outline" onClick={resetMajorDepartmentForm}>
               Cancel
             </Button>
@@ -2620,7 +2620,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
               <p className="font-medium text-foreground">{deleteInfo?.name ?? '—'}</p>
             </div>
           </div>
-          <DialogFooter className="px-6 pb-5 pt-0">
+          <DialogFooter className="border-t px-6 py-4">
             <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)}>
               Cancel
             </Button>
@@ -2639,11 +2639,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       <Dialog open={importOpen} onOpenChange={closeImportFlow}>
         <DialogContent
           className={cn(
-            'flex max-h-[calc(100vh-2rem)] flex-col overflow-hidden p-0',
+            'flex max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0',
             importStep === 'complete'
               ? 'sm:max-w-md'
               : importStep === 'analyze'
-                ? 'sm:max-w-6xl'
+                ? 'sm:max-w-6xl lg:max-w-[78rem]'
                 : 'sm:max-w-4xl',
           )}
         >

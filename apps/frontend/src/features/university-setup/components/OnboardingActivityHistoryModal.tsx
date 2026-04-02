@@ -289,8 +289,8 @@ export default function OnboardingActivityHistoryModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[calc(100%-2rem)] w-full sm:max-w-6xl h-[calc(100vh-2rem)] sm:h-[calc(100vh-4rem)] overflow-hidden p-0">
         <div className="flex h-full flex-col">
-          <div className="border-b border-border p-6">
-            <DialogHeader className="space-y-1 text-left">
+          <div className="p-6">
+            <DialogHeader className="-mx-6 -mt-6 space-y-1 border-b px-6 py-5 text-left">
               <DialogTitle>Onboarding Activity History</DialogTitle>
               <DialogDescription>
                 View and track all data import activities across the institution.
