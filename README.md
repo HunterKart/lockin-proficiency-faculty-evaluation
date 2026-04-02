@@ -65,11 +65,15 @@ Exact versions and dependency inventories live in:
 
 ## Quickstart (local dev)
 
-1. First-time clone setup (env files + dependencies): `make bootstrap`
+1. First-time clone setup (Git LFS init/fetch, env files + dependencies): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
 For VS Code-family editors on Linux/WSL, `make bootstrap` creates `apps/backend/.venv`, and the tracked workspace settings now open new integrated terminals through a backend-activated bash profile. Existing local workspaces that previously cached a different interpreter may still need one recovery pass for Python editor features: run `Python: Clear Workspace Interpreter Setting`, then `Python: Select Interpreter`, and choose `apps/backend/.venv`.
+
+The repository now stages the approved sentiment-model release payload under `apps/backend/models/sentiment/releases/` for later integration work. That payload is present for asset ownership and provenance only; this iteration does not enable backend inference or runtime loading yet.
+
+`make bootstrap` now checks for the `git-lfs` binary, initializes Git LFS, and fetches the staged model release automatically. It is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to a non-destructive `git lfs install --skip-repo` flow so setup can continue, then points contributors to `git lfs update --manual` or `git lfs update --force` only if they later want Git LFS to manage hooks in that clone.
 
 For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit users should follow the `.specify` scripts and templates for `/speckit.*` artifact generation.
 
@@ -97,7 +101,7 @@ Run `make help` for the full list.
 
 | Command                                                                                        | Purpose                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make bootstrap`                                                                               | First-time clone setup: create/sync env files (including missing-key backfill), create backend virtualenv, sync backend deps, and install frontend deps from the committed lockfile.                                   |
+| `make bootstrap`                                                                               | First-time clone setup: check Git LFS availability, initialize/fetch the staged model release, create/sync env files (including missing-key backfill), create the backend virtualenv, sync backend deps, and install frontend deps from the committed lockfile. |
 | `make env-bootstrap`                                                                           | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
 | `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend.                                                                                                                                      |
 | `make repo-sanity`                                                                             | Check tracked layout rules, validate the repo-owned VS Code backend terminal profile, and reject misplaced repo-local `.venv` paths; the only supported repo-local backend virtualenv is `apps/backend/.venv`.          |

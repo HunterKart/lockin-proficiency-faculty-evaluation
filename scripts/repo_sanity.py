@@ -59,6 +59,7 @@ ALLOWED_TOP_LEVEL_DIRS = {
 }
 
 ALLOWED_ROOT_FILES = {
+    '.gitattributes',
     '.gitignore',
     'AGENTS.md',
     'DEVELOPER-SETUP.md',

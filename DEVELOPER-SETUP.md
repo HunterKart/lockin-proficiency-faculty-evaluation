@@ -20,6 +20,7 @@ The project is **Linux‑first**. That means:
 Across all operating systems, you’ll need:
 
 - **Git** – for cloning and updating the repository.
+- **Git LFS** – for fetching the staged approved sentiment-model release payload tracked in the repository.
 - **Python 3.12.10** – for the backend (via `pyenv` or a system installer).
 - **Node.js 24.12.0** – for the frontend (via `nvm` or a system installer).
 - **Docker Desktop** – to run MySQL, Redis, backend, frontend, and worker in containers.
@@ -116,13 +117,20 @@ In the Ubuntu terminal:
    sudo apt update
    ```
 
-2. **Install Git, make, and build tools**
+2. **Install Git, Git LFS, make, and build tools**
 
    ```bash
-   sudo apt install -y git make build-essential curl
+   sudo apt install -y git git-lfs make build-essential curl
    ```
 
-3. **(Optional but recommended) Create a folder for your code**
+3. **Verify Git and Git LFS**
+
+   ```bash
+   git --version
+   git lfs version
+   ```
+
+4. **(Optional but recommended) Create a folder for your code**
    ```bash
    mkdir -p ~/code
    cd ~/code
@@ -242,6 +250,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    ```
 
    - This will:
+     - Check whether `git-lfs` is installed, initialize Git LFS, and fetch the staged sentiment-model release payload automatically. `make bootstrap` is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies; if an existing Git hook blocks repo-hook installation, bootstrap now falls back to `git lfs install --skip-repo` so setup can continue without overwriting the hook, and it points you to `git lfs update --manual` or `git lfs update --force` only if you later want Git LFS to manage hooks in that clone.
      - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
      - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
@@ -283,9 +292,10 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
 
    ```powershell
    git --version
+   git lfs version
    ```
 
-   - You should see a version number (e.g., `git version 2.x.y`).
+   - You should see version output for both commands.
 
 ### 4.2 Install Docker Desktop (Windows)
 
@@ -351,6 +361,15 @@ If you want Python locally (for small scripts, etc.):
    git clone <your-repo-url>
    cd lockin-proficiency-faculty-evaluation
    ```
+
+If you later run `make bootstrap` from WSL2 or another POSIX environment, bootstrap will initialize Git LFS and fetch the staged model payload automatically after Git LFS is installed on that machine.
+
+If you stay on native Windows without `make` and you need the staged model files locally, run:
+
+```powershell
+git lfs install
+git lfs pull --include="apps/backend/models/sentiment/releases/**" --exclude=""
+```
 
 ### 4.6 Run the Backend and DB via Docker
 
@@ -432,7 +451,21 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
    brew --version
    ```
 
-### 5.3 Install Docker Desktop for Mac
+### 5.3 Install Git LFS
+
+1. Install Git LFS with Homebrew:
+
+   ```bash
+   brew install git-lfs
+   ```
+
+2. Verify:
+
+   ```bash
+   git lfs version
+   ```
+
+### 5.4 Install Docker Desktop for Mac
 
 1. Download Docker Desktop from <https://www.docker.com/products/docker-desktop/>.
 2. Open the `.dmg` file and drag Docker into your Applications folder.
@@ -444,7 +477,7 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
    docker compose version
    ```
 
-### 5.4 Install `pyenv` and Python 3.12.10
+### 5.5 Install `pyenv` and Python 3.12.10
 
 1. Install pyenv:
 
@@ -481,7 +514,7 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
 
    - It should show `Python 3.12.10`.
 
-### 5.5 Install `nvm` and Node.js 24.12.0
+### 5.6 Install `nvm` and Node.js 24.12.0
 
 You can install `nvm` via Homebrew or via the official script. Here we’ll use Homebrew.
 
@@ -521,7 +554,7 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
    npm -v
    ```
 
-### 5.6 Clone and Set Up the Project on macOS
+### 5.7 Clone and Set Up the Project on macOS
 
 1. Choose a directory for your code (for example, `~/code`):
 
@@ -542,6 +575,8 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
    ```bash
    make bootstrap
    ```
+
+   - `make bootstrap` checks for `git-lfs`, initializes Git LFS, and fetches the staged sentiment-model release payload automatically. It is safe to rerun when you need to resync local setup. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to `git lfs install --skip-repo` so setup can continue and then tells you about the `git lfs update --manual` / `git lfs update --force` follow-up options only if you later want Git LFS to manage hooks in that clone.
 
 4. Start the Docker dev stack (optional but recommended for DB + Redis):
 

@@ -4,6 +4,20 @@ Most day-to-day development does **not** require the ML toolchain. The Docker de
 
 Use this note only if you are working on local ML experiments, fine-tuning, or model export.
 
+## Staged Sentiment Release (Planned)
+
+The main repository now owns the approved sentiment-model release payload under:
+
+- `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`
+
+This is a **staged asset only** for later implementation work. The repository does not yet load or execute that model at runtime in the current shipped backend path.
+
+The staged payload is tracked through Git LFS. In the normal contributor flow, `make bootstrap` now checks for `git-lfs`, runs `git lfs install`, and fetches the staged model payload automatically after the `git-lfs` binary is installed on the machine.
+
+For the release provenance, inference contract, and the planned future Gemini fallback direction, see:
+
+- `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
+
 ## Fine-tuning workflow (directional)
 
 1. Prepare an environment
@@ -26,4 +40,3 @@ Use this note only if you are working on local ML experiments, fine-tuning, or m
 5. Keep dependency locks aligned
     - Regenerate locks with `make compile-reqs` when dependencies change.
     - CI and Docker dev use `apps/backend/requirements-docker-dev.txt`; keep it in sync with `apps/backend/requirements-dev.txt` aside from CPU/GPU wheel differences.
-
