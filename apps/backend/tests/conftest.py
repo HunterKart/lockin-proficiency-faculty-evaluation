@@ -869,6 +869,7 @@ async def evaluation_template_factory(
             updated_by=creator.id,
         )
         weights = (Decimal('33.34'), Decimal('33.33'), Decimal('33.33'))
+        criteria: list[TemplateCriterion] = []
         for idx, weight in enumerate(weights):
             criterion = TemplateCriterion(
                 order_index=idx,
@@ -877,9 +878,11 @@ async def evaluation_template_factory(
                 weight_pct=weight,
             )
             template.criteria.append(criterion)
+            criteria.append(criterion)
         for idx in range(3):
             template.questions.append(
                 TemplateQuestion(
+                    criterion=criteria[idx],
                     type=QuestionType.LIKERT,
                     prompt=f'Question {idx + 1}',
                     is_required=True,

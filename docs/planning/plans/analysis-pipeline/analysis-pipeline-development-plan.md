@@ -253,7 +253,7 @@ Approved bundle note:
 | --- | --- | --- | --- | --- |
 | `IP-1` | `implementation-prompts/ip-01-foundation.md` | `CP-1` | `Completed` | `2026-04-03: Docker-backed Alembic head, make migrate-dc, and focused pytest passed.` |
 | `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `CP-2` | `Completed` | `2026-04-03: focused pytest, full backend pytest, make fmt, make ci, and frontend build passed after extracting shared integration fixtures into a dedicated pytest plugin and removing the duplicate plugin declaration from tickets visibility tests.` |
-| `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Planned` | `—` |
+| `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Completed` | `2026-04-03: IP-3 quantitative ingestion pytest passed with exact shared/separate persisted intermediates; the 0036 MySQL migration blocker was fixed; focused backend regression coverage, make migrate-dc, make fmt, make ci, and frontend build all passed.` |
 | `IP-4` | `implementation-prompts/ip-04-model-loader-and-primary-inference.md` | `CP-4` | `Planned` | `—` |
 | `IP-5` | `implementation-prompts/ip-05-qualitative-ingestion-primary-only.md` | `CP-5` | `Planned` | `—` |
 | `IP-6a` | `implementation-prompts/ip-06a-gemini-fallback-main-answer-sentiment.md` | `CP-6a` | `Planned` | `—` |

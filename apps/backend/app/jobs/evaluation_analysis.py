@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.timezone import ensure_timezone, now
 from app.db.session import async_session_factory
 from app.models.evaluations_analysis import AnalysisRunStatus
+from app.services.evaluations.analysis_ingestion import EvaluationAnalysisIngestionService
 from app.services.evaluations.analysis_preflight import (
     AnalysisPreflightError,
     EvaluationAnalysisPreflightService,
@@ -100,6 +101,17 @@ def evaluation_analysis_job(
     return result.to_dict()
 
 
+def _partition_submission_ids(
+    *,
+    submission_ids: tuple[int, ...],
+    batch_size: int,
+) -> tuple[tuple[int, ...], ...]:
+    return tuple(
+        submission_ids[start : start + batch_size]
+        for start in range(0, len(submission_ids), batch_size)
+    )
+
+
 async def run_evaluation_analysis_job(
     *,
     session: AsyncSession,
@@ -111,6 +123,7 @@ async def run_evaluation_analysis_job(
     _ = reference_time
 
     run_service = EvaluationAnalysisRunService(session=session, settings=settings)
+    ingestion_service = EvaluationAnalysisIngestionService(session=session, settings=settings)
     preflight_service = EvaluationAnalysisPreflightService(session=session, settings=settings)
     run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
     if run is None:
@@ -144,10 +157,21 @@ async def run_evaluation_analysis_job(
         if preflight.no_responses:
             run_service.mark_no_response_success(run)
         else:
+            await ingestion_service.reset_quantitative_intermediates(run_id=run.id)
             batches = run_service.ensure_stub_batches(
                 run=run, submission_ids=preflight.submission_ids
             )
-            for batch in batches:
+            batch_submission_ids = _partition_submission_ids(
+                submission_ids=preflight.submission_ids,
+                batch_size=settings.analysis_pipeline_batch_size,
+            )
+            for batch, submission_ids in zip(batches, batch_submission_ids, strict=True):
+                await run_service.mark_batch_in_progress(batch=batch)
+                await ingestion_service.ingest_quantitative_batch(
+                    run=run,
+                    batch=batch,
+                    submission_ids=submission_ids,
+                )
                 run_service.mark_batch_completed(run=run, batch=batch)
             run_service.finalize_run(run=run)
 

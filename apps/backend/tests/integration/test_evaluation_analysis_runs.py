@@ -27,6 +27,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
+    EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
     EvaluationDepartmentResult,
     EvaluationFacultyQualitativeResult,
@@ -285,6 +286,7 @@ async def _count_analysis_result_rows(db_session: AsyncSession) -> dict[str, int
     models = {
         'batches': EvaluationAnalysisBatch,
         'quantitative_accumulators': EvaluationAnalysisQuantitativeAccumulator,
+        'quantitative_criterion_accumulators': EvaluationAnalysisQuantitativeCriterionAccumulator,
         'qualitative_responses': EvaluationAnalysisQualitativeResponse,
         'keyphrases': EvaluationAnalysisKeyphrase,
         'faculty_quantitative_results': EvaluationFacultyQuantitativeResult,
@@ -355,7 +357,8 @@ async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_re
     assert run.batch_count == 1
     assert await _count_analysis_result_rows(db_session) == {
         'batches': 1,
-        'quantitative_accumulators': 0,
+        'quantitative_accumulators': 3,
+        'quantitative_criterion_accumulators': 3,
         'qualitative_responses': 0,
         'keyphrases': 0,
         'faculty_quantitative_results': 0,
@@ -415,6 +418,7 @@ async def test_zero_response_period_finishes_with_terminal_success_and_no_batche
     assert await _count_analysis_result_rows(db_session) == {
         'batches': 0,
         'quantitative_accumulators': 0,
+        'quantitative_criterion_accumulators': 0,
         'qualitative_responses': 0,
         'keyphrases': 0,
         'faculty_quantitative_results': 0,

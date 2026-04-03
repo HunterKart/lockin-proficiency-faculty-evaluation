@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -218,6 +219,12 @@ class EvaluationAnalysisQuantitativeAccumulator(Base):
             'evaluator_role',
             name='uq_eval_analysis_accums_scope',
         ),
+        Index(
+            'ix_eval_analysis_accums_period_faculty_role',
+            'period_id',
+            'faculty_id',
+            'evaluator_role',
+        ),
     )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
@@ -246,6 +253,65 @@ class EvaluationAnalysisQuantitativeAccumulator(Base):
     )
     quantitative_sum: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
     response_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+    question_average: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class EvaluationAnalysisQuantitativeCriterionAccumulator(Base):
+    __tablename__ = 'evaluation_analysis_quantitative_criterion_accumulators'
+    __table_args__ = (
+        UniqueConstraint(
+            'run_id',
+            'faculty_id',
+            'criterion_id',
+            'evaluator_role',
+            name='uq_eval_analysis_criterion_accums_scope',
+        ),
+        Index(
+            'ix_eval_analysis_criterion_accums_period_faculty_role',
+            'period_id',
+            'faculty_id',
+            'evaluator_role',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    period_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    criterion_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('template_criteria.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    evaluator_role: Mapped[AnalysisEvaluatorRole] = mapped_column(
+        SAEnum(
+            AnalysisEvaluatorRole,
+            name='evaluation_analysis_criterion_evaluator_role',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    question_average_map: Mapped[dict] = mapped_column(JSON, nullable=False)
+    criterion_average: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    criterion_weight: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    criterion_weight_normalized: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    weighted_sum: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    question_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -692,6 +758,7 @@ __all__ = [
     'EvaluationAnalysisBatch',
     'EvaluationAnalysisKeyphrase',
     'EvaluationAnalysisQualitativeResponse',
+    'EvaluationAnalysisQuantitativeCriterionAccumulator',
     'EvaluationAnalysisQuantitativeAccumulator',
     'EvaluationAnalysisRun',
     'EvaluationDepartmentResult',
