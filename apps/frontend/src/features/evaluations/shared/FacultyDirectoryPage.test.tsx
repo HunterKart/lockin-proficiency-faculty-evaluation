@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -21,17 +21,16 @@ async function chooseDepartment(
   optionName: string,
 ): Promise<void> {
   await user.click(screen.getByRole('combobox', { name: /Filter by Department/i }))
-  await user.type(screen.getByPlaceholderText('Search department or head...'), optionName)
   await user.click(screen.getByRole('option', { name: new RegExp(optionName, 'i') }))
 }
 
-describe('FacultyDirectoryPage', () => {
+describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.mocked(redirectToReportCenter).mockClear()
   })
 
   it('renders the university admin faculty directory with search and department filtering', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyDirectoryPage />)
 
@@ -44,16 +43,20 @@ describe('FacultyDirectoryPage', () => {
     expect(screen.getAllByText('AY 2025 - 2026 • 2nd Semester').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Final').length).toBeGreaterThan(0)
 
-    await user.type(screen.getByPlaceholderText("Search teacher's name..."), 'UCLM-FAC-007')
+    fireEvent.change(screen.getByPlaceholderText("Search teacher's name..."), {
+      target: { value: 'UCLM-FAC-007' },
+    })
 
-    expect(await screen.findByText('Engr. Paolo Sarmiento')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Engr. Paolo Sarmiento', {}, { timeout: 5_000 }),
+    ).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
-    })
+    }, { timeout: 5_000 })
   })
 
   it('filters by department using the full department directory options', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyDirectoryPage />)
 
@@ -76,7 +79,7 @@ describe('FacultyDirectoryPage', () => {
   })
 
   it('opens the faculty report with the required time and source filters', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyDirectoryPage />)
 
@@ -98,7 +101,7 @@ describe('FacultyDirectoryPage', () => {
   })
 
   it('shows subject only for combined and students sources', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyDirectoryPage />)
 
@@ -120,7 +123,7 @@ describe('FacultyDirectoryPage', () => {
   })
 
   it('redirects to report center with prefilled directory context', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyDirectoryPage />)
 

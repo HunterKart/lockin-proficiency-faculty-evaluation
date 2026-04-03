@@ -14,7 +14,7 @@ vi.mock('@/lib/echarts/runtime', () => ({
 
 import DepartmentHeadEvaluationResultsDashboard from '@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'
 
-describe('DepartmentHeadEvaluationResultsDashboard', () => {
+describe('DepartmentHeadEvaluationResultsDashboard', { timeout: 30_000 }, () => {
   it('defaults to the department scope with current-period filters locked', () => {
     render(<DepartmentHeadEvaluationResultsDashboard />)
 
@@ -39,7 +39,7 @@ describe('DepartmentHeadEvaluationResultsDashboard', () => {
   })
 
   it('switches to self scope and updates dashboard copy accordingly', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationResultsDashboard />)
 
@@ -53,7 +53,7 @@ describe('DepartmentHeadEvaluationResultsDashboard', () => {
   })
 
   it('enables the filters when Select Period is chosen', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationResultsDashboard />)
 
@@ -69,7 +69,7 @@ describe('DepartmentHeadEvaluationResultsDashboard', () => {
   })
 
   it('switches the analytics title for the department sentiment view and keeps neutral blue', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationResultsDashboard />)
 

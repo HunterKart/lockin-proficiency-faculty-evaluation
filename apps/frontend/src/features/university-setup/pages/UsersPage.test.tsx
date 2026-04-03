@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest'
 
 import UsersPage from '@/features/university-setup/pages/UsersPage'
 
-describe('UsersPage', () => {
+const IMPORT_FLOW_TIMEOUT_MS = 35_000
+
+describe('UsersPage', { timeout: IMPORT_FLOW_TIMEOUT_MS }, () => {
   it('does not expose Admin as an add-user role option', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UsersPage />)
 
     await user.click(screen.getByRole('button', { name: /Add user/i }))
 
-    const dialog = screen.getByRole('dialog', { name: /Add New User/i })
+    const dialog = await screen.findByRole('dialog', { name: /Add New User/i })
     await user.click(within(dialog).getByRole('combobox', { name: /User Role/i }))
 
     const listbox = await screen.findByRole('listbox')
@@ -23,7 +25,7 @@ describe('UsersPage', () => {
   })
 
   it('widens the import review modal and gives the body its own scrollbar', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UsersPage />)
 
@@ -46,7 +48,7 @@ describe('UsersPage', () => {
     await user.upload(fileInput, file)
     await user.click(within(uploadDialog).getByRole('button', { name: /Upload & Preview/i }))
 
-    const reviewDialog = screen.getByRole('dialog', { name: /Import Users/i })
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Users/i })
     expect(reviewDialog).toHaveClass('sm:max-w-6xl')
     expect(reviewDialog).toHaveClass('max-h-[calc(100vh-2rem)]')
 

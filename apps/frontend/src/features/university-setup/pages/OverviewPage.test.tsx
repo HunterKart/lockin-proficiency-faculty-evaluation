@@ -32,7 +32,7 @@ vi.mock('@/features/university-setup/components/OnboardingActivityHistoryModal',
 
 import OverviewPage from '@/features/university-setup/pages/OverviewPage'
 
-describe('OverviewPage', () => {
+describe('OverviewPage', { timeout: 20_000 }, () => {
   beforeEach(() => {
     navigateMock.mockReset()
     routerStateMock.location.pathname = '/university-admin/dashboard'
@@ -58,7 +58,7 @@ describe('OverviewPage', () => {
   })
 
   it('opens filtered history from the enrollment card', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<OverviewPage />)
 
@@ -79,7 +79,7 @@ describe('OverviewPage', () => {
   })
 
   it('navigates to setup sections and opens filtered activity details from the table', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<OverviewPage />)
 

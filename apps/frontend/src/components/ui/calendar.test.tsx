@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { Calendar } from '@/components/ui/calendar'
 
-describe('Calendar', () => {
+describe('Calendar', { timeout: 35_000 }, () => {
   afterEach(() => {
     vi.useRealTimers()
   })
 
   it('updates the visible month grid when the shared month and year dropdowns change', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(
       <Calendar

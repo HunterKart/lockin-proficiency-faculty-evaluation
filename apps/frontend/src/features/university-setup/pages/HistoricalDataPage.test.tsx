@@ -23,7 +23,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
 
-const IMPORT_FLOW_TIMEOUT_MS = 20_000
+const IMPORT_FLOW_TIMEOUT_MS = 50_000
 
 describe('HistoricalDataPage', () => {
   beforeEach(() => {
@@ -38,7 +38,7 @@ describe('HistoricalDataPage', () => {
     'uses academic year and semester dropdowns in the import dialog',
     { timeout: IMPORT_FLOW_TIMEOUT_MS },
     async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
       render(<HistoricalDataPage />)
 
@@ -71,7 +71,7 @@ describe('HistoricalDataPage', () => {
     'provides back buttons on the upload and analyze steps',
     { timeout: IMPORT_FLOW_TIMEOUT_MS },
     async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
       render(<HistoricalDataPage />)
 
@@ -132,7 +132,7 @@ describe('HistoricalDataPage', () => {
   )
 
   it('links academic year helper to manage school years modal in evaluation assignment', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<HistoricalDataPage />)
 

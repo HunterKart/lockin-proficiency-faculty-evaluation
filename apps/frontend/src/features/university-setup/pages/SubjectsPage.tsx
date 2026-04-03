@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import {
   Check,
@@ -187,6 +187,7 @@ function emptySubjectForm(): SubjectFormState {
 }
 
 export default function SubjectsPage(): JSX.Element {
+  const timeoutIdsRef = useRef<number[]>([])
   const [uiState] = useState<UiState>('loaded')
 
   const [search, setSearch] = useState('')
@@ -212,6 +213,23 @@ export default function SubjectsPage(): JSX.Element {
     status: 'idle',
   })
   const [importPending, setImportPending] = useState(false)
+
+  const registerTimeout = (callback: () => void, delayMs: number): number => {
+    const timeoutId = window.setTimeout(() => {
+      timeoutIdsRef.current = timeoutIdsRef.current.filter((id) => id !== timeoutId)
+      callback()
+    }, delayMs)
+
+    timeoutIdsRef.current.push(timeoutId)
+    return timeoutId
+  }
+
+  useEffect(() => {
+    return () => {
+      timeoutIdsRef.current.forEach((timeoutId) => window.clearTimeout(timeoutId))
+      timeoutIdsRef.current = []
+    }
+  }, [])
 
   const filtered = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase()
@@ -282,9 +300,9 @@ export default function SubjectsPage(): JSX.Element {
     if (!importFile) return
     setImportStep('review')
     setImportValidation({ status: 'validating', progress: 40 })
-    window.setTimeout(() => {
+    registerTimeout(() => {
       setImportValidation({ status: 'validating', progress: 100 })
-      window.setTimeout(() => {
+      registerTimeout(() => {
         const hasErrors =
           importFile.name.toLowerCase().includes('error') ||
           importFile.name.toLowerCase().includes('template')
@@ -296,7 +314,7 @@ export default function SubjectsPage(): JSX.Element {
   const finishImport = () => {
     if (importPending) return
     setImportPending(true)
-    window.setTimeout(() => {
+    registerTimeout(() => {
       setImportPending(false)
       setImportStep('complete')
     }, 650)
@@ -589,7 +607,7 @@ export default function SubjectsPage(): JSX.Element {
                   return
                 }
                 setSavePending(true)
-                window.setTimeout(() => {
+                registerTimeout(() => {
                   setSavePending(false)
                   setSubjectModalOpen(false)
                 }, 650)

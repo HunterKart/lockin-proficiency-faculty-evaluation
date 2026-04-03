@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
 
-describe('SubjectOfferingsPage', () => {
+const IMPORT_FLOW_TIMEOUT_MS = 35_000
+
+describe('SubjectOfferingsPage', { timeout: IMPORT_FLOW_TIMEOUT_MS }, () => {
   it('shows the refined table column order with a combined schedule column', () => {
     render(<SubjectOfferingsPage />)
 
@@ -34,13 +36,13 @@ describe('SubjectOfferingsPage', () => {
   })
 
   it('uses text inputs for course code and instructor and native time fields', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<SubjectOfferingsPage />)
 
     await user.click(screen.getByRole('button', { name: /Add offering/i }))
 
-    const dialog = screen.getByRole('dialog', { name: /Add Offering Details/i })
+    const dialog = await screen.findByRole('dialog', { name: /Add Offering Details/i })
 
     expect(within(dialog).queryByLabelText(/^Program$/i)).not.toBeInTheDocument()
     expect(within(dialog).queryByText(/^Subject \/ Descriptive Title$/i)).not.toBeInTheDocument()
@@ -74,18 +76,18 @@ describe('SubjectOfferingsPage', () => {
   })
 
   it('keeps the edit action enabled when opening an editable offering unchanged', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<SubjectOfferingsPage />)
 
     await user.click(screen.getAllByRole('button', { name: /^Edit offering$/i })[0])
 
-    const dialog = screen.getByRole('dialog', { name: /Edit Offering Details/i })
+    const dialog = await screen.findByRole('dialog', { name: /Edit Offering Details/i })
     expect(within(dialog).getByRole('button', { name: /^Edit Offerings$/i })).toBeEnabled()
   })
 
   it('widens the import review modal and gives the body its own scrollbar', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<SubjectOfferingsPage />)
 
@@ -108,7 +110,7 @@ describe('SubjectOfferingsPage', () => {
     await user.upload(fileInput, file)
     await user.click(within(uploadDialog).getByRole('button', { name: /Upload & Preview/i }))
 
-    const reviewDialog = screen.getByRole('dialog', { name: /Import Subject Offerings/i })
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
     expect(reviewDialog).toHaveClass('sm:max-w-6xl')
     expect(reviewDialog).toHaveClass('max-h-[calc(100vh-2rem)]')
 

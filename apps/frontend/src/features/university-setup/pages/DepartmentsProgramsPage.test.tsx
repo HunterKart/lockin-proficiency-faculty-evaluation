@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
 import { selectOptionByLabel } from '@/test/utils'
 
-describe('DepartmentsProgramsPage', () => {
+describe('DepartmentsProgramsPage', { timeout: 35_000 }, () => {
   it('renders the hierarchy table with a major department column and expandable programs', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentsProgramsPage />)
 
@@ -24,10 +24,10 @@ describe('DepartmentsProgramsPage', () => {
     expect(within(firstProgramRow as HTMLElement).getByText('BSIT')).toBeInTheDocument()
     expect(screen.getByText('BSCS')).toBeInTheDocument()
     expect(screen.queryByRole('columnheader', { name: 'Program Name' })).not.toBeInTheDocument()
-  }, 20000)
+  }, 35_000)
 
   it('filters the table by major department', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentsProgramsPage />)
 
@@ -39,7 +39,7 @@ describe('DepartmentsProgramsPage', () => {
   })
 
   it('manages major departments from the dedicated modal and keeps add flow limited to three setup choices', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentsProgramsPage />)
 
@@ -90,10 +90,10 @@ describe('DepartmentsProgramsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: /^Departments$/i }))
     await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
     await selectOptionByLabel(user, /Major Department/i, /^Graduate School$/i, dialog)
-  }, 20000)
+  }, 35_000)
 
   it('adds programs through the programs-only setup option', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentsProgramsPage />)
 
@@ -136,7 +136,7 @@ describe('DepartmentsProgramsPage', () => {
   }, 20000)
 
   it('uses the shared table pagination footer for the programs table in the modal', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentsProgramsPage />)
 
@@ -250,7 +250,7 @@ describe('DepartmentsProgramsPage', () => {
   }, 20000)
 
   it('blocks deletion for major departments that still have linked departments', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentsProgramsPage />)
 

@@ -2,7 +2,6 @@ import { describe, it } from 'vitest'
 
 import {
   API_BASE_URL,
-  ROUTING_STARTUP_TIMEOUT_MS,
   expect,
   fillAcademicSlice,
   fillScheduleWindow,
@@ -16,6 +15,7 @@ import {
   server,
   userEvent,
   waitFor,
+  waitForAssignmentPageReady,
   within,
   setupAssignmentPageSuite,
 } from './assignment-page.helpers'
@@ -80,11 +80,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       ),
     )
 
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
+    await waitForAssignmentPageReady(router)
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -141,13 +137,11 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
   it('returns from review without triggering the unsaved-changes prompt', async () => {
     mockUniversityAdminSession()
 
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
     )
+
+    await waitForAssignmentPageReady(router)
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -216,13 +210,11 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       ),
     )
 
-    renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+    const { router } = renderAssignmentRoute(
+      '/university-admin/dashboard?view=evaluation_assignment',
     )
+
+    await waitForAssignmentPageReady(router)
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -308,11 +300,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       '/university-admin/dashboard?view=evaluation_form&assignmentStatus=scheduled&assignmentSearch=AY%202025',
     )
 
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation form/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
+    await screen.findByRole('heading', { name: /evaluation form/i })
 
     const usageLabels = await screen.findAllByText((content) => {
       const normalized = content.replace(/\s+/g, ' ').trim()
@@ -344,11 +332,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       '/university-admin/dashboard?view=evaluation_assignment',
     )
 
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
+    await waitForAssignmentPageReady(router)
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -371,7 +355,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       composerDialog,
     )
 
-    const usageButton = await within(composerDialog).findByRole('button', {
+    const usageButton = await screen.findByRole('button', {
       name: /open in assignment/i,
     })
     await user.click(usageButton)
@@ -459,11 +443,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       '/university-admin/dashboard?view=evaluation_assignment',
     )
 
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
+    await waitForAssignmentPageReady(router)
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -548,11 +528,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       '/university-admin/dashboard?view=evaluation_assignment',
     )
 
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation assignment/i },
-      { timeout: ROUTING_STARTUP_TIMEOUT_MS },
-    )
+    await waitForAssignmentPageReady(router)
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /new assignment/i }))

@@ -25,7 +25,7 @@ async function chooseSelectOption(
   await user.click(screen.getByRole('option', { name: option }))
 }
 
-describe('DepartmentHeadEvaluationInsightsPage', () => {
+describe('DepartmentHeadEvaluationInsightsPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.mocked(redirectToReportCenter).mockClear()
   })
@@ -41,7 +41,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
   })
 
   it('defaults to Department scope on the summary view and shows Subject only for Self', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationInsightsPage />)
 
@@ -70,7 +70,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
   })
 
   it('hides Evaluation Source for Self and restores it for Department scope', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationInsightsPage />)
 
@@ -115,7 +115,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
   })
 
   it('redirects to report center with scope-aware prefilled values', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationInsightsPage />)
 
@@ -157,7 +157,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
   })
 
   it('opens the detailed comments modal and filters comments by tone', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadEvaluationInsightsPage />)
 

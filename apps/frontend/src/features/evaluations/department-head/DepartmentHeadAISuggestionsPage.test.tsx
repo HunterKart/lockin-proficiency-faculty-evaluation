@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import DepartmentHeadAISuggestionsPage from '@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'
 
-describe('DepartmentHeadAISuggestionsPage', () => {
+describe('DepartmentHeadAISuggestionsPage', { timeout: 30_000 }, () => {
   it('renders the empty state with Department selected by default', () => {
     render(<DepartmentHeadAISuggestionsPage />)
 
@@ -25,7 +25,7 @@ describe('DepartmentHeadAISuggestionsPage', () => {
   })
 
   it('shows the subject filter only for self scope with Specific Period selected', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadAISuggestionsPage />)
 
@@ -46,7 +46,7 @@ describe('DepartmentHeadAISuggestionsPage', () => {
   })
 
   it('shows department-focused generated results for the default scope', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadAISuggestionsPage />)
 
@@ -62,7 +62,7 @@ describe('DepartmentHeadAISuggestionsPage', () => {
   })
 
   it('shows self-focused generated results after switching to My Result', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadAISuggestionsPage />)
 

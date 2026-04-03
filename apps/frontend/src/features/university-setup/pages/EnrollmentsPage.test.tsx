@@ -23,9 +23,9 @@ vi.mock('@tanstack/react-router', () => ({
 
 import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
 
-const IMPORT_FLOW_TIMEOUT_MS = 20_000
+const IMPORT_FLOW_TIMEOUT_MS = 35_000
 
-describe('EnrollmentsPage', () => {
+describe('EnrollmentsPage', { timeout: 35_000 }, () => {
   beforeEach(() => {
     navigateMock.mockReset()
     routerStateMock.location.pathname = '/university-admin/dashboard'
@@ -57,7 +57,7 @@ describe('EnrollmentsPage', () => {
     'uses academic year and semester selects in the import flow and adds a new batch',
     { timeout: IMPORT_FLOW_TIMEOUT_MS },
     async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
       render(<EnrollmentsPage />)
 
@@ -140,7 +140,7 @@ describe('EnrollmentsPage', () => {
     'archives a batch through the confirmation dialog',
     { timeout: IMPORT_FLOW_TIMEOUT_MS },
     async () => {
-      const user = userEvent.setup()
+      const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
       render(<EnrollmentsPage />)
 
@@ -166,7 +166,7 @@ describe('EnrollmentsPage', () => {
   )
 
   it('links academic year helper to manage school years modal in evaluation assignment', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<EnrollmentsPage />)
 

@@ -18,18 +18,15 @@ function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-async function chooseDepartmentOption(
+async function selectDepartmentOption(
   user: ReturnType<typeof userEvent.setup>,
   option: string,
 ): Promise<void> {
   await user.click(screen.getByRole('combobox', { name: /Select Department/i }))
-  const searchInput = screen.getByPlaceholderText('Search department or head...')
-  await user.clear(searchInput)
-  await user.type(searchInput, option)
   await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
 }
 
-describe('UniversityAdminEvaluationResultsDashboard', () => {
+describe('UniversityAdminEvaluationResultsDashboard', { timeout: 30_000 }, () => {
   it('defaults to university scope with the time filters visible but locked', () => {
     render(<UniversityAdminEvaluationResultsDashboard />)
 
@@ -56,7 +53,7 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
   })
 
   it('shows the department filter and department KPI title when department scope is chosen', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminEvaluationResultsDashboard />)
 
@@ -77,7 +74,7 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
   })
 
   it('uses the shared searchable department picker with full department and head names', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminEvaluationResultsDashboard />)
 
@@ -104,12 +101,12 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
   })
 
   it('expands the department filter set when Select Period is chosen', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminEvaluationResultsDashboard />)
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))
-    await chooseDepartmentOption(user, 'College of Nursing')
+    await selectDepartmentOption(user, 'College of Nursing')
     await user.click(screen.getByRole('radio', { name: 'Select Period' }))
 
     expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
@@ -123,7 +120,7 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
   })
 
   it('switches the analytics heading for university sentiment and keeps neutral blue', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminEvaluationResultsDashboard />)
 

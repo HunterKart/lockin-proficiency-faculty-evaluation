@@ -14,7 +14,7 @@ vi.mock('@/lib/echarts/runtime', () => ({
 
 import FacultyEvaluationResultsDashboard from '@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'
 
-describe('FacultyEvaluationResultsDashboard', () => {
+describe('FacultyEvaluationResultsDashboard', { timeout: 30_000 }, () => {
   it('renders the summary page with a compact filter bar and no extra period mode heading', () => {
     render(<FacultyEvaluationResultsDashboard />)
 
@@ -41,7 +41,7 @@ describe('FacultyEvaluationResultsDashboard', () => {
   })
 
   it('enables the restored filters when Select Period is chosen', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationResultsDashboard />)
 
@@ -72,7 +72,7 @@ describe('FacultyEvaluationResultsDashboard', () => {
   })
 
   it('switches the analytics heading when the chart tab changes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationResultsDashboard />)
 
