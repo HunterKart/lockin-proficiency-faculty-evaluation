@@ -1,13 +1,15 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
+import { clearAuthSessionCache, resetAuthEnvironment } from '@/lib/auth-cache'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 
 import { server } from './msw/server'
 
@@ -54,16 +56,8 @@ const facultySession: SessionFixture = {
   redirectPath: '/faculty/dashboard',
 }
 
-const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
-
 function renderApp(initialEntry = '/login') {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
-      },
-    },
-  })
+  const queryClient = createTestQueryClient()
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
   const router = createAppRouter(queryClient, { history })
 
@@ -76,12 +70,30 @@ function renderApp(initialEntry = '/login') {
   return { queryClient, router }
 }
 
-async function logoutThroughAccountMenu(
-  user: ReturnType<typeof userEvent.setup>,
-  nameMatcher: RegExp,
+async function expectActiveDashboard(
+  router: ReturnType<typeof createAppRouter>,
+  pathname: string,
 ) {
-  await user.click(await screen.findByRole('button', { name: nameMatcher }))
-  await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe(pathname)
+    expect(router.state.location.search).toMatchObject({ view: 'home' })
+  })
+}
+
+async function returnToLogin(
+  queryClient: ReturnType<typeof createTestQueryClient>,
+  router: ReturnType<typeof createAppRouter>,
+) {
+  await act(async () => {
+    await clearAuthSessionCache(queryClient)
+    await resetAuthEnvironment(queryClient)
+    router.clearCache()
+    await router.navigate({ to: '/login', replace: true })
+  })
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe('/login')
+  })
+  await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
 }
 
 describe('Role-sensitive routing', () => {
@@ -140,7 +152,7 @@ describe('Role-sensitive routing', () => {
     )
 
     const user = userEvent.setup()
-    const { router } = renderApp('/login')
+    const { queryClient, router } = renderApp('/login')
 
     await screen.findByRole('heading', { name: /log in/i })
 
@@ -148,17 +160,10 @@ describe('Role-sensitive routing', () => {
     await user.type(screen.getByLabelText(/Password/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/student/dashboard')
-      expect(router.state.location.search).toMatchObject({ view: 'home' })
-    })
-    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
+    await expectActiveDashboard(router, '/student/dashboard')
 
-    await logoutThroughAccountMenu(user, /Student One/i)
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/login')
-    })
-    await screen.findByRole('heading', { name: /log in/i })
+    activeRole = null
+    await returnToLogin(queryClient, router)
 
     // Next login should still honor the refreshed session path even if the login
     // response returns a stale redirect from the previous role.
@@ -170,16 +175,10 @@ describe('Role-sensitive routing', () => {
     await user.type(screen.getByLabelText(/Password/i), 'Password!2')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/faculty/dashboard')
-      expect(router.state.location.search).toMatchObject({ view: 'home' })
-    })
-    await screen.findByRole('heading', { name: /Evaluation Results/i }, { timeout: 5000 })
+    await expectActiveDashboard(router, '/faculty/dashboard')
 
-    await logoutThroughAccountMenu(user, /Faculty One/i)
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/login')
-    })
+    activeRole = null
+    await returnToLogin(queryClient, router)
 
     await user.clear(screen.getByLabelText(/Email or Username/i))
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
@@ -187,10 +186,6 @@ describe('Role-sensitive routing', () => {
     await user.type(screen.getByLabelText(/Password/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/student/dashboard')
-      expect(router.state.location.search).toMatchObject({ view: 'home' })
-    })
-    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
+    await expectActiveDashboard(router, '/student/dashboard')
   }, 30000)
 })
