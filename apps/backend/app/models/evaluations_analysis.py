@@ -161,6 +161,10 @@ class EvaluationAnalysisRun(Base):
         cascade='all, delete-orphan',
     )
 
+    @property
+    def has_incomplete_results_warning(self) -> bool:
+        return self.status is AnalysisRunStatus.COMPLETED_PARTIAL
+
 
 class EvaluationAnalysisBatch(Base):
     __tablename__ = 'evaluation_analysis_batches'

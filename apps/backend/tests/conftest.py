@@ -78,7 +78,7 @@ from app.services.security.verification_provider import (  # noqa: E402
 
 from ._sqlite_utils import drop_all_tables  # noqa: E402
 
-pytest_plugins = ('respx',)
+pytest_plugins = ('respx', 'tests.integration.shared_fixtures')
 
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
 

@@ -1,0 +1,486 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import app.jobs.evaluation_analysis as analysis_jobs
+import app.jobs.evaluations as lifecycle_jobs
+import pytest
+from app.core.config import settings
+from app.models.academic import Subject, SubjectOffering, SubjectType
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    EvaluationSubmission,
+    EvaluationSubmissionItem,
+    EvaluationTask,
+    EvaluationTemplate,
+    EvaluationTemplateVersion,
+    IntendedEvaluator,
+    PeriodState,
+    QuestionType,
+    TaskStatus,
+    TemplateMode,
+)
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    EvaluationAnalysisBatch,
+    EvaluationAnalysisKeyphrase,
+    EvaluationAnalysisQualitativeResponse,
+    EvaluationAnalysisQuantitativeAccumulator,
+    EvaluationAnalysisRun,
+    EvaluationDepartmentResult,
+    EvaluationFacultyQualitativeResult,
+    EvaluationFacultyQuantitativeResult,
+    EvaluationFacultyResult,
+    EvaluationSubjectResult,
+    EvaluationUniversityResult,
+)
+from app.models.university import University
+from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+pytestmark = pytest.mark.anyio('asyncio')
+
+DEFAULT_TERM_ID = 1
+DEFAULT_MODALITY_ID = 2
+
+
+def _analysis_test_settings(**updates: object):
+    return settings.model_copy(
+        update={
+            'analysis_pipeline_enabled': True,
+            'analysis_pipeline_batch_size': 1,
+            **updates,
+        }
+    )
+
+
+async def _load_template_source(
+    db_session: AsyncSession,
+    *,
+    template_id: int,
+) -> EvaluationTemplate:
+    result = await db_session.execute(
+        select(EvaluationTemplate)
+        .options(
+            selectinload(EvaluationTemplate.criteria),
+            selectinload(EvaluationTemplate.questions),
+        )
+        .where(EvaluationTemplate.id == template_id)
+    )
+    return result.scalar_one()
+
+
+async def _create_template_version(
+    db_session: AsyncSession,
+    *,
+    template: EvaluationTemplate,
+) -> tuple[EvaluationTemplateVersion, list[int]]:
+    template_source = await _load_template_source(db_session, template_id=template.id)
+    ordered_questions = sorted(template_source.questions, key=lambda question: question.order_index)
+    payload = {
+        'name': template_source.name,
+        'intended_evaluator': template_source.intended_evaluator.value,
+        'likert_scale': template_source.likert_scale.value,
+        'criteria': [
+            {
+                'id': criterion.id,
+                'order_index': criterion.order_index,
+                'title': criterion.title,
+                'description': criterion.description,
+                'weight_pct': float(criterion.weight_pct),
+            }
+            for criterion in template_source.criteria
+        ],
+        'questions': [
+            {
+                'id': question.id,
+                'criterion_id': question.criterion_id,
+                'type': question.type.value,
+                'prompt': question.prompt,
+                'placeholder': question.placeholder,
+                'is_required': question.is_required,
+                'order_index': question.order_index,
+            }
+            for question in ordered_questions
+        ],
+    }
+    template_version = EvaluationTemplateVersion(
+        template_id=template.id,
+        version_number=template.version,
+        payload=payload,
+    )
+    db_session.add(template_version)
+    await db_session.flush()
+    return template_version, [question.id for question in ordered_questions]
+
+
+async def _seed_analysis_period(
+    db_session: AsyncSession,
+    *,
+    evaluation_template_factory,
+    user_factory,
+    with_submission: bool,
+) -> EvaluationPeriod:
+    template = await evaluation_template_factory(intended=IntendedEvaluator.SHARED)
+    template_version, question_ids = await _create_template_version(db_session, template=template)
+    university = await db_session.get(University, template.university_id)
+    assert university is not None
+
+    reference_time = datetime.now(tz=UTC)
+    period = EvaluationPeriod(
+        university_id=university.id,
+        term_id=DEFAULT_TERM_ID,
+        modality_id=DEFAULT_MODALITY_ID,
+        assessment_period='midterm',
+        state=PeriodState.ACTIVE,
+        start_at=reference_time - timedelta(days=7),
+        end_at=reference_time - timedelta(minutes=5),
+        template_mode=TemplateMode.SHARED,
+        notification_enabled=False,
+        created_by=template.created_by,
+        updated_by=template.created_by,
+    )
+    db_session.add(period)
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            EvaluationPeriodTemplate(
+                period_id=period.id,
+                template_id=template.id,
+                template_version_id=template_version.id,
+                evaluator_role=IntendedEvaluator.STUDENT,
+                assigned_by=template.created_by,
+            ),
+            EvaluationPeriodTemplate(
+                period_id=period.id,
+                template_id=template.id,
+                template_version_id=template_version.id,
+                evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+                assigned_by=template.created_by,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    if with_submission:
+        faculty = await user_factory(university=university, username='analysis.faculty')
+        student = await user_factory(university=university, username='analysis.student')
+        subject = Subject(
+            university_id=university.id,
+            subject_name_abbreviated='ANA101',
+            subject_full_name='Analysis Subject',
+        )
+        db_session.add(subject)
+        await db_session.flush()
+
+        offering = SubjectOffering(
+            university_id=university.id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=DEFAULT_TERM_ID,
+            modality_id=DEFAULT_MODALITY_ID,
+            edp_code='ANA-OFR-001',
+            subject_type=SubjectType.STANDARD,
+        )
+        db_session.add(offering)
+        await db_session.flush()
+
+        task = EvaluationTask(
+            period_id=period.id,
+            template_id=template.id,
+            template_version_id=template_version.id,
+            evaluator_id=student.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            faculty_id=faculty.id,
+            identity_key=f'subject_offering:{offering.id}',
+            subject_id=subject.id,
+            subject_offering_id=offering.id,
+            status=TaskStatus.SUBMITTED,
+            due_at=reference_time,
+            submitted_at=reference_time,
+        )
+        db_session.add(task)
+        await db_session.flush()
+
+        submission = EvaluationSubmission(
+            task_id=task.id,
+            template_version_id=template_version.id,
+            period_id=period.id,
+            evaluator_id=student.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            faculty_id=faculty.id,
+            subject_id=subject.id,
+            subject_offering_id=offering.id,
+            submitted_at=reference_time,
+        )
+        db_session.add(submission)
+        await db_session.flush()
+
+        db_session.add_all(
+            [
+                EvaluationSubmissionItem(
+                    submission_id=submission.id,
+                    template_question_id=question_ids[0],
+                    question_prompt='Question 1',
+                    criterion_title='Criterion 1',
+                    response_type=QuestionType.LIKERT,
+                    likert_value=5,
+                ),
+                EvaluationSubmissionItem(
+                    submission_id=submission.id,
+                    template_question_id=question_ids[1],
+                    question_prompt='Question 2',
+                    criterion_title='Criterion 2',
+                    response_type=QuestionType.LIKERT,
+                    likert_value=4,
+                ),
+                EvaluationSubmissionItem(
+                    submission_id=submission.id,
+                    template_question_id=question_ids[2],
+                    question_prompt='Question 3',
+                    criterion_title='Criterion 3',
+                    response_type=QuestionType.LIKERT,
+                    likert_value=5,
+                ),
+                EvaluationSubmissionItem(
+                    submission_id=submission.id,
+                    template_question_id=question_ids[3],
+                    question_prompt='General feedback',
+                    criterion_title=None,
+                    response_type=QuestionType.OPEN_ENDED,
+                    text_value=(
+                        'This is a detailed qualitative response that clears the minimum length '
+                        'guard for analysis preflight.'
+                    ),
+                ),
+            ]
+        )
+
+    await db_session.commit()
+    await db_session.refresh(period)
+    return period
+
+
+def _patch_task_materialization(monkeypatch) -> None:
+    async def _noop_materialize(*args, **kwargs):
+        _ = (args, kwargs)
+        return lifecycle_jobs.AssignmentTaskMaterializationResult(
+            created_student_task_count=0,
+            created_department_head_task_count=0,
+            created_task_ids=(),
+        )
+
+    monkeypatch.setattr(
+        lifecycle_jobs.AssignmentTaskService,
+        'materialize_period_tasks',
+        _noop_materialize,
+    )
+
+
+async def _count_analysis_result_rows(db_session: AsyncSession) -> dict[str, int]:
+    models = {
+        'batches': EvaluationAnalysisBatch,
+        'quantitative_accumulators': EvaluationAnalysisQuantitativeAccumulator,
+        'qualitative_responses': EvaluationAnalysisQualitativeResponse,
+        'keyphrases': EvaluationAnalysisKeyphrase,
+        'faculty_quantitative_results': EvaluationFacultyQuantitativeResult,
+        'faculty_qualitative_results': EvaluationFacultyQualitativeResult,
+        'faculty_composite_results': EvaluationFacultyResult,
+        'subject_results': EvaluationSubjectResult,
+        'department_results': EvaluationDepartmentResult,
+        'university_results': EvaluationUniversityResult,
+    }
+    counts: dict[str, int] = {}
+    for label, model in models.items():
+        counts[label] = int(await db_session.scalar(select(func.count(model.id))) or 0)
+    return counts
+
+
+@pytest.mark.asyncio
+async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_replay_safe(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings()
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    end_result = await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+    assert end_result.action == 'ended'
+
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == period.id)
+    )
+    assert run is not None
+    assert run.status is AnalysisRunStatus.PENDING
+
+    duplicate = await EvaluationAnalysisRunService(
+        session=db_session,
+        settings=patched_settings,
+    ).ensure_pending_run(period=period)
+    assert duplicate.created is False
+    assert duplicate.run.id == run.id
+    assert await db_session.scalar(select(func.count(EvaluationAnalysisRun.id))) == 1
+
+    analysis_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert analysis_result.action == 'completed'
+    assert analysis_result.run_id == run.id
+    assert analysis_result.status_after == 'completed'
+    assert analysis_result.no_responses is False
+    assert analysis_result.has_incomplete_results_warning is False
+
+    await db_session.refresh(run)
+    assert run.status is AnalysisRunStatus.COMPLETED
+    assert run.batch_count == 1
+    assert await _count_analysis_result_rows(db_session) == {
+        'batches': 1,
+        'quantitative_accumulators': 0,
+        'qualitative_responses': 0,
+        'keyphrases': 0,
+        'faculty_quantitative_results': 0,
+        'faculty_qualitative_results': 0,
+        'faculty_composite_results': 0,
+        'subject_results': 0,
+        'department_results': 0,
+        'university_results': 0,
+    }
+
+
+@pytest.mark.asyncio
+async def test_zero_response_period_finishes_with_terminal_success_and_no_batches(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings(
+        analysis_pipeline_model_release_name='missing-release-for-zero-response',
+    )
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=False,
+    )
+
+    await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == period.id)
+    )
+    assert run is not None
+
+    analysis_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert analysis_result.action == 'completed'
+    assert analysis_result.run_id == run.id
+    assert analysis_result.status_after == 'completed'
+    assert analysis_result.no_responses is True
+    assert analysis_result.has_incomplete_results_warning is False
+
+    await db_session.refresh(run)
+    assert run.status is AnalysisRunStatus.COMPLETED
+    assert run.no_responses is True
+    assert run.batch_count == 0
+    assert await _count_analysis_result_rows(db_session) == {
+        'batches': 0,
+        'quantitative_accumulators': 0,
+        'qualitative_responses': 0,
+        'keyphrases': 0,
+        'faculty_quantitative_results': 0,
+        'faculty_qualitative_results': 0,
+        'faculty_composite_results': 0,
+        'subject_results': 0,
+        'department_results': 0,
+        'university_results': 0,
+    }
+
+
+@pytest.mark.asyncio
+async def test_preflight_failure_stores_actionable_error_summary_before_batch_creation(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings(
+        analysis_pipeline_model_release_name='missing-release-for-preflight',
+    )
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == period.id)
+    )
+    assert run is not None
+
+    analysis_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert analysis_result.action == 'failed'
+    assert analysis_result.run_id == run.id
+    assert analysis_result.status_after == 'failed'
+    assert analysis_result.no_responses is False
+    assert analysis_result.has_incomplete_results_warning is False
+
+    await db_session.refresh(run)
+    assert run.status is AnalysisRunStatus.FAILED
+    assert run.batch_count == 0
+    assert await db_session.scalar(select(func.count(EvaluationAnalysisBatch.id))) == 0
+    assert run.error_summary == [
+        {
+            'stage': 'preflight',
+            'code': 'analysis_model_release_missing',
+            'message': 'The staged sentiment model release is missing.',
+            'meta': {
+                'release_path': (
+                    '/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/'
+                    'apps/backend/models/sentiment/releases/missing-release-for-preflight'
+                )
+            },
+        }
+    ]

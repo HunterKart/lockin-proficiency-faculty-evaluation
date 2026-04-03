@@ -12,7 +12,12 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.timezone import ensure_timezone, now
 from app.db.session import async_session_factory
+from app.jobs.evaluation_analysis import (
+    mark_analysis_run_enqueue_failure,
+    queue_period_analysis_job,
+)
 from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
+from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.assignment_lifecycle import (
     AssignmentLifecycleService,
 )
@@ -461,7 +466,7 @@ async def _run_lifecycle_job(
         created_task_ids=(),
     )
     started_dispatch: AssignmentNotificationDispatchResult | None = None
-
+    analysis_run_period_id: int | None = None
     if period.state is PeriodState.SCHEDULED:
         required_boundary = start_at if target == 'activate' else end_at
         if current_time < required_boundary:
@@ -512,8 +517,21 @@ async def _run_lifecycle_job(
             reference_time=current_time,
         )
         transitions.append('ended')
+        if settings.analysis_pipeline_enabled:
+            analysis_run_service = EvaluationAnalysisRunService(session=session, settings=settings)
+            analysis_run_creation = await analysis_run_service.ensure_pending_run(period=period)
+            if analysis_run_creation.created:
+                analysis_run_period_id = resolved_period_id
 
     await session.commit()
+    if analysis_run_period_id is not None:
+        try:
+            queue_period_analysis_job(period_id=analysis_run_period_id, request_id=None)
+        except Exception as exc:
+            await mark_analysis_run_enqueue_failure(
+                period_id=analysis_run_period_id,
+                error=exc,
+            )
     if started_dispatch is not None:
         notification_service.enqueue_email_deliveries(
             dispatch_result=started_dispatch,

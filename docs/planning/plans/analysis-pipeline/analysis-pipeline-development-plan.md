@@ -252,7 +252,7 @@ Approved bundle note:
 | Phase | Prompt file | Checkpoint | Status | Latest evidence |
 | --- | --- | --- | --- | --- |
 | `IP-1` | `implementation-prompts/ip-01-foundation.md` | `CP-1` | `Completed` | `2026-04-03: Docker-backed Alembic head, make migrate-dc, and focused pytest passed.` |
-| `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `CP-2` | `Planned` | `—` |
+| `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `CP-2` | `Completed` | `2026-04-03: focused pytest, full backend pytest, make fmt, make ci, and frontend build passed after extracting shared integration fixtures into a dedicated pytest plugin and removing the duplicate plugin declaration from tickets visibility tests.` |
 | `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Planned` | `—` |
 | `IP-4` | `implementation-prompts/ip-04-model-loader-and-primary-inference.md` | `CP-4` | `Planned` | `—` |
 | `IP-5` | `implementation-prompts/ip-05-qualitative-ingestion-primary-only.md` | `CP-5` | `Planned` | `—` |

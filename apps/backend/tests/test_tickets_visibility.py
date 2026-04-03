@@ -7,9 +7,6 @@ from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-# Load integration fixtures (student_user, super_admin_user, etc.)
-pytest_plugins = ['tests.integration.conftest']
-
 
 async def _login_standard(api_client: AsyncClient, username_or_email: str, password: str) -> None:
     resp = await api_client.post(
