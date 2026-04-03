@@ -30,8 +30,6 @@ describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
   })
 
   it('renders the university admin faculty directory with search and department filtering', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
-
     render(<FacultyDirectoryPage />)
 
     expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
@@ -50,9 +48,12 @@ describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
     expect(
       await screen.findByText('Engr. Paolo Sarmiento', {}, { timeout: 5_000 }),
     ).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
-    }, { timeout: 5_000 })
+    await waitFor(
+      () => {
+        expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
+      },
+      { timeout: 5_000 },
+    )
   })
 
   it('filters by department using the full department directory options', async () => {
