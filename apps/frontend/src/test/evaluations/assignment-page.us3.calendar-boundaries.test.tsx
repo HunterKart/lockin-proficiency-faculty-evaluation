@@ -107,11 +107,11 @@ describe('AssignmentPage US3 - calendar and academic boundary rules', { timeout:
       user,
       /^Start date$/i,
     )
-    await user.click(within(calendarSurface).getByLabelText('Choose the Year'))
+    await user.click(within(calendarSurface).getByRole('combobox', { name: 'Choose the Year' }))
     let listbox = await screen.findByRole('listbox')
     await user.click(within(listbox).getByRole('option', { name: /^2026$/i }))
 
-    await user.click(within(calendarSurface).getByLabelText('Choose the Month'))
+    await user.click(within(calendarSurface).getByRole('combobox', { name: 'Choose the Month' }))
     listbox = await screen.findByRole('listbox')
     await user.click(within(listbox).getByRole('option', { name: /^Mar$/i }))
 
@@ -207,11 +207,11 @@ describe('AssignmentPage US3 - calendar and academic boundary rules', { timeout:
       user,
       /^Start date$/i,
     )
-    await user.click(within(calendarSurface).getByLabelText('Choose the Year'))
+    await user.click(within(calendarSurface).getByRole('combobox', { name: 'Choose the Year' }))
     let listbox = await screen.findByRole('listbox')
     await user.click(within(listbox).getByRole('option', { name: /^2027$/i }))
 
-    await user.click(within(calendarSurface).getByLabelText('Choose the Month'))
+    await user.click(within(calendarSurface).getByRole('combobox', { name: 'Choose the Month' }))
     listbox = await screen.findByRole('listbox')
     await user.click(within(listbox).getByRole('option', { name: /^Apr$/i }))
 
@@ -541,7 +541,7 @@ describe('AssignmentPage US3 - calendar and academic boundary rules', { timeout:
     const { calendarSurface } = await openComposerCalendar(composerDialog, user, /^Start date$/i)
     expect(screen.getByRole('grid', { name: /june 2025/i })).toBeInTheDocument()
 
-    await user.click(within(calendarSurface).getByLabelText('Choose the Year'))
+    await user.click(within(calendarSurface).getByRole('combobox', { name: 'Choose the Year' }))
     const yearListbox = await screen.findByRole('listbox')
     expect(within(yearListbox).getByRole('option', { name: /^2025$/ })).toBeInTheDocument()
     expect(within(yearListbox).queryByRole('option', { name: /^2026$/ })).toBeNull()

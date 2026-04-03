@@ -5,7 +5,6 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Check,
   ChevronLeft,
-  ChevronRight,
   CircleAlert,
   Download,
   FileSpreadsheet,
@@ -822,8 +821,8 @@ export default function HistoricalDataPage(): JSX.Element {
                             <Label htmlFor="historical-academic-year">Academic Year</Label>
                             <Button
                               type="button"
-                              variant="link"
-                              className="h-auto p-0 text-[11px] font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700"
+                              variant="ghost"
+                              className="h-auto p-0 text-[11px] font-medium text-blue-600 underline underline-offset-2 hover:bg-transparent hover:text-blue-700"
                               onClick={openSchoolYearManager}
                             >
                               Year Not Found? Click Here

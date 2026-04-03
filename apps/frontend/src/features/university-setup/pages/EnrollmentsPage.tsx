@@ -766,8 +766,8 @@ export default function EnrollmentsPage(): JSX.Element {
                         <Label htmlFor="enrollment-import-academic-year">Academic Year</Label>
                         <Button
                           type="button"
-                          variant="link"
-                          className="h-auto p-0 text-[11px] font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700"
+                          variant="ghost"
+                          className="h-auto p-0 text-[9px] font-normal leading-none text-blue-600 underline underline-offset-2 hover:bg-transparent hover:text-blue-700"
                           onClick={openSchoolYearManager}
                         >
                           Year Not Found? Click Here
