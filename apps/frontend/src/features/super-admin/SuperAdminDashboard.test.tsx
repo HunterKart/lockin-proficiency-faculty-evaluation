@@ -12,14 +12,17 @@ vi.mock('@/api/admin/dashboard', () => ({
 }))
 
 vi.mock('@tanstack/react-router', async () => {
-  const actual = await vi.importActual<typeof import('@tanstack/react-router')>(
-    '@tanstack/react-router',
-  )
+  const actual =
+    await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router')
 
   return {
     ...actual,
     useNavigate: () => navigateMock,
-    useRouterState: ({ select }: { select: (value: { location: { pathname: string; search: unknown } }) => unknown }) =>
+    useRouterState: ({
+      select,
+    }: {
+      select: (value: { location: { pathname: string; search: unknown } }) => unknown
+    }) =>
       select({
         location: {
           pathname: '/super-admin/dashboard',
@@ -76,7 +79,9 @@ describe('SuperAdminDashboard', () => {
     expect(screen.queryByText('Universities by Region')).not.toBeInTheDocument()
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /Open pending registrations review page/i }))
+    await user.click(
+      screen.getByRole('button', { name: /Open pending registrations review page/i }),
+    )
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/super-admin/dashboard',
       search: { view: 'university_registration_requests' },

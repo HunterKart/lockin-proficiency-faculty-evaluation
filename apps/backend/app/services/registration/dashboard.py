@@ -177,16 +177,10 @@ async def get_super_admin_dashboard_summary(
                     record.university.name
                     if record.university
                     else request_name
-                    or (
-                        detail_university_name
-                        if isinstance(detail_university_name, str)
-                        else None
-                    )
+                    or (detail_university_name if isinstance(detail_university_name, str) else None)
                 ),
                 university_acronym=(
-                    record.university.acronym
-                    if record.university
-                    else request_acronym
+                    record.university.acronym if record.university else request_acronym
                 ),
                 request_id=request_id,
                 details=details or None,

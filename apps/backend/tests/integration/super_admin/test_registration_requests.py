@@ -8,7 +8,11 @@ import pytest
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.notification import Notification, NotificationStatus
-from app.models.university import RegistrationRequestStatus, University, UniversityRegistrationRequest
+from app.models.university import (
+    RegistrationRequestStatus,
+    University,
+    UniversityRegistrationRequest,
+)
 from app.models.user import User
 from app.models.verification_token import VerificationIntent, VerificationToken
 from fastapi import status
@@ -45,7 +49,9 @@ async def _login_super_admin(
     password: str,
     pin: str,
 ) -> None:
-    login = await client.post('/api/v1/auth/login', json={'identifier': email, 'password': password})
+    login = await client.post(
+        '/api/v1/auth/login', json={'identifier': email, 'password': password}
+    )
     assert login.status_code == status.HTTP_202_ACCEPTED
     verify = await client.post(
         '/api/v1/auth/pin/verify',
@@ -86,9 +92,7 @@ async def _submit_registration(
             'stateId': str(state['id']),
             'cityId': str(city['id']),
         },
-        files=[
-            ('attachments', ('accreditation.pdf', b'%PDF-1.4 mock', 'application/pdf'))
-        ]
+        files=[('attachments', ('accreditation.pdf', b'%PDF-1.4 mock', 'application/pdf'))]
         if has_attachment
         else None,
     )
@@ -153,7 +157,9 @@ async def test_request_list_defaults_and_detail_include_status_history(
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='201', geo_reference_records=geo_reference_records)
+    request_id, _ = await _submit_registration(
+        api_client, suffix='201', geo_reference_records=geo_reference_records
+    )
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
@@ -172,7 +178,7 @@ async def test_request_list_defaults_and_detail_include_status_history(
     assert body['university']['universityType'] == 'Not provided'
     assert body['statusHistory'][0]['status'] == 'pending_review'
     assert body['attachments'][0]['downloadUrl'].endswith(
-        f"/api/v1/super-admin/requests/{request_id}/attachments/{body['attachments'][0]['id']}/download"
+        f'/api/v1/super-admin/requests/{request_id}/attachments/{body["attachments"][0]["id"]}/download'
     )
 
 
@@ -183,8 +189,12 @@ async def test_attachment_download_requires_super_admin_and_matching_request(
     student_user: tuple[User, str],
     geo_reference_records,
 ) -> None:
-    request_a, _ = await _submit_registration(api_client, suffix='301A', geo_reference_records=geo_reference_records)
-    request_b, _ = await _submit_registration(api_client, suffix='301B', geo_reference_records=geo_reference_records)
+    request_a, _ = await _submit_registration(
+        api_client, suffix='301A', geo_reference_records=geo_reference_records
+    )
+    request_b, _ = await _submit_registration(
+        api_client, suffix='301B', geo_reference_records=geo_reference_records
+    )
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
     detail = await api_client.get(f'/api/v1/super-admin/requests/{request_a}')
@@ -202,7 +212,9 @@ async def test_attachment_download_requires_super_admin_and_matching_request(
 
     api_client.cookies.clear()
     student, student_password = student_user
-    login = await api_client.post('/api/v1/auth/login', json={'identifier': student.email, 'password': student_password})
+    login = await api_client.post(
+        '/api/v1/auth/login', json={'identifier': student.email, 'password': student_password}
+    )
     assert login.status_code == status.HTTP_200_OK
     forbidden = await api_client.get(
         f'/api/v1/super-admin/requests/{request_a}/attachments/{doc_id}/download'
@@ -217,11 +229,15 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='401', geo_reference_records=geo_reference_records)
+    request_id, _ = await _submit_registration(
+        api_client, suffix='401', geo_reference_records=geo_reference_records
+    )
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
-    pending_contract = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/pending-contract')
+    pending_contract = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/pending-contract'
+    )
     assert pending_contract.status_code == status.HTTP_200_OK
     assert pending_contract.json()['status'] == 'pending_contract'
 
@@ -250,7 +266,9 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
         .scalars()
         .all()
     )
-    matching_token = next(token for token in tokens if token.metadata_json['registration_request_id'] == request_id)
+    matching_token = next(
+        token for token in tokens if token.metadata_json['registration_request_id'] == request_id
+    )
     assert matching_token.user_id is None
     assert matching_token.university_id is None
 
@@ -261,8 +279,10 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
     ).scalars().first() is None
 
     existing_user = (
-        await db_session.execute(select(User).where(User.email == record.registrant_email))
-    ).scalars().first()
+        (await db_session.execute(select(User).where(User.email == record.registrant_email)))
+        .scalars()
+        .first()
+    )
     assert existing_user is None
 
 
@@ -273,7 +293,9 @@ async def test_reject_requires_pending_review_and_reason(
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='501', geo_reference_records=geo_reference_records)
+    request_id, _ = await _submit_registration(
+        api_client, suffix='501', geo_reference_records=geo_reference_records
+    )
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
@@ -292,7 +314,9 @@ async def test_reject_requires_pending_review_and_reason(
     )
     assert blocked.status_code == status.HTTP_409_CONFLICT
 
-    fresh_request_id, _ = await _submit_registration(api_client, suffix='502', geo_reference_records=geo_reference_records)
+    fresh_request_id, _ = await _submit_registration(
+        api_client, suffix='502', geo_reference_records=geo_reference_records
+    )
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
     rejected = await api_client.post(
         f'/api/v1/super-admin/requests/{fresh_request_id}/reject',
@@ -313,11 +337,15 @@ async def test_resend_verification_requires_approved_and_not_activated(
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(api_client, suffix='601', geo_reference_records=geo_reference_records)
+    request_id, _ = await _submit_registration(
+        api_client, suffix='601', geo_reference_records=geo_reference_records
+    )
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
-    invalid = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/resend-verification')
+    invalid = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/resend-verification'
+    )
     assert invalid.status_code == status.HTTP_409_CONFLICT
 
     approve = await api_client.post(
@@ -357,7 +385,15 @@ async def test_resend_verification_requires_approved_and_not_activated(
         .scalars()
         .all()
     )
-    request_tokens = [token for token in refreshed_tokens if token.metadata_json['registration_request_id'] == request_id]
+    request_tokens = [
+        token
+        for token in refreshed_tokens
+        if token.metadata_json['registration_request_id'] == request_id
+    ]
     assert len(request_tokens) >= 2
-    assert any(token.id not in first_token_ids and token.used_at is None for token in request_tokens)
-    assert any(token.id in first_token_ids and token.used_at is not None for token in request_tokens)
+    assert any(
+        token.id not in first_token_ids and token.used_at is None for token in request_tokens
+    )
+    assert any(
+        token.id in first_token_ids and token.used_at is not None for token in request_tokens
+    )

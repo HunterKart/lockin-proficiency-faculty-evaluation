@@ -6,7 +6,11 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from app.models.university import RegistrationRequestStatus, University, UniversityRegistrationRequest
+from app.models.university import (
+    RegistrationRequestStatus,
+    University,
+    UniversityRegistrationRequest,
+)
 from app.models.user import User, UserStatus
 from app.models.verification_token import VerificationIntent, VerificationToken
 from fastapi import status
@@ -187,7 +191,10 @@ async def test_registration_status_allows_rejected_request_and_clears_cookie(
     status_response = await api_client.get('/api/v1/public/university-registration/status')
     assert status_response.status_code == status.HTTP_200_OK
     assert status_response.json()['allowed'] is True
-    assert status_response.headers.get('set-cookie', '').lower().count('registration_request_token=') >= 1
+    assert (
+        status_response.headers.get('set-cookie', '').lower().count('registration_request_token=')
+        >= 1
+    )
 
 
 @pytest.mark.asyncio
@@ -224,7 +231,9 @@ async def test_activation_verify_complete_and_expired_resend_flow(
 ) -> None:
     _ = roles
     suffix = uuid4().hex
-    submission = await api_client.post('/api/v1/public/university-registration', data=registration_payload_factory(suffix))
+    submission = await api_client.post(
+        '/api/v1/public/university-registration', data=registration_payload_factory(suffix)
+    )
     request_id = submission.json()['requestId']
     token = await _approve_request(db_session, request_id)
 
@@ -232,7 +241,9 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     assert verify.status_code == status.HTTP_200_OK
     assert verify.json()['state'] == 'expired'
 
-    resend = await api_client.post(f'/api/v1/public/university-registration/activation/{token.id}/resend')
+    resend = await api_client.post(
+        f'/api/v1/public/university-registration/activation/{token.id}/resend'
+    )
     assert resend.status_code == status.HTTP_200_OK
 
     activation_tokens = (
@@ -266,16 +277,24 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     assert record.activation_completed_at is not None
 
     university = (
-        await db_session.execute(
-            select(University).where(University.university_registration_requests_id == request_id)
+        (
+            await db_session.execute(
+                select(University).where(
+                    University.university_registration_requests_id == request_id
+                )
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     assert university is not None
     assert university.status == 'active'
 
     user = (
-        await db_session.execute(select(User).where(User.university_id == university.id))
-    ).scalars().first()
+        (await db_session.execute(select(User).where(User.university_id == university.id)))
+        .scalars()
+        .first()
+    )
     assert user is not None
     assert user.status == UserStatus.ACTIVE
     assert user.is_verified is True
@@ -292,7 +311,9 @@ async def test_registration_status_uses_latest_child_request(
     registration_payload_factory,
 ) -> None:
     suffix = uuid4().hex
-    submission = await api_client.post('/api/v1/public/university-registration', data=registration_payload_factory(suffix))
+    submission = await api_client.post(
+        '/api/v1/public/university-registration', data=registration_payload_factory(suffix)
+    )
     parent_id = submission.json()['requestId']
     parent = await db_session.get(UniversityRegistrationRequest, parent_id)
     assert parent is not None

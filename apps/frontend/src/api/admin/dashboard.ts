@@ -27,6 +27,8 @@ export type SuperAdminDashboardSummary = {
 }
 
 export async function getSuperAdminDashboardSummary(): Promise<SuperAdminDashboardSummary> {
-  const response = await apiClient.get<SuperAdminDashboardSummary>('/api/v1/super-admin/dashboard/summary')
+  const response = await apiClient.get<SuperAdminDashboardSummary>(
+    '/api/v1/super-admin/dashboard/summary',
+  )
   return response.data
 }

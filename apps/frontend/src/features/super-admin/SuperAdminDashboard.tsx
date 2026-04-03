@@ -5,10 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { Activity, ArrowRight, Building2, FileClock, ShieldCheck, Users } from 'lucide-react'
 
-import {
-  getSuperAdminDashboardSummary,
-  type RecentActivityItem,
-} from '@/api/admin/dashboard'
+import { getSuperAdminDashboardSummary, type RecentActivityItem } from '@/api/admin/dashboard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -187,7 +184,9 @@ export default function SuperAdminDashboard(): JSX.Element {
       <Card className="gap-0 border-border/80 py-0 shadow-sm">
         <div className="flex items-center justify-between border-b border-border/70 px-5 py-5 sm:px-6">
           <div className="space-y-1">
-            <h3 className="text-xl font-semibold tracking-tight text-foreground">Recent Activity</h3>
+            <h3 className="text-xl font-semibold tracking-tight text-foreground">
+              Recent Activity
+            </h3>
             <p className="text-sm leading-6 text-muted-foreground">
               Latest 20 platform-level events.
             </p>
@@ -266,7 +265,8 @@ export default function SuperAdminDashboard(): JSX.Element {
               <SheetHeader className="border-b border-border/70 px-5 py-5">
                 <SheetTitle>{selectedActivity.title}</SheetTitle>
                 <SheetDescription>
-                  {formatActivityMeta(selectedActivity)} • {formatTimestamp(selectedActivity.occurredAt)}
+                  {formatActivityMeta(selectedActivity)} •{' '}
+                  {formatTimestamp(selectedActivity.occurredAt)}
                 </SheetDescription>
               </SheetHeader>
 

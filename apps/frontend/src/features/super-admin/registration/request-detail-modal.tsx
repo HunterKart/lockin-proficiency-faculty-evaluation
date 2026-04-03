@@ -89,13 +89,7 @@ function fileKindLabel(attachment: RegistrationAttachment): string {
   return 'Document'
 }
 
-function Section({
-  title,
-  children,
-}: {
-  title: string
-  children: ReactNode
-}): JSX.Element {
+function Section({ title, children }: { title: string; children: ReactNode }): JSX.Element {
   return (
     <section className="space-y-3">
       <h3 className="text-sm font-semibold text-foreground">{title}</h3>
@@ -124,7 +118,9 @@ export default function RequestDetailModal({
   const invalidateRegistrationQueries = async () => {
     await queryClient.invalidateQueries({ queryKey: ['super-admin', 'registration-requests'] })
     if (requestId !== null) {
-      await queryClient.invalidateQueries({ queryKey: ['super-admin', 'registration-request', requestId] })
+      await queryClient.invalidateQueries({
+        queryKey: ['super-admin', 'registration-request', requestId],
+      })
     }
     onActionComplete?.()
   }
@@ -155,7 +151,8 @@ export default function RequestDetailModal({
   })
 
   const rejectMutation = useMutation({
-    mutationFn: () => rejectRegistrationRequest(requestId as number, { reason: rejectionReason.trim() }),
+    mutationFn: () =>
+      rejectRegistrationRequest(requestId as number, { reason: rejectionReason.trim() }),
     onSuccess: async () => {
       toast.success('Registration request rejected.')
       setRejectionReason('')
@@ -239,20 +236,32 @@ export default function RequestDetailModal({
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Acronym</dt>
-                  <dd className="text-sm font-medium text-foreground">{detail.university.acronym}</dd>
+                  <dd className="text-sm font-medium text-foreground">
+                    {detail.university.acronym}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">University type</dt>
-                  <dd className="text-sm font-medium text-foreground">{detail.university.universityType}</dd>
+                  <dd className="text-sm font-medium text-foreground">
+                    {detail.university.universityType}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Website</dt>
-                  <dd className="text-sm font-medium text-foreground break-all">{detail.university.website}</dd>
+                  <dd className="text-sm font-medium text-foreground break-all">
+                    {detail.university.website}
+                  </dd>
                 </div>
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-muted-foreground">Address</dt>
                   <dd className="text-sm font-medium text-foreground">
-                    {[detail.university.street, detail.university.city, detail.university.province, detail.university.country, detail.university.postalCode]
+                    {[
+                      detail.university.street,
+                      detail.university.city,
+                      detail.university.province,
+                      detail.university.country,
+                      detail.university.postalCode,
+                    ]
                       .filter(Boolean)
                       .join(', ')}
                   </dd>
@@ -270,15 +279,21 @@ export default function RequestDetailModal({
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Designation</dt>
-                  <dd className="text-sm font-medium text-foreground">{detail.registrant.jobTitle}</dd>
+                  <dd className="text-sm font-medium text-foreground">
+                    {detail.registrant.jobTitle}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Email</dt>
-                  <dd className="text-sm font-medium text-foreground break-all">{detail.registrant.email}</dd>
+                  <dd className="text-sm font-medium text-foreground break-all">
+                    {detail.registrant.email}
+                  </dd>
                 </div>
                 <div>
                   <dt className="text-xs text-muted-foreground">Contact number</dt>
-                  <dd className="text-sm font-medium text-foreground">{detail.registrant.phone ?? 'Not provided'}</dd>
+                  <dd className="text-sm font-medium text-foreground">
+                    {detail.registrant.phone ?? 'Not provided'}
+                  </dd>
                 </div>
               </dl>
             </Section>
@@ -289,17 +304,31 @@ export default function RequestDetailModal({
               ) : (
                 <div className="space-y-3">
                   {detail.attachments.map((attachment) => (
-                    <div key={attachment.id} className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div
+                      key={attachment.id}
+                      className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
                       <div>
-                        <p className="text-sm font-medium text-foreground">{attachment.originalFilename}</p>
-                        <p className="text-xs text-muted-foreground">{fileKindLabel(attachment)} · {Math.max(1, Math.round(attachment.fileSize / 1024))} KB</p>
+                        <p className="text-sm font-medium text-foreground">
+                          {attachment.originalFilename}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {fileKindLabel(attachment)} ·{' '}
+                          {Math.max(1, Math.round(attachment.fileSize / 1024))} KB
+                        </p>
                       </div>
                       {attachment.downloadUrl ? (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          onClick={() => window.open(attachment.downloadUrl ?? '', '_blank', 'noopener,noreferrer')}
+                          onClick={() =>
+                            window.open(
+                              attachment.downloadUrl ?? '',
+                              '_blank',
+                              'noopener,noreferrer',
+                            )
+                          }
                         >
                           <Download className="mr-2 size-4" aria-hidden="true" />
                           Download
@@ -317,10 +346,16 @@ export default function RequestDetailModal({
                   <p className="text-sm text-muted-foreground">No status changes recorded yet.</p>
                 ) : (
                   detail.statusHistory.map((entry, index) => (
-                    <div key={`${entry.action}-${entry.occurredAt}-${index}`} className="flex flex-col gap-1 border-l border-border pl-4">
-                      <p className="text-sm font-medium text-foreground">{statusLabel(entry.status)}</p>
+                    <div
+                      key={`${entry.action}-${entry.occurredAt}-${index}`}
+                      className="flex flex-col gap-1 border-l border-border pl-4"
+                    >
+                      <p className="text-sm font-medium text-foreground">
+                        {statusLabel(entry.status)}
+                      </p>
                       <p className="text-xs text-muted-foreground">
-                        {entry.actor?.fullName ?? 'System'} · {formatAbsoluteTimestamp(entry.occurredAt)}
+                        {entry.actor?.fullName ?? 'System'} ·{' '}
+                        {formatAbsoluteTimestamp(entry.occurredAt)}
                       </p>
                     </div>
                   ))
@@ -357,7 +392,7 @@ export default function RequestDetailModal({
               </div>
             </Section>
 
-            {(canMovePendingContract || canApprove || canReject || canResend) ? (
+            {canMovePendingContract || canApprove || canReject || canResend ? (
               <>
                 <Separator />
                 <Section title="Actions">
@@ -387,8 +422,12 @@ export default function RequestDetailModal({
                             onChange={(event) => setMoaConfirmed(event.currentTarget.checked)}
                           />
                           <div className="space-y-1">
-                            <Label htmlFor="registration-approve-moa" className="text-sm font-medium">
-                              I confirm that a Memorandum of Agreement has been signed with this university
+                            <Label
+                              htmlFor="registration-approve-moa"
+                              className="text-sm font-medium"
+                            >
+                              I confirm that a Memorandum of Agreement has been signed with this
+                              university
                             </Label>
                             <p className="text-xs text-muted-foreground">
                               Approving will send a 72-hour verification link to the registrant.

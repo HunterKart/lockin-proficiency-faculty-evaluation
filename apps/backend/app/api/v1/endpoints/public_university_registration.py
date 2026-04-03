@@ -356,7 +356,9 @@ async def get_university_registration_status(
             should_clear_cookie = True
 
     active_request = reference_request
-    allowed = active_request is None or active_request.status == RegistrationRequestStatus.REJECTED.value
+    allowed = (
+        active_request is None or active_request.status == RegistrationRequestStatus.REJECTED.value
+    )
 
     response = JSONResponse(
         status_code=status.HTTP_200_OK,

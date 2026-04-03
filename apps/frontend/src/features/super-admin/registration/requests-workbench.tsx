@@ -131,20 +131,28 @@ export default function RequestsWorkbench(): JSX.Element {
   const isMobile = useIsMobile()
 
   const listQuery = useQuery({
-    queryKey: ['super-admin', 'registration-requests', statusFilter, debouncedSearch, page, pageSize],
-    queryFn: () => listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
+    queryKey: [
+      'super-admin',
+      'registration-requests',
+      statusFilter,
+      debouncedSearch,
+      page,
+      pageSize,
+    ],
+    queryFn: () =>
+      listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   })
 
   const metricQueries = useQueries({
-    queries: (['pending_review', 'pending_contract', 'approved', 'rejected'] as RegistrationStatus[]).map(
-      (status) => ({
-        queryKey: ['super-admin', 'registration-requests', 'metric', status],
-        queryFn: () => listRegistrationRequests({ status, page: 1, pageSize: 1 }),
-        staleTime: 30_000,
-      }),
-    ),
+    queries: (
+      ['pending_review', 'pending_contract', 'approved', 'rejected'] as RegistrationStatus[]
+    ).map((status) => ({
+      queryKey: ['super-admin', 'registration-requests', 'metric', status],
+      queryFn: () => listRegistrationRequests({ status, page: 1, pageSize: 1 }),
+      staleTime: 30_000,
+    })),
   })
 
   const rows = listQuery.data?.items ?? []
@@ -193,7 +201,10 @@ export default function RequestsWorkbench(): JSX.Element {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {metricQueries.some((query) => query.isLoading && !query.data)
           ? Array.from({ length: 4 }).map((_, index) => (
-              <div key={`registration-metric-skeleton-${index}`} className="rounded-xl border border-border bg-card p-5">
+              <div
+                key={`registration-metric-skeleton-${index}`}
+                className="rounded-xl border border-border bg-card p-5"
+              >
                 <Skeleton className="h-4 w-24" />
                 <Skeleton className="mt-4 h-8 w-16" />
               </div>
@@ -224,7 +235,10 @@ export default function RequestsWorkbench(): JSX.Element {
             />
           </div>
           <div className="w-full lg:w-56">
-            <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as RegistrationQueueFilter)}>
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => setStatusFilter(value as RegistrationQueueFilter)}
+            >
               <SelectTrigger aria-label="Filter by status">
                 <SelectValue />
               </SelectTrigger>
@@ -281,7 +295,13 @@ export default function RequestsWorkbench(): JSX.Element {
                 <p className="mt-3 text-sm text-muted-foreground">
                   Submitted {formatSubmittedAt(item.submittedAt)}
                 </p>
-                <Button type="button" variant="outline" size="sm" className="mt-4 w-full" onClick={() => openDetail(item.id)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-4 w-full"
+                  onClick={() => openDetail(item.id)}
+                >
                   <Eye className="mr-2 size-4" aria-hidden="true" />
                   View
                 </Button>
@@ -293,11 +313,21 @@ export default function RequestsWorkbench(): JSX.Element {
             <table className="min-w-full divide-y divide-border">
               <thead className="bg-muted/40">
                 <tr>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">University name</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">Registrant</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">Date submitted</th>
-                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">Status</th>
-                  <th className="px-5 py-3 text-right text-xs font-medium text-muted-foreground">Action</th>
+                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">
+                    University name
+                  </th>
+                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">
+                    Registrant
+                  </th>
+                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">
+                    Date submitted
+                  </th>
+                  <th className="px-5 py-3 text-left text-xs font-medium text-muted-foreground">
+                    Status
+                  </th>
+                  <th className="px-5 py-3 text-right text-xs font-medium text-muted-foreground">
+                    Action
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border bg-background">
@@ -307,8 +337,12 @@ export default function RequestsWorkbench(): JSX.Element {
                       <div className="font-medium text-foreground">{item.universityName}</div>
                     </td>
                     <td className="px-5 py-4 align-top">
-                      <div className="font-medium text-foreground">{registrantDisplayName(item)}</div>
-                      <div className="text-sm text-muted-foreground">{item.registrant?.email ?? '—'}</div>
+                      <div className="font-medium text-foreground">
+                        {registrantDisplayName(item)}
+                      </div>
+                      <div className="text-sm text-muted-foreground">
+                        {item.registrant?.email ?? '—'}
+                      </div>
                     </td>
                     <td className="px-5 py-4 text-sm text-muted-foreground align-top">
                       {formatSubmittedAt(item.submittedAt)}
@@ -320,7 +354,12 @@ export default function RequestsWorkbench(): JSX.Element {
                       </Badge>
                     </td>
                     <td className="px-5 py-4 text-right align-top">
-                      <Button type="button" variant="outline" size="sm" onClick={() => openDetail(item.id)}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openDetail(item.id)}
+                      >
                         <Eye className="mr-2 size-4" aria-hidden="true" />
                         View
                       </Button>

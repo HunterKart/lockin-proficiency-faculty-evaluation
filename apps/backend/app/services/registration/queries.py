@@ -60,9 +60,7 @@ async def list_registration_requests(
         RegistrationRequestStatus.APPROVED.value,
         RegistrationRequestStatus.REJECTED.value,
     }:
-        conditions.append(
-            UniversityRegistrationRequest.status == status_filter
-        )
+        conditions.append(UniversityRegistrationRequest.status == status_filter)
 
     if decision_filter in {
         RegistrationDecisionOutcome.APPROVED.value,
@@ -285,7 +283,9 @@ async def get_registration_request_detail(
         ),
         status_history=status_history,
         approval_email_sent_at=(
-            ensure_timezone(record.approval_email_sent_at) if record.approval_email_sent_at else None
+            ensure_timezone(record.approval_email_sent_at)
+            if record.approval_email_sent_at
+            else None
         ),
         activation_completed_at=(
             ensure_timezone(record.activation_completed_at)

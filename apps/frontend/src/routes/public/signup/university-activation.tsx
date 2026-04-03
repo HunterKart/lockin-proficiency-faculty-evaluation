@@ -91,8 +91,7 @@ export default function UniversityActivationRoute(): JSX.Element {
   })
 
   const handleInputChange =
-    (field: keyof typeof formState) =>
-    (event: ChangeEvent<HTMLInputElement>) => {
+    (field: keyof typeof formState) => (event: ChangeEvent<HTMLInputElement>) => {
       const nextValue =
         field === 'pin' || field === 'pinConfirmation'
           ? event.target.value.replace(/\D/g, '').slice(0, 6)
@@ -110,7 +109,10 @@ export default function UniversityActivationRoute(): JSX.Element {
   }
 
   return (
-    <AuthShell className="max-w-2xl" backLink={{ label: 'Back to home', onClick: () => navigate({ to: publicPaths.home }) }}>
+    <AuthShell
+      className="max-w-2xl"
+      backLink={{ label: 'Back to home', onClick: () => navigate({ to: publicPaths.home }) }}
+    >
       <div className="w-full rounded-2xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
         {activationQuery.isLoading ? (
           <div className="space-y-3">
@@ -134,7 +136,11 @@ export default function UniversityActivationRoute(): JSX.Element {
                 {formatAbsoluteTimestamp(activationQuery.data.expiresAt)}.
               </p>
             </div>
-            <Button type="button" onClick={() => resendMutation.mutate()} disabled={resendMutation.isPending}>
+            <Button
+              type="button"
+              onClick={() => resendMutation.mutate()}
+              disabled={resendMutation.isPending}
+            >
               {resendMutation.isPending ? (
                 <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
               ) : (
@@ -145,7 +151,9 @@ export default function UniversityActivationRoute(): JSX.Element {
           </div>
         ) : activationQuery.data.state === 'used' ? (
           <div className="space-y-4">
-            <h1 className="text-2xl font-semibold text-foreground">This link has already been used</h1>
+            <h1 className="text-2xl font-semibold text-foreground">
+              This link has already been used
+            </h1>
             <p className="text-sm text-muted-foreground">
               Your university account setup is already complete. Continue to login.
             </p>
@@ -156,7 +164,9 @@ export default function UniversityActivationRoute(): JSX.Element {
         ) : (
           <div className="space-y-6">
             <div className="space-y-2">
-              <h1 className="text-2xl font-semibold text-foreground">Activate your university account</h1>
+              <h1 className="text-2xl font-semibold text-foreground">
+                Activate your university account
+              </h1>
               <p className="text-sm text-muted-foreground">
                 {activationQuery.data.universityName} has been approved. Finish setup by creating
                 your password and 6-digit login PIN.
@@ -213,7 +223,11 @@ export default function UniversityActivationRoute(): JSX.Element {
                   />
                 </div>
               </div>
-              <Button type="submit" disabled={completeMutation.isPending} className="w-full sm:w-auto">
+              <Button
+                type="submit"
+                disabled={completeMutation.isPending}
+                className="w-full sm:w-auto"
+              >
                 {completeMutation.isPending ? (
                   <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
                 ) : null}

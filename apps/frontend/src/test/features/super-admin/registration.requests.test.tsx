@@ -3,7 +3,11 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-import type { RegistrationDetail, RegistrationListItem, RegistrationStatus } from '@/api/admin/registration'
+import type {
+  RegistrationDetail,
+  RegistrationListItem,
+  RegistrationStatus,
+} from '@/api/admin/registration'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
 import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
@@ -125,7 +129,11 @@ describe('Super Admin registration requests workbench', () => {
   it('defaults to pending review and opens the request detail', async () => {
     installHandlers({
       records: [
-        buildListItem({ id: 1, status: 'pending_review', universityName: 'Northfield State University' }),
+        buildListItem({
+          id: 1,
+          status: 'pending_review',
+          universityName: 'Northfield State University',
+        }),
         buildListItem({ id: 2, status: 'approved', universityName: 'Approved University' }),
       ],
       detailsById: {
@@ -160,7 +168,9 @@ describe('Super Admin registration requests workbench', () => {
 
   it('moves a request to pending contract and then approves it with MOA confirmation', async () => {
     const state = {
-      records: [buildListItem({ id: 1, status: 'pending_review', universityName: 'Sample Tech 101' })],
+      records: [
+        buildListItem({ id: 1, status: 'pending_review', universityName: 'Sample Tech 101' }),
+      ],
       detailsById: {
         1: buildDetail({ id: 1, status: 'pending_review' }),
       } satisfies Record<number, RegistrationDetail>,
@@ -204,7 +214,10 @@ describe('Super Admin registration requests workbench', () => {
           },
           approvalEmailSentAt: '2026-04-03T10:20:00+08:00',
         }
-        return HttpResponse.json({ status: 'approved', activationExpiresAt: '2026-04-06T10:20:00+08:00' })
+        return HttpResponse.json({
+          status: 'approved',
+          activationExpiresAt: '2026-04-06T10:20:00+08:00',
+        })
       }),
     )
 
@@ -226,7 +239,9 @@ describe('Super Admin registration requests workbench', () => {
 
   it('requires a rejection reason and shows resend for approved requests', async () => {
     const state = {
-      records: [buildListItem({ id: 3, status: 'approved', universityName: 'Westbridge University' })],
+      records: [
+        buildListItem({ id: 3, status: 'approved', universityName: 'Westbridge University' }),
+      ],
       detailsById: {
         3: buildDetail({
           id: 3,
@@ -248,7 +263,10 @@ describe('Super Admin registration requests workbench', () => {
     server.use(
       http.post(`${API_BASE}/api/v1/super-admin/requests/3/resend-verification`, () => {
         resendSpy()
-        return HttpResponse.json({ status: 'approved', activationExpiresAt: '2026-04-06T11:00:00+08:00' })
+        return HttpResponse.json({
+          status: 'approved',
+          activationExpiresAt: '2026-04-06T11:00:00+08:00',
+        })
       }),
     )
 

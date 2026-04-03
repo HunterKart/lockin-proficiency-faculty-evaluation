@@ -156,7 +156,9 @@ async def _load_request_for_token(
             status_code=status.HTTP_404_NOT_FOUND,
         )
 
-    stmt = select(UniversityRegistrationRequest).where(UniversityRegistrationRequest.id == request_id)
+    stmt = select(UniversityRegistrationRequest).where(
+        UniversityRegistrationRequest.id == request_id
+    )
     if for_update:
         stmt = stmt.with_for_update(nowait=False)
     result = await session.execute(stmt)
@@ -581,7 +583,10 @@ async def resend_approval_email(
         )
     )
     await session.commit()
-    return {'status': request.status, 'activationExpiresAt': ensure_timezone(verification_token.expires_at).isoformat()}
+    return {
+        'status': request.status,
+        'activationExpiresAt': ensure_timezone(verification_token.expires_at).isoformat(),
+    }
 
 
 async def get_activation_token_status(
@@ -716,7 +721,9 @@ async def complete_activation(
     if not isinstance(username, str) or not username.strip():
         username = derive_username_from_acronym_school_id(request.acronym, school_id)
     username = username[:50]
-    middle_name = pre_account.get('middleName') if isinstance(pre_account.get('middleName'), str) else None
+    middle_name = (
+        pre_account.get('middleName') if isinstance(pre_account.get('middleName'), str) else None
+    )
 
     university = University(
         name=request.university_name,

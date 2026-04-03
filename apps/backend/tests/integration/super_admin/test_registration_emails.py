@@ -36,7 +36,9 @@ async def _login_super_admin(
     password: str,
     pin: str,
 ) -> None:
-    login = await client.post('/api/v1/auth/login', json={'identifier': email, 'password': password})
+    login = await client.post(
+        '/api/v1/auth/login', json={'identifier': email, 'password': password}
+    )
     assert login.status_code == status.HTTP_202_ACCEPTED
     verify = await client.post(
         '/api/v1/auth/pin/verify',
@@ -106,7 +108,9 @@ async def test_confirmation_email_sent_with_expected_copy(
     stub_email_sender: StubRegistrationEmailSender,
     geo_reference_records,
 ) -> None:
-    request_id = await _submit_registration(api_client, suffix='501', geo_reference_records=geo_reference_records)
+    request_id = await _submit_registration(
+        api_client, suffix='501', geo_reference_records=geo_reference_records
+    )
     assert len(stub_email_sender.confirmations) == 1
     payload = stub_email_sender.confirmations[0]
     assert payload['request_id_value'] == request_id
@@ -138,7 +142,9 @@ async def test_approval_and_rejection_emails_use_new_payloads(
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
-    approve_request_id = await _submit_registration(api_client, suffix='601', geo_reference_records=geo_reference_records)
+    approve_request_id = await _submit_registration(
+        api_client, suffix='601', geo_reference_records=geo_reference_records
+    )
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{approve_request_id}/approve',
         json={'moaConfirmed': True},
@@ -150,7 +156,9 @@ async def test_approval_and_rejection_emails_use_new_payloads(
     assert approval_payload['activation_link']
 
     api_client.cookies.pop('registration_request_token', None)
-    rejection_request_id = await _submit_registration(api_client, suffix='701', geo_reference_records=geo_reference_records)
+    rejection_request_id = await _submit_registration(
+        api_client, suffix='701', geo_reference_records=geo_reference_records
+    )
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
     reject = await api_client.post(
         f'/api/v1/super-admin/requests/{rejection_request_id}/reject',
@@ -165,7 +173,10 @@ async def test_approval_and_rejection_emails_use_new_payloads(
     assert stub_email_sender.rejections
     rejection_payload = stub_email_sender.rejections[-1]
     assert rejection_payload['request_id_value'] == rejection_request_id
-    assert rejection_payload['reason'] == 'Accreditation proof did not match the submitted institution name.'
+    assert (
+        rejection_payload['reason']
+        == 'Accreditation proof did not match the submitted institution name.'
+    )
 
     approval_audits = (
         (
