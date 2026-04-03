@@ -37,11 +37,11 @@ This section records the confirmed implementation decisions that must not be re-
   - `quantitative_only`
   - `qualitative_only`
   - `single_source_student`
-  - `single_source_dept_head`
+  - `single_source_department_head`
 - Important rule:
   - `partial_fallback` is not part of `score_composition`; it remains a separate result flag.
 - Naming note:
-  - These singular names correspond to the semantic cases described in the v2.1 spec even where the spec uses slightly different shorthand such as `composite_60_40` or pluralized single-source labels.
+  - These singular names are the canonical persisted enum values and are now mirrored directly in the aligned v2.1 spec.
 
 ### PD-4. Gemini prompt template
 
@@ -66,11 +66,50 @@ This section records the confirmed implementation decisions that must not be re-
   - local and staging environments should run at least one worker per queue
   - exact worker counts remain deployment-time configuration
 
+### PD-6. Authority and supersession inside the planning package
+
+- Authority order for this planning package:
+  - `.specify/memory/constitution.md`
+  - `AGENTS.md` plus scoped guides
+  - this development plan for execution-critical repo-derived overrides
+  - `docs/planning/plans/analysis_pipeline_feature_spec_v2.md` for the target behavioral contract after the same overrides are mirrored there
+  - `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md` for staged sentiment-asset identity, payload path, and current non-active status
+- Explicit execution-critical overrides that this plan settles:
+  - scheduler and reconciliation implementation uses the existing delayed-RQ lifecycle pattern, not APScheduler
+  - queue topology uses `default`, `email`, `analysis`, and `analysis-ml`
+  - analysis settings use the `analysis_pipeline_*` namespace
+  - runtime truncation cap is `256`
+  - retry policy uses `analysis_pipeline_retry_limit`
+  - keyphrase runtime uses bootstrap-cached assets with no runtime downloads
+- Implementer rule:
+  - if the spec and this plan disagree in one of the overridden areas above, this plan wins until the spec is updated in the same change set
+  - outside those overridden areas, the spec remains the target behavioral reference
+
+### PD-7. Result API contract strategy
+
+- Backend result-query APIs must expose normalized backend-native contracts aligned to the analysis domain, period scope, evaluator-source filters, aggregate summaries, warnings, and stable identifiers.
+- The current faculty, department-head, and university-admin result and insights pages are placeholder consumers only; they do not define the backend payload contract.
+- IP-10 owns the normalized backend contract. IP-11 owns the explicit frontend mapping layer that reshapes those normalized responses into the existing dashboard and report view-models where needed.
+
+### PD-8. Evaluator-source derivation strategy
+
+- v1 keeps evaluator-source derivation on-demand at query time from retained intermediate records.
+- Do not add helper views, cache tables, or extra persisted student-only / department-head-only result rows in v1.
+- Result and storage contracts should remain compatible with later optimization, but no v1 implementation task should depend on cached derived storage.
+
+### PD-9. Gemini observability and notification reuse
+
+- Gemini and fallback observability is metadata-only in v1.
+- Structured logs may include run identifiers, request IDs when available, batch or response identifiers, model name, attempt count, latency, usage metadata when available, outcome, fallback reason, and exception class.
+- Structured logs must not retain raw Gemini request bodies, raw Gemini responses, or raw evaluation text.
+- `FAILED` and `COMPLETED/PARTIAL` alerting reuses the existing inbox and email infrastructure and dispatch patterns already present in the repository.
+- v1 does not add a dedicated analysis-only notification template family; analysis-specific wording or action types must fit inside the existing notification and email flows.
+
 ## 1. Executive summary
 
 This module is a new post-period evaluations slice that extends the existing evaluation lifecycle, queue, schema, and admin surfaces without changing current evaluator execution behavior.
 
-Behavioral authority remains `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`. Repository-state authority for runtime sentiment readiness remains `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`. Current codebase evidence still shows that runtime model activation is not implemented yet.
+Execution authority for repo-derived implementation details now follows `PD-6`. Repository-state authority for staged sentiment-model identity and current non-active status remains `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`. Current codebase evidence still shows that runtime model activation is not implemented yet.
 
 The implementation path remains:
 
@@ -200,6 +239,32 @@ Explicit non-goals:
 
 ## 8. Unified implementation phases and tasks
 
+### Execution status tracking
+
+Update this table whenever an implementation phase or approved bundle changes checkpoint state. Status values are `Planned`, `In progress`, `Completed`, or `Blocked`.
+
+Approved bundle note:
+
+- `IP-4-5` and `IP-6a-6b` are the only approved multi-phase prompts.
+- A bundled execution must still update every underlying phase row and record shared validation evidence explicitly.
+- The cross-session progress ledger lives at `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`.
+
+| Phase | Prompt file | Checkpoint | Status | Latest evidence |
+| --- | --- | --- | --- | --- |
+| `IP-1` | `implementation-prompts/ip-01-foundation.md` | `CP-1` | `Planned` | `—` |
+| `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `CP-2` | `Planned` | `—` |
+| `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Planned` | `—` |
+| `IP-4` | `implementation-prompts/ip-04-model-loader-and-primary-inference.md` | `CP-4` | `Planned` | `—` |
+| `IP-5` | `implementation-prompts/ip-05-qualitative-ingestion-primary-only.md` | `CP-5` | `Planned` | `—` |
+| `IP-6a` | `implementation-prompts/ip-06a-gemini-fallback-main-answer-sentiment.md` | `CP-6a` | `Planned` | `—` |
+| `IP-6b` | `implementation-prompts/ip-06b-keyphrase-extraction-and-analysis.md` | `CP-6b` | `Planned` | `—` |
+| `IP-7` | `implementation-prompts/ip-07-aggregation-and-result-materialization.md` | `CP-7` | `Planned` | `—` |
+| `IP-8` | `implementation-prompts/ip-08-startup-reconciliation.md` | `CP-8` | `Planned` | `—` |
+| `IP-9` | `implementation-prompts/ip-09-admin-run-management-apis-and-alerting.md` | `CP-9` | `Planned` | `—` |
+| `IP-10` | `implementation-prompts/ip-10-result-query-apis.md` | `CP-10` | `Planned` | `—` |
+| `IP-11` | `implementation-prompts/ip-11-frontend-wiring.md` | `CP-11` | `Planned` | `—` |
+| `IP-12` | `implementation-prompts/ip-12-rollout-validation.md` | `CP-12` | `Planned` | `—` |
+
 ### IP-0. Preliminary: resolve staged model metadata
 
 Flag state: developed and reviewed with `analysis_pipeline_enabled = false`; this phase produces no runnable code.
@@ -249,11 +314,18 @@ Task definition:
   - `analysis_pipeline_model_root`
   - `analysis_pipeline_gemini_enabled`
   - `analysis_pipeline_gemini_model`
+  - `analysis_pipeline_keybert_model_name` defaulting to `sentence-transformers/paraphrase-xlm-r-multilingual-v1`
+  - `analysis_pipeline_keyphrase_top_k` defaulting to `5`
+  - `analysis_pipeline_spacy_model_name` defaulting to `en_core_web_sm`
   - `analysis_pipeline_reconciliation_enabled`
   - `analysis_pipeline_reconciliation_cutover_at`
 - Document the field distinction in code comments and test coverage:
   - existing `evaluation_low_confidence_threshold` is an existing non-analysis setting and must not be reused or overridden by the pipeline
   - new `analysis_pipeline_primary_confidence_threshold` governs only primary-model-to-Gemini routing
+- Document keyphrase runtime prerequisites in config and tests:
+  - the KeyBERT embedder is bootstrap-cached, not repo-staged
+  - `analysis-ml` workers must fail fast if the configured KeyBERT or spaCy assets are unavailable locally
+  - runtime code must reuse existing Hugging Face cache envs instead of performing first-request downloads
 - Add analysis enums and ORM models in `apps/backend/app/models/evaluations_analysis.py`.
 - Keep ownership in the evaluations domain by importing the companion models from the existing model package without adding the tables directly to `apps/backend/app/models/evaluations.py`.
 - Add one additive Alembic migration after `0033_eval_execution_foundation.py`.
@@ -270,6 +342,7 @@ Acceptance criteria:
 
 - Config validation accepts valid analysis settings and rejects out-of-range values.
 - A unit test proves `evaluation_low_confidence_threshold` and `analysis_pipeline_primary_confidence_threshold` are independent fields with distinct semantics.
+- A unit test proves the new keyphrase settings default to the approved bootstrap-cached model names.
 - ORM models import without error from the companion file arrangement.
 - The migration is append-only, uses explicit names, and follows the guarded-alter and backfill-then-tighten conventions confirmed from `0033_eval_execution_foundation.py`.
 - Existing submission tables remain semantically unchanged.
@@ -309,6 +382,10 @@ Task definition:
   - `analysis_runs.py`
   - `analysis_preflight.py`
 - Add `apps/backend/app/jobs/evaluation_analysis.py` for analysis job entrypoints.
+- Assign batch failure ownership here:
+  - `analysis_runs.py` owns typed failure taxonomy, batch outcome recording, batch-skip summary payloads, and terminal-state derivation
+  - `apps/backend/app/jobs/evaluation_analysis.py` owns transient retry scheduling and re-enqueue behavior on the `analysis` queue
+  - ingestion, aggregation, sentiment, and keyphrase services raise typed exceptions only and do not self-retry
 - Reuse the existing lifecycle boundary in `apps/backend/app/jobs/evaluations.py` rather than creating a separate scheduler.
 - Reuse the current queue helpers and patterns confirmed by code mapping:
   - `ensure_period_lifecycle_jobs(...)`
@@ -327,6 +404,16 @@ Task definition:
   - zero-response periods terminate as terminal success with `no_responses = true` and zero result rows
   - out-of-epsilon criterion weights are normalized and logged rather than failing the run
   - missing model or config prerequisites fail before any batch starts
+- Fix the retry and failure contract now so later phases do not re-decide it:
+  - transient retry schedule is fixed exponential backoff `2s`, `4s`, `8s` up to `analysis_pipeline_retry_limit`
+  - exhausted transient failures mark the batch skipped with `severity = medium`
+  - permanent failures skip immediately with `severity = high`
+  - skipped-batch summaries must record batch index, response ID range, error tier, exception type, message, and retry count
+  - preflight failures terminate the run `FAILED` before batch creation
+  - a run becomes `COMPLETED` only when every batch succeeds
+  - a run becomes `COMPLETED/PARTIAL` only when at least one batch succeeds and at least one batch is skipped or exhausts retries
+  - a run becomes `FAILED` when preflight fails, orchestration crashes before a terminal state is written, or zero batches succeed
+  - per-answer Gemini fallback does not by itself create a partial batch or partial run
 - Keep this phase batch-processing stubbed:
   - a successful eligible run transitions immediately to terminal completion with no result rows
 
@@ -338,6 +425,7 @@ Acceptance criteria:
 - `COMPLETED/PARTIAL` is recognized as a valid terminal state distinct from `COMPLETED`.
 - The run record stores actionable error summaries for preflight failures.
 - The run detail contract includes the incomplete-result warning flag definition even before result APIs are added.
+- Retry, skip logging, and terminal-state rules are defined here and are not left to later phases to infer.
 
 Test guidance:
 
@@ -474,14 +562,18 @@ Task definition:
   - authoritative `confidence_score`
   - authoritative `sentiment_distribution`
   - `analysis_source = primary`
-  - `low_confidence` based on the new pipeline threshold only
+  - `low_confidence = false`
 - At this phase, authoritative fields equal primary fields for all processed answers.
 - Do not add Gemini routing here and do not stub it.
+- Important contract note:
+  - below-threshold primary-only rows remain `analysis_source = primary` in IP-5 because Gemini is not active yet
+  - after IP-6a, below-threshold rows must resolve to either `analysis_source = gemini` or `analysis_source = primary_fallback`
+  - `low_confidence = true` is reserved for `analysis_source = primary_fallback` only
 
 Acceptance criteria:
 
 - A full run can produce both quantitative and qualitative intermediate rows.
-- Below-threshold primary results are persisted with `low_confidence = true` and `analysis_source = primary`.
+- Below-threshold primary results in this phase are persisted with `analysis_source = primary` and `low_confidence = false`.
 - The path does not read, reuse, or mutate `evaluation_low_confidence_threshold`.
 - Skipped, truncated, and below-minimum open-ended cases are retained with explicit flags.
 
@@ -492,7 +584,7 @@ Test guidance:
   - extend `apps/backend/tests/integration/test_evaluation_analysis_ingestion.py`
 - Assertion style:
   - integration tests should assert exact row counts for quantitative and qualitative intermediates
-  - low-confidence cases should assert exact `analysis_source = primary`, exact `low_confidence = true`, and exact unchanged primary-to-authoritative field equality
+  - below-threshold primary-only cases should assert exact `analysis_source = primary`, exact `low_confidence = false`, and exact unchanged primary-to-authoritative field equality
   - config-isolation coverage should assert that changing `evaluation_low_confidence_threshold` does not change analysis behavior
 
 Observable milestone:
@@ -502,7 +594,7 @@ Observable milestone:
 - Inputs: a completed test period containing open-ended answers with known high-confidence and below-threshold cases.
 - Correct output:
   - both quantitative and qualitative intermediate records exist
-  - a below-threshold answer is stored with `low_confidence = true` and `analysis_source = primary`
+  - a below-threshold answer is stored with `low_confidence = false` and `analysis_source = primary`
   - the old config field is not consulted
 - Not yet present: Gemini routing, keyphrase analysis, aggregation, result APIs, or frontend wiring.
 
@@ -515,12 +607,18 @@ Task definition:
 - Extend `apps/backend/app/services/evaluations/analysis_sentiment.py`.
 - Implement Gemini client integration using the confirmed prompt template from `PD-4`.
 - Route to Gemini only when primary confidence is `< 0.55` and Gemini is enabled.
+- Keep Gemini observability metadata-only in v1:
+  - structured logs may include run identifiers, model name, attempt count, latency, token usage when available, outcome, and error category
+  - do not retain raw Gemini request bodies, raw Gemini responses, or evaluation free text in structured logs
 - Normalize Gemini output into the same authoritative final field contract:
   - `label -> sentiment_label`
   - `score -> confidence_score`
   - `probabilities -> sentiment_distribution`
 - Do not add `gemini_*` storage columns.
 - Preserve the primary-model raw output in the `primary_*` fields.
+- Keep Gemini observability metadata-only:
+  - structured logs may include request or run identifiers, model name, attempt count, outcome, latency, token usage when available, and error category
+  - do not retain raw Gemini request bodies, raw Gemini responses, or evaluation free-text in structured logs
 - On Gemini failure:
   - keep the primary model's low-confidence result as authoritative
   - set `analysis_source = primary_fallback`
@@ -565,13 +663,18 @@ Flag state: requires `analysis_pipeline_enabled = true` in local development and
 Task definition:
 
 - Add `apps/backend/app/services/evaluations/analysis_keyphrases.py`.
-- Implement KeyBERT extraction.
+- Implement KeyBERT extraction using `analysis_pipeline_keybert_model_name`, defaulting to `sentence-transformers/paraphrase-xlm-r-multilingual-v1`.
 - Persist keyphrase intermediates separately from answer-level sentiment rows.
 - Apply the same two-stage routing contract as IP-6a for multi-word keyphrases.
 - Preserve the single-word inheritance rule:
   - single-word keyphrases inherit the parent answer's authoritative sentiment
   - they never invoke fallback
-- Add spaCy lemmatization-based frequency normalization.
+- Add spaCy lemmatization-based frequency normalization using `analysis_pipeline_spacy_model_name`, defaulting to `en_core_web_sm`.
+- Lock the runtime bootstrap contract:
+  - `analysis-ml` workers must preload the configured KeyBERT embedder and spaCy model during setup or image build
+  - runtime downloads on first request or first batch are not allowed
+  - when lemma output is missing or not trustworthy for the phrase language, normalization falls back to the lowercased surface form
+  - this fallback is an accepted v1 multilingual-quality tradeoff, not an open implementation question
 - Keep all ML-heavy keyphrase analysis work on `analysis-ml`.
 
 Acceptance criteria:
@@ -599,7 +702,7 @@ Observable milestone:
 - Correct output:
   - single-word keyphrases inherit parent sentiment
   - multi-word keyphrases are independently analyzed
-  - lemmatized frequency counts are exact
+  - lemmatized or lowercased fallback frequency counts are exact per the configured runtime
 - Not yet present: aggregated faculty, subject, department, or university result rows.
 
 ### IP-7. Pipeline Phase 2: aggregation and result materialization
@@ -618,7 +721,7 @@ Task definition:
   - `quantitative_only`
   - `qualitative_only`
   - `single_source_student`
-  - `single_source_dept_head`
+  - `single_source_department_head`
 - Keep `partial_fallback` as a separate result flag rather than an enum value.
 - Implement single-source fallbacks for separate-template periods.
 - Exclude faculty with zero intermediate records from rollups and surface them in run metadata as `faculty_with_no_results`.
@@ -708,6 +811,9 @@ Task definition:
 - Reuse the existing notification infrastructure:
   - current inbox consumption remains in `apps/backend/app/services/notifications/inbox.py`
   - existing lifecycle and notification patterns in `apps/backend/app/jobs/evaluations.py` remain the model for enqueueing notifications and emails
+- Keep alerting within the existing channel and dispatch model:
+  - analysis alerts may add analysis-specific wording or action types if needed
+  - do not introduce a dedicated analysis-only email template family in v1
 - Trigger email and inbox notifications on `FAILED` and `COMPLETED/PARTIAL`.
 - Run detail must expose batch counts, fallback counts, and error counts.
 
@@ -748,10 +854,17 @@ Task definition:
 - Extend `apps/backend/app/api/v1/endpoints/evaluations_analysis.py` or split a separate result-query module if needed, but keep result-query routes separate from evaluator execution routes and wire them through `app/api/v1/router.py`.
 - Add or extend `apps/backend/app/services/evaluations/analysis_results.py`.
 - Implement faculty, department, and university result endpoints.
+- Define normalized backend-native response contracts here rather than mirroring current mock dashboard data structures.
+- Freeze the endpoint families in this phase:
+  - one dashboard-summary endpoint per scope (`faculty`, `department`, `university`)
+  - one insights/detail endpoint per scope (`faculty`, `department`, `university`)
+  - every response must keep one stable top-level envelope containing scope metadata, period metadata, evaluator-source filter state, incomplete-result warning state, summary data, and the scope-specific collections needed by that endpoint
+  - valid no-data responses must keep the same envelope with explicit empty markers and empty collections instead of switching to 404 or an ad hoc error shape
 - Derive student-only and department-head-only filters from retained intermediates without rerunning analysis.
+- Keep evaluator-source derivation query-time only in v1; do not add helper views, cache tables, or extra persisted derived result rows in this phase.
 - Own downstream `COMPLETED/PARTIAL` visibility here:
   - result-query responses must carry the incomplete-result warning flag contract introduced in IP-2 so downstream consumers can display it
-- Validate backend contracts against the current frontend shell expectations.
+- Treat the current frontend shells as adaptation targets for IP-11 rather than as the source of truth for backend payload shape.
 
 Named API contract gaps from current frontend shells:
 
@@ -770,12 +883,19 @@ Named API contract gaps from current frontend shells:
   - IP-10 must document the response shape for successful empty states so IP-11 can distinguish "empty but valid" from failure
 - `CG-6: some current shells assume local keys or local department identifiers`
   - University-admin screens currently assume local department keys and preloaded department arrays; if backend identifiers differ, IP-11 must include a mapping step instead of silent reuse
+- Resolution rule for IP-10:
+  - treat `CG-2`, `CG-3`, and `CG-6` as frontend adaptation work unless a stable analysis-domain contract truly cannot express the needed data
+  - do not let current placeholder arrays or local keys force backend payload mirroring
 
 Acceptance criteria:
 
 - Default combined results are available for faculty, department, and university scopes.
+- Each scope has one summary endpoint and one insights/detail endpoint; the endpoint count is no longer left for implementers to decide.
 - Student-only and department-head-only filters derive correctly from retained data with no rerun.
+- Result responses are normalized backend contracts rather than direct copies of placeholder dashboard objects.
+- No helper views, cache tables, or extra derived-storage dependencies are introduced for evaluator-source filtering in v1.
 - Result contracts explicitly document how the incomplete-result warning flag is returned.
+- Valid no-data responses preserve the same top-level envelope with explicit empty markers.
 - Each named contract gap is either resolved in the endpoint shape or carried forward as an explicit IP-11 UI adaptation item.
 
 Test guidance:
@@ -814,6 +934,10 @@ Task definition:
   - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationInsightsPage.tsx`
   - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.tsx`
   - `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.tsx`
+- Keep the currently routed AI Suggestions pages explicitly out of scope for this implementation plan:
+  - `apps/frontend/src/features/evaluations/faculty/FacultyAISuggestionsPage.tsx`
+  - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadAISuggestionsPage.tsx`
+  - do not wire them to analysis APIs in IP-11 unless a separate contract update lands first
 - Resolve or explicitly adapt each carried contract gap from IP-10.
 - Add UI handling for:
   - loading
@@ -871,6 +995,7 @@ Acceptance criteria:
 
 - Migrations apply cleanly.
 - Worker self-checks pass with the staged model payload present.
+- `analysis-ml` worker self-checks also confirm the configured KeyBERT embedder and spaCy model are already available locally.
 - Normal, failure, and reconciliation paths all complete with expected operational signals.
 - Production activation remains disabled until the three validation paths pass.
 
@@ -949,11 +1074,15 @@ Rollback safety remains additive:
 - Evaluator-source filters may become expensive if intermediate storage is under-modeled.
 - Long-running ML jobs can still saturate workers if `analysis-ml` is underprovisioned even though queue isolation is now planned.
 - Frontend teams may still assume existing mock dashboards imply final backend contracts unless IP-10 contract gaps are treated as authoritative.
+- spaCy lemmatization is intentionally English-first in v1, so multilingual keyword normalization may fall back to lowercased surface forms more often than ideal.
 
 ### Open questions
 
-- Whether operations wants raw Gemini request and response payloads retained in structured logs beyond the v2.1-required stored fields remains unresolved and should be decided before production rollout.
-- Exact frontend payload shapes are no longer an abstract open question; they are now owned concretely by IP-10 contract definition and IP-11 gap resolution.
+- No remaining blocking open questions remain inside the scoped planning package.
+- Resolved in this pass:
+  - result-query APIs use normalized backend-native contracts, with UI reshaping deferred to IP-11
+  - evaluator-source derivation stays query-time in v1 with no helper views or cache tables
+  - Gemini observability is metadata-only and admin alerting reuses existing inbox and email infrastructure without a new template family
 
 ### Explicit deferrals
 
@@ -962,3 +1091,20 @@ Rollback safety remains additive:
 - Sarcasm-aware re-fine-tuning
 - Manual per-response sentiment overrides
 - Dashboard redesign beyond wiring existing screens to real APIs
+
+## 12. Planning-package verification gate
+
+Before implementation starts, the aligned planning package must pass one narrow doc-verification loop:
+
+- Spawn `reviewer`, `backend-developer`, and `frontend-developer` in parallel on the same bounded planning-doc scope.
+- Have the main agent run its own bounded pass in parallel with the subagents.
+- Consolidate all findings into one result set using the same labels:
+  - `Still open`
+  - `New issues`
+  - `Re-opened issues`
+  - `Pending verification`
+  - `No material issues found`
+- If any surviving issue is doc-only and in scope, resolve it immediately, realign every affected planning doc plus the implementation prompt, and rerun the same verification loop.
+- The planning package is ready for implementation only when the consolidated rerun reports either:
+  - `No material issues found`, or
+  - an explicitly documented accepted tradeoff with no remaining implementation ambiguity

@@ -6,6 +6,8 @@
 
 This note records the approved sentiment-model payload that was transferred from the fine-tuning workspace into the main repository so later implementation work can happen entirely here.
 
+This note governs the staged sentiment artifact only. It does not define the runtime contract for KeyBERT, spaCy, retries, or queue ownership beyond what is required to identify the staged sentiment release correctly.
+
 ## Approved Source Artifact
 
 - Canonical model name: `hunterkart/proficiency-xlm-roberta-sentiment-analysis`
@@ -62,6 +64,12 @@ Fixed label contract:
 
 The label order and mapping must remain aligned with the staged `label_map.json`.
 
+Authoritative runtime cap for later implementation:
+
+- `256` tokens
+- Source of truth: `training_config.yaml` and `artifact-manifest.json`
+- The tokenizer default hint in `tokenizer_config.json` is not the release contract
+
 ## What Is Not Implemented Yet
 
 This staging iteration does **not** introduce:
@@ -72,6 +80,8 @@ This staging iteration does **not** introduce:
 - database schema changes
 - frontend consumers
 - Gemini fallback execution
+- staged keyphrase embedder assets
+- staged spaCy runtime assets
 
 If the backend currently appears to expose AI or analytics views elsewhere in the repository, those remain existing placeholders or planning surfaces until a later implementation iteration uses this staged asset.
 
@@ -81,7 +91,13 @@ When the main repository later activates runtime integration, the intended direc
 
 - use the local staged Hugging Face / PyTorch model as the default sentiment classifier
 - load the staged artifact through `transformers` for the initial runtime path rather than repackaging it during this staging iteration
+- enforce the `256` token cap anchored to the staged release contract
 - keep the output contract aligned with this document
 - reserve Gemini as a fallback only for low-confidence, ambiguous qualitative responses
+
+Related implementation note:
+
+- Keyphrase runtime assets are intentionally **not** repo-staged in this note.
+- The aligned planning package instead requires KeyBERT and spaCy assets to be provisioned locally during setup or image build and to fail fast if they are missing at worker startup.
 
 That fallback direction is still **Planned** and is documented here so later implementation work can reuse the approved intent without re-deciding the model source.

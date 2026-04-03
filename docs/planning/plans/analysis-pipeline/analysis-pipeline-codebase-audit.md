@@ -70,6 +70,7 @@ The implementation baseline has materially changed from older assumptions that t
 - `artifact-manifest.json` defines the raw output schema as `label`, `score`, and `probabilities.{negative, neutral, positive}` and confirms the hyphenated local release name as the repo artifact identity.
 - There is a planning-relevant metadata discrepancy: the model config exposes `max_position_embeddings = 514`, `tokenizer_config.json` exposes `max_length = 128`, and `artifact-manifest.json` training config records `max_length = 256`. Runtime activation should treat this as an explicit validation checkpoint, not as a silent default.
 - The note treats the slash-form identifier as provenance only. Planning should use the hyphenated local artifact name as the runtime locator unless later repository code proves otherwise.
+- Repo dependency truth already includes `keybert`, `sentence-transformers`, `transformers`, and `torch`, and the backend already carries Hugging Face cache env precedent in `.env.example`. It does not currently include `spacy`, so the aligned plan supplies the missing bootstrap and fail-fast rule for keyphrase runtime assets.
 
 ## 6. v2.1 qualitative-analysis storage and source-attribution implications
 
@@ -109,6 +110,7 @@ The implementation baseline has materially changed from older assumptions that t
 
 - Keep analysis work inside the existing evaluations domain instead of introducing a separate cross-cutting subsystem.
 - Reuse RQ and `services/queue/core.py` for long-running processing; do not run analysis inline inside request handlers.
+- Reuse the existing delayed-RQ lifecycle seam for period-end triggering and startup reconciliation; do not introduce APScheduler for this module.
 - Preserve thin async routes and keep workflow logic in services/jobs.
 - Use Alembic append-only migrations and preserve the current migration conventions.
 - Preserve MySQL timezone handling through `app/db/session.py` and `DateTime(timezone=True)` fields.
@@ -116,6 +118,9 @@ The implementation baseline has materially changed from older assumptions that t
 - Do not repurpose `evaluation_submissions.low_confidence` for sentiment fallback semantics.
 - Treat the staged model as the default runtime source only after explicit loader, dependency, and metadata validation are implemented.
 - Preserve the fixed sentiment label contract `negative`, `neutral`, `positive` and align inference-time mapping to `label_map.json`.
+- Treat `256` as the settled runtime truncation cap.
+- Treat `analysis_pipeline_retry_limit` as the settled retry-control setting.
+- Treat keyphrase runtime assets as bootstrap-cached and fail-fast; no first-request downloads are allowed.
 
 ## 9. Integration risks and likely regression surfaces
 
@@ -123,17 +128,19 @@ The implementation baseline has materially changed from older assumptions that t
 - Semantic collision if submission-level `overall_score` or `low_confidence` is confused with post-period analysis fields.
 - Startup-loss behavior because the repo currently has no reconciliation hook for missing or stranded jobs.
 - Silent truncation drift because the staged model metadata disagrees on effective max length.
+- Retry and partial-run drift if run-state ownership stays implicit instead of living in run-management code.
 - Wrong probability mapping if runtime code trusts prose ordering rather than `label_map.json`.
 - Query-time evaluator-source filters becoming too expensive if role-scoped intermediates are not retained at the right level.
 - Result overwrite or mixed-state corruption if rerun rules are implemented as queue behavior instead of explicit run-state transitions.
 - Frontend contract churn if backend results APIs are shaped around current mock dashboards instead of stable analysis data models.
+- Multilingual keyword normalization quality can vary because v1 uses `en_core_web_sm` with lowercase fallback rather than a fully multilingual lemmatization pipeline.
 
 ## 10. Recommended implementation entry points
 
 - `apps/backend/app/core/config.py`
   Add explicit analysis-pipeline settings rather than reusing the existing submission-quality threshold field.
-- `apps/backend/app/models/evaluations.py`
-  Add analysis enums/tables here first to stay aligned with current domain ownership, unless the implementation grows enough to justify a companion model module.
+- `apps/backend/app/models/evaluations_analysis.py`
+  Add analysis enums and tables in a companion model module imported into the existing evaluations model package.
 - `apps/backend/alembic/versions/`
   Add a new append-only migration after `0033_eval_execution_foundation.py`.
 - `apps/backend/app/services/evaluations/`
@@ -149,15 +156,27 @@ The implementation baseline has materially changed from older assumptions that t
 - `apps/frontend/src/features/evaluations/`
   Wire existing faculty/department/university result shells only after backend APIs and run state are real.
 
-## 11. Unknowns requiring follow-up inspection
+## 11. Settled implementation-readiness decisions and remaining unknowns
 
-- Which runtime max length should be authoritative for the staged model: 128, 256, or another validated inference cap.
-- Whether analysis ORM additions should stay in `models/evaluations.py` or move into a companion file once concrete schema size is known.
-- The exact backend API contract needed by existing faculty, department-head, and university-admin results pages.
-- Whether query-time evaluator-source derivation will need cached helper views later if retained intermediate scans prove too expensive at department or university scope.
-- The exact queue topology and worker sizing expected for `transformers` and `google-genai` workloads in deployed environments.
-- Whether operations wants raw Gemini request/response payloads retained in structured logs beyond the v2.1-required final fields.
-- Whether existing admin notification channels are sufficient for run failure visibility or need analysis-specific templates.
+Settled by repo truth plus the aligned planning package:
+
+- The authoritative runtime truncation cap is `256`.
+- Analysis ORM additions belong in `apps/backend/app/models/evaluations_analysis.py`, not directly in `apps/backend/app/models/evaluations.py`.
+- The execution topology reuses delayed RQ with the dedicated `analysis` and `analysis-ml` queues.
+- `low_confidence = true` is reserved for `analysis_source = primary_fallback`.
+- Retry taxonomy, retry scheduling, batch-skip summaries, and `COMPLETED/PARTIAL` terminal-state derivation belong to the run-management and analysis job layer, not to the ingestion or aggregation services.
+- Keyphrase runtime uses:
+  - KeyBERT embedder `sentence-transformers/paraphrase-xlm-r-multilingual-v1`
+  - spaCy model `en_core_web_sm`
+  - bootstrap-cached local assets with no runtime downloads
+  - lowercase fallback normalization when lemma output is not reliable
+- Result-query APIs will use normalized backend-native contracts; the current dashboard and insights shells remain placeholder consumers that IP-11 must adapt explicitly.
+- Evaluator-source derivation stays on-demand at query time in v1; helper views, cache tables, and extra persisted derived result rows are deferred unless later performance evidence justifies them without changing the external contract.
+- Gemini observability is metadata-only in v1; raw Gemini request bodies, raw Gemini responses, and raw evaluation text are not retained in structured logs.
+- Existing admin inbox and email channels are sufficient for v1 run-failure visibility; analysis-specific wording may be added within the existing flows, but no dedicated analysis-only template family is planned.
+- The currently routed faculty and department-head AI Suggestions pages remain explicitly out of scope for this planning package; they stay placeholder-only until a separate contract is planned.
+
+No remaining blocking implementation-readiness unknowns remain in the scoped planning package after those decisions.
 
 ## 12. Appendix: key file paths, symbols, migrations, schema references, staged-model files, and decisions-log references
 
