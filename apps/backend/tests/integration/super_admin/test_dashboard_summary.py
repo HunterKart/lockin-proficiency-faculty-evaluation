@@ -6,7 +6,11 @@ import pytest
 from app.core.timezone import now
 from app.models.audit_log import AuditLog
 from app.models.role import RoleName
-from app.models.university import University, UniversityRegistrationRequest
+from app.models.university import (
+    RegistrationRequestStatus,
+    University,
+    UniversityRegistrationRequest,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from fastapi import status
@@ -172,7 +176,11 @@ async def test_dashboard_summary_returns_expected_counts_and_latest_activity(
             province='Metro Manila',
             postal_code='1100',
             official_website=f'https://summary{index}.edu',
-            status='submitted' if index < 2 else 'approved',
+            status=(
+                RegistrationRequestStatus.PENDING_REVIEW.value
+                if index < 2
+                else RegistrationRequestStatus.APPROVED.value
+            ),
         )
         db_session.add(request)
         await db_session.flush()
