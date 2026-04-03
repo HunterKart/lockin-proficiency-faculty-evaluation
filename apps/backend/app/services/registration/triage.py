@@ -596,6 +596,7 @@ async def get_activation_token_status(
 ) -> dict[str, Any]:
     token = await _load_activation_token_for_update(session, token_id)
     request = await _load_request_for_token(session, token, for_update=False)
+    registrant_name = f'{request.registrant_first_name} {request.registrant_last_name}'.strip()
 
     if _token_is_consumed(token):
         return {
@@ -603,7 +604,7 @@ async def get_activation_token_status(
             'requestId': request.id,
             'status': request.status,
             'universityName': request.university_name,
-            'registrantName': f'{request.registrant_first_name} {request.registrant_last_name}'.strip(),
+            'registrantName': registrant_name,
             'expiresAt': ensure_timezone(token.expires_at).isoformat(),
         }
 
@@ -613,7 +614,7 @@ async def get_activation_token_status(
         'requestId': request.id,
         'status': request.status,
         'universityName': request.university_name,
-        'registrantName': f'{request.registrant_first_name} {request.registrant_last_name}'.strip(),
+        'registrantName': registrant_name,
         'expiresAt': ensure_timezone(token.expires_at).isoformat(),
     }
 
