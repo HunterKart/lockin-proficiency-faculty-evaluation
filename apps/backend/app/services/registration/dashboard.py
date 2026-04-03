@@ -25,16 +25,18 @@ _RECENT_ACTIVITY_LIMIT = 20
 
 _ACTION_TITLES: dict[str, str] = {
     'REGISTRATION_SUBMITTED': 'University registration submitted',
-    'REGISTRATION_CLAIMED': 'Registration request claimed',
-    'REGISTRATION_UNCLAIMED': 'Registration request returned to queue',
+    'REGISTRATION_PENDING_CONTRACT': 'Registration request moved to pending contract',
     'REGISTRATION_APPROVED': 'Registration request approved',
     'REGISTRATION_REJECTED': 'Registration request rejected',
     'REGISTRATION_CONFIRMATION_EMAIL_SENT': 'Registration confirmation email sent',
     'REGISTRATION_CONFIRMATION_EMAIL_FAILED': 'Registration confirmation email failed',
     'REGISTRATION_APPROVAL_EMAIL_SENT': 'Registration approval email sent',
     'REGISTRATION_APPROVAL_EMAIL_FAILED': 'Registration approval email failed',
+    'REGISTRATION_APPROVAL_EMAIL_RESENT': 'Registration approval email resent',
+    'REGISTRATION_APPROVAL_EMAIL_RESEND_FAILED': 'Registration approval email resend failed',
     'REGISTRATION_REJECTION_EMAIL_SENT': 'Registration rejection email sent',
     'REGISTRATION_REJECTION_EMAIL_FAILED': 'Registration rejection email failed',
+    'REGISTRATION_ACTIVATION_COMPLETED': 'Registration activation completed',
 }
 
 
@@ -112,8 +114,8 @@ async def get_super_admin_dashboard_summary(
         .where(
             UniversityRegistrationRequest.status.in_(
                 [
-                    RegistrationRequestStatus.SUBMITTED.value,
-                    RegistrationRequestStatus.IN_REVIEW.value,
+                    RegistrationRequestStatus.PENDING_REVIEW.value,
+                    RegistrationRequestStatus.PENDING_CONTRACT.value,
                 ]
             )
         )

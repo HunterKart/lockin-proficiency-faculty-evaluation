@@ -5,6 +5,7 @@ from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, Request, UploadFile, status
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,11 +17,24 @@ from app.models.university import (
     RegistrationRequestStatus,
     UniversityRegistrationRequest,
 )
+from app.services.auth.cookie import (
+    apply_no_store_headers,
+    expire_refresh_cookie,
+    set_auth_cookie,
+    set_refresh_cookie,
+)
+from app.services.auth.session_store import AuthSessionStore, get_session_store
 from app.services.registration.intake import (
     IntakeAttachment,
     RegistrationIntakeError,
     RegistrationSubmissionPayload,
     submit_registration,
+)
+from app.services.registration.triage import (
+    RegistrationTriageError,
+    complete_activation,
+    get_activation_token_status,
+    resend_activation_for_token,
 )
 from app.services.security.verification_provider import (
     TurnstileVerificationService,
@@ -36,9 +50,23 @@ GEO_COUNTRY_ERROR = 'Select a valid country.'
 GEO_STATE_ERROR = 'Select a valid state/province for the chosen country.'
 GEO_CITY_ERROR = 'Select a valid city for the chosen country and state/province.'
 PENDING_STATUSES = {
-    RegistrationRequestStatus.SUBMITTED.value,
-    RegistrationRequestStatus.IN_REVIEW.value,
+    RegistrationRequestStatus.PENDING_REVIEW.value,
+    RegistrationRequestStatus.PENDING_CONTRACT.value,
 }
+BLOCKING_STATUSES = {
+    RegistrationRequestStatus.PENDING_REVIEW.value,
+    RegistrationRequestStatus.PENDING_CONTRACT.value,
+    RegistrationRequestStatus.APPROVED.value,
+}
+
+
+class ActivationCompletePayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    password: str
+    password_confirmation: str = Field(..., alias='passwordConfirmation')
+    pin: str
+    pin_confirmation: str = Field(..., alias='pinConfirmation')
 
 
 def _parse_bool(value: str, *, field: str) -> bool:
@@ -109,7 +137,7 @@ async def _get_request_from_token(
     return await _resolve_latest_request(session, record)
 
 
-async def _find_pending_request_by_email(
+async def _find_latest_request_by_email(
     session: AsyncSession, email: str
 ) -> UniversityRegistrationRequest | None:
     normalized = email.strip().lower()
@@ -117,9 +145,10 @@ async def _find_pending_request_by_email(
         return None
     stmt = (
         select(UniversityRegistrationRequest)
-        .where(
-            func.lower(UniversityRegistrationRequest.registrant_email) == normalized,
-            UniversityRegistrationRequest.status.in_(PENDING_STATUSES),
+        .where(func.lower(UniversityRegistrationRequest.registrant_email) == normalized)
+        .order_by(
+            UniversityRegistrationRequest.created_at.desc(),
+            UniversityRegistrationRequest.id.desc(),
         )
         .limit(1)
     )
@@ -127,10 +156,10 @@ async def _find_pending_request_by_email(
     return result.scalar_one_or_none()
 
 
-def _is_pending(request: UniversityRegistrationRequest | None) -> bool:
+def _blocks_resubmission(request: UniversityRegistrationRequest | None) -> bool:
     if request is None:
         return False
-    return request.status in PENDING_STATUSES
+    return request.status in BLOCKING_STATUSES
 
 
 @router.post(
@@ -253,7 +282,7 @@ async def create_university_registration(
             city_id=city_id,
         )
         pending_cookie_request = await _get_request_from_token(session, cookie_token)
-        if _is_pending(pending_cookie_request):
+        if _blocks_resubmission(pending_cookie_request):
             return error_response(
                 status_code=status.HTTP_409_CONFLICT,
                 code='DUPLICATE_PENDING',
@@ -261,14 +290,14 @@ async def create_university_registration(
                 request_id=request_id,
             )
 
-        pending_email_request = await _find_pending_request_by_email(
+        latest_email_request = await _find_latest_request_by_email(
             session, payload.registrant_email
         )
-        if pending_email_request is not None:
+        if _blocks_resubmission(latest_email_request):
             return error_response(
                 status_code=status.HTTP_409_CONFLICT,
                 code='DUPLICATE_PENDING',
-                message='You already have a pending university registration.',
+                message='You already have an active university registration request.',
                 request_id=request_id,
             )
         registration, lookup_token = await submit_registration(
@@ -316,7 +345,6 @@ async def get_university_registration_status(
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> JSONResponse:
     cookie_token = request.cookies.get(REGISTRATION_COOKIE_NAME)
-    pending_request: UniversityRegistrationRequest | None = None
     reference_request: UniversityRegistrationRequest | None = None
     should_clear_cookie = False
 
@@ -324,13 +352,11 @@ async def get_university_registration_status(
         reference_request = await _get_request_from_token(session, cookie_token)
         if reference_request is None:
             should_clear_cookie = True
-        elif reference_request.status in PENDING_STATUSES:
-            pending_request = reference_request
-        else:
+        elif reference_request.status == RegistrationRequestStatus.REJECTED.value:
             should_clear_cookie = True
 
-    allowed = pending_request is None
-    active_request = pending_request or reference_request
+    active_request = reference_request
+    allowed = active_request is None or active_request.status == RegistrationRequestStatus.REJECTED.value
 
     response = JSONResponse(
         status_code=status.HTTP_200_OK,
@@ -350,4 +376,137 @@ async def get_university_registration_status(
             httponly=True,
         )
 
+    return response
+
+
+@router.get(
+    '/university-registration/activation/{token_id}',
+    summary='Validate a university activation link',
+)
+async def verify_university_activation_link(
+    token_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        payload = await get_activation_token_status(session, token_id=token_id)
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=payload)
+
+
+@router.post(
+    '/university-registration/activation/{token_id}/resend',
+    summary='Request a new university activation link',
+)
+@limiter.limit('10/hour')
+async def resend_university_activation_link(
+    token_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        payload = await resend_activation_for_token(
+            session,
+            token_id=token_id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=request_id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=payload)
+
+
+@router.post(
+    '/university-registration/activation/{token_id}/complete',
+    summary='Complete university activation',
+)
+@limiter.limit('10/hour')
+async def complete_university_activation(
+    token_id: str,
+    request: Request,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    session_store: AuthSessionStore = Depends(get_session_store),  # noqa: B008
+) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        payload = ActivationCompletePayload.model_validate(await request.json())
+    except ValidationError:
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='ACTIVATION_PAYLOAD_INVALID',
+            message='Please complete password and PIN setup before continuing.',
+            request_id=request_id,
+        )
+    try:
+        result = await complete_activation(
+            session,
+            token_id=token_id,
+            password=payload.password,
+            password_confirmation=payload.password_confirmation,
+            pin=payload.pin,
+            pin_confirmation=payload.pin_confirmation,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=request_id,
+            session_store=session_store,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id,
+        )
+
+    response = JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            'redirectPath': result['redirectPath'],
+            'tenantId': result['tenantId'],
+        },
+    )
+    if result['rememberMe']:
+        set_auth_cookie(
+            response,
+            result['sessionToken'],
+            max_age=settings.auth_access_session_ttl_seconds,
+            expires_at=result['accessExpiresAt'],
+        )
+    else:
+        set_auth_cookie(response, result['sessionToken'], max_age=None)
+
+    refresh_token = result['refreshToken']
+    if refresh_token:
+        if result['rememberMe']:
+            set_refresh_cookie(
+                response,
+                refresh_token,
+                expires_at=result['refreshExpiresAt'],
+                max_age=settings.auth_persistent_session_ttl_seconds,
+            )
+        else:
+            set_refresh_cookie(response, refresh_token, expires_at=None, max_age=None)
+    else:
+        expire_refresh_cookie(response)
+
+    response.delete_cookie(
+        key=REGISTRATION_COOKIE_NAME,
+        path='/',
+        samesite='lax',
+        secure=True,
+        httponly=True,
+    )
+    apply_no_store_headers(response)
     return response

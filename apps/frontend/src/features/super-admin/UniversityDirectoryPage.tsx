@@ -148,8 +148,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
     queryKey: ['super-admin', 'university-directory', debouncedSearch, page, pageSize],
     queryFn: () =>
       listRegistrationRequests({
-        status: 'completed',
-        decision: 'approved',
+        status: 'approved',
         search: debouncedSearch || undefined,
         page,
         pageSize,

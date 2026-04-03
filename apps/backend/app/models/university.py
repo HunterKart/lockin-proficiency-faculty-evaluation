@@ -34,8 +34,8 @@ if TYPE_CHECKING:
 
 
 class RegistrationRequestStatus(str, Enum):
-    SUBMITTED = 'submitted'
-    IN_REVIEW = 'in_review'
+    PENDING_REVIEW = 'pending_review'
+    PENDING_CONTRACT = 'pending_contract'
     APPROVED = 'approved'
     REJECTED = 'rejected'
 
@@ -84,8 +84,8 @@ class UniversityRegistrationRequest(Base):
             values_callable=lambda e: [m.value for m in e],
         ),
         nullable=False,
-        default=RegistrationRequestStatus.SUBMITTED.value,
-        server_default=RegistrationRequestStatus.SUBMITTED.value,
+        default=RegistrationRequestStatus.PENDING_REVIEW.value,
+        server_default=RegistrationRequestStatus.PENDING_REVIEW.value,
     )
     claim_status: Mapped[str] = mapped_column(
         SAEnum(

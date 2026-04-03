@@ -1053,6 +1053,16 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const showStatusOverlay =
     !hasSubmissionResult && !blockingStatus && !cachedBlockedDuringError && statusLoading
+  const blockingStatusLabel =
+    statusData?.status === 'approved'
+      ? 'approved'
+      : statusData?.status === 'pending_contract'
+        ? 'pending contract'
+        : 'pending review'
+  const blockingDescription =
+    statusData?.status === 'approved'
+      ? 'Your registration has already been approved. Please use the verification email that was sent to finish account setup.'
+      : 'You are not permitted to submit another university registration while this request is still under review.'
 
   if (!hasSubmissionResult && (blockingStatus || cachedBlockedDuringError)) {
     return (
@@ -1070,13 +1080,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
             <p>
               Thank you for submitting your registration. Request ID{' '}
               <span className="font-semibold text-foreground">#{statusData?.requestId ?? '—'}</span>{' '}
-              is on our review queue. Expect an update within two to three business days.
+              is currently marked as {blockingStatusLabel}. Expect an update within two to three
+              business days unless you have already received an approval email.
             </p>
-            <p>
-              We’ll email you as soon as a decision is made. For the time being, you are not
-              permitted to submit another university registration because you have a pending
-              request.
-            </p>
+            <p>{blockingDescription}</p>
           </div>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button variant="outline" onClick={() => navigate({ to: publicPaths.contact })}>

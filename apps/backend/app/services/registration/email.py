@@ -125,8 +125,6 @@ class RegistrationEmailSender:
         university_name: str,
         request_id: int,
         activation_link: str,
-        reason_code: str,
-        reason_label: str,
     ) -> None:
         """Send an approval email with activation instructions."""
 
@@ -142,8 +140,7 @@ class RegistrationEmailSender:
                 'university_name': university_name,
                 'request_id': request_id,
                 'activation_link': activation_link,
-                'reason_code': reason_code,
-                'reason_label': reason_label,
+                'reason_label': 'Memorandum of Agreement confirmed',
             },
         )
 
@@ -162,9 +159,7 @@ class RegistrationEmailSender:
         registrant_name: str,
         university_name: str,
         request_id: int,
-        reason_code: str,
-        reason_label: str,
-        reason_note: str | None,
+        reason: str,
     ) -> None:
         """Send a rejection email with the recorded reason."""
 
@@ -174,11 +169,7 @@ class RegistrationEmailSender:
             raise
 
         additional_note_html = ''
-        if reason_note:
-            safe_note = escape(reason_note)
-            additional_note_html = (
-                f'<br /><span style="display:block;margin-top:8px;">{safe_note}</span>'
-            )
+        safe_reason = escape(reason)
 
         body = _render_template(
             'rejection_email.html',
@@ -186,9 +177,8 @@ class RegistrationEmailSender:
                 'registrant_name': registrant_name,
                 'university_name': university_name,
                 'request_id': request_id,
-                'reason_code': reason_code,
-                'reason_label': reason_label,
-                'reason_note': reason_note or '',
+                'reason_label': safe_reason,
+                'reason_note': reason,
                 'additional_note_html': additional_note_html,
             },
         )

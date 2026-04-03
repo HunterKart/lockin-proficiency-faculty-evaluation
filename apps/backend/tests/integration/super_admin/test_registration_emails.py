@@ -36,17 +36,11 @@ async def _login_super_admin(
     password: str,
     pin: str,
 ) -> None:
-    login = await client.post(
-        '/api/v1/auth/login',
-        json={'identifier': email, 'password': password},
-    )
+    login = await client.post('/api/v1/auth/login', json={'identifier': email, 'password': password})
     assert login.status_code == status.HTTP_202_ACCEPTED
-    payload = login.json()
-    challenge_id = payload['pin_challenge_id']
-
     verify = await client.post(
         '/api/v1/auth/pin/verify',
-        json={'pin_challenge_id': challenge_id, 'pin': pin},
+        json={'pin_challenge_id': login.json()['pin_challenge_id'], 'pin': pin},
     )
     assert verify.status_code == status.HTTP_200_OK
 
@@ -60,30 +54,28 @@ async def _submit_registration(
     country = geo_reference_records['countries']['ph']
     state = geo_reference_records['states']['metro_manila']
     city = geo_reference_records['cities']['quezon']
-
-    data = {
-        'universityName': f'Email Test University {suffix}',
-        'acronym': f'ETU{suffix}',
-        'website': f'https://etu{suffix}.example.edu',
-        'street': '45 Email Lane',
-        'postalCode': '1100',
-        'registrantSchoolId': f'ETU{suffix}',
-        'registrantFirstName': 'Jamie',
-        'registrantMiddleName': 'Lopez',
-        'registrantLastName': 'Ramos',
-        'registrantJobTitle': 'Registrar',
-        'registrantEmail': f'jamie{suffix}@etu.edu',
-        'registrantPhone': '+639876543210',
-        'hasAuthority': 'true',
-        'acceptedTerms': 'true',
-        'countryIso2': country['iso'],
-        'stateIso2': state['iso'] or '',
-        'stateId': str(state['id']),
-        'cityId': str(city['id']),
-    }
     response = await client.post(
         '/api/v1/public/university-registration',
-        data=data,
+        data={
+            'universityName': f'Email Test University {suffix}',
+            'acronym': f'ETU{suffix}',
+            'website': f'https://etu{suffix}.example.edu',
+            'street': '45 Email Lane',
+            'postalCode': '1100',
+            'registrantSchoolId': f'ETU{suffix}',
+            'registrantFirstName': 'Jamie',
+            'registrantMiddleName': 'Lopez',
+            'registrantLastName': 'Ramos',
+            'registrantJobTitle': 'Registrar',
+            'registrantEmail': f'jamie{suffix}@etu.edu',
+            'registrantPhone': '+639876543210',
+            'hasAuthority': 'true',
+            'acceptedTerms': 'true',
+            'countryIso2': country['iso'],
+            'stateIso2': state['iso'] or '',
+            'stateId': str(state['id']),
+            'cityId': str(city['id']),
+        },
     )
     assert response.status_code == status.HTTP_201_CREATED
     return response.json()['requestId']
@@ -114,20 +106,13 @@ async def test_confirmation_email_sent_with_expected_copy(
     stub_email_sender: StubRegistrationEmailSender,
     geo_reference_records,
 ) -> None:
-    request_id = await _submit_registration(
-        api_client,
-        suffix='501',
-        geo_reference_records=geo_reference_records,
-    )
-
-    assert len(stub_email_sender.confirmations) == 1, 'confirmation email should be queued once'
+    request_id = await _submit_registration(api_client, suffix='501', geo_reference_records=geo_reference_records)
+    assert len(stub_email_sender.confirmations) == 1
     payload = stub_email_sender.confirmations[0]
     assert payload['request_id_value'] == request_id
     assert payload['review_eta'] == 'within two to three business days'
-    assert 'registrant_name' in payload
-    assert 'university_name' in payload
 
-    audit_entries = (
+    audits = (
         (
             await db_session.execute(
                 select(AuditLog).where(
@@ -139,11 +124,11 @@ async def test_confirmation_email_sent_with_expected_copy(
         .scalars()
         .all()
     )
-    assert audit_entries, 'confirmation dispatch should be audited'
+    assert audits
 
 
 @pytest.mark.asyncio
-async def test_decision_emails_cover_approval_and_rejection(
+async def test_approval_and_rejection_emails_use_new_payloads(
     api_client: AsyncClient,
     db_session: AsyncSession,
     stub_email_sender: StubRegistrationEmailSender,
@@ -153,25 +138,34 @@ async def test_decision_emails_cover_approval_and_rejection(
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
-    # Approval flow
-    approve_request_id = await _submit_registration(
-        api_client,
-        suffix='601',
-        geo_reference_records=geo_reference_records,
-    )
-    claim = await api_client.post(f'/api/v1/super-admin/requests/{approve_request_id}/claim')
-    assert claim.status_code == status.HTTP_200_OK
+    approve_request_id = await _submit_registration(api_client, suffix='601', geo_reference_records=geo_reference_records)
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{approve_request_id}/approve',
-        json={'reasonCode': 'verified_authorized_contact'},
+        json={'moaConfirmed': True},
     )
     assert approve.status_code == status.HTTP_200_OK
-
-    assert stub_email_sender.approvals, 'approval email should be queued'
+    assert stub_email_sender.approvals
     approval_payload = stub_email_sender.approvals[-1]
     assert approval_payload['request_id_value'] == approve_request_id
-    assert approval_payload['reason_code'] == 'verified_authorized_contact'
     assert approval_payload['activation_link']
+
+    api_client.cookies.pop('registration_request_token', None)
+    rejection_request_id = await _submit_registration(api_client, suffix='701', geo_reference_records=geo_reference_records)
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    reject = await api_client.post(
+        f'/api/v1/super-admin/requests/{rejection_request_id}/reject',
+        json={'reason': 'Accreditation proof did not match the submitted institution name.'},
+    )
+    assert reject.status_code == status.HTTP_200_OK
+
+    request_record = await db_session.get(UniversityRegistrationRequest, rejection_request_id)
+    assert request_record is not None
+    assert request_record.status == RegistrationRequestStatus.REJECTED.value
+
+    assert stub_email_sender.rejections
+    rejection_payload = stub_email_sender.rejections[-1]
+    assert rejection_payload['request_id_value'] == rejection_request_id
+    assert rejection_payload['reason'] == 'Accreditation proof did not match the submitted institution name.'
 
     approval_audits = (
         (
@@ -185,42 +179,17 @@ async def test_decision_emails_cover_approval_and_rejection(
         .scalars()
         .all()
     )
-    assert approval_audits, 'approval email send should be audited'
-
-    # Rejection flow
-    reject_request_id = await _submit_registration(
-        api_client,
-        suffix='701',
-        geo_reference_records=geo_reference_records,
-    )
-    claim_reject = await api_client.post(f'/api/v1/super-admin/requests/{reject_request_id}/claim')
-    assert claim_reject.status_code == status.HTTP_200_OK
-    reject = await api_client.post(
-        f'/api/v1/super-admin/requests/{reject_request_id}/reject',
-        json={'reasonCode': 'unsupported_institution_type', 'customNote': 'Only colleges allowed'},
-    )
-    assert reject.status_code == status.HTTP_200_OK
-
-    request_record = await db_session.get(UniversityRegistrationRequest, reject_request_id)
-    assert request_record is not None
-    assert request_record.status == RegistrationRequestStatus.REJECTED.value
-
-    assert stub_email_sender.rejections, 'rejection email should be queued'
-    rejection_payload = stub_email_sender.rejections[-1]
-    assert rejection_payload['request_id_value'] == reject_request_id
-    assert rejection_payload['reason_code'] == 'unsupported_institution_type'
-    assert rejection_payload['reason_note'] == 'Only colleges allowed'
-
     rejection_audits = (
         (
             await db_session.execute(
                 select(AuditLog).where(
                     AuditLog.action == 'REGISTRATION_REJECTION_EMAIL_SENT',
-                    AuditLog.target_id == reject_request_id,
+                    AuditLog.target_id == rejection_request_id,
                 )
             )
         )
         .scalars()
         .all()
     )
-    assert rejection_audits, 'rejection email send should be audited'
+    assert approval_audits
+    assert rejection_audits

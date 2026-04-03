@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request, status
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,10 +29,9 @@ from app.services.registration.queries import (
 from app.services.registration.triage import (
     RegistrationTriageError,
     approve_request,
-    claim_request,
-    heartbeat_claim,
+    mark_request_pending_contract,
     reject_request,
-    unclaim_request,
+    resend_approval_email,
 )
 
 router = APIRouter(prefix='/super-admin/requests', tags=['super-admin-requests'])
@@ -41,20 +40,17 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 
 class ApproveRequestPayload(BaseModel):
-    reason_code: str = Field(..., alias='reasonCode')
-    custom_note: str | None = Field(None, alias='customNote')
+    moa_confirmed: bool = Field(..., alias='moaConfirmed')
 
 
 class RejectRequestPayload(BaseModel):
-    reason_code: str = Field(..., alias='reasonCode')
-    custom_note: str | None = Field(None, alias='customNote')
+    reason: str = Field(..., min_length=1)
 
 
 class ListRequestsQueryParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra='forbid')
 
-    status: Literal['submitted', 'in_review', 'completed'] | None = None
-    decision: Literal['approved', 'rejected'] | None = None
+    status: Literal['pending_review', 'pending_contract', 'approved', 'rejected'] | None = None
     search: str | None = None
     page: int = Field(1, ge=1)
     page_size: int = Field(25, alias='pageSize', ge=1, le=100)
@@ -122,7 +118,6 @@ async def list_requests(
     return await list_registration_requests(
         session,
         status_filter=params.status,
-        decision_filter=params.decision,
         search=params.search,
         requested_between=params.requested_between,
         decided_between=params.decided_between,
@@ -155,34 +150,6 @@ async def get_request_detail(
             request_id=req_id,
         )
     return detail
-
-
-@router.post('/{request_id}/claim', summary='Claim a registration request')
-async def claim_registration_request(
-    request_id: int,
-    request: Request,
-    user: SessionUser,
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> JSONResponse:
-    req_id = getattr(request.state, 'request_id', None)
-    if not await _ensure_super_admin(session, user):
-        return _not_authorized_response(req_id)
-
-    try:
-        result = await claim_request(
-            session,
-            request_id=request_id,
-            actor_user_id=user.id,
-            ip_address=request.client.host if request.client else '0.0.0.0',
-        )
-    except RegistrationTriageError as exc:
-        return error_response(
-            status_code=exc.status_code,
-            code=exc.code,
-            message=exc.message,
-            request_id=req_id,
-        )
-    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
 
 
 @router.get(
@@ -228,56 +195,19 @@ async def download_request_attachment(
     )
 
 
-@router.post(
-    '/{request_id}/claim/heartbeat',
-    summary='Refresh claim heartbeat',
-    response_class=Response,
-    responses={status.HTTP_204_NO_CONTENT: {'description': 'Heartbeat recorded'}},
-)
-async def heartbeat_registration_request(
+@router.post('/{request_id}/pending-contract', summary='Move request to pending contract')
+async def move_request_to_pending_contract(
     request_id: int,
     request: Request,
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
+) -> JSONResponse:
     req_id = getattr(request.state, 'request_id', None)
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(req_id)
 
     try:
-        await heartbeat_claim(
-            session,
-            request_id=request_id,
-            actor_user_id=user.id,
-        )
-    except RegistrationTriageError as exc:
-        return error_response(
-            status_code=exc.status_code,
-            code=exc.code,
-            message=exc.message,
-            request_id=req_id,
-        )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.post(
-    '/{request_id}/unclaim',
-    summary='Unclaim a registration request',
-    response_class=Response,
-    responses={status.HTTP_204_NO_CONTENT: {'description': 'Request unclaimed'}},
-)
-async def unclaim_registration_request(
-    request_id: int,
-    request: Request,
-    user: SessionUser,
-    session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> Response:
-    req_id = getattr(request.state, 'request_id', None)
-    if not await _ensure_super_admin(session, user):
-        return _not_authorized_response(req_id)
-
-    try:
-        await unclaim_request(
+        result = await mark_request_pending_contract(
             session,
             request_id=request_id,
             actor_user_id=user.id,
@@ -290,7 +220,7 @@ async def unclaim_registration_request(
             message=exc.message,
             request_id=req_id,
         )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
 
 
 @router.post(
@@ -313,8 +243,7 @@ async def approve_registration_request(
             session,
             request_id=request_id,
             actor_user_id=user.id,
-            reason_code=payload.reason_code,
-            custom_note=payload.custom_note,
+            moa_confirmed=payload.moa_confirmed,
             ip_address=request.client.host if request.client else '0.0.0.0',
             request_trace_id=req_id,
         )
@@ -348,8 +277,39 @@ async def reject_registration_request(
             session,
             request_id=request_id,
             actor_user_id=user.id,
-            reason_code=payload.reason_code,
-            custom_note=payload.custom_note,
+            reason=payload.reason,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=req_id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post(
+    '/{request_id}/resend-verification',
+    summary='Resend an approval verification email',
+)
+async def resend_registration_verification(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await resend_approval_email(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
             ip_address=request.client.host if request.client else '0.0.0.0',
             request_trace_id=req_id,
         )

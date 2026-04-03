@@ -1,17 +1,16 @@
 import { apiClient } from '@/api/client'
 
-export type RegistrationStatus = 'submitted' | 'in_review' | 'approved' | 'rejected'
-export type RegistrationQueryStatus = 'submitted' | 'in_review' | 'completed' | 'all'
+export type RegistrationStatus = 'pending_review' | 'pending_contract' | 'approved' | 'rejected'
+export type RegistrationQueryStatus = RegistrationStatus | 'all'
 
 export interface RegistrationListItem {
   id: number
   universityName: string
   acronym: string
   status: RegistrationStatus
-  requestedAt: string | null
+  submittedAt: string | null
   decisionAt: string | null
-  claimedBy: { id: number; fullName: string } | null
-  registrant?: {
+  registrant: {
     fullName: string
     jobTitle: string
     email: string
@@ -30,6 +29,7 @@ export interface RegistrationAttachment {
 export interface RegistrationDetail {
   id: number
   status: RegistrationStatus
+  submittedAt: string
   registrant: {
     firstName: string
     lastName: string
@@ -41,16 +41,12 @@ export interface RegistrationDetail {
     name: string
     acronym: string
     website: string
+    universityType: string
     street: string
     city: string
+    province: string
     country: string
     postalCode: string | null
-  }
-  claim: {
-    status: 'unclaimed' | 'active' | 'expired'
-    claimedBy: { id: number; fullName: string } | null
-    claimStartedAt: string | null
-    lastHeartbeatAt: string | null
   }
   decision: {
     outcome: 'approved' | 'rejected' | null
@@ -65,11 +61,18 @@ export interface RegistrationDetail {
     latestChildRequestId: number | null
     sequence: number
   }
+  statusHistory: Array<{
+    action: string
+    status: RegistrationStatus
+    actor: { id: number; fullName: string } | null
+    occurredAt: string
+  }>
+  approvalEmailSentAt: string | null
+  activationCompletedAt: string | null
 }
 
 export interface ListRegistrationRequestsParams {
   status?: RegistrationQueryStatus
-  decision?: 'approved' | 'rejected'
   search?: string
   page?: number
   pageSize?: number
@@ -98,38 +101,35 @@ export async function getRegistrationRequestDetail(id: number): Promise<Registra
   return response.data
 }
 
-export async function claimRegistrationRequest(id: number): Promise<{ claimExpiresAt: string }> {
-  const response = await apiClient.post<{ claimExpiresAt: string }>(
-    `/api/v1/super-admin/requests/${id}/claim`,
+export async function moveRegistrationRequestToPendingContract(
+  id: number,
+): Promise<{ status: RegistrationStatus }> {
+  const response = await apiClient.post<{ status: RegistrationStatus }>(
+    `/api/v1/super-admin/requests/${id}/pending-contract`,
   )
   return response.data
 }
 
-export async function heartbeatRegistrationRequest(id: number): Promise<void> {
-  await apiClient.post(`/api/v1/super-admin/requests/${id}/claim/heartbeat`)
-}
-
-export async function unclaimRegistrationRequest(id: number): Promise<void> {
-  await apiClient.post(`/api/v1/super-admin/requests/${id}/unclaim`)
-}
-
 export async function approveRegistrationRequest(
   id: number,
-  payload: { reasonCode: string; customNote?: string | null },
-): Promise<{
-  universityId: number
-  firstAdminUserId: number
-  activationExpiresAt: string
-}> {
+  payload: { moaConfirmed: boolean },
+): Promise<{ status: RegistrationStatus; activationExpiresAt: string }> {
   const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/approve`, payload)
   return response.data
 }
 
 export async function rejectRegistrationRequest(
   id: number,
-  payload: { reasonCode: string; customNote?: string | null },
+  payload: { reason: string },
 ): Promise<{ status: RegistrationStatus }> {
   const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/reject`, payload)
+  return response.data
+}
+
+export async function resendRegistrationVerification(
+  id: number,
+): Promise<{ status: RegistrationStatus; activationExpiresAt: string }> {
+  const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/resend-verification`)
   return response.data
 }
 
