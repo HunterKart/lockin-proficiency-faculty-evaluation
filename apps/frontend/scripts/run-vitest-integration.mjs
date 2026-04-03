@@ -82,7 +82,7 @@ async function collectIntegrationTestFiles(rootDirectory) {
 function parseBatchSize(value) {
   const parsed = Number(value)
   if (!Number.isInteger(parsed) || parsed <= 0) {
-    return 4
+    return 1
   }
   return parsed
 }

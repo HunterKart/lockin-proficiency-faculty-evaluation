@@ -11,6 +11,16 @@ const API_BASE = getTestApiBase()
 
 function mockViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width })
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 767px)' ? width < 768 : false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia
   window.dispatchEvent(new Event('resize'))
 }
 
@@ -43,7 +53,8 @@ describe('Requests workbench responsive layout', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    expect(await screen.findByRole('table', { name: /Registration requests/i })).toBeInTheDocument()
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
   })
 
   it('renders stacked cards on narrow screens', async () => {
@@ -57,7 +68,7 @@ describe('Requests workbench responsive layout', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    expect(await screen.findByTestId('registration-requests-mobile-list')).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /Registration requests/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 })

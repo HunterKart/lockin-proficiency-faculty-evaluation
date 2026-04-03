@@ -23,7 +23,7 @@ Codex skill note:
 - For `intent-guard`, follow the routing rules from `AGENTS.md`: use it only for bounded evaluative review of a concrete artifact or implementation surface, not for vague criticism, brainstorming, forced issue-finding, or redesign-first work. If there is no clear target artifact or inspectable evidence yet, narrow the scope first and avoid invoking `intent-guard` until the review can be grounded.
 
 Frontend testing note:
-- Follow the test architecture and performance rules in `AGENTS.md`, `apps/frontend/AGENTS.md`, and `helpful-standards/testing-guidelines.md`: choose the smallest tier that proves the behavior, keep integration suites behavior-scoped, extract shared route/query/MSW helpers, and use explicit file targets when debugging a hotspot that the batched integration runner would otherwise spread across batches.
+- Follow the test architecture and performance rules in `AGENTS.md`, `apps/frontend/AGENTS.md`, and `helpful-standards/testing-guidelines.md`: choose the smallest tier that proves the behavior, keep integration suites behavior-scoped, extract shared route/query/MSW helpers, and use explicit file targets when debugging a hotspot that the one-file batched integration runner with a single retry would otherwise serialize across whole-suite batches.
 
 Project snapshot:
 - Backend: FastAPI + SQLAlchemy asyncio + MySQL + Alembic + Redis/RQ
