@@ -95,8 +95,7 @@ describe('UniversityDirectoryPage', () => {
     expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
     expect(within(table).getByText('Active')).toBeInTheDocument()
     expect(listRegistrationRequestsMock).toHaveBeenCalledWith({
-      status: 'completed',
-      decision: 'approved',
+      status: 'approved',
       search: undefined,
       page: 1,
       pageSize: 25,

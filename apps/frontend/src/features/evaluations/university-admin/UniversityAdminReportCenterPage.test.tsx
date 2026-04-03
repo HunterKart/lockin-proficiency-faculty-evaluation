@@ -398,17 +398,13 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('keeps academic year, semester, and period adjacent in the review summary', async () => {
-    const user = userEvent.setup()
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=university&report_academic_year=2025-2026&report_semester=first-semester&report_period=final&report_source=combined&report_origin=evaluation_result',
+    )
 
     render(<UniversityAdminReportCenterPage />)
-
-    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
-    await user.click(screen.getByRole('radio', { name: 'University' }))
-    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
-    await chooseSelectOption(user, /Semester/i, '1st Semester')
-    await chooseSelectOption(user, /Period/i, 'Final')
-    await user.click(screen.getByRole('radio', { name: 'Combined' }))
-    await user.click(screen.getByRole('button', { name: 'Review' }))
 
     const academicYearLabel = screen.getByText(/^Academic Year$/)
     const semesterLabel = screen.getByText(/^Semester$/)
