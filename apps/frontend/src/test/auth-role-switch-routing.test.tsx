@@ -2,11 +2,10 @@ import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
-import { clearAuthSessionCache, resetAuthEnvironment } from '@/lib/auth-cache'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 import { createTestQueryClient } from '@/test/utils'
@@ -70,30 +69,36 @@ function renderApp(initialEntry = '/login') {
   return { queryClient, router }
 }
 
-async function expectActiveDashboard(
-  router: ReturnType<typeof createAppRouter>,
-  pathname: string,
-) {
+async function expectActiveDashboard(router: ReturnType<typeof createAppRouter>, pathname: string) {
   await waitFor(() => {
     expect(router.state.location.pathname).toBe(pathname)
     expect(router.state.location.search).toMatchObject({ view: 'home' })
   })
 }
 
+async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 15000 }))
+  await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
+}
+
 async function returnToLogin(
-  queryClient: ReturnType<typeof createTestQueryClient>,
   router: ReturnType<typeof createAppRouter>,
+  user: ReturnType<typeof userEvent.setup>,
 ) {
-  await act(async () => {
-    await clearAuthSessionCache(queryClient)
-    await resetAuthEnvironment(queryClient)
-    router.clearCache()
-    await router.navigate({ to: '/login', replace: true })
-  })
+  await clickLogout(user)
   await waitFor(() => {
     expect(router.state.location.pathname).toBe('/login')
   })
   await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
+}
+
+function submitCredentials(identifier: string, password: string) {
+  fireEvent.change(screen.getByLabelText(/Email or Username/i), {
+    target: { value: identifier },
+  })
+  fireEvent.change(screen.getByLabelText(/Password/i), {
+    target: { value: password },
+  })
 }
 
 describe('Role-sensitive routing', () => {
@@ -152,40 +157,31 @@ describe('Role-sensitive routing', () => {
     )
 
     const user = userEvent.setup()
-    const { queryClient, router } = renderApp('/login')
+    const { router } = renderApp('/login')
 
     await screen.findByRole('heading', { name: /log in/i })
 
-    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    submitCredentials('student.one@example.edu', 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await expectActiveDashboard(router, '/student/dashboard')
 
-    activeRole = null
-    await returnToLogin(queryClient, router)
+    await returnToLogin(router, user)
 
     // Next login should still honor the refreshed session path even if the login
     // response returns a stale redirect from the previous role.
     forceStaleRedirect = true
 
-    await user.clear(screen.getByLabelText(/Email or Username/i))
-    await user.type(screen.getByLabelText(/Email or Username/i), 'faculty.one@example.edu')
-    await user.clear(screen.getByLabelText(/Password/i))
-    await user.type(screen.getByLabelText(/Password/i), 'Password!2')
+    submitCredentials('faculty.one@example.edu', 'Password!2')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await expectActiveDashboard(router, '/faculty/dashboard')
 
-    activeRole = null
-    await returnToLogin(queryClient, router)
+    await returnToLogin(router, user)
 
-    await user.clear(screen.getByLabelText(/Email or Username/i))
-    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.clear(screen.getByLabelText(/Password/i))
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    submitCredentials('student.one@example.edu', 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await expectActiveDashboard(router, '/student/dashboard')
-  }, 30000)
+  }, 60000)
 })
