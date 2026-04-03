@@ -251,7 +251,7 @@ Approved bundle note:
 
 | Phase | Prompt file | Checkpoint | Status | Latest evidence |
 | --- | --- | --- | --- | --- |
-| `IP-1` | `implementation-prompts/ip-01-foundation.md` | `CP-1` | `Planned` | `—` |
+| `IP-1` | `implementation-prompts/ip-01-foundation.md` | `CP-1` | `Completed` | `2026-04-03: Docker-backed Alembic head, make migrate-dc, and focused pytest passed.` |
 | `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `CP-2` | `Planned` | `—` |
 | `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Planned` | `—` |
 | `IP-4` | `implementation-prompts/ip-04-model-loader-and-primary-inference.md` | `CP-4` | `Planned` | `—` |

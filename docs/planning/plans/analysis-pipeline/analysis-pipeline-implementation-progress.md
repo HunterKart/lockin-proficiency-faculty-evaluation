@@ -11,7 +11,7 @@ Use it together with the status table in `docs/planning/plans/analysis-pipeline/
 
 | Phase or bundle | Prompt file | Current status | Last updated | Validation summary |
 | --- | --- | --- | --- | --- |
-| `IP-1` | `implementation-prompts/ip-01-foundation.md` | `Planned` | `—` | `—` |
+| `IP-1` | `implementation-prompts/ip-01-foundation.md` | `Completed` | `2026-04-03` | `Docker-backed Alembic head and focused pytest passed` |
 | `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `Planned` | `—` | `—` |
 | `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `Planned` | `—` | `—` |
 | `IP-4` | `implementation-prompts/ip-04-model-loader-and-primary-inference.md` | `Planned` | `—` | `—` |
@@ -33,6 +33,7 @@ Append one row for every completed or blocked phase or approved bundle.
 
 | Date | Phase or bundle | Status | Summary | Validation run | Docs updated | Blockers or follow-up |
 | --- | --- | --- | --- | --- | --- | --- |
+| `2026-04-03` | `IP-1` | `Completed` | `Implemented the analysis-pipeline foundation slice: config settings, companion ORM models, additive migration, focused backend tests, env-example updates, and MySQL-safe rerun handling for the foundation migration.` | `docker compose -f infra/docker-compose.dev.yml exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head` passed; `make migrate-dc` passed; `cd apps/backend && .venv/bin/pytest tests/unit/test_config_settings.py tests/unit/test_analysis_models.py tests/integration/test_evaluation_analysis_schema.py -q` passed (`21 passed`). | `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`, `docs/planning/plans/analysis-pipeline/analysis-pipeline-development-plan.md`, `docs/manual-qa/analysis-pipeline/analysis-pipeline-ip-01-foundation-checklist.md` | `None.` |
 
 ## Update rules
 

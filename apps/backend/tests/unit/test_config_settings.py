@@ -70,3 +70,73 @@ def test_settings_exposes_evaluation_assignment_phase_one_defaults() -> None:
     assert settings.evaluation_default_notification_enabled is True
     assert settings.evaluation_assignment_confirmation_phrase == 'SCHEDULE'
     assert settings.evaluation_assignment_reminder_lead_days == 3
+
+
+def test_settings_exposes_analysis_pipeline_foundation_defaults() -> None:
+    settings = Settings(_env_file=None)
+
+    assert settings.analysis_pipeline_enabled is False
+    assert settings.analysis_pipeline_queue_name == 'analysis'
+    assert settings.analysis_pipeline_batch_size == 100
+    assert settings.analysis_pipeline_retry_limit == 3
+    assert settings.analysis_pipeline_primary_confidence_threshold == pytest.approx(0.55)
+    assert (
+        settings.analysis_pipeline_model_release_name
+        == 'hunterkart-proficiency-xlm-roberta-sentiment-analysis'
+    )
+    assert settings.analysis_pipeline_model_root == 'models/sentiment/releases'
+    assert settings.analysis_pipeline_gemini_enabled is False
+    assert settings.analysis_pipeline_gemini_model == 'gemini-2.5-flash-lite'
+    assert (
+        settings.analysis_pipeline_keybert_model_name
+        == 'sentence-transformers/paraphrase-xlm-r-multilingual-v1'
+    )
+    assert settings.analysis_pipeline_keyphrase_top_k == 5
+    assert settings.analysis_pipeline_spacy_model_name == 'en_core_web_sm'
+    assert settings.analysis_pipeline_reconciliation_enabled is False
+    assert settings.analysis_pipeline_reconciliation_cutover_at is None
+
+
+def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_independent(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv('EVALUATION_LOW_CONFIDENCE_THRESHOLD', '0.2')
+    monkeypatch.setenv('ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD', '0.55')
+
+    settings = Settings(_env_file=None)
+
+    assert settings.evaluation_low_confidence_threshold == pytest.approx(0.2)
+    assert settings.analysis_pipeline_primary_confidence_threshold == pytest.approx(0.55)
+
+
+@pytest.mark.parametrize(
+    ('env_name', 'env_value', 'message'),
+    [
+        ('ANALYSIS_PIPELINE_BATCH_SIZE', '9', 'greater than or equal to 10'),
+        ('ANALYSIS_PIPELINE_BATCH_SIZE', '501', 'less than or equal to 500'),
+        ('ANALYSIS_PIPELINE_RETRY_LIMIT', '-1', 'greater than or equal to 0'),
+        (
+            'ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD',
+            '1.1',
+            'less than or equal to 1',
+        ),
+        ('ANALYSIS_PIPELINE_KEYPHRASE_TOP_K', '0', 'greater than or equal to 1'),
+        (
+            'ANALYSIS_PIPELINE_RECONCILIATION_CUTOVER_AT',
+            '2026-04-03T00:00:00',
+            'must include a timezone offset',
+        ),
+        (
+            'ANALYSIS_PIPELINE_QUEUE_NAME',
+            '   ',
+            'analysis pipeline string settings must not be blank',
+        ),
+    ],
+)
+def test_settings_reject_invalid_analysis_pipeline_values(
+    monkeypatch, env_name: str, env_value: str, message: str
+) -> None:
+    monkeypatch.setenv(env_name, env_value)
+
+    with pytest.raises(ValueError, match=message):
+        Settings(_env_file=None)

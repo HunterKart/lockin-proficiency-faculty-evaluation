@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import time
+from datetime import datetime, time
 from functools import lru_cache
 from typing import Annotated, Any
 
@@ -163,6 +163,29 @@ class Settings(BaseSettings):
     evaluation_max_template_overlap: int = 3
     evaluation_template_lock_min_evaluators: int = 5
     evaluation_history_min_aggregation_count: int = 5
+    analysis_pipeline_enabled: bool = False
+    analysis_pipeline_queue_name: str = 'analysis'
+    analysis_pipeline_batch_size: int = Field(default=100, ge=10, le=500)
+    analysis_pipeline_retry_limit: int = Field(default=3, ge=0)
+    # This threshold is analysis-pipeline-specific and must remain distinct from the
+    # existing evaluation_low_confidence_threshold submission heuristic.
+    analysis_pipeline_primary_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    analysis_pipeline_model_release_name: str = (
+        'hunterkart-proficiency-xlm-roberta-sentiment-analysis'
+    )
+    analysis_pipeline_model_root: str = 'models/sentiment/releases'
+    analysis_pipeline_gemini_enabled: bool = False
+    analysis_pipeline_gemini_model: str = 'gemini-2.5-flash-lite'
+    # Keyphrase runtime assets are bootstrap-cached locally. Runtime code must reuse the
+    # local Hugging Face cache and fail fast when KeyBERT or spaCy assets are unavailable.
+    analysis_pipeline_keybert_model_name: str = (
+        'sentence-transformers/paraphrase-xlm-r-multilingual-v1'
+    )
+    analysis_pipeline_keyphrase_top_k: int = Field(default=5, ge=1)
+    analysis_pipeline_spacy_model_name: str = 'en_core_web_sm'
+    analysis_pipeline_reconciliation_enabled: bool = False
+    analysis_pipeline_reconciliation_cutover_at: datetime | None = None
+    # Existing evaluator low-confidence detection is unrelated to analysis fallback routing.
     evaluation_low_confidence_threshold: float = 0.0
     evaluation_low_variance_threshold: float = 0.0
     evaluation_reused_text_min_similarity: float = 0.85
@@ -275,6 +298,41 @@ class Settings(BaseSettings):
         if parsed.second != 0 or parsed.microsecond != 0:
             raise ValueError('evaluation schedule times must not include seconds')
         return parsed.strftime('%H:%M')
+
+    @field_validator(
+        'analysis_pipeline_queue_name',
+        'analysis_pipeline_model_release_name',
+        'analysis_pipeline_model_root',
+        'analysis_pipeline_gemini_model',
+        'analysis_pipeline_keybert_model_name',
+        'analysis_pipeline_spacy_model_name',
+    )
+    @classmethod
+    def validate_non_empty_analysis_strings(cls, value: str) -> str:
+        candidate = value.strip()
+        if not candidate:
+            raise ValueError('analysis pipeline string settings must not be blank')
+        return candidate
+
+    @field_validator('analysis_pipeline_reconciliation_cutover_at', mode='before')
+    @classmethod
+    def parse_analysis_pipeline_reconciliation_cutover_at(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator('analysis_pipeline_reconciliation_cutover_at')
+    @classmethod
+    def validate_analysis_pipeline_reconciliation_cutover_at(
+        cls, value: datetime | None
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(
+                'analysis_pipeline_reconciliation_cutover_at must include a timezone offset'
+            )
+        return value
 
     @field_validator(
         'auth_pin_verify_ladder_seconds',

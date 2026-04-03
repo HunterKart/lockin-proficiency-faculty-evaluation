@@ -1,6 +1,6 @@
 # Analysis Pipeline IP-01 Foundation Checklist
 
-**Status:** Planned
+**Status:** Completed
 
 Use this checklist when `IP-1` lands.
 
@@ -25,3 +25,12 @@ Use this checklist when `IP-1` lands.
 - Exact test command and result
 - Any schema or config follow-up needed
 
+## Current Execution Evidence
+
+- Migration command: `docker compose -f infra/docker-compose.dev.yml exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head`
+- Migration result: `Passed`
+- Repo migration target: `make migrate-dc`
+- Repo migration target result: `Passed`
+- Test command: `cd apps/backend && .venv/bin/pytest tests/unit/test_config_settings.py tests/unit/test_analysis_models.py tests/integration/test_evaluation_analysis_schema.py -q`
+- Test result: `21 passed in 3.06s`
+- Follow-up needed: `None. CP-1 passed.`
