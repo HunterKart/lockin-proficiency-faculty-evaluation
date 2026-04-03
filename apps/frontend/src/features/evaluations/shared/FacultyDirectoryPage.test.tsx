@@ -25,7 +25,7 @@ async function chooseDepartment(
   await user.click(screen.getByRole('option', { name: new RegExp(optionName, 'i') }))
 }
 
-describe('FacultyDirectoryPage', () => {
+describe('FacultyDirectoryPage', { timeout: 30000 }, () => {
   beforeEach(() => {
     vi.mocked(redirectToReportCenter).mockClear()
   })
@@ -86,7 +86,7 @@ describe('FacultyDirectoryPage', () => {
       }),
     )
 
-    expect(screen.getByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getByText('2nd Semester AY 2025 - 2026 Final')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()

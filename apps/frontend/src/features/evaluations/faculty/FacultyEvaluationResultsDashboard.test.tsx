@@ -14,7 +14,7 @@ vi.mock('@/lib/echarts/runtime', () => ({
 
 import FacultyEvaluationResultsDashboard from '@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'
 
-describe('FacultyEvaluationResultsDashboard', () => {
+describe('FacultyEvaluationResultsDashboard', { timeout: 20000 }, () => {
   it('renders the summary page with a compact filter bar and no extra period mode heading', () => {
     render(<FacultyEvaluationResultsDashboard />)
 

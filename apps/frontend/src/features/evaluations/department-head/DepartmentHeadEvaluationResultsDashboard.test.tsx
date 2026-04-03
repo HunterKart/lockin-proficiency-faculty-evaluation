@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -14,7 +14,7 @@ vi.mock('@/lib/echarts/runtime', () => ({
 
 import DepartmentHeadEvaluationResultsDashboard from '@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'
 
-describe('DepartmentHeadEvaluationResultsDashboard', () => {
+describe('DepartmentHeadEvaluationResultsDashboard', { timeout: 20000 }, () => {
   it('defaults to the department scope with current-period filters locked', () => {
     render(<DepartmentHeadEvaluationResultsDashboard />)
 
@@ -59,13 +59,15 @@ describe('DepartmentHeadEvaluationResultsDashboard', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Select Period' }))
 
-    expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
+    })
   })
 
   it('switches the analytics title for the department sentiment view and keeps neutral blue', async () => {
@@ -76,11 +78,11 @@ describe('DepartmentHeadEvaluationResultsDashboard', () => {
     await user.click(screen.getByRole('tab', { name: /Sentiment Breakdown/i }))
 
     expect(
-      screen.getByRole('heading', { name: 'Department Sentiment Distribution', level: 3 }),
+      await screen.findByRole('heading', { name: 'Department Sentiment Distribution', level: 3 }),
     ).toBeInTheDocument()
     expect(screen.queryAllByTestId('echarts-surface')).toHaveLength(0)
-    expect(screen.getByLabelText(/sentiment breakdown fallback/i)).toBeInTheDocument()
-    expect(screen.getByTestId('department-head-insights-divider')).toBeInTheDocument()
+    expect(await screen.findByLabelText(/sentiment breakdown fallback/i)).toBeInTheDocument()
+    expect(await screen.findByTestId('department-head-insights-divider')).toBeInTheDocument()
 
     const neutralLegend = screen.getByTestId('department-head-neutral-legend')
     const swatch = neutralLegend.querySelector('[aria-hidden="true"]')

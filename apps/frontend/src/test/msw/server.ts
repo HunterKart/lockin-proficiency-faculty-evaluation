@@ -116,6 +116,20 @@ export const server = setupServer(
       { status: 200 },
     ),
   ),
+  http.get(`${API_BASE_URL}/api/v1/super-admin/dashboard/summary`, () =>
+    HttpResponse.json(
+      {
+        totals: {
+          totalUniversities: 0,
+          pendingRegistrations: 0,
+          totalUsers: 0,
+          platformAdmins: 0,
+        },
+        recentActivity: [],
+      },
+      { status: 200 },
+    ),
+  ),
   http.get(`${API_BASE_URL}/api/v1/public/university-registration/status`, () =>
     HttpResponse.json({ allowed: true, requestId: null, status: null }, { status: 200 }),
   ),

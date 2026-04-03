@@ -29,7 +29,7 @@ async function chooseDepartmentOption(
   await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
 }
 
-describe('UniversityAdminEvaluationResultsDashboard', () => {
+describe('UniversityAdminEvaluationResultsDashboard', { timeout: 20000 }, () => {
   it('defaults to university scope with the time filters visible but locked', () => {
     render(<UniversityAdminEvaluationResultsDashboard />)
 

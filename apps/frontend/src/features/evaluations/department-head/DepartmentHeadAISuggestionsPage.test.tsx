@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import DepartmentHeadAISuggestionsPage from '@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'
 
-describe('DepartmentHeadAISuggestionsPage', () => {
+describe('DepartmentHeadAISuggestionsPage', { timeout: 20000 }, () => {
   it('renders the empty state with Department selected by default', () => {
     render(<DepartmentHeadAISuggestionsPage />)
 

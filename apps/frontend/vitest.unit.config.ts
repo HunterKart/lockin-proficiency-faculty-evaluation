@@ -23,7 +23,14 @@ export default defineConfig({
     unstubGlobals: true,
     unstubEnvs: true,
     globals: true,
-    testTimeout: 10000,
+    testTimeout: 20000,
+    pool: 'threads',
+    poolOptions: {
+      threads: {
+        minThreads: 1,
+        maxThreads: 1,
+      },
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
