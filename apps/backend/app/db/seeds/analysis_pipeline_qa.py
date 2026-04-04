@@ -90,6 +90,15 @@ _ANALYSIS_TEMPLATE_CODES: Final = {
     'department_head': 'UCLM-QA-ANL-HEAD',
 }
 _ANALYSIS_VARIANTS: Final[tuple[str, ...]] = ('shared', 'separate')
+_SHARED_HIGH_CONFIDENCE_TEXT: Final = (
+    'This faculty member explains concepts clearly and keeps the class engaging.'
+)
+_SHARED_BELOW_THRESHOLD_TEXT: Final = 'Some lessons helped, some did not.'
+_SEPARATE_TRUNCATED_TEXT: Final = ' '.join(f'token{index}' for index in range(300))
+_SEPARATE_BELOW_MINIMUM_TEXT: Final = 'Needs more examples soon.'
+_SEPARATE_SANITIZED_TEXT: Final = (
+    '  <p>Great&nbsp;&amp;&nbsp;steady\x00\tguidance</p>\nSecond\tline  '
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +133,9 @@ class AnalysisQaPeriodExpectation:
     weight_normalization_applied: bool
     question_rows: tuple[AnalysisQaQuestionExpectation, ...]
     criterion_rows: tuple[AnalysisQaCriterionExpectation, ...]
+    qualitative_response_count: int
+    skipped_response_count: int
+    truncated_response_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -681,7 +693,7 @@ async def _seed_shared_period_tasks(
         session,
         task=student_task,
         likert_values=(5, 3, 4),
-        open_ended_text='Shared student feedback kept for manual QA analysis seeding only.',
+        open_ended_text=_SHARED_HIGH_CONFIDENCE_TEXT,
     )
 
     department_head_task = await _create_task(
@@ -699,7 +711,7 @@ async def _seed_shared_period_tasks(
         session,
         task=department_head_task,
         likert_values=(3, 1, 2),
-        open_ended_text='Shared department-head feedback kept out of IP-3 persisted rows.',
+        open_ended_text=_SHARED_BELOW_THRESHOLD_TEXT,
     )
 
 
@@ -730,7 +742,7 @@ async def _seed_separate_period_tasks(
         session,
         task=first_student_task,
         likert_values=(4, 2, 3),
-        open_ended_text='Separate student feedback one stays qualitative-empty in IP-3.',
+        open_ended_text=_SEPARATE_TRUNCATED_TEXT,
     )
 
     second_student_task = await _create_task(
@@ -748,9 +760,7 @@ async def _seed_separate_period_tasks(
         session,
         task=second_student_task,
         likert_values=(6, 4, 5),
-        open_ended_text=(
-            'Separate student feedback two creates the multi-submission accumulator case.'
-        ),
+        open_ended_text=_SEPARATE_BELOW_MINIMUM_TEXT,
     )
 
     department_head_task = await _create_task(
@@ -768,9 +778,7 @@ async def _seed_separate_period_tasks(
         session,
         task=department_head_task,
         likert_values=(7, 5),
-        open_ended_text=(
-            'Separate department-head feedback remains absent from IP-3 qualitative rows.'
-        ),
+        open_ended_text=_SEPARATE_SANITIZED_TEXT,
     )
 
 
@@ -1031,6 +1039,9 @@ def _build_shared_expectation(
                 1,
             ),
         ),
+        qualitative_response_count=2,
+        skipped_response_count=0,
+        truncated_response_count=0,
     )
 
 
@@ -1156,6 +1167,9 @@ def _build_separate_expectation(
                 1,
             ),
         ),
+        qualitative_response_count=3,
+        skipped_response_count=1,
+        truncated_response_count=1,
     )
 
 

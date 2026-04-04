@@ -1,6 +1,6 @@
 # Analysis Pipeline Seed And Checklist
 
-This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-3`.
+This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-5`.
 
 It extends the existing evaluator-execution QA seed family with an analysis-specific slice and a rerunnable verification script.
 
@@ -56,6 +56,8 @@ Expected successful behavior:
 - on the first pass, each seeded period reports `lifecycle=ended` and `analysis=completed`
 - on the second pass, each seeded period reports `lifecycle=noop` and `analysis=noop`
 - each seeded period keeps exactly one persisted analysis run with terminal status `completed`
+- each seeded period now writes qualitative response rows in addition to the quantitative accumulators
+- every seeded qualitative row remains `analysis_source = primary` with `low_confidence = false` in `IP-5`
 - running the verification must not create new pending evaluator rows for the seeded student or department-head QA accounts
 - because the analysis QA slice reuses the same evaluator accounts, Evaluation History may contain extra submitted rows after seeding, but the pending queues must stay clean
 
@@ -88,6 +90,15 @@ Criterion accumulators:
 - `department_head` criterion 1: average `2.0000`, normalized weight `33.3333`, weighted sum `0.6667`
 - `department_head` criterion 2: average `2.0000`, normalized weight `66.6667`, weighted sum `1.3333`
 
+Qualitative expectations:
+
+- qualitative response count: `2`
+- no skipped rows
+- no truncated rows
+- one shared row must stay primary-only below threshold:
+  - text: `Some lessons helped, some did not.`
+  - expected outcome: `analysis_source = primary`, `low_confidence = false`, and `primary_confidence_score < 0.55`
+
 ### Separate period
 
 - template mode: `separate`
@@ -114,9 +125,16 @@ Criterion accumulators:
 - `department_head` criterion 1: average `7.0000`, normalized weight `50.0000`, weighted sum `3.5000`
 - `department_head` criterion 2: average `5.0000`, normalized weight `50.0000`, weighted sum `2.5000`
 
-Current `IP-3` expectation:
+Qualitative expectations:
 
-- no rows should exist in `evaluation_analysis_responses` for these runs
+- qualitative response count: `3`
+- skipped qualitative rows: `1`
+- truncated qualitative rows: `1`
+- the separate student historical-import row should persist with `skip_reason = below_minimum_length`
+- the separate student long-answer row should persist with `truncated = true`
+- the separate department-head sanitized row should persist as:
+  - `Great & steady guidance`
+  - `Second line`
 
 ## SQL Spot Checks
 
@@ -175,10 +193,10 @@ WHERE run_id IN (
 ORDER BY run_id, evaluator_role, criterion_id;
 ```
 
-Confirm `IP-3` still writes no qualitative rows:
+Check the qualitative rows:
 
 ```sql
-SELECT COUNT(*) AS qualitative_rows
+SELECT run_id, evaluator_role, raw_text, skipped, skip_reason, truncated, analysis_source, low_confidence, primary_confidence_score, confidence_score
 FROM evaluation_analysis_responses
 WHERE run_id IN (
   SELECT id
@@ -188,7 +206,8 @@ WHERE run_id IN (
     FROM evaluation_periods
     WHERE JSON_EXTRACT(summary_snapshot, '$.seed_key') = 'dev_manual_qa_analysis_pipeline_v1'
   )
-);
+)
+ORDER BY run_id, evaluator_role, id;
 ```
 
 ## Rerun And Reset Guidance

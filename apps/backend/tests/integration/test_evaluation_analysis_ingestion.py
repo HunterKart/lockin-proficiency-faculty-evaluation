@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
+import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
 import pytest
 from app.core.config import settings
 from app.models.academic import Subject, SubjectOffering, SubjectType
@@ -30,12 +31,19 @@ from app.models.evaluations import (
 from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
     AnalysisRunStatus,
+    AnalysisSentimentLabel,
+    AnalysisSkipReason,
+    AnalysisSource,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
 )
 from app.models.university import University
+from app.services.evaluations.analysis_sentiment import (
+    PreparedPrimarySentimentText,
+    PrimarySentimentInferenceResult,
+)
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -52,6 +60,7 @@ class _SeededTemplate:
     template_version: EvaluationTemplateVersion
     criterion_ids: tuple[int, ...]
     question_ids: tuple[int, ...]
+    open_ended_question_ids: tuple[int, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +70,31 @@ class _SeededPeriod:
     shared_template: _SeededTemplate | None
     student_template: _SeededTemplate | None
     department_template: _SeededTemplate | None
+
+
+@dataclass(frozen=True, slots=True)
+class _PreparedPrimaryCase:
+    prepared_text: str
+    inference: PrimarySentimentInferenceResult
+    truncated: bool = False
+
+
+class _FakePrimarySentimentService:
+    def __init__(self, prepared_cases: dict[str, _PreparedPrimaryCase]) -> None:
+        self._prepared_cases = prepared_cases
+
+    def prepare_text(self, text: str) -> PreparedPrimarySentimentText:
+        case = self._prepared_cases[text]
+        return PreparedPrimarySentimentText(
+            text=case.prepared_text,
+            truncated=case.truncated,
+        )
+
+    def infer(self, text: str) -> PrimarySentimentInferenceResult:
+        for case in self._prepared_cases.values():
+            if case.prepared_text == text:
+                return case.inference
+        raise AssertionError(f'Unexpected inference text: {text!r}')
 
 
 def _analysis_test_settings(**updates: object):
@@ -89,6 +123,18 @@ def _patch_task_materialization(monkeypatch) -> None:
     )
 
 
+def _patch_primary_sentiment_service(
+    monkeypatch,
+    prepared_cases: dict[str, _PreparedPrimaryCase],
+) -> None:
+    fake_service = _FakePrimarySentimentService(prepared_cases)
+    monkeypatch.setattr(
+        analysis_ingestion_service.PrimarySentimentInferenceService,
+        'from_settings',
+        classmethod(lambda cls, *, settings: fake_service),
+    )
+
+
 async def _create_template(
     db_session: AsyncSession,
     *,
@@ -100,6 +146,7 @@ async def _create_template(
     likert_scale: LikertScale,
     criterion_weights: tuple[Decimal, ...],
     question_criterion_indexes: tuple[int, ...],
+    open_ended_prompts: tuple[str, ...] | None = None,
 ) -> _SeededTemplate:
     template = EvaluationTemplate(
         university_id=university.id,
@@ -141,16 +188,18 @@ async def _create_template(
         db_session.add(question)
         questions.append(question)
 
-    db_session.add(
-        TemplateQuestion(
-            template_id=template.id,
-            criterion_id=None,
-            type=QuestionType.OPEN_ENDED,
-            prompt=f'{name} Feedback',
-            is_required=False,
-            order_index=99,
+    prompts = open_ended_prompts or (f'{name} Feedback',)
+    for index, prompt in enumerate(prompts, start=1):
+        db_session.add(
+            TemplateQuestion(
+                template_id=template.id,
+                criterion_id=None,
+                type=QuestionType.OPEN_ENDED,
+                prompt=prompt,
+                is_required=False,
+                order_index=99 + index,
+            )
         )
-    )
     await db_session.flush()
 
     template = await db_session.scalar(
@@ -208,6 +257,11 @@ async def _create_template(
         question_ids=tuple(
             question.id for question in ordered_questions if question.type is QuestionType.LIKERT
         ),
+        open_ended_question_ids=tuple(
+            question.id
+            for question in ordered_questions
+            if question.type is QuestionType.OPEN_ENDED
+        ),
     )
 
 
@@ -242,6 +296,9 @@ async def _seed_shared_period(
     *,
     university_factory,
     user_factory,
+    open_ended_prompts: tuple[str, ...] | None = None,
+    student_open_ended_texts: tuple[str, ...] | None = None,
+    department_open_ended_texts: tuple[str, ...] | None = None,
 ) -> _SeededPeriod:
     university = await university_factory(name='Analysis Shared University')
     admin = await user_factory(university=university, username='analysis.shared.admin')
@@ -259,6 +316,7 @@ async def _seed_shared_period(
         likert_scale=LikertScale.FIVE_POINT,
         criterion_weights=(Decimal('30.00'), Decimal('60.00')),
         question_criterion_indexes=(0, 0, 1),
+        open_ended_prompts=open_ended_prompts,
     )
     period = await _create_period(
         db_session,
@@ -389,26 +447,48 @@ async def _seed_shared_period(
             )
         )
 
-    db_session.add_all(
-        [
+    resolved_student_texts = student_open_ended_texts or (
+        'Shared student qualitative fixture for coexistence coverage.',
+    )
+    resolved_department_texts = department_open_ended_texts or (
+        'Shared department-head qualitative fixture for coexistence coverage.',
+    )
+    assert len(shared_template.open_ended_question_ids) == len(resolved_student_texts)
+    assert len(shared_template.open_ended_question_ids) == len(resolved_department_texts)
+
+    for question_id, prompt_index, text_value in zip(
+        shared_template.open_ended_question_ids,
+        range(len(shared_template.open_ended_question_ids)),
+        resolved_student_texts,
+        strict=True,
+    ):
+        db_session.add(
             EvaluationSubmissionItem(
                 submission_id=student_submission.id,
-                template_question_id=None,
-                question_prompt='Shared Feedback',
+                template_question_id=question_id,
+                question_prompt=f'Shared Feedback {prompt_index + 1}',
                 criterion_title=None,
                 response_type=QuestionType.OPEN_ENDED,
-                text_value='Shared student feedback that should be ignored during IP-3 ingestion.',
-            ),
+                text_value=text_value,
+            )
+        )
+
+    for question_id, prompt_index, text_value in zip(
+        shared_template.open_ended_question_ids,
+        range(len(shared_template.open_ended_question_ids)),
+        resolved_department_texts,
+        strict=True,
+    ):
+        db_session.add(
             EvaluationSubmissionItem(
                 submission_id=department_submission.id,
-                template_question_id=None,
-                question_prompt='Shared Feedback',
+                template_question_id=question_id,
+                question_prompt=f'Shared Feedback {prompt_index + 1}',
                 criterion_title=None,
                 response_type=QuestionType.OPEN_ENDED,
-                text_value='Shared head feedback that should be ignored during IP-3 ingestion.',
-            ),
-        ]
-    )
+                text_value=text_value,
+            )
+        )
     await db_session.commit()
 
     return _SeededPeriod(
@@ -588,7 +668,7 @@ async def _seed_separate_period(
                 question_prompt='Student Feedback',
                 criterion_title=None,
                 response_type=QuestionType.OPEN_ENDED,
-                text_value='Student feedback that remains absent from IP-3 qualitative storage.',
+                text_value='Student qualitative fixture for coexistence coverage.',
             ),
             EvaluationSubmissionItem(
                 submission_id=department_submission.id,
@@ -596,7 +676,7 @@ async def _seed_separate_period(
                 question_prompt='Department Feedback',
                 criterion_title=None,
                 response_type=QuestionType.OPEN_ENDED,
-                text_value='Department feedback that remains absent from IP-3 qualitative storage.',
+                text_value='Department qualitative fixture for coexistence coverage.',
             ),
         ]
     )
@@ -651,6 +731,41 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    _patch_primary_sentiment_service(
+        monkeypatch,
+        {
+            'Shared student qualitative fixture for coexistence coverage.': (
+                _PreparedPrimaryCase(
+                    prepared_text=('Shared student qualitative fixture for coexistence coverage.'),
+                    inference=PrimarySentimentInferenceResult(
+                        primary_sentiment_label='positive',
+                        primary_confidence_score=0.7,
+                        primary_sentiment_distribution={
+                            'positive': 0.7,
+                            'neutral': 0.2,
+                            'negative': 0.1,
+                        },
+                    ),
+                )
+            ),
+            'Shared department-head qualitative fixture for coexistence coverage.': (
+                _PreparedPrimaryCase(
+                    prepared_text=(
+                        'Shared department-head qualitative fixture for coexistence coverage.'
+                    ),
+                    inference=PrimarySentimentInferenceResult(
+                        primary_sentiment_label='neutral',
+                        primary_confidence_score=0.6,
+                        primary_sentiment_distribution={
+                            'positive': 0.2,
+                            'neutral': 0.6,
+                            'negative': 0.2,
+                        },
+                    ),
+                )
+            ),
+        },
+    )
 
     seeded = await _seed_shared_period(
         db_session,
@@ -809,9 +924,12 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
         _assert_decimal(row.weighted_sum, expected_weighted_sum)
         assert row.question_count == expected_question_count
 
-    assert (
-        await db_session.scalar(select(EvaluationAnalysisQualitativeResponse.id).limit(1))
-    ) is None
+    qualitative_count = await db_session.scalar(
+        select(EvaluationAnalysisQualitativeResponse.id)
+        .where(EvaluationAnalysisQualitativeResponse.run_id == run.id)
+        .limit(1)
+    )
+    assert qualitative_count is not None
 
 
 @pytest.mark.asyncio
@@ -825,6 +943,39 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    _patch_primary_sentiment_service(
+        monkeypatch,
+        {
+            'Student qualitative fixture for coexistence coverage.': (
+                _PreparedPrimaryCase(
+                    prepared_text=('Student qualitative fixture for coexistence coverage.'),
+                    inference=PrimarySentimentInferenceResult(
+                        primary_sentiment_label='positive',
+                        primary_confidence_score=0.7,
+                        primary_sentiment_distribution={
+                            'positive': 0.7,
+                            'neutral': 0.2,
+                            'negative': 0.1,
+                        },
+                    ),
+                )
+            ),
+            'Department qualitative fixture for coexistence coverage.': (
+                _PreparedPrimaryCase(
+                    prepared_text=('Department qualitative fixture for coexistence coverage.'),
+                    inference=PrimarySentimentInferenceResult(
+                        primary_sentiment_label='neutral',
+                        primary_confidence_score=0.6,
+                        primary_sentiment_distribution={
+                            'positive': 0.2,
+                            'neutral': 0.6,
+                            'negative': 0.2,
+                        },
+                    ),
+                )
+            ),
+        },
+    )
 
     seeded = await _seed_separate_period(
         db_session,
@@ -975,6 +1126,250 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
         _assert_decimal(row.weighted_sum, expected_weighted_sum)
         assert row.question_count == expected_question_count
 
+    qualitative_count = await db_session.scalar(
+        select(EvaluationAnalysisQualitativeResponse.id)
+        .where(EvaluationAnalysisQualitativeResponse.run_id == run.id)
+        .limit(1)
+    )
+    assert qualitative_count is not None
+
+
+@pytest.mark.asyncio
+async def test_primary_only_qualitative_ingestion_persists_processed_and_skipped_rows(
+    db_session: AsyncSession,
+    university_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings(
+        analysis_pipeline_primary_confidence_threshold=0.55,
+        evaluation_low_confidence_threshold=0.99,
+    )
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+
+    high_confidence_text = 'Student answer with clear praise for teaching clarity and support.'
+    below_threshold_text = (
+        'Student answer that stays mixed and uncertain despite being long enough.'
+    )
+    sanitized_text = 'Great & steady guidance\nSecond line'
+    long_feedback = ' '.join(f'token{index}' for index in range(300))
+    truncated_text = ' '.join(f'token{index}' for index in range(256))
+
+    _patch_primary_sentiment_service(
+        monkeypatch,
+        {
+            high_confidence_text: _PreparedPrimaryCase(
+                prepared_text=high_confidence_text,
+                inference=PrimarySentimentInferenceResult(
+                    primary_sentiment_label='positive',
+                    primary_confidence_score=0.8,
+                    primary_sentiment_distribution={
+                        'positive': 0.8,
+                        'neutral': 0.15,
+                        'negative': 0.05,
+                    },
+                ),
+            ),
+            below_threshold_text: _PreparedPrimaryCase(
+                prepared_text=below_threshold_text,
+                inference=PrimarySentimentInferenceResult(
+                    primary_sentiment_label='positive',
+                    primary_confidence_score=0.4,
+                    primary_sentiment_distribution={
+                        'positive': 0.4,
+                        'neutral': 0.35,
+                        'negative': 0.25,
+                    },
+                ),
+            ),
+            sanitized_text: _PreparedPrimaryCase(
+                prepared_text=sanitized_text,
+                inference=PrimarySentimentInferenceResult(
+                    primary_sentiment_label='neutral',
+                    primary_confidence_score=0.7,
+                    primary_sentiment_distribution={
+                        'positive': 0.2,
+                        'neutral': 0.7,
+                        'negative': 0.1,
+                    },
+                ),
+            ),
+            long_feedback: _PreparedPrimaryCase(
+                prepared_text=truncated_text,
+                truncated=True,
+                inference=PrimarySentimentInferenceResult(
+                    primary_sentiment_label='negative',
+                    primary_confidence_score=0.9,
+                    primary_sentiment_distribution={
+                        'positive': 0.05,
+                        'neutral': 0.1,
+                        'negative': 0.85,
+                    },
+                ),
+            ),
+        },
+    )
+
+    seeded = await _seed_shared_period(
+        db_session,
+        university_factory=university_factory,
+        user_factory=user_factory,
+        open_ended_prompts=(
+            'High confidence feedback',
+            'Below threshold feedback',
+            'Whitespace or skipped feedback',
+        ),
+        student_open_ended_texts=(
+            high_confidence_text,
+            below_threshold_text,
+            '   \n\t  ',
+        ),
+        department_open_ended_texts=(
+            'Needs more examples soon.',
+            '  <p>Great&nbsp;&amp;&nbsp;steady\x00\tguidance</p>\nSecond\tline  ',
+            long_feedback,
+        ),
+    )
+    run = await _run_period_analysis(db_session, period=seeded.period)
+
+    question_count = await db_session.scalar(
+        select(EvaluationAnalysisQuantitativeAccumulator.id)
+        .where(EvaluationAnalysisQuantitativeAccumulator.run_id == run.id)
+        .limit(1)
+    )
+    assert question_count is not None
+
+    qualitative_rows = (
+        (
+            await db_session.execute(
+                select(EvaluationAnalysisQualitativeResponse)
+                .where(EvaluationAnalysisQualitativeResponse.run_id == run.id)
+                .order_by(EvaluationAnalysisQualitativeResponse.submission_item_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(qualitative_rows) == 6
+
+    row_by_raw_text = {row.raw_text: row for row in qualitative_rows}
+    high_row = row_by_raw_text[high_confidence_text]
+    assert high_row.evaluator_role is AnalysisEvaluatorRole.STUDENT
+    assert high_row.subject_id is not None
+    assert high_row.subject_offering_id is not None
+    assert high_row.skipped is False
+    assert high_row.skip_reason is None
+    assert high_row.truncated is False
+    assert high_row.analysis_source is AnalysisSource.PRIMARY
+    assert high_row.low_confidence is False
+    assert high_row.primary_sentiment_label is AnalysisSentimentLabel.POSITIVE
+    assert high_row.sentiment_label is AnalysisSentimentLabel.POSITIVE
+    assert high_row.primary_sentiment_distribution == {
+        'positive': 0.8,
+        'neutral': 0.15,
+        'negative': 0.05,
+    }
+    assert high_row.sentiment_distribution == high_row.primary_sentiment_distribution
+    _assert_decimal(high_row.primary_confidence_score, '0.8000')
+    _assert_decimal(high_row.confidence_score, '0.8000')
+    _assert_decimal(high_row.qualitative_score, '0.8750')
+
+    below_threshold_row = row_by_raw_text[below_threshold_text]
+    assert below_threshold_row.evaluator_role is AnalysisEvaluatorRole.STUDENT
+    assert below_threshold_row.skipped is False
+    assert below_threshold_row.skip_reason is None
+    assert below_threshold_row.truncated is False
+    assert below_threshold_row.analysis_source is AnalysisSource.PRIMARY
+    assert below_threshold_row.low_confidence is False
+    assert below_threshold_row.primary_sentiment_label is AnalysisSentimentLabel.POSITIVE
+    assert below_threshold_row.sentiment_label is AnalysisSentimentLabel.POSITIVE
+    assert below_threshold_row.primary_sentiment_distribution == {
+        'positive': 0.4,
+        'neutral': 0.35,
+        'negative': 0.25,
+    }
     assert (
-        await db_session.scalar(select(EvaluationAnalysisQualitativeResponse.id).limit(1))
-    ) is None
+        below_threshold_row.sentiment_distribution
+        == below_threshold_row.primary_sentiment_distribution
+    )
+    _assert_decimal(below_threshold_row.primary_confidence_score, '0.4000')
+    _assert_decimal(below_threshold_row.confidence_score, '0.4000')
+    _assert_decimal(below_threshold_row.qualitative_score, '0.5750')
+    assert Decimal(str(below_threshold_row.primary_confidence_score)) < Decimal(
+        str(patched_settings.analysis_pipeline_primary_confidence_threshold)
+    )
+    assert Decimal(str(below_threshold_row.primary_confidence_score)) < Decimal(
+        str(patched_settings.evaluation_low_confidence_threshold)
+    )
+
+    whitespace_row = next(
+        row for row in qualitative_rows if row.skip_reason is AnalysisSkipReason.EMPTY_RESPONSE
+    )
+    assert whitespace_row.skipped is True
+    assert whitespace_row.skip_reason is AnalysisSkipReason.EMPTY_RESPONSE
+    assert whitespace_row.truncated is False
+    assert whitespace_row.analysis_source is AnalysisSource.PRIMARY
+    assert whitespace_row.low_confidence is False
+    assert whitespace_row.primary_sentiment_label is None
+    assert whitespace_row.primary_sentiment_distribution is None
+    assert whitespace_row.primary_confidence_score is None
+    assert whitespace_row.sentiment_label is None
+    assert whitespace_row.sentiment_distribution is None
+    assert whitespace_row.confidence_score is None
+    assert whitespace_row.qualitative_score is None
+
+    below_minimum_row = next(
+        row
+        for row in qualitative_rows
+        if row.skip_reason is AnalysisSkipReason.BELOW_MINIMUM_LENGTH
+    )
+    assert below_minimum_row.skipped is True
+    assert below_minimum_row.skip_reason is AnalysisSkipReason.BELOW_MINIMUM_LENGTH
+    assert below_minimum_row.truncated is False
+    assert below_minimum_row.analysis_source is AnalysisSource.PRIMARY
+    assert below_minimum_row.low_confidence is False
+    assert below_minimum_row.primary_sentiment_label is None
+    assert below_minimum_row.sentiment_label is None
+    assert below_minimum_row.qualitative_score is None
+
+    sanitized_row = row_by_raw_text[sanitized_text]
+    assert sanitized_row.evaluator_role is AnalysisEvaluatorRole.DEPARTMENT_HEAD
+    assert sanitized_row.subject_id is None
+    assert sanitized_row.subject_offering_id is None
+    assert sanitized_row.skipped is False
+    assert sanitized_row.skip_reason is None
+    assert sanitized_row.truncated is False
+    assert sanitized_row.analysis_source is AnalysisSource.PRIMARY
+    assert sanitized_row.low_confidence is False
+    assert sanitized_row.primary_sentiment_label is AnalysisSentimentLabel.NEUTRAL
+    assert sanitized_row.sentiment_label is AnalysisSentimentLabel.NEUTRAL
+    assert sanitized_row.primary_sentiment_distribution == {
+        'positive': 0.2,
+        'neutral': 0.7,
+        'negative': 0.1,
+    }
+    assert sanitized_row.sentiment_distribution == sanitized_row.primary_sentiment_distribution
+    _assert_decimal(sanitized_row.primary_confidence_score, '0.7000')
+    _assert_decimal(sanitized_row.confidence_score, '0.7000')
+    _assert_decimal(sanitized_row.qualitative_score, '0.5500')
+
+    truncated_row = row_by_raw_text[truncated_text]
+    assert truncated_row.evaluator_role is AnalysisEvaluatorRole.DEPARTMENT_HEAD
+    assert truncated_row.skipped is False
+    assert truncated_row.skip_reason is None
+    assert truncated_row.truncated is True
+    assert truncated_row.analysis_source is AnalysisSource.PRIMARY
+    assert truncated_row.low_confidence is False
+    assert truncated_row.primary_sentiment_label is AnalysisSentimentLabel.NEGATIVE
+    assert truncated_row.sentiment_label is AnalysisSentimentLabel.NEGATIVE
+    assert truncated_row.primary_sentiment_distribution == {
+        'positive': 0.05,
+        'neutral': 0.1,
+        'negative': 0.85,
+    }
+    assert truncated_row.sentiment_distribution == truncated_row.primary_sentiment_distribution
+    _assert_decimal(truncated_row.primary_confidence_score, '0.9000')
+    _assert_decimal(truncated_row.confidence_score, '0.9000')
+    _assert_decimal(truncated_row.qualitative_score, '0.1000')

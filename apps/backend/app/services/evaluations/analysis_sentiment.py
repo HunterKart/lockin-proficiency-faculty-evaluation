@@ -27,6 +27,23 @@ _RUNTIME_MAX_LENGTH = 256
 
 
 class _Tokenizer(Protocol):
+    def encode(
+        self,
+        text: str,
+        *,
+        add_special_tokens: bool = True,
+        truncation: bool = False,
+        max_length: int | None = None,
+    ) -> list[int]: ...
+
+    def decode(
+        self,
+        token_ids: list[int],
+        *,
+        skip_special_tokens: bool = False,
+        clean_up_tokenization_spaces: bool = True,
+    ) -> str: ...
+
     def __call__(
         self,
         text: str,
@@ -50,6 +67,12 @@ class PrimarySentimentInferenceResult:
     primary_sentiment_label: str
     primary_confidence_score: float
     primary_sentiment_distribution: dict[str, float]
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedPrimarySentimentText:
+    text: str
+    truncated: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,6 +316,18 @@ class PrimarySentimentInferenceService:
     def from_settings(cls, *, settings: Any) -> PrimarySentimentInferenceService:
         return cls(release_path=resolve_model_release_path(settings=settings))
 
+    def prepare_text(self, text: str) -> PreparedPrimarySentimentText:
+        token_ids = self._tokenizer.encode(text, add_special_tokens=True)
+        if len(token_ids) <= self.max_length:
+            return PreparedPrimarySentimentText(text=text, truncated=False)
+
+        truncated_text = self._tokenizer.decode(
+            token_ids[: self.max_length],
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=False,
+        ).strip()
+        return PreparedPrimarySentimentText(text=truncated_text, truncated=True)
+
     def infer(self, text: str) -> PrimarySentimentInferenceResult:
         encoded = self._tokenizer(
             text,
@@ -328,3 +363,10 @@ class PrimarySentimentInferenceService:
                 label: probabilities_by_label[label] for label in _PROBABILITY_OUTPUT_ORDER
             },
         )
+
+
+__all__ = [
+    'PreparedPrimarySentimentText',
+    'PrimarySentimentInferenceResult',
+    'PrimarySentimentInferenceService',
+]

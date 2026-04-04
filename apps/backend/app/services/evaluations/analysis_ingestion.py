@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from html import unescape
+from html.parser import HTMLParser
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
@@ -18,16 +21,38 @@ from app.models.evaluations import (
 )
 from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
+    AnalysisSentimentLabel,
+    AnalysisSkipReason,
+    AnalysisSource,
     EvaluationAnalysisBatch,
+    EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
 )
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
+from app.services.evaluations.analysis_sentiment import (
+    PrimarySentimentInferenceResult,
+    PrimarySentimentInferenceService,
+)
 from app.services.evaluations.base import BaseEvaluationService
-from app.services.evaluations.execution import LIKERT_SCALE_LIMITS
+from app.services.evaluations.execution import LIKERT_SCALE_LIMITS, OPEN_ENDED_MIN_LENGTH
 
 _FOUR_DECIMAL_PLACES = Decimal('0.0001')
+_MULTISPACE_RE = re.compile(r'[^\S\n]+')
+_HTML_TAG_RE = re.compile(r'<[^>]+>')
+
+
+class _HtmlTextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self._parts.append(data)
+
+    def get_text(self) -> str:
+        return ''.join(self._parts)
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +72,11 @@ class _RoleTemplateContext:
 
 class EvaluationAnalysisIngestionService(BaseEvaluationService):
     async def reset_quantitative_intermediates(self, *, run_id: int) -> None:
+        await self.session.execute(
+            delete(EvaluationAnalysisQualitativeResponse).where(
+                EvaluationAnalysisQualitativeResponse.run_id == run_id
+            )
+        )
         await self.session.execute(
             delete(EvaluationAnalysisQuantitativeCriterionAccumulator).where(
                 EvaluationAnalysisQuantitativeCriterionAccumulator.run_id == run_id
@@ -110,6 +140,62 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
             question_keys=question_keys,
             role_contexts=role_contexts,
         )
+        await self._persist_qualitative_responses(run=run, submissions=submissions)
+
+    async def _persist_qualitative_responses(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        submissions: list[EvaluationSubmission],
+    ) -> None:
+        sentiment_service: PrimarySentimentInferenceService | None = None
+
+        for submission in submissions:
+            evaluator_role = self._normalize_evaluator_role(submission.evaluator_role)
+            for item in submission.items:
+                if item.response_type is not QuestionType.OPEN_ENDED:
+                    continue
+
+                row = EvaluationAnalysisQualitativeResponse(
+                    run_id=run.id,
+                    period_id=run.period_id,
+                    response_id=submission.id,
+                    submission_item_id=item.id,
+                    template_question_id=item.template_question_id,
+                    faculty_id=submission.faculty_id,
+                    subject_id=submission.subject_id,
+                    subject_offering_id=submission.subject_offering_id,
+                    evaluator_role=evaluator_role,
+                    raw_text='',
+                    skipped=False,
+                    truncated=False,
+                    analysis_source=AnalysisSource.PRIMARY,
+                    low_confidence=False,
+                )
+
+                prepared_text = self._preprocess_open_ended_text(item.text_value)
+                row.raw_text = prepared_text['raw_text']
+                row.skipped = prepared_text['skipped']
+                row.skip_reason = prepared_text['skip_reason']
+
+                if row.skipped:
+                    self.session.add(row)
+                    continue
+
+                if sentiment_service is None:
+                    sentiment_service = PrimarySentimentInferenceService.from_settings(
+                        settings=self.settings
+                    )
+
+                prepared_for_model = sentiment_service.prepare_text(row.raw_text)
+                row.raw_text = prepared_for_model.text
+                row.truncated = prepared_for_model.truncated
+
+                inference = sentiment_service.infer(row.raw_text)
+                self._apply_primary_only_sentiment(row=row, inference=inference)
+                self.session.add(row)
+
+        await self.session.flush()
 
     async def _load_role_contexts(
         self,
@@ -433,6 +519,82 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         )
         return list(rows)
 
+    def _preprocess_open_ended_text(
+        self,
+        value: str | None,
+    ) -> dict[str, str | bool | AnalysisSkipReason | None]:
+        original_text = value or ''
+        trimmed_text = original_text.strip()
+        if not trimmed_text:
+            return {
+                'raw_text': original_text,
+                'skipped': True,
+                'skip_reason': AnalysisSkipReason.EMPTY_RESPONSE,
+            }
+
+        if len(trimmed_text) < OPEN_ENDED_MIN_LENGTH:
+            return {
+                'raw_text': original_text,
+                'skipped': True,
+                'skip_reason': AnalysisSkipReason.BELOW_MINIMUM_LENGTH,
+            }
+
+        sanitized_text = self._sanitize_open_ended_text(trimmed_text)
+        if not sanitized_text:
+            return {
+                'raw_text': '',
+                'skipped': True,
+                'skip_reason': AnalysisSkipReason.EMPTY_RESPONSE,
+            }
+
+        return {
+            'raw_text': sanitized_text,
+            'skipped': False,
+            'skip_reason': None,
+        }
+
+    def _sanitize_open_ended_text(self, value: str) -> str:
+        normalized = value.replace('\r\n', '\n').replace('\r', '\n').replace('\t', ' ')
+        normalized = ''.join(
+            character
+            for character in normalized
+            if character == '\n' or (character.isprintable() and character not in '\x0b\x0c')
+        )
+        if '<' in normalized or '&' in normalized:
+            normalized = self._strip_html_and_decode_entities(normalized)
+
+        lines = [_MULTISPACE_RE.sub(' ', line).strip() for line in normalized.split('\n')]
+        return '\n'.join(lines).strip()
+
+    def _strip_html_and_decode_entities(self, value: str) -> str:
+        extractor = _HtmlTextExtractor()
+        extractor.feed(value)
+        extractor.close()
+        stripped_text = extractor.get_text()
+        if stripped_text:
+            return unescape(stripped_text)
+        return unescape(_HTML_TAG_RE.sub('', value))
+
+    def _apply_primary_only_sentiment(
+        self,
+        *,
+        row: EvaluationAnalysisQualitativeResponse,
+        inference: PrimarySentimentInferenceResult,
+    ) -> None:
+        distribution = inference.primary_sentiment_distribution
+        label = AnalysisSentimentLabel(inference.primary_sentiment_label)
+        row.primary_sentiment_label = label
+        row.primary_sentiment_distribution = distribution
+        row.primary_confidence_score = self._quantize_probability(
+            inference.primary_confidence_score
+        )
+        row.sentiment_label = label
+        row.sentiment_distribution = distribution
+        row.confidence_score = self._quantize_probability(inference.primary_confidence_score)
+        row.analysis_source = AnalysisSource.PRIMARY
+        row.low_confidence = False
+        row.qualitative_score = self._compute_qualitative_score(distribution)
+
     def _normalize_evaluator_role(
         self,
         evaluator_role: IntendedEvaluator | str,
@@ -468,6 +630,15 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
 
     def _quantize(self, value: Decimal) -> Decimal:
         return value.quantize(_FOUR_DECIMAL_PLACES, rounding=ROUND_HALF_UP)
+
+    def _quantize_probability(self, value: float) -> Decimal:
+        return self._quantize(self._to_decimal(value))
+
+    def _compute_qualitative_score(self, distribution: dict[str, float]) -> Decimal:
+        return self._quantize(
+            self._to_decimal(distribution['positive'])
+            + (self._to_decimal(distribution['neutral']) * Decimal('0.5'))
+        )
 
     def _to_decimal(self, value: Decimal | float | int | str) -> Decimal:
         return Decimal(str(value))

@@ -23,6 +23,7 @@ from app.models.evaluations import (
 )
 from app.models.evaluations_analysis import (
     AnalysisRunStatus,
+    AnalysisSource,
     EvaluationAnalysisBatch,
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
@@ -359,7 +360,7 @@ async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_re
         'batches': 1,
         'quantitative_accumulators': 3,
         'quantitative_criterion_accumulators': 3,
-        'qualitative_responses': 0,
+        'qualitative_responses': 1,
         'keyphrases': 0,
         'faculty_quantitative_results': 0,
         'faculty_qualitative_results': 0,
@@ -368,6 +369,18 @@ async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_re
         'department_results': 0,
         'university_results': 0,
     }
+    qualitative_row = await db_session.scalar(
+        select(EvaluationAnalysisQualitativeResponse).where(
+            EvaluationAnalysisQualitativeResponse.run_id == run.id
+        )
+    )
+    assert qualitative_row is not None
+    assert qualitative_row.skipped is False
+    assert qualitative_row.analysis_source is AnalysisSource.PRIMARY
+    assert qualitative_row.low_confidence is False
+    assert qualitative_row.primary_sentiment_label == qualitative_row.sentiment_label
+    assert qualitative_row.primary_confidence_score == qualitative_row.confidence_score
+    assert qualitative_row.primary_sentiment_distribution == qualitative_row.sentiment_distribution
 
 
 @pytest.mark.asyncio

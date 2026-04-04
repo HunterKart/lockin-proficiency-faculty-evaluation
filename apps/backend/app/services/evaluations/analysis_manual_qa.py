@@ -22,6 +22,8 @@ from app.db.seeds import (
 )
 from app.models.evaluations_analysis import (
     AnalysisRunStatus,
+    AnalysisSkipReason,
+    AnalysisSource,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
@@ -134,6 +136,7 @@ async def run_analysis_pipeline_qa(
             session,
             run_id=run.id,
             expectation=expectation,
+            qa_settings=qa_settings,
         )
         period_results.append(
             AnalysisPipelineQaPeriodResult(
@@ -178,6 +181,7 @@ async def _verify_run_against_expectation(
     *,
     run_id: int,
     expectation: AnalysisQaPeriodExpectation,
+    qa_settings: Settings,
 ) -> None:
     run = await session.scalar(
         select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.id == run_id)
@@ -307,9 +311,106 @@ async def _verify_run_against_expectation(
             EvaluationAnalysisQualitativeResponse.run_id == run_id
         )
     )
-    if int(qualitative_count or 0) != 0:
+    if int(qualitative_count or 0) != expectation.qualitative_response_count:
         raise RuntimeError(
-            f'Run {run_id} expected zero qualitative rows, found {int(qualitative_count or 0)}.'
+            f'Run {run_id} qualitative row count mismatch: '
+            f'{int(qualitative_count or 0)} != {expectation.qualitative_response_count}.'
+        )
+
+    qualitative_rows = (
+        (
+            await session.execute(
+                select(EvaluationAnalysisQualitativeResponse)
+                .where(EvaluationAnalysisQualitativeResponse.run_id == run_id)
+                .order_by(EvaluationAnalysisQualitativeResponse.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    skipped_count = 0
+    truncated_count = 0
+    below_threshold_count = 0
+    for row in qualitative_rows:
+        if row.analysis_source is not AnalysisSource.PRIMARY:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} expected analysis_source=primary, '
+                f'found {row.analysis_source.value}.'
+            )
+        if row.low_confidence:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} unexpectedly set low_confidence=true.'
+            )
+
+        if row.skipped:
+            skipped_count += 1
+            if row.skip_reason not in {
+                AnalysisSkipReason.EMPTY_RESPONSE,
+                AnalysisSkipReason.BELOW_MINIMUM_LENGTH,
+            }:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} has unexpected skip_reason '
+                    f'{row.skip_reason!r}.'
+                )
+            if any(
+                value is not None
+                for value in (
+                    row.primary_sentiment_label,
+                    row.primary_sentiment_distribution,
+                    row.primary_confidence_score,
+                    row.sentiment_label,
+                    row.sentiment_distribution,
+                    row.confidence_score,
+                    row.qualitative_score,
+                )
+            ):
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} kept sentiment fields on a skipped row.'
+                )
+            continue
+
+        if row.truncated:
+            truncated_count += 1
+        if row.primary_sentiment_label != row.sentiment_label:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} label drifted between primary and '
+                'authoritative fields.'
+            )
+        if row.primary_sentiment_distribution != row.sentiment_distribution:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} distribution drifted between primary and '
+                'authoritative fields.'
+            )
+        if Decimal(str(row.primary_confidence_score)) != Decimal(str(row.confidence_score)):
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} confidence drifted between primary and '
+                'authoritative fields.'
+            )
+        if Decimal(str(row.primary_confidence_score)) < Decimal(
+            str(qa_settings.analysis_pipeline_primary_confidence_threshold)
+        ):
+            below_threshold_count += 1
+
+    if skipped_count != expectation.skipped_response_count:
+        raise RuntimeError(
+            f'Run {run_id} skipped qualitative count mismatch: '
+            f'{skipped_count} != {expectation.skipped_response_count}.'
+        )
+    if truncated_count != expectation.truncated_response_count:
+        raise RuntimeError(
+            f'Run {run_id} truncated qualitative count mismatch: '
+            f'{truncated_count} != {expectation.truncated_response_count}.'
+        )
+
+    if expectation.seed_variant == 'shared' and below_threshold_count < 1:
+        raise RuntimeError(
+            f'Run {run_id} expected at least one below-threshold shared qualitative row.'
+        )
+    if expectation.seed_variant == 'separate' and not any(
+        row.raw_text == 'Great & steady guidance\nSecond line' for row in qualitative_rows
+    ):
+        raise RuntimeError(
+            f'Run {run_id} expected one sanitized qualitative row in the separate-period seed.'
         )
 
 
