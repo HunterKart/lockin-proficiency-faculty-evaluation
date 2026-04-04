@@ -3,8 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  analyzeUniversitySetupSubjectsImport,
+  applyUniversitySetupSubjectsImport,
   createUniversitySetupSubject,
   deleteUniversitySetupSubject,
+  downloadSubjectImportTemplate,
   listUniversitySetupSubjects,
   updateUniversitySetupSubject,
 } from '@/api/university-admin/subjects'
@@ -19,10 +22,13 @@ vi.mock('sonner', () => ({
 }))
 
 vi.mock('@/api/university-admin/subjects', () => ({
+  analyzeUniversitySetupSubjectsImport: vi.fn(),
+  applyUniversitySetupSubjectsImport: vi.fn(),
   listUniversitySetupSubjects: vi.fn(),
   createUniversitySetupSubject: vi.fn(),
   updateUniversitySetupSubject: vi.fn(),
   deleteUniversitySetupSubject: vi.fn(),
+  downloadSubjectImportTemplate: vi.fn(),
 }))
 
 const MOCK_RESPONSE = {
@@ -44,16 +50,59 @@ describe('SubjectsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(listUniversitySetupSubjects).mockResolvedValue(structuredClone(MOCK_RESPONSE))
+    vi.mocked(analyzeUniversitySetupSubjectsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          subjectCode: 'CHEM101',
+          subjectTitle: 'General Chemistry',
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 3,
+          subjectCode: 'ENGL 100',
+          subjectTitle: 'Communication Arts',
+          status: 'warning',
+          messages: ['Subject code "ENGL 100" already exists in your university.'],
+        },
+      ],
+      duplicateMatches: [
+        {
+          rowNumber: 3,
+          subjectCode: 'ENGL 100',
+          subjectTitle: 'Communication Arts',
+          existingId: 1,
+          existingCourseCode: 'ENGL 100',
+          existingDescriptiveTitle: 'Communication Arts',
+        },
+      ],
+    })
+    vi.mocked(applyUniversitySetupSubjectsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      subjectsCreated: 1,
+      subjectsUpdated: 1,
+      subjectsSkipped: 0,
+    })
     vi.mocked(createUniversitySetupSubject).mockResolvedValue(MOCK_RESPONSE.subjects[0])
     vi.mocked(updateUniversitySetupSubject).mockResolvedValue(MOCK_RESPONSE.subjects[1])
     vi.mocked(deleteUniversitySetupSubject).mockResolvedValue()
+    vi.mocked(downloadSubjectImportTemplate).mockImplementation(() => {})
   })
 
-  it('loads real subjects, keeps import visible but disabled, and does not show a department field', async () => {
+  it('loads real subjects, keeps import visible, and does not show a department field', async () => {
     renderWithQueryClient(<SubjectsPage />)
 
     expect(await screen.findByText('ENGL 100')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Import subject/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Import subject/i })).toBeEnabled()
     expect(screen.queryByRole('columnheader', { name: /^Department$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Filter by Department/i })).not.toBeInTheDocument()
   })
@@ -126,5 +175,61 @@ describe('SubjectsPage', () => {
     await user.click(screen.getByRole('button', { name: /^Delete$/i }))
 
     expect(deleteUniversitySetupSubject).toHaveBeenCalledWith(1)
+  })
+
+  it('downloads the subjects import template', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<SubjectsPage />)
+    await screen.findByText('ENGL 100')
+
+    await user.click(screen.getByRole('button', { name: /Import subject/i }))
+    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+
+    expect(downloadSubjectImportTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('analyzes and applies a subjects import file', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<SubjectsPage />)
+    await screen.findByText('ENGL 100')
+
+    await user.click(screen.getByRole('button', { name: /Import subject/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Import Subjects/i })
+
+    const fileInput = within(dialog).getByLabelText(/CSV File/i)
+    const file = new File(
+      [
+        'subject_code,subject_title\n' +
+          'CHEM101,General Chemistry\n' +
+          'ENGL 100,Communication Arts\n',
+      ],
+      'subjects.csv',
+      { type: 'text/csv' },
+    )
+    await user.upload(fileInput, file)
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: /Import Rows/i }))
+
+    expect(applyUniversitySetupSubjectsImport).toHaveBeenCalledWith({
+      duplicateMode: 'replace',
+      rows: [
+        {
+          rowNumber: 2,
+          subjectCode: 'CHEM101',
+          subjectTitle: 'General Chemistry',
+        },
+        {
+          rowNumber: 3,
+          subjectCode: 'ENGL 100',
+          subjectTitle: 'Communication Arts',
+        },
+      ],
+    })
   })
 })

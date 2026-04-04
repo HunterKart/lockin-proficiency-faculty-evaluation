@@ -166,3 +166,171 @@ async def test_delete_subject_fails_cleanly_when_subject_offerings_exist(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
     assert response.json()['error']['code'] == 'SUBJECT_IN_USE'
+
+
+@pytest.mark.asyncio
+async def test_analyze_subjects_import_returns_preview_and_duplicates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    db_session.add(
+        Subject(
+            university_id=admin_context.university.id,
+            subject_name_abbreviated='ENGL 100',
+            subject_full_name='Communication Arts',
+        )
+    )
+    await db_session.commit()
+
+    csv_payload = (
+        'subject_code,subject_title\n'
+        'CHEM101,General Chemistry\n'
+        'ENGL 100,Communication Arts\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/analyze',
+        files={'file': ('subjects.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['rowsDetected'] == 2
+    assert body['validRows'] == 2
+    assert body['warningCount'] == 1
+    assert body['errorCount'] == 0
+    assert body['rows'][0]['subjectCode'] == 'CHEM101'
+    assert body['duplicateMatches'][0]['subjectCode'] == 'ENGL 100'
+
+
+@pytest.mark.asyncio
+async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    invalid_header_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/analyze',
+        files={'file': ('subjects.csv', 'code,title\nCHEM101,General Chemistry\n', 'text/csv')},
+    )
+    assert invalid_header_response.status_code == status.HTTP_200_OK, invalid_header_response.text
+    assert invalid_header_response.json()['globalErrors']
+
+    duplicate_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/analyze',
+        files={
+            'file': (
+                'subjects.csv',
+                'subject_code,subject_title\nCHEM101,General Chemistry\nCHEM101,Advanced Chemistry\n',
+                'text/csv',
+            )
+        },
+    )
+    assert duplicate_response.status_code == status.HTTP_200_OK, duplicate_response.text
+    assert duplicate_response.json()['errorCount'] == 1
+
+
+@pytest.mark.asyncio
+async def test_apply_subjects_import_replaces_duplicates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    existing = Subject(
+        university_id=admin_context.university.id,
+        subject_name_abbreviated='ENGL 100',
+        subject_full_name='Communication Arts',
+    )
+    db_session.add(existing)
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/apply',
+        json={
+            'duplicateMode': 'replace',
+            'rows': [
+                {
+                    'rowNumber': 2,
+                    'subjectCode': 'CHEM101',
+                    'subjectTitle': 'General Chemistry',
+                },
+                {
+                    'rowNumber': 3,
+                    'subjectCode': 'ENGL 100',
+                    'subjectTitle': 'Advanced Communication Arts',
+                },
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    updated = await db_session.scalar(
+        select(Subject).where(
+            Subject.university_id == admin_context.university.id,
+            Subject.subject_name_abbreviated == 'ENGL 100',
+        )
+    )
+    created = await db_session.scalar(
+        select(Subject).where(
+            Subject.university_id == admin_context.university.id,
+            Subject.subject_name_abbreviated == 'CHEM101',
+        )
+    )
+    assert updated is not None
+    assert created is not None
+    assert updated.subject_full_name == 'Advanced Communication Arts'
+
+
+@pytest.mark.asyncio
+async def test_apply_subjects_import_skips_duplicates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    existing = Subject(
+        university_id=admin_context.university.id,
+        subject_name_abbreviated='ENGL 100',
+        subject_full_name='Communication Arts',
+    )
+    db_session.add(existing)
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/apply',
+        json={
+            'duplicateMode': 'skip',
+            'rows': [
+                {
+                    'rowNumber': 2,
+                    'subjectCode': 'ENGL 100',
+                    'subjectTitle': 'Advanced Communication Arts',
+                },
+                {
+                    'rowNumber': 3,
+                    'subjectCode': 'CHEM101',
+                    'subjectTitle': 'General Chemistry',
+                },
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    kept = await db_session.scalar(
+        select(Subject).where(
+            Subject.university_id == admin_context.university.id,
+            Subject.subject_name_abbreviated == 'ENGL 100',
+        )
+    )
+    created = await db_session.scalar(
+        select(Subject).where(
+            Subject.university_id == admin_context.university.id,
+            Subject.subject_name_abbreviated == 'CHEM101',
+        )
+    )
+    assert kept is not None
+    assert created is not None
+    assert kept.subject_full_name == 'Communication Arts'

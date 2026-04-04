@@ -28,6 +28,9 @@ from app.schemas.university_setup import (
     SubjectOfferingsResponse,
     SubjectOfferingUpdateRequest,
     SubjectCreateRequest,
+    SubjectsImportAnalyzeResponse,
+    SubjectsImportApplyRequest,
+    SubjectsImportApplyResponse,
     SubjectRead,
     SubjectsResponse,
     SubjectUpdateRequest,
@@ -346,6 +349,40 @@ async def list_subjects(
     service = UniversitySetupService(session)
     try:
         return await service.list_subjects(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/subjects/import/analyze', response_model=SubjectsImportAnalyzeResponse)
+async def analyze_subjects_import(
+    request: Request,
+    user: SessionUser,
+    file: UploadFile = File(...),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectsImportAnalyzeResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.analyze_subjects_import(university_id=user.university_id, file=file)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/subjects/import/apply', response_model=SubjectsImportApplyResponse)
+async def apply_subjects_import(
+    request: Request,
+    user: SessionUser,
+    payload: SubjectsImportApplyRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectsImportApplyResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.apply_subjects_import(university_id=user.university_id, payload=payload)
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 

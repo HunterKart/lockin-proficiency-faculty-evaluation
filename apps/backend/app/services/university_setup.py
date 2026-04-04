@@ -45,6 +45,12 @@ from app.schemas.university_setup import (
     SubjectOfferingsResponse,
     SubjectOfferingUpdateRequest,
     SubjectCreateRequest,
+    SubjectsImportAnalyzeResponse,
+    SubjectsImportApplyRequest,
+    SubjectsImportApplyResponse,
+    SubjectsImportDuplicateMatch,
+    SubjectsImportRowInput,
+    SubjectsImportRowPreview,
     SubjectRead,
     SubjectsResponse,
     SubjectUpdateRequest,
@@ -66,6 +72,7 @@ DEPARTMENT_IMPORT_HEADERS = [
     'major_department_alias',
     'department_alias',
 ]
+SUBJECT_IMPORT_HEADERS = ['subject_code', 'subject_title']
 
 
 @dataclass(slots=True)
@@ -82,6 +89,24 @@ class _DepartmentsProgramsImportRow:
 class _DepartmentsProgramsValidationResult:
     rows: list[DepartmentsProgramsImportRowPreview]
     duplicate_matches: list[DepartmentsProgramsImportDuplicateMatch]
+    global_errors: list[str]
+    rows_detected: int
+    valid_rows: int
+    warning_count: int
+    error_count: int
+
+
+@dataclass(slots=True)
+class _SubjectsImportRow:
+    row_number: int
+    subject_code: str
+    subject_title: str | None
+
+
+@dataclass(slots=True)
+class _SubjectsImportValidationResult:
+    rows: list[SubjectsImportRowPreview]
+    duplicate_matches: list[SubjectsImportDuplicateMatch]
     global_errors: list[str]
     rows_detected: int
     valid_rows: int
@@ -724,6 +749,110 @@ class UniversitySetupService:
         await self._session.delete(subject)
         await self._session.commit()
 
+    async def analyze_subjects_import(
+        self,
+        *,
+        university_id: int | None,
+        file: UploadFile,
+    ) -> SubjectsImportAnalyzeResponse:
+        if university_id is None:
+            return SubjectsImportAnalyzeResponse(
+                rows_detected=0,
+                valid_rows=0,
+                warning_count=0,
+                error_count=1,
+                global_errors=['Your account is not linked to a university.'],
+            )
+
+        rows, global_errors = await _parse_subjects_import_file(file)
+        validation = await self._validate_subjects_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=global_errors,
+        )
+        return SubjectsImportAnalyzeResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=validation.error_count,
+            global_errors=validation.global_errors,
+            rows=validation.rows,
+            duplicate_matches=validation.duplicate_matches,
+        )
+
+    async def apply_subjects_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: SubjectsImportApplyRequest,
+    ) -> SubjectsImportApplyResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        rows = [
+            _SubjectsImportRow(
+                row_number=item.row_number,
+                subject_code=item.subject_code,
+                subject_title=_normalize_optional(item.subject_title),
+            )
+            for item in payload.rows
+        ]
+        validation = await self._validate_subjects_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=[],
+        )
+        if validation.error_count > 0 or validation.global_errors:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_VALIDATION_FAILED',
+                message='Resolve all import errors before applying the file.',
+            )
+
+        existing_subjects = await self._load_subjects_by_course_code(university_id=university_id)
+        subjects_created = 0
+        subjects_updated = 0
+        subjects_skipped = 0
+
+        for row in rows:
+            key = _normalized_key(row.subject_code)
+            if key is None:
+                continue
+            existing_subject = existing_subjects.get(key)
+            if existing_subject is None:
+                subject = Subject(
+                    university_id=university_id,
+                    subject_name_abbreviated=row.subject_code,
+                    subject_full_name=_normalize_optional(row.subject_title),
+                )
+                self._session.add(subject)
+                await self._session.flush()
+                existing_subjects[key] = subject
+                subjects_created += 1
+                continue
+
+            if payload.duplicate_mode == 'replace':
+                existing_subject.subject_name_abbreviated = row.subject_code
+                existing_subject.subject_full_name = _normalize_optional(row.subject_title)
+                subjects_updated += 1
+            else:
+                subjects_skipped += 1
+
+        await self._commit_with_conflict_handling(entity='subject')
+        return SubjectsImportApplyResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=0,
+            subjects_created=subjects_created,
+            subjects_updated=subjects_updated,
+            subjects_skipped=subjects_skipped,
+        )
+
     async def get_department(self, *, university_id: int, department_id: int) -> DepartmentRead:
         department = await self._load_department(
             university_id=university_id,
@@ -1162,6 +1291,95 @@ class UniversitySetupService:
             )
         return subject
 
+    async def _load_subjects_by_course_code(self, *, university_id: int) -> dict[str, Subject]:
+        result = await self._session.execute(
+            select(Subject).where(Subject.university_id == university_id)
+        )
+        subjects: dict[str, Subject] = {}
+        for subject in result.scalars().all():
+            key = _normalized_key(subject.subject_name_abbreviated)
+            if key is not None and key not in subjects:
+                subjects[key] = subject
+        return subjects
+
+    async def _validate_subjects_import_rows(
+        self,
+        *,
+        university_id: int,
+        rows: list[_SubjectsImportRow],
+        global_errors: list[str],
+    ) -> _SubjectsImportValidationResult:
+        existing_subjects = await self._load_subjects_by_course_code(university_id=university_id)
+        seen_codes: dict[str, int] = {}
+        preview_rows: list[SubjectsImportRowPreview] = []
+        duplicate_matches: list[SubjectsImportDuplicateMatch] = []
+        valid_rows = 0
+        warning_count = 0
+        error_count = len(global_errors)
+
+        for row in rows:
+            messages: list[str] = []
+            status: Literal['valid', 'warning', 'error'] = 'valid'
+            key = _normalized_key(row.subject_code)
+
+            if key is None:
+                messages.append('Subject code is required.')
+                status = 'error'
+            elif key in seen_codes:
+                messages.append(
+                    f'Subject code "{row.subject_code}" is duplicated in this file (first seen on row {seen_codes[key]}).'
+                )
+                status = 'error'
+            else:
+                seen_codes[key] = row.row_number
+
+            if key is not None:
+                existing_subject = existing_subjects.get(key)
+                if existing_subject is not None:
+                    duplicate_matches.append(
+                        SubjectsImportDuplicateMatch(
+                            row_number=row.row_number,
+                            subject_code=row.subject_code,
+                            subject_title=row.subject_title,
+                            existing_id=int(existing_subject.id),
+                            existing_course_code=existing_subject.subject_name_abbreviated,
+                            existing_descriptive_title=existing_subject.subject_full_name,
+                        )
+                    )
+                    if status != 'error':
+                        messages.append(
+                            f'Subject code "{row.subject_code}" already exists in your university.'
+                        )
+                        status = 'warning'
+
+            if status == 'valid':
+                valid_rows += 1
+            elif status == 'warning':
+                valid_rows += 1
+                warning_count += 1
+            else:
+                error_count += 1
+
+            preview_rows.append(
+                SubjectsImportRowPreview(
+                    row_number=row.row_number,
+                    subject_code=row.subject_code,
+                    subject_title=row.subject_title,
+                    status=status,
+                    messages=messages,
+                )
+            )
+
+        return _SubjectsImportValidationResult(
+            rows=preview_rows,
+            duplicate_matches=duplicate_matches,
+            global_errors=list(global_errors),
+            rows_detected=len(rows),
+            valid_rows=valid_rows,
+            warning_count=warning_count,
+            error_count=error_count,
+        )
+
     async def _load_subject_offering(
         self,
         *,
@@ -1530,6 +1748,50 @@ async def _parse_departments_programs_import_file(
                 department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
             )
         )
+    return rows, global_errors
+
+
+async def _parse_subjects_import_file(file: UploadFile) -> tuple[list[_SubjectsImportRow], list[str]]:
+    filename = (file.filename or '').strip()
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the subjects import template.']
+
+    raw = await file.read()
+    if not raw:
+        return [], ['The selected CSV file is empty.']
+
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != SUBJECT_IMPORT_HEADERS:
+        return [
+            [],
+            ['The CSV headers must exactly match: ' + ', '.join(SUBJECT_IMPORT_HEADERS) + '.'],
+        ]
+
+    rows: list[_SubjectsImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        rows.append(
+            _SubjectsImportRow(
+                row_number=row_number,
+                subject_code=normalized_row.get('subject_code', '').strip(),
+                subject_title=_normalize_optional(normalized_row.get('subject_title', '')),
+            )
+        )
+
     return rows, global_errors
 
 

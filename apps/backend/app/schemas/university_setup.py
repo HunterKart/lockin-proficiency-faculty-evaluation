@@ -24,6 +24,53 @@ class SubjectsResponse(CamelCaseModel):
     subjects: list[SubjectRead]
 
 
+class SubjectsImportRowInput(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    subject_code: str = Field(..., min_length=1, max_length=50)
+    subject_title: str | None = Field(default=None, max_length=255)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class SubjectsImportRowPreview(SubjectsImportRowInput):
+    status: Literal['valid', 'warning', 'error']
+    messages: list[str] = Field(default_factory=list)
+
+
+class SubjectsImportDuplicateMatch(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    subject_code: str
+    subject_title: str | None = None
+    existing_id: int = Field(..., ge=1)
+    existing_course_code: str
+    existing_descriptive_title: str | None = None
+
+
+class SubjectsImportAnalyzeResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    global_errors: list[str] = Field(default_factory=list)
+    rows: list[SubjectsImportRowPreview] = Field(default_factory=list)
+    duplicate_matches: list[SubjectsImportDuplicateMatch] = Field(default_factory=list)
+
+
+class SubjectsImportApplyRequest(CamelCaseModel):
+    duplicate_mode: Literal['replace', 'skip']
+    rows: list[SubjectsImportRowInput] = Field(default_factory=list)
+
+
+class SubjectsImportApplyResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    subjects_created: int = Field(..., ge=0)
+    subjects_updated: int = Field(..., ge=0)
+    subjects_skipped: int = Field(..., ge=0)
+
+
 class SubjectOfferingSubjectOption(CamelCaseModel):
     id: int
     course_code: str
