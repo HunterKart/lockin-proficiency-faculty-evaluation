@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.models.academic import Enrollment, Subject, SubjectOffering, SubjectType
 from app.models.department import Department
 from app.models.evaluations import EvaluationPeriod, PeriodState, TemplateMode
+from app.models.major_department import MajorDepartment
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
@@ -17,6 +18,7 @@ from app.services.evaluations.eligibility import (
     DepartmentHeadEligibilityMatch,
     StudentEligibilityMatch,
 )
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -36,8 +38,24 @@ async def _create_department(
     university: University,
     name: str,
 ) -> Department:
+    major_department = await db_session.scalar(
+        select(MajorDepartment).where(
+            MajorDepartment.university_id == university.id,
+            MajorDepartment.code == 'COL',
+        )
+    )
+    if major_department is None:
+        major_department = MajorDepartment(
+            university_id=university.id,
+            name='College',
+            code='COL',
+        )
+        db_session.add(major_department)
+        await db_session.flush()
+
     department = Department(
         university_id=university.id,
+        major_department_id=major_department.id,
         name=name,
         short_name=name[:8],
     )
