@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -12,11 +13,13 @@ from app.models.academic import SchoolTerm, Subject, SubjectOffering
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
+    EvaluationPeriodTemplate,
     EvaluationSubmission,
     EvaluationSubmissionItem,
     EvaluationTask,
     EvaluationTaskDraft,
     IntendedEvaluator,
+    PeriodState,
     QuestionType,
     TaskStatus,
 )
@@ -26,10 +29,12 @@ from app.schemas.evaluations.execution import (
     EvaluationDraftResponseInput,
     EvaluationDraftState,
     EvaluationDraftUpsertRequest,
+    EvaluationExecutionOverviewResult,
     EvaluationFacultyContext,
     EvaluationHistoryDetail,
     EvaluationHistoryListItem,
     EvaluationHistoryListResult,
+    EvaluationOverviewPeriod,
     EvaluationPagination,
     EvaluationPendingDetail,
     EvaluationPendingListItem,
@@ -45,6 +50,7 @@ from app.schemas.evaluations.execution import (
 )
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
+from app.services.evaluations.integrity import detect_submission_nudges
 
 OPEN_ENDED_MIN_LENGTH = 30
 OPEN_ENDED_MAX_LENGTH = 2000
@@ -53,6 +59,7 @@ LIKERT_SCALE_LIMITS = {
     '5_point': (1, 5),
     '7_point': (1, 7),
 }
+RECENTLY_ENDED_WINDOW_DAYS = 5
 
 
 class EvaluationExecutionError(RuntimeError):
@@ -150,6 +157,56 @@ class EvaluationExecutionService(BaseEvaluationService):
                 page=page,
                 page_size=page_size,
             ),
+        )
+
+    async def get_overview(
+        self,
+        *,
+        university_id: int,
+        evaluator_role: IntendedEvaluator | str,
+    ) -> EvaluationExecutionOverviewResult:
+        role = _normalize_role(evaluator_role)
+        current_time = now()
+        periods = await self._list_role_periods(
+            university_id=university_id,
+            evaluator_role=role,
+        )
+
+        active_periods = sorted(
+            (
+                self._build_overview_period(period)
+                for period in periods
+                if self._is_period_active_now(period, current_time=current_time)
+            ),
+            key=lambda item: (item.end_at, item.period_id),
+        )
+
+        recently_ended_candidates = [
+            self._build_overview_period(period)
+            for period in periods
+            if self._is_period_recently_ended(period, current_time=current_time)
+        ]
+        recently_ended_candidates.sort(
+            key=lambda item: (item.end_at, item.period_id),
+            reverse=True,
+        )
+
+        upcoming_periods = sorted(
+            (
+                self._build_overview_period(period)
+                for period in periods
+                if self._is_period_upcoming(period, current_time=current_time)
+            ),
+            key=lambda item: (item.start_at, item.period_id),
+        )[:3]
+
+        return EvaluationExecutionOverviewResult(
+            role=role,
+            active_periods=active_periods,
+            recently_ended_period=(
+                recently_ended_candidates[0] if recently_ended_candidates else None
+            ),
+            upcoming_periods=upcoming_periods,
         )
 
     async def get_pending_detail(
@@ -301,6 +358,7 @@ class EvaluationExecutionService(BaseEvaluationService):
         submitted_at = now()
         if task.started_at is None:
             task.started_at = payload.started_at or submitted_at
+        template_snapshot = self._build_template_snapshot(task=task)
 
         submission = EvaluationSubmission(
             task_id=task.id,
@@ -312,10 +370,17 @@ class EvaluationExecutionService(BaseEvaluationService):
             subject_id=task.subject_id,
             subject_offering_id=task.subject_offering_id,
             overall_score=self._calculate_overall_score(normalized_responses),
+            nudges_triggered=detect_submission_nudges(
+                template=template_snapshot,
+                responses=normalized_responses,
+                started_at=task.started_at,
+                submitted_at=submitted_at,
+            ),
             submitted_at=submitted_at,
         )
+        question_definitions = self._question_definitions_from_snapshot(template_snapshot)
         for response in normalized_responses:
-            question = self._question_definitions(task)[response.question_id]
+            question = question_definitions[response.question_id]
             submission.items.append(
                 EvaluationSubmissionItem(
                     template_question_id=response.question_id,
@@ -433,11 +498,13 @@ class EvaluationExecutionService(BaseEvaluationService):
         evaluator_id: int,
         evaluator_role: IntendedEvaluator,
     ) -> list[EvaluationTask]:
+        current_time = now()
         stmt = (
             select(EvaluationTask)
             .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
             .where(
                 EvaluationPeriod.university_id == university_id,
+                EvaluationPeriod.state == PeriodState.ACTIVE,
                 EvaluationTask.evaluator_id == evaluator_id,
                 EvaluationTask.evaluator_role == evaluator_role,
                 EvaluationTask.status.in_((TaskStatus.PENDING, TaskStatus.STARTED)),
@@ -445,7 +512,32 @@ class EvaluationExecutionService(BaseEvaluationService):
             .order_by(EvaluationTask.due_at, EvaluationTask.id)
             .options(*self._task_load_options())
         )
-        return list((await self.session.execute(stmt)).scalars().all())
+        tasks = list((await self.session.execute(stmt)).scalars().all())
+        return [
+            task for task in tasks if self._is_task_actionable_now(task, current_time=current_time)
+        ]
+
+    async def _list_role_periods(
+        self,
+        *,
+        university_id: int,
+        evaluator_role: IntendedEvaluator,
+    ) -> list[EvaluationPeriod]:
+        stmt = (
+            select(EvaluationPeriod)
+            .join(
+                EvaluationPeriodTemplate,
+                EvaluationPeriodTemplate.period_id == EvaluationPeriod.id,
+            )
+            .where(
+                EvaluationPeriod.university_id == university_id,
+                EvaluationPeriodTemplate.evaluator_role == evaluator_role,
+                EvaluationPeriod.state != PeriodState.ARCHIVED,
+            )
+            .order_by(EvaluationPeriod.start_at, EvaluationPeriod.id)
+            .options(*self._period_load_options())
+        )
+        return list((await self.session.execute(stmt)).unique().scalars().all())
 
     async def _get_owned_task(
         self,
@@ -530,6 +622,12 @@ class EvaluationExecutionService(BaseEvaluationService):
             selectinload(EvaluationTask.subject_offering).selectinload(SubjectOffering.subject),
             selectinload(EvaluationTask.draft),
             selectinload(EvaluationTask.submission),
+        )
+
+    def _period_load_options(self) -> tuple[Any, ...]:
+        return (
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+            selectinload(EvaluationPeriod.modality),
         )
 
     def _submission_load_options(self) -> tuple[Any, ...]:
@@ -690,6 +788,39 @@ class EvaluationExecutionService(BaseEvaluationService):
             due_at=normalize_assignment_record_datetime(due_at),
         )
 
+    def _build_overview_period(self, period: EvaluationPeriod) -> EvaluationOverviewPeriod:
+        school_year = period.term.school_year if period.term is not None else None
+        school_year_label = None
+        if school_year is not None:
+            school_year_label = f'AY {school_year.year_start} - {school_year.year_end}'
+
+        modality_label = None
+        if period.modality is not None:
+            modality_label = (
+                period.modality.name.value
+                if hasattr(period.modality.name, 'value')
+                else str(period.modality.name)
+            )
+
+        template_mode = (
+            period.template_mode.value
+            if hasattr(period.template_mode, 'value')
+            else str(period.template_mode)
+        )
+        state = period.state.value if hasattr(period.state, 'value') else str(period.state)
+
+        return EvaluationOverviewPeriod(
+            period_id=period.id,
+            school_year_label=school_year_label,
+            semester=period.term.semester.value if period.term is not None else 'Unknown',
+            assessment_period=period.assessment_period,
+            modality_label=modality_label,
+            template_mode=template_mode,
+            start_at=normalize_assignment_record_datetime(period.start_at),
+            end_at=normalize_assignment_record_datetime(period.end_at),
+            state=state,
+        )
+
     def _build_template_snapshot(
         self,
         *,
@@ -796,8 +927,62 @@ class EvaluationExecutionService(BaseEvaluationService):
         if current_time > due_at:
             raise EvaluationConflictError('This evaluation is past due.')
 
+    def _is_task_actionable_now(
+        self,
+        task: EvaluationTask,
+        *,
+        current_time,
+    ) -> bool:
+        period_start = normalize_assignment_record_datetime(task.period.start_at)
+        period_end = normalize_assignment_record_datetime(task.period.end_at)
+        due_at = normalize_assignment_record_datetime(task.due_at)
+        return (
+            task.status in {TaskStatus.PENDING, TaskStatus.STARTED}
+            and task.period.state is PeriodState.ACTIVE
+            and period_start <= current_time <= period_end
+            and current_time <= due_at
+        )
+
+    def _is_period_active_now(
+        self,
+        period: EvaluationPeriod,
+        *,
+        current_time,
+    ) -> bool:
+        period_start = normalize_assignment_record_datetime(period.start_at)
+        period_end = normalize_assignment_record_datetime(period.end_at)
+        return period.state is PeriodState.ACTIVE and period_start <= current_time <= period_end
+
+    def _is_period_recently_ended(
+        self,
+        period: EvaluationPeriod,
+        *,
+        current_time,
+    ) -> bool:
+        period_end = normalize_assignment_record_datetime(period.end_at)
+        return (
+            period.state is not PeriodState.ARCHIVED
+            and period_end < current_time
+            and current_time - period_end <= timedelta(days=RECENTLY_ENDED_WINDOW_DAYS)
+        )
+
+    def _is_period_upcoming(
+        self,
+        period: EvaluationPeriod,
+        *,
+        current_time,
+    ) -> bool:
+        period_start = normalize_assignment_record_datetime(period.start_at)
+        return period.state is PeriodState.SCHEDULED and period_start > current_time
+
     def _question_definitions(self, task: EvaluationTask) -> dict[int, _QuestionDefinition]:
         snapshot = self._build_template_snapshot(task=task)
+        return self._question_definitions_from_snapshot(snapshot)
+
+    def _question_definitions_from_snapshot(
+        self,
+        snapshot: EvaluationTemplateSnapshot,
+    ) -> dict[int, _QuestionDefinition]:
         return {
             question.id: _QuestionDefinition(
                 question_id=question.id,

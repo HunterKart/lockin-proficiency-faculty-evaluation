@@ -8,6 +8,7 @@ from app.models.academic import Modality, SchoolTerm, Subject, SubjectOffering, 
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
+    EvaluationPeriodTemplate,
     EvaluationTask,
     EvaluationTemplate,
     EvaluationTemplateVersion,
@@ -202,6 +203,15 @@ async def _seed_student_execution_fixture(
     )
     db_session.add(period)
     await db_session.flush()
+    db_session.add(
+        EvaluationPeriodTemplate(
+            period_id=period.id,
+            template_id=template.id,
+            template_version_id=template_version.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            assigned_by=owner.user.id,
+        )
+    )
 
     task = EvaluationTask(
         period_id=period.id,
@@ -230,6 +240,42 @@ async def _seed_student_execution_fixture(
     )
 
 
+async def _create_student_overview_period(
+    db_session: AsyncSession,
+    *,
+    fixture: ExecutionApiFixture,
+    state: PeriodState,
+    start_at: datetime,
+    end_at: datetime,
+) -> EvaluationPeriod:
+    term_id = await _get_term_id(db_session, university_id=fixture.university.id)
+    modality_id = await _get_modality_id(db_session)
+    period = EvaluationPeriod(
+        university_id=fixture.university.id,
+        term_id=term_id,
+        modality_id=modality_id,
+        assessment_period='midterm',
+        state=state,
+        start_at=start_at,
+        end_at=end_at,
+        created_by=fixture.owner.user.id,
+        updated_by=fixture.owner.user.id,
+    )
+    db_session.add(period)
+    await db_session.flush()
+    db_session.add(
+        EvaluationPeriodTemplate(
+            period_id=period.id,
+            template_id=fixture.task.template_id,
+            template_version_id=fixture.task.template_version_id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            assigned_by=fixture.owner.user.id,
+        )
+    )
+    await db_session.commit()
+    return period
+
+
 @pytest.mark.asyncio
 async def test_pending_list_requires_matching_evaluator_role(
     api_client: AsyncClient,
@@ -243,6 +289,73 @@ async def test_pending_list_requires_matching_evaluator_role(
     body = response.json()
     assert body['error']['code'] == 'FORBIDDEN'
     assert body['requestId']
+
+
+@pytest.mark.asyncio
+async def test_overview_returns_role_scoped_active_recently_ended_and_upcoming_periods(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    await login_context(api_client, fixture.owner)
+
+    current_time = datetime.now(UTC)
+    recent_period = await _create_student_overview_period(
+        db_session,
+        fixture=fixture,
+        state=PeriodState.ENDED,
+        start_at=current_time - timedelta(days=4),
+        end_at=current_time - timedelta(days=2),
+    )
+    first_upcoming = await _create_student_overview_period(
+        db_session,
+        fixture=fixture,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=2),
+        end_at=current_time + timedelta(days=7),
+    )
+    second_upcoming = await _create_student_overview_period(
+        db_session,
+        fixture=fixture,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=4),
+        end_at=current_time + timedelta(days=9),
+    )
+    third_upcoming = await _create_student_overview_period(
+        db_session,
+        fixture=fixture,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=6),
+        end_at=current_time + timedelta(days=11),
+    )
+    await _create_student_overview_period(
+        db_session,
+        fixture=fixture,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=8),
+        end_at=current_time + timedelta(days=13),
+    )
+
+    response = await api_client.get('/api/v1/me/evaluations/overview', params={'role': 'student'})
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['role'] == 'student'
+    assert [period['period_id'] for period in body['active_periods']] == [fixture.task.period_id]
+    assert body['recently_ended_period']['period_id'] == recent_period.id
+    assert [period['period_id'] for period in body['upcoming_periods']] == [
+        first_upcoming.id,
+        second_upcoming.id,
+        third_upcoming.id,
+    ]
 
 
 @pytest.mark.asyncio

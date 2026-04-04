@@ -4,8 +4,10 @@ import { http, HttpResponse } from 'msw'
 import type {
   EvaluationDraftResponseInput,
   EvaluationExecutionRole,
+  EvaluationExecutionOverviewResult,
   EvaluationHistoryDetail,
   EvaluationHistoryListItem,
+  EvaluationOverviewPeriod,
   EvaluationPendingDetail,
   EvaluationPendingListItem,
   EvaluationSubmitRequest,
@@ -27,6 +29,7 @@ type MockHistoryRecord = {
 }
 
 type ExecutionState = {
+  overviewByRole: Record<EvaluationExecutionRole, EvaluationExecutionOverviewResult>
   pendingByRole: Record<EvaluationExecutionRole, MockTask[]>
   historyByRole: Record<EvaluationExecutionRole, MockHistoryRecord[]>
   nextSubmissionId: number
@@ -325,8 +328,88 @@ function buildDepartmentHeadHistoryRecord(): MockHistoryRecord {
   }
 }
 
+function overviewPeriodFromPendingTask(task: MockTask): EvaluationOverviewPeriod {
+  return {
+    period_id: task.item.period.id,
+    school_year_label: task.item.period.school_year_label ?? null,
+    semester: task.item.period.semester,
+    assessment_period: task.item.period.assessment_period,
+    modality_label: task.item.period.modality_label ?? null,
+    template_mode: 'separate',
+    start_at: task.item.period.start_at,
+    end_at: task.item.period.end_at,
+    state: 'active',
+  }
+}
+
+function buildUpcomingPeriods(
+  role: EvaluationExecutionRole,
+  basePeriodId: number,
+): EvaluationOverviewPeriod[] {
+  const roleOffset = role === 'student' ? 0 : 100
+  return [
+    {
+      period_id: basePeriodId + roleOffset + 1,
+      school_year_label: 'AY 2026 - 2027',
+      semester: '1st Semester',
+      assessment_period: 'midterm',
+      modality_label: 'Face-to-Face',
+      template_mode: 'separate',
+      start_at: '2026-05-10T08:00:00+08:00',
+      end_at: '2026-05-20T17:00:00+08:00',
+      state: 'scheduled',
+    },
+    {
+      period_id: basePeriodId + roleOffset + 2,
+      school_year_label: 'AY 2026 - 2027',
+      semester: '1st Semester',
+      assessment_period: 'final',
+      modality_label: 'Face-to-Face',
+      template_mode: 'separate',
+      start_at: '2026-06-15T08:00:00+08:00',
+      end_at: '2026-06-25T17:00:00+08:00',
+      state: 'scheduled',
+    },
+    {
+      period_id: basePeriodId + roleOffset + 3,
+      school_year_label: 'AY 2026 - 2027',
+      semester: '2nd Semester',
+      assessment_period: 'midterm',
+      modality_label: 'Online',
+      template_mode: 'shared',
+      start_at: '2026-08-05T08:00:00+08:00',
+      end_at: '2026-08-15T17:00:00+08:00',
+      state: 'scheduled',
+    },
+  ]
+}
+
+function buildDefaultOverviewState(): Record<
+  EvaluationExecutionRole,
+  EvaluationExecutionOverviewResult
+> {
+  const studentTask = buildStudentPendingTask()
+  const departmentHeadTask = buildDepartmentHeadPendingTask()
+
+  return {
+    student: {
+      role: 'student',
+      active_periods: [overviewPeriodFromPendingTask(studentTask)],
+      recently_ended_period: null,
+      upcoming_periods: buildUpcomingPeriods('student', 900),
+    },
+    department_head: {
+      role: 'department_head',
+      active_periods: [overviewPeriodFromPendingTask(departmentHeadTask)],
+      recently_ended_period: null,
+      upcoming_periods: buildUpcomingPeriods('department_head', 1000),
+    },
+  }
+}
+
 function createDefaultExecutionState(): ExecutionState {
   return {
+    overviewByRole: buildDefaultOverviewState(),
     pendingByRole: {
       student: [buildStudentPendingTask()],
       department_head: [buildDepartmentHeadPendingTask()],
@@ -463,6 +546,12 @@ function submissionFromTask(
 
 export function getEvaluationExecutionHandlers(): HttpHandler[] {
   return [
+    http.get(`${API_BASE_URL}/me/evaluations/overview`, ({ request }) => {
+      const url = new URL(request.url)
+      const role = getRoleFromRequest(url)
+      return HttpResponse.json(executionState.overviewByRole[role], { status: 200 })
+    }),
+
     http.get(`${API_BASE_URL}/me/evaluations/pending`, ({ request }) => {
       const url = new URL(request.url)
       const role = getRoleFromRequest(url)
@@ -570,6 +659,10 @@ export function getEvaluationExecutionHandlers(): HttpHandler[] {
       return HttpResponse.json(buildHistoryDetail(match.record), { status: 200 })
     }),
   ]
+}
+
+export function mutateEvaluationExecutionState(mutator: (state: ExecutionState) => void): void {
+  mutator(executionState)
 }
 
 export function resetEvaluationExecutionState(): void {

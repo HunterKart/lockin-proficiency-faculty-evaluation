@@ -112,7 +112,19 @@ async def test_submission_captures_items_and_flags(
         subject_id=None,
         subject_offering_id=None,
         overall_score=4.25,
-        nudges_triggered={'identical_scores': True},
+        nudges_triggered={
+            'version': 1,
+            'codes': ['identical_ratings'],
+            'details': {
+                'identical_ratings': {
+                    'answered_likert_count': 6,
+                    'distinct_rating_count': 1,
+                    'dominant_share': 1.0,
+                    'trigger_reason': 'global_dominance',
+                    'uniform_section_keys': [],
+                }
+            },
+        },
     )
     template_question_id = await db_session.scalar(
         select(TemplateQuestion.id).where(TemplateQuestion.template_id == template.id).limit(1)

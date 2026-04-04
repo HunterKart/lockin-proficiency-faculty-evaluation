@@ -7,6 +7,8 @@ export type EvaluationExecutionRole = 'student' | 'department_head'
 export type EvaluationTaskStatus = 'pending' | 'started' | 'submitted'
 export type EvaluationAssessmentPeriod = 'midterm' | 'final'
 export type EvaluationQuestionType = 'likert' | 'open_ended'
+export type EvaluationPeriodState = 'scheduled' | 'active' | 'ended' | 'archived'
+export type EvaluationTemplateMode = 'shared' | 'separate'
 
 export type EvaluationExecutionApiError = {
   status: number
@@ -117,6 +119,25 @@ export type EvaluationPendingListResult = {
   items: EvaluationPendingListItem[]
 }
 
+export type EvaluationOverviewPeriod = {
+  period_id: number
+  school_year_label?: string | null
+  semester: string
+  assessment_period: EvaluationAssessmentPeriod
+  modality_label?: string | null
+  template_mode: EvaluationTemplateMode
+  start_at: string
+  end_at: string
+  state: EvaluationPeriodState
+}
+
+export type EvaluationExecutionOverviewResult = {
+  role: EvaluationExecutionRole
+  active_periods: EvaluationOverviewPeriod[]
+  recently_ended_period?: EvaluationOverviewPeriod | null
+  upcoming_periods: EvaluationOverviewPeriod[]
+}
+
 export type EvaluationPendingDetail = EvaluationPendingListItem & {
   template: EvaluationTemplateSnapshot
   draft?: EvaluationDraftState | null
@@ -199,6 +220,22 @@ export async function listExecutionPending(params: {
   try {
     const response = await apiClient.get<EvaluationPendingListResult>(
       '/api/v1/me/evaluations/pending',
+      {
+        params,
+      },
+    )
+    return response.data
+  } catch (error) {
+    throw toExecutionApiError(error)
+  }
+}
+
+export async function getExecutionOverview(params: {
+  role: EvaluationExecutionRole
+}): Promise<EvaluationExecutionOverviewResult> {
+  try {
+    const response = await apiClient.get<EvaluationExecutionOverviewResult>(
+      '/api/v1/me/evaluations/overview',
       {
         params,
       },

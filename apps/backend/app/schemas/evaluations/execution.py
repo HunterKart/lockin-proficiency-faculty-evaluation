@@ -97,6 +97,27 @@ class EvaluationPendingListResult(BaseModel):
     items: list[EvaluationPendingListItem]
 
 
+class EvaluationOverviewPeriod(BaseModel):
+    period_id: int
+    school_year_label: str | None = None
+    semester: str
+    assessment_period: Literal['midterm', 'final']
+    modality_label: str | None = None
+    template_mode: Literal['shared', 'separate']
+    start_at: datetime
+    end_at: datetime
+    state: Literal['scheduled', 'active', 'ended', 'archived']
+
+
+class EvaluationExecutionOverviewResult(BaseModel):
+    role: IntendedEvaluator
+    active_periods: list[EvaluationOverviewPeriod]
+    recently_ended_period: EvaluationOverviewPeriod | None = None
+    upcoming_periods: list[EvaluationOverviewPeriod]
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
 class EvaluationPendingDetail(EvaluationPendingListItem):
     template: EvaluationTemplateSnapshot
     draft: EvaluationDraftState | None = None
@@ -170,10 +191,12 @@ __all__ = [
     'EvaluationDraftResponseInput',
     'EvaluationDraftState',
     'EvaluationDraftUpsertRequest',
+    'EvaluationExecutionOverviewResult',
     'EvaluationFacultyContext',
     'EvaluationHistoryDetail',
     'EvaluationHistoryListItem',
     'EvaluationHistoryListResult',
+    'EvaluationOverviewPeriod',
     'EvaluationPendingDetail',
     'EvaluationPendingListItem',
     'EvaluationPendingListResult',

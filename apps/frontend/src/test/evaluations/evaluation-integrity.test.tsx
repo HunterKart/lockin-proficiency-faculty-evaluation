@@ -14,6 +14,7 @@ import {
 } from '@/features/evaluations/components/faculty-evaluation-content'
 import {
   detectEvaluationIntegrityIssues,
+  getFastCompletionThresholdSeconds,
   type EvaluationIntegrityIssueCode,
 } from '@/features/evaluations/components/evaluation-integrity'
 import EvaluateFacultyForm from '@/features/evaluations/student/EvaluateFacultyForm'
@@ -47,11 +48,10 @@ const TEST_TEMPLATE = {
     },
     {
       id: 13,
-      criterion_id: 2,
-      criterion_title: 'II. Teaching and Learning Process (35%)',
+      criterion_id: 1,
+      criterion_title: 'I. Preparation (15%)',
       type: 'likert' as const,
-      prompt:
-        FACULTY_EVALUATION_SECTIONS[1]?.criteria[0] ?? 'Teaching and Learning Process criterion 1',
+      prompt: FACULTY_EVALUATION_SECTIONS[0]?.criteria[2] ?? 'Preparation criterion 3',
       placeholder: null,
       is_required: true,
       order_index: 2,
@@ -69,13 +69,35 @@ const TEST_TEMPLATE = {
     },
     {
       id: 15,
+      criterion_id: 2,
+      criterion_title: 'II. Teaching and Learning Process (35%)',
+      type: 'likert' as const,
+      prompt:
+        FACULTY_EVALUATION_SECTIONS[1]?.criteria[2] ?? 'Teaching and Learning Process criterion 3',
+      placeholder: null,
+      is_required: true,
+      order_index: 4,
+    },
+    {
+      id: 16,
+      criterion_id: 2,
+      criterion_title: 'II. Teaching and Learning Process (35%)',
+      type: 'likert' as const,
+      prompt:
+        FACULTY_EVALUATION_SECTIONS[1]?.criteria[3] ?? 'Teaching and Learning Process criterion 4',
+      placeholder: null,
+      is_required: true,
+      order_index: 5,
+    },
+    {
+      id: 17,
       criterion_id: null,
       criterion_title: null,
       type: 'open_ended' as const,
       prompt: REQUIRED_OPEN_ENDED_QUESTION,
       placeholder: 'Share a specific example.',
       is_required: true,
-      order_index: 4,
+      order_index: 6,
     },
   ],
 }
@@ -190,10 +212,15 @@ describe('evaluation integrity warning', () => {
     const issues = detectEvaluationIntegrityIssues({
       startedAtMs: 0,
       submittedAtMs: 8_000,
-      ratings: [1, 1, 1],
+      ratings: [1, 1, 1, 1, 1, 1],
+      sections: [
+        { key: 'criterion-1', ratings: [1, 1, 1] },
+        { key: 'criterion-2', ratings: [1, 1, 1] },
+      ],
       comments: ['Great and excellent teaching style.'],
-      ratingQuestionCount: 3,
-      openQuestionCount: 2,
+      ratingQuestionCount: 6,
+      requiredOpenQuestionCount: 1,
+      optionalOpenQuestionCount: 1,
     })
 
     const issueCodes = issues.map((issue) => issue.code) as EvaluationIntegrityIssueCode[]
@@ -206,27 +233,86 @@ describe('evaluation integrity warning', () => {
     const issues = detectEvaluationIntegrityIssues({
       startedAtMs: 0,
       submittedAtMs: 45_000,
-      ratings: [3, 4, 5],
+      ratings: [3, 4, 5, 4, 3, 5],
       comments: ['Good class pacing but sometimes confusing examples.'],
-      ratingQuestionCount: 3,
-      openQuestionCount: 2,
+      ratingQuestionCount: 6,
+      requiredOpenQuestionCount: 1,
+      optionalOpenQuestionCount: 1,
     })
 
     expect(issues).toHaveLength(0)
   })
 
-  it('detects identical ratings when at least one section has uniform ratings', () => {
+  it('uses a template-aware fast completion threshold with minimum and maximum clamps', () => {
+    expect(
+      getFastCompletionThresholdSeconds({
+        ratingQuestionCount: 1,
+        requiredOpenQuestionCount: 0,
+        optionalOpenQuestionCount: 0,
+      }),
+    ).toBe(15)
+    expect(
+      getFastCompletionThresholdSeconds({
+        ratingQuestionCount: 4,
+        requiredOpenQuestionCount: 1,
+        optionalOpenQuestionCount: 0,
+      }),
+    ).toBe(21)
+    expect(
+      getFastCompletionThresholdSeconds({
+        ratingQuestionCount: 40,
+        requiredOpenQuestionCount: 3,
+        optionalOpenQuestionCount: 2,
+      }),
+    ).toBe(60)
+  })
+
+  it('skips the repetitive-rating warning when fewer than six ratings were answered', () => {
+    const issues = detectEvaluationIntegrityIssues({
+      startedAtMs: 0,
+      submittedAtMs: 30_000,
+      ratings: [2, 2, 2, 2, 2],
+      sections: [{ key: 'criterion-1', ratings: [2, 2, 2, 2, 2] }],
+      comments: ['Feedback is fair and mostly balanced.'],
+      ratingQuestionCount: 5,
+      requiredOpenQuestionCount: 1,
+      optionalOpenQuestionCount: 0,
+    })
+
+    expect(issues.map((issue) => issue.code)).not.toContain('identical_ratings')
+  })
+
+  it('does not flag one uniform section by itself as a repetitive pattern', () => {
     const issues = detectEvaluationIntegrityIssues({
       startedAtMs: 0,
       submittedAtMs: 45_000,
-      ratings: [1, 2, 3, 4, 5, 2, 2, 2],
-      sectionRatings: [
-        [1, 2, 3, 4, 5],
-        [2, 2, 2],
+      ratings: [1, 1, 1, 2, 3, 4, 5],
+      sections: [
+        { key: 'criterion-1', ratings: [1, 1, 1] },
+        { key: 'criterion-2', ratings: [2, 3, 4, 5] },
       ],
       comments: ['Feedback is fair and mostly balanced.'],
-      ratingQuestionCount: 8,
-      openQuestionCount: 1,
+      ratingQuestionCount: 7,
+      requiredOpenQuestionCount: 1,
+      optionalOpenQuestionCount: 0,
+    })
+
+    expect(issues.map((issue) => issue.code)).not.toContain('identical_ratings')
+  })
+
+  it('detects repetitive ratings when two sections are fully uniform', () => {
+    const issues = detectEvaluationIntegrityIssues({
+      startedAtMs: 0,
+      submittedAtMs: 45_000,
+      ratings: [4, 2, 5, 4, 4, 2, 2],
+      sections: [
+        { key: 'criterion-1', ratings: [4, 4, 4] },
+        { key: 'criterion-2', ratings: [2, 2, 2] },
+      ],
+      comments: ['Feedback is fair and mostly balanced.'],
+      ratingQuestionCount: 7,
+      requiredOpenQuestionCount: 1,
+      optionalOpenQuestionCount: 0,
     })
 
     expect(issues.map((issue) => issue.code)).toContain('identical_ratings')
@@ -315,9 +401,13 @@ describe('evaluation integrity warning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    expect(within(dialog).getByText('Evaluation completed very quickly')).toBeVisible()
-    expect(within(dialog).getByText('Same rating selected for all questions')).toBeVisible()
-    expect(within(dialog).getByText('Comments may not match the numerical ratings')).toBeVisible()
+    expect(
+      within(dialog).getByText('This evaluation was completed much faster than expected'),
+    ).toBeVisible()
+    expect(within(dialog).getByText('Your ratings follow a very repetitive pattern')).toBeVisible()
+    expect(
+      within(dialog).getByText('Your comment may not match the ratings you selected'),
+    ).toBeVisible()
 
     await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
 
@@ -389,15 +479,19 @@ describe('evaluation integrity warning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    expect(within(dialog).getByText('Evaluation completed very quickly')).toBeVisible()
+    expect(
+      within(dialog).getByText('This evaluation was completed much faster than expected'),
+    ).toBeVisible()
 
     await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
     expect(
       await screen.findByText('Some responses may need review before submitting.'),
     ).toBeVisible()
-    expect(screen.getByText('Evaluation completed very quickly')).toBeVisible()
-    expect(screen.queryByText('Same rating selected for all questions')).toBeNull()
-    expect(screen.queryByText('Comments may not match the numerical ratings')).toBeNull()
+    expect(
+      screen.getByText('This evaluation was completed much faster than expected'),
+    ).toBeVisible()
+    expect(screen.queryByText('Your ratings follow a very repetitive pattern')).toBeNull()
+    expect(screen.queryByText('Your comment may not match the ratings you selected')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Review Questions' }))
     expect(screen.getByRole('heading', { name: /faculty evaluation/i })).toBeVisible()
@@ -422,8 +516,10 @@ describe('evaluation integrity warning', () => {
     const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
     await user.click(within(dialog).getByRole('button', { name: 'Submit Anyway' }))
 
-    await screen.findByRole('heading', {
+    const successHeading = await screen.findByRole('heading', {
       name: /evaluation submitted successfully/i,
     })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(successHeading).toBeVisible()
   })
 })

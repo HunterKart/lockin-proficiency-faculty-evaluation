@@ -97,6 +97,23 @@ This document is the surviving operational note for assigned-template behavior. 
 - Activation emits the `started` recipient notification from the lifecycle job.
 - Recipients with `email: null` still receive in-app notifications even when email delivery is skipped.
 
+## Evaluator Queue Behavior
+
+- `GET /api/v1/me/evaluations/pending?role=student|department_head` is the pending-work queue and now returns only currently actionable evaluations.
+- Student Dashboard and Department Head Evaluate Faculty remain pending-only queue pages.
+- Completed submissions stay on the dedicated Evaluation History pages and are no longer represented through a queue-page status filter.
+- The active evaluation strip on those queue pages appears only when there is a real active role-facing schedule and can be hidden per browser.
+- If no active role-facing schedule exists, the queue pages show a centered empty state plus up to three upcoming evaluation schedules.
+- If the most recent role-facing schedule ended within the last five days, the queue pages show a recently-ended empty state instead of an empty table.
+- If a role-facing schedule is active but the current evaluator has no assigned pending work, the queue pages show a finished-state empty message that makes it clear the evaluator already completed everything assigned for that period.
+- The `Evaluations Completed` progress card appears only while the queue is in a live active-period state. It stays visible at `100%` when the evaluator already finished all assigned work, and it is hidden for no-active and recently-ended empty states.
+
+## Evaluator Integrity Signals
+
+- Student and department-head evaluation forms still show soft pre-submit integrity nudges.
+- The backend now recomputes and stores the persisted submit-time nudge payload in `evaluation_submissions.nudges_triggered` for future evaluator-review work.
+- Current formulas, thresholds, and payload structure are documented in `docs/evaluations/evaluator-integrity-signals.md`.
+
 ## Current Source Of Truth
 
 - Spec: `specs/009-evaluation-assignment/spec.md`
@@ -104,3 +121,5 @@ This document is the surviving operational note for assigned-template behavior. 
 - Data model: `specs/009-evaluation-assignment/data-model.md`
 - API contract: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
 - Manual QA seed and checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
+- Analysis-pipeline seed and checklist: `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
+- Evaluator integrity signal note: `docs/evaluations/evaluator-integrity-signals.md`

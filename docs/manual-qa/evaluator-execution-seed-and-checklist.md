@@ -160,8 +160,10 @@ Note:
 These are useful if the UI looks wrong and you need to confirm whether the problem is frontend or backend.
 
 - `GET /api/v1/me/evaluations/pending?role=student`
+- `GET /api/v1/me/evaluations/overview?role=student`
 - `GET /api/v1/me/evaluations/history?role=student`
 - `GET /api/v1/me/evaluations/pending?role=department_head`
+- `GET /api/v1/me/evaluations/overview?role=department_head`
 - `GET /api/v1/me/evaluations/history?role=department_head`
 
 Expected before you submit the seeded pending rows:
@@ -170,6 +172,15 @@ Expected before you submit the seeded pending rows:
 - one student history row
 - one pending department-head row
 - one department-head history row
+
+Expected when there is no active role-facing schedule:
+
+- the pending queue page should show an empty-state message instead of a blank or misleading table
+- the page should also show up to three upcoming evaluation schedules
+
+Expected when the latest role-facing schedule ended within the last five days:
+
+- the queue page should show the recently-ended empty state instead of a pending table
 
 ## If You Want A Clean QA Reset
 

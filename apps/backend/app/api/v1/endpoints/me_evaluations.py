@@ -14,6 +14,7 @@ from app.schemas.evaluations.execution import (
     EvaluationDraftDiscardResult,
     EvaluationDraftState,
     EvaluationDraftUpsertRequest,
+    EvaluationExecutionOverviewResult,
     EvaluationHistoryDetail,
     EvaluationHistoryListResult,
     EvaluationPendingDetail,
@@ -182,6 +183,28 @@ async def list_pending_evaluations(
         evaluator_role=evaluator_role,
         page=page,
         page_size=page_size,
+    )
+
+
+@router.get('/overview', response_model=EvaluationExecutionOverviewResult)
+async def get_evaluation_overview(
+    request: Request,
+    user: SessionUser,
+    role: ExecutionRoleParam,
+    service: EvaluationExecutionService = Depends(get_execution_service),  # noqa: B008
+):
+    evaluator_role = IntendedEvaluator(role)
+    forbidden = await _require_requested_role(
+        request=request,
+        session=service.session,
+        user=user,
+        evaluator_role=evaluator_role,
+    )
+    if forbidden is not None:
+        return forbidden
+    return await service.get_overview(
+        university_id=user.university_id,
+        evaluator_role=evaluator_role,
     )
 
 

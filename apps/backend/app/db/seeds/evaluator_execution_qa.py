@@ -841,8 +841,21 @@ async def _submit_seed_history(
             'seed_key': QA_SEED_KEY,
         }
         submission.nudges_triggered = {
-            'identical_scores': True,
-            'fast_completion': True,
+            'version': 1,
+            'codes': ['fast_completion', 'identical_ratings'],
+            'details': {
+                'fast_completion': {
+                    'elapsed_seconds': 12,
+                    'threshold_seconds': 17,
+                },
+                'identical_ratings': {
+                    'answered_likert_count': 6,
+                    'distinct_rating_count': 1,
+                    'dominant_share': 1.0,
+                    'trigger_reason': 'uniform_sections',
+                    'uniform_section_keys': ['criterion-1', 'criterion-2'],
+                },
+            },
         }
         session.add(
             EvaluationSubmissionFlag(

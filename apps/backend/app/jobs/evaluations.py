@@ -467,6 +467,7 @@ async def _run_lifecycle_job(
     )
     started_dispatch: AssignmentNotificationDispatchResult | None = None
     analysis_run_period_id: int | None = None
+    skip_task_materialization = target == 'end' and current_time >= end_at
     if period.state is PeriodState.SCHEDULED:
         required_boundary = start_at if target == 'activate' else end_at
         if current_time < required_boundary:
@@ -488,26 +489,29 @@ async def _run_lifecycle_job(
         )
 
     if period.state is PeriodState.SCHEDULED and current_time >= start_at:
-        resolver = AssignmentEligibilityResolver(session=session, settings=lifecycle.settings)
-        resolution = await resolver.resolve_for_period(period)
+        resolution = None
+        if not skip_task_materialization:
+            resolver = AssignmentEligibilityResolver(session=session, settings=lifecycle.settings)
+            resolution = await resolver.resolve_for_period(period)
         await lifecycle.apply_period_transition(
             period=period,
             to_state=PeriodState.ACTIVE,
             reference_time=current_time,
         )
         transitions.append('activated')
-        task_result = await task_service.materialize_period_tasks(
-            period=period,
-            resolution=resolution,
-        )
-        if period.notification_enabled:
-            started_dispatch = await notification_service.prepare_dispatch(
+        if not skip_task_materialization:
+            task_result = await task_service.materialize_period_tasks(
                 period=period,
-                action_type=ASSIGNMENT_NOTIFICATION_STARTED,
                 resolution=resolution,
-                snapshot=build_assignment_notification_snapshot(period),
             )
-    elif period.state is PeriodState.ACTIVE:
+            if period.notification_enabled:
+                started_dispatch = await notification_service.prepare_dispatch(
+                    period=period,
+                    action_type=ASSIGNMENT_NOTIFICATION_STARTED,
+                    resolution=resolution,
+                    snapshot=build_assignment_notification_snapshot(period),
+                )
+    elif period.state is PeriodState.ACTIVE and not skip_task_materialization:
         task_result = await task_service.materialize_period_tasks(period=period)
 
     if period.state is PeriodState.ACTIVE and current_time >= end_at:

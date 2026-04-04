@@ -43,6 +43,7 @@ type EvaluationPageHeaderProps = {
   subtitle: string
   completedCount: number
   totalRequired: number
+  showProgress?: boolean
 }
 
 export function EvaluationPageHeader({
@@ -50,6 +51,7 @@ export function EvaluationPageHeader({
   subtitle,
   completedCount,
   totalRequired,
+  showProgress = true,
 }: EvaluationPageHeaderProps) {
   const progressPercentage =
     totalRequired > 0 ? Math.round((completedCount / totalRequired) * 100) : 0
@@ -61,15 +63,17 @@ export function EvaluationPageHeader({
         <p className="mt-1 truncate text-sm text-muted-foreground sm:text-base">{subtitle}</p>
       </div>
 
-      <div className="w-full shrink-0 rounded-xl border border-border bg-background px-4 py-2.5 shadow-sm md:w-64">
-        <div className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider">
-          <span className="text-muted-foreground">Evaluations Completed</span>
-          <span className="text-[13px] font-bold text-primary">
-            {completedCount}/{totalRequired}
-          </span>
+      {showProgress ? (
+        <div className="w-full shrink-0 rounded-xl border border-border bg-background px-4 py-2.5 shadow-sm md:w-64">
+          <div className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider">
+            <span className="text-muted-foreground">Evaluations Completed</span>
+            <span className="text-[13px] font-bold text-primary">
+              {completedCount}/{totalRequired}
+            </span>
+          </div>
+          <Progress value={progressPercentage} className="mb-0.5 h-2 bg-muted" />
         </div>
-        <Progress value={progressPercentage} className="h-2 bg-muted mb-0.5" />
-      </div>
+      ) : null}
     </div>
   )
 }

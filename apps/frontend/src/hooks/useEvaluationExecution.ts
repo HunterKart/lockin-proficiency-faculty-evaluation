@@ -8,6 +8,7 @@ import {
 
 import {
   discardExecutionDraft,
+  getExecutionOverview,
   getExecutionHistoryDetail,
   getExecutionPendingDetail,
   listExecutionHistory,
@@ -30,6 +31,12 @@ export const evaluationPendingListQueryOptions = (params: {
     queryKey: [...EXECUTION_QUERY_KEY, 'pending', params] as const,
     queryFn: () => listExecutionPending(params),
     placeholderData: keepPreviousData,
+  })
+
+export const evaluationOverviewQueryOptions = (params: { role: EvaluationExecutionRole }) =>
+  queryOptions({
+    queryKey: [...EXECUTION_QUERY_KEY, 'overview', params] as const,
+    queryFn: () => getExecutionOverview(params),
   })
 
 export const evaluationPendingDetailQueryOptions = (evaluationId: number) =>
@@ -61,6 +68,10 @@ export function useEvaluationPendingList(params: {
   page_size?: number
 }) {
   return useQuery(evaluationPendingListQueryOptions(params))
+}
+
+export function useEvaluationOverview(params: { role: EvaluationExecutionRole }) {
+  return useQuery(evaluationOverviewQueryOptions(params))
 }
 
 export function useEvaluationPendingDetail(evaluationId: number | null) {

@@ -339,6 +339,10 @@ export function FacultyEvaluationForm({
   )
   const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
   const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
+  const repetitiveRatingSectionKeys = useMemo(() => {
+    const issue = integrityIssues.find((item) => item.code === 'identical_ratings')
+    return new Set(issue?.sectionKeys ?? [])
+  }, [integrityIssues])
 
   const missingRequiredLikertIds = requiredLikertIds.filter(
     (questionId) => typeof likertAnswers[questionId] !== 'number',
@@ -485,20 +489,22 @@ export function FacultyEvaluationForm({
   }, [countdown, onSubmitSuccess, showSuccessModal])
 
   const collectCurrentIntegrityIssues = useCallback(() => {
-    const sectionRatings = likertGroups.map((group) =>
-      group.questions
-        .map((question) => likertAnswers[question.id])
-        .filter((value): value is number => typeof value === 'number'),
-    )
-
     return detectEvaluationIntegrityIssues({
       startedAtMs: evaluationStartedAtRef.current ?? Date.now(),
       submittedAtMs: Date.now(),
       ratings: Object.values(likertAnswers),
-      sectionRatings,
+      sections: likertGroups.map((group) => ({
+        key: group.key,
+        ratings: group.questions
+          .map((question) => likertAnswers[question.id])
+          .filter((value): value is number => typeof value === 'number'),
+      })),
       comments: openEndedQuestions.map((question) => openResponses[question.id] ?? ''),
       ratingQuestionCount: likertQuestions.length,
-      openQuestionCount: openEndedQuestions.length,
+      requiredOpenQuestionCount: openEndedQuestions.filter((question) => question.is_required)
+        .length,
+      optionalOpenQuestionCount: openEndedQuestions.filter((question) => !question.is_required)
+        .length,
     })
   }, [likertAnswers, likertGroups, likertQuestions.length, openEndedQuestions, openResponses])
 
@@ -865,13 +871,8 @@ export function FacultyEvaluationForm({
 
             <div className="space-y-5">
               {likertGroups.map((group, groupIndex) => {
-                const sectionRatings = group.questions
-                  .map((question) => likertAnswers[question.id])
-                  .filter((value): value is number => typeof value === 'number')
-                const hasSectionIdenticalRatings =
-                  sectionRatings.length > 1 && new Set(sectionRatings).size === 1
                 const shouldHighlightSectionReview =
-                  hasIdenticalRatingsReview && hasSectionIdenticalRatings
+                  hasIdenticalRatingsReview && repetitiveRatingSectionKeys.has(group.key)
 
                 return (
                   <section
@@ -949,7 +950,7 @@ export function FacultyEvaluationForm({
             <h2 className="text-sm font-semibold text-foreground">Open-Ended Questions</h2>
             {hasRatingCommentMismatchReview ? (
               <p className="mt-1 text-xs font-medium text-amber-800">
-                These responses may not align with the selected ratings.
+                Double-check that your written feedback matches the scores you selected.
               </p>
             ) : null}
           </div>
@@ -1064,8 +1065,8 @@ export function FacultyEvaluationForm({
         <DialogContent
           showCloseButton={false}
           className="flex flex-col items-center justify-center gap-0 p-6 text-center shadow-xl sm:max-w-[440px] sm:p-7"
-          onInteractOutside={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => event.preventDefault()}
+          dismissOnInteractOutside={false}
+          dismissOnEscapeKeyDown={false}
         >
           <div className="mb-4 mt-1 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
             <Check className="h-7 w-7" strokeWidth={3} />

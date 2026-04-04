@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from app.core.config import get_settings
@@ -8,6 +9,7 @@ from app.models.academic import Subject, SubjectOffering, SubjectType
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
+    EvaluationPeriodTemplate,
     EvaluationSubmission,
     EvaluationTask,
     EvaluationTaskDraft,
@@ -15,7 +17,10 @@ from app.models.evaluations import (
     EvaluationTemplateVersion,
     IntendedEvaluator,
     PeriodState,
+    QuestionType,
     TaskStatus,
+    TemplateCriterion,
+    TemplateQuestion,
 )
 from app.models.university import University
 from app.models.user import User
@@ -26,6 +31,7 @@ from app.services.evaluations.execution import (
     EvaluationNotFoundError,
     EvaluationValidationError,
 )
+from app.services.evaluations.integrity import compute_fast_completion_threshold_seconds
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -114,9 +120,10 @@ async def _seed_student_execution_task(
     *,
     evaluation_template_factory,
     user_factory,
+    template: EvaluationTemplate | None = None,
 ) -> tuple[EvaluationExecutionService, int, User, EvaluationTask, list[int]]:
     settings = get_settings()
-    template = await evaluation_template_factory(intended=IntendedEvaluator.STUDENT)
+    template = template or await evaluation_template_factory(intended=IntendedEvaluator.STUDENT)
     university = await db_session.get(University, template.university_id)
     assert university is not None
 
@@ -163,6 +170,16 @@ async def _seed_student_execution_task(
     db_session.add(period)
     await db_session.flush()
 
+    db_session.add(
+        EvaluationPeriodTemplate(
+            period_id=period.id,
+            template_id=template.id,
+            template_version_id=template_version.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            assigned_by=template.created_by,
+        )
+    )
+
     task = EvaluationTask(
         period_id=period.id,
         template_id=template.id,
@@ -198,13 +215,130 @@ async def _seed_student_execution_task(
     return service, university.id, student, task, question_ids
 
 
+async def _extend_template_likert_questions(
+    db_session: AsyncSession,
+    *,
+    template: EvaluationTemplate,
+    criterion_question_counts: list[int],
+) -> None:
+    template_source = await _load_template_source(db_session, template_id=template.id)
+    criteria = sorted(template_source.criteria, key=lambda criterion: criterion.order_index)
+
+    while len(criteria) < len(criterion_question_counts):
+        next_index = len(criteria)
+        criterion = TemplateCriterion(
+            template_id=template_source.id,
+            order_index=next_index,
+            title=f'Criterion {next_index + 1}',
+            description='',
+            weight_pct=Decimal('0.00'),
+        )
+        template_source.criteria.append(criterion)
+        criteria.append(criterion)
+    await db_session.flush()
+
+    likert_counts_by_criterion = {
+        int(criterion.id): 0 for criterion in criteria if criterion.id is not None
+    }
+    next_order_index = 0
+    for question in sorted(template_source.questions, key=lambda item: item.order_index):
+        if question.type == QuestionType.LIKERT:
+            next_order_index = max(next_order_index, question.order_index + 1)
+            if question.criterion_id is not None:
+                likert_counts_by_criterion[int(question.criterion_id)] += 1
+
+    for criterion_index, target_count in enumerate(criterion_question_counts):
+        criterion = criteria[criterion_index]
+        criterion_id = int(criterion.id)
+        current_count = likert_counts_by_criterion.get(criterion_id, 0)
+        while current_count < target_count:
+            template_source.questions.append(
+                TemplateQuestion(
+                    template_id=template_source.id,
+                    criterion=criterion,
+                    type=QuestionType.LIKERT,
+                    prompt=f'Question {next_order_index + 1}',
+                    is_required=True,
+                    order_index=next_order_index,
+                )
+            )
+            next_order_index += 1
+            current_count += 1
+        likert_counts_by_criterion[criterion_id] = current_count
+
+    await db_session.commit()
+
+
+def _build_submit_responses(
+    *,
+    question_ids: list[int],
+    likert_values: list[int],
+    open_text: str | None = None,
+) -> list[dict[str, int | str]]:
+    responses: list[dict[str, int | str]] = []
+    if len(question_ids) < len(likert_values):
+        raise AssertionError('Likert value count exceeded the seeded question list.')
+
+    for question_id, likert_value in zip(
+        question_ids[: len(likert_values)],
+        likert_values,
+        strict=True,
+    ):
+        responses.append({'question_id': question_id, 'likert_value': likert_value})
+
+    if open_text is not None and len(question_ids) > len(likert_values):
+        responses.append({'question_id': question_ids[-1], 'text_value': open_text})
+
+    if len(likert_values) != len(question_ids) and len(likert_values) != len(question_ids) - 1:
+        raise AssertionError('Likert value count did not match the seeded template.')
+    return responses
+
+
+async def _create_role_bound_period(
+    db_session: AsyncSession,
+    *,
+    university_id: int,
+    template_id: int,
+    template_version_id: int,
+    evaluator_role: IntendedEvaluator,
+    assigned_by: int,
+    state: PeriodState,
+    start_at: datetime,
+    end_at: datetime,
+) -> EvaluationPeriod:
+    period = EvaluationPeriod(
+        university_id=university_id,
+        term_id=DEFAULT_TERM_ID,
+        modality_id=DEFAULT_MODALITY_ID,
+        assessment_period='midterm',
+        state=state,
+        start_at=start_at,
+        end_at=end_at,
+        created_by=assigned_by,
+        updated_by=assigned_by,
+    )
+    db_session.add(period)
+    await db_session.flush()
+    db_session.add(
+        EvaluationPeriodTemplate(
+            period_id=period.id,
+            template_id=template_id,
+            template_version_id=template_version_id,
+            evaluator_role=evaluator_role,
+            assigned_by=assigned_by,
+        )
+    )
+    await db_session.flush()
+    return period
+
+
 @pytest.mark.asyncio
 async def test_list_pending_student_includes_offering_context_and_school_year(
     db_session: AsyncSession,
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, _question_ids = await _seed_student_execution_task(
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -226,6 +360,182 @@ async def test_list_pending_student_includes_offering_context_and_school_year(
     assert item.subject_offering.days == 'Mon,Wed'
     assert item.period.school_year_label == 'AY 2024 - 2025'
     assert item.progress_pct == 25
+
+
+@pytest.mark.asyncio
+async def test_list_pending_excludes_tasks_for_ended_periods(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    period = await db_session.get(EvaluationPeriod, task.period_id)
+    assert period is not None
+    period.state = PeriodState.ENDED
+    await db_session.commit()
+
+    result = await service.list_pending(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+    )
+
+    assert result.items == []
+
+
+@pytest.mark.asyncio
+async def test_list_pending_excludes_tasks_outside_the_live_window(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    period = await db_session.get(EvaluationPeriod, task.period_id)
+    assert period is not None
+    period.end_at = datetime.now(tz=UTC) - timedelta(minutes=1)
+    await db_session.commit()
+
+    result = await service.list_pending(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+    )
+
+    assert result.items == []
+
+
+@pytest.mark.asyncio
+async def test_list_pending_excludes_past_due_tasks(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.due_at = datetime.now(tz=UTC) - timedelta(minutes=1)
+    await db_session.commit()
+
+    result = await service.list_pending(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+    )
+
+    assert result.items == []
+
+
+@pytest.mark.asyncio
+async def test_overview_returns_active_recently_ended_and_next_three_upcoming_periods(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+) -> None:
+    service, university_id, student, task, _question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    current_time = datetime.now(tz=UTC)
+    assigned_by = student.id
+    await _create_role_bound_period(
+        db_session,
+        university_id=university_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        assigned_by=assigned_by,
+        state=PeriodState.ENDED,
+        start_at=current_time - timedelta(days=4),
+        end_at=current_time - timedelta(days=2),
+    )
+    await _create_role_bound_period(
+        db_session,
+        university_id=university_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        assigned_by=assigned_by,
+        state=PeriodState.ENDED,
+        start_at=current_time - timedelta(days=12),
+        end_at=current_time - timedelta(days=8),
+    )
+    first_upcoming = await _create_role_bound_period(
+        db_session,
+        university_id=university_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        assigned_by=assigned_by,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=2),
+        end_at=current_time + timedelta(days=9),
+    )
+    second_upcoming = await _create_role_bound_period(
+        db_session,
+        university_id=university_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        assigned_by=assigned_by,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=4),
+        end_at=current_time + timedelta(days=11),
+    )
+    third_upcoming = await _create_role_bound_period(
+        db_session,
+        university_id=university_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        assigned_by=assigned_by,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=6),
+        end_at=current_time + timedelta(days=13),
+    )
+    await _create_role_bound_period(
+        db_session,
+        university_id=university_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        assigned_by=assigned_by,
+        state=PeriodState.SCHEDULED,
+        start_at=current_time + timedelta(days=8),
+        end_at=current_time + timedelta(days=15),
+    )
+    await db_session.commit()
+
+    overview = await service.get_overview(
+        university_id=university_id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+    )
+
+    assert overview.role == IntendedEvaluator.STUDENT
+    assert len(overview.active_periods) == 1
+    assert overview.active_periods[0].period_id == task.period_id
+    assert overview.recently_ended_period is not None
+    assert overview.recently_ended_period.state == PeriodState.ENDED.value
+    assert len(overview.upcoming_periods) == 3
+    assert [period.period_id for period in overview.upcoming_periods] == [
+        first_upcoming.id,
+        second_upcoming.id,
+        third_upcoming.id,
+    ]
 
 
 @pytest.mark.asyncio
@@ -255,6 +565,233 @@ async def test_submit_rejects_short_open_ended_response(
                 ]
             ),
         )
+
+
+@pytest.mark.asyncio
+async def test_submit_persists_fast_completion_nudge_details(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=5)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=5)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 3],
+            )
+        ),
+    )
+
+    submission = await db_session.scalar(
+        select(EvaluationSubmission)
+        .options(selectinload(EvaluationSubmission.flags))
+        .where(EvaluationSubmission.id == result.submission_id)
+    )
+    assert submission is not None
+    assert submission.nudges_triggered == {
+        'version': 1,
+        'codes': ['fast_completion'],
+        'details': {
+            'fast_completion': {
+                'elapsed_seconds': 5,
+                'threshold_seconds': 17,
+            }
+        },
+    }
+    assert submission.low_confidence is False
+    assert submission.recycled_content is False
+    assert submission.flags == []
+
+
+@pytest.mark.asyncio
+async def test_submit_leaves_nudges_null_for_balanced_submission(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=45)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=45)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[3, 4, 5],
+            )
+        ),
+    )
+
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    assert submission.nudges_triggered is None
+    assert submission.low_confidence is False
+    assert submission.recycled_content is False
+
+
+@pytest.mark.asyncio
+async def test_submit_persists_repetitive_rating_nudge_for_global_dominance(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = await evaluation_template_factory(intended=IntendedEvaluator.STUDENT)
+    await _extend_template_likert_questions(
+        db_session,
+        template=template,
+        criterion_question_counts=[2, 2, 2, 2, 2],
+    )
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        template=template,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 5, 5, 5, 5, 5, 5, 5, 5],
+            )
+        ),
+    )
+
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    assert submission.nudges_triggered == {
+        'version': 1,
+        'codes': ['identical_ratings'],
+        'details': {
+            'identical_ratings': {
+                'answered_likert_count': 10,
+                'distinct_rating_count': 2,
+                'dominant_share': 0.9,
+                'trigger_reason': 'global_dominance',
+                'uniform_section_keys': [],
+            }
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = await evaluation_template_factory(intended=IntendedEvaluator.STUDENT)
+    await _extend_template_likert_questions(
+        db_session,
+        template=template,
+        criterion_question_counts=[3, 3],
+    )
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        template=template,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 2, 5, 4, 4, 2, 2],
+            )
+        ),
+    )
+
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    assert submission.nudges_triggered == {
+        'version': 1,
+        'codes': ['identical_ratings'],
+        'details': {
+            'identical_ratings': {
+                'answered_likert_count': 7,
+                'distinct_rating_count': 3,
+                'dominant_share': 0.4286,
+                'trigger_reason': 'uniform_sections',
+                'uniform_section_keys': ['criterion-1', 'criterion-2'],
+            }
+        },
+    }
+
+
+def test_compute_fast_completion_threshold_seconds_respects_template_size() -> None:
+    assert (
+        compute_fast_completion_threshold_seconds(
+            rating_question_count=1,
+            required_open_question_count=0,
+            optional_open_question_count=0,
+        )
+        == 15
+    )
+    assert (
+        compute_fast_completion_threshold_seconds(
+            rating_question_count=4,
+            required_open_question_count=1,
+            optional_open_question_count=0,
+        )
+        == 21
+    )
+    assert (
+        compute_fast_completion_threshold_seconds(
+            rating_question_count=40,
+            required_open_question_count=3,
+            optional_open_question_count=2,
+        )
+        == 60
+    )
 
 
 @pytest.mark.asyncio
