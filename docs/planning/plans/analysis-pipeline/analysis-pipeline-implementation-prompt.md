@@ -75,6 +75,10 @@ Required close-out artifacts for every executed phase or approved bundle:
 - update `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`
 - update the phase status row in `docs/planning/plans/analysis-pipeline/analysis-pipeline-development-plan.md`
 - update or create the assigned QA checklist under `docs/manual-qa/analysis-pipeline/`
+- leave a practical manual-QA path where the phase produces runnable behavior:
+  - either a repo-runnable seed/run/check workflow
+  - or a concrete UI/API manual-QA workflow on existing runnable surfaces
+- if a phase is planning-only or otherwise not meaningfully runnable yet, state in the phase doc that manual QA is not applicable and why
 - note exact validation commands run, exact results, and any remaining blockers
 
 ## Package layout

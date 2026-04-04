@@ -120,6 +120,16 @@ The implementation path remains:
 5. Expose admin run-management and result-query APIs.
 6. Wire frontend consumers only after backend contracts stabilize.
 
+### Manual QA artifact rule
+
+Every implementation phase in this package that produces runnable behavior must leave a practical manual-QA path, not only automated evidence.
+
+- Acceptable manual-QA closeout artifacts:
+  - a repo-runnable seed/run/check workflow
+  - a concrete UI/API manual-QA workflow built on existing runnable surfaces
+- If a phase is planning-only or otherwise not meaningfully runnable yet, the phase documentation must say manual QA is not applicable and why.
+- Automated tests alone are not sufficient phase closeout evidence when a practical manual-QA path is feasible.
+
 ## 2. Authoritative scope baseline from v2.1
 
 The canonical source is `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`, content version `2.1 (Revised)`.
@@ -253,7 +263,7 @@ Approved bundle note:
 | --- | --- | --- | --- | --- |
 | `IP-1` | `implementation-prompts/ip-01-foundation.md` | `CP-1` | `Completed` | `2026-04-03: Docker-backed Alembic head, make migrate-dc, and focused pytest passed.` |
 | `IP-2` | `implementation-prompts/ip-02-run-lifecycle-and-trigger.md` | `CP-2` | `Completed` | `2026-04-03: focused pytest, full backend pytest, make fmt, make ci, and frontend build passed after extracting shared integration fixtures into a dedicated pytest plugin and removing the duplicate plugin declaration from tickets visibility tests.` |
-| `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Completed` | `2026-04-03: IP-3 quantitative ingestion pytest passed with exact shared/separate persisted intermediates; the 0036 MySQL migration blocker was fixed; focused backend regression coverage, make migrate-dc, make fmt, make ci, and frontend build all passed.` |
+| `IP-3` | `implementation-prompts/ip-03-quantitative-ingestion.md` | `CP-3` | `Completed` | `2026-04-03: IP-3 quantitative ingestion pytest passed with exact shared/separate persisted intermediates; the 0036 MySQL migration blocker was fixed; focused backend regression coverage, make migrate-dc, make fmt, make ci, and frontend build all passed. Reusable manual-QA seed/run verification now lives in docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md.` |
 | `IP-4` | `implementation-prompts/ip-04-model-loader-and-primary-inference.md` | `CP-4` | `Planned` | `—` |
 | `IP-5` | `implementation-prompts/ip-05-qualitative-ingestion-primary-only.md` | `CP-5` | `Planned` | `—` |
 | `IP-6a` | `implementation-prompts/ip-06a-gemini-fallback-main-answer-sentiment.md` | `CP-6a` | `Planned` | `—` |

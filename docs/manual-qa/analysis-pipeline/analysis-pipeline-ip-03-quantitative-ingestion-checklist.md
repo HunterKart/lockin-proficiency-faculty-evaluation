@@ -4,6 +4,10 @@
 
 Use this checklist when `IP-3` lands.
 
+Reusable manual-QA workflow:
+
+- `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
+
 ## Before You Start
 
 - `IP-2` must already be complete.
@@ -11,6 +15,8 @@ Use this checklist when `IP-3` lands.
 
 ## Checklist
 
+- [x] Seed the reusable analysis QA slice with `scripts/seed_evaluator_execution_qa.py --include-analysis`.
+- [x] Run `scripts/run_analysis_pipeline_qa.py` and confirm the seeded shared and separate periods verify successfully.
 - [x] Run quantitative ingestion and confirm intermediate rows are written.
 - [x] Confirm sums, counts, averages, and weighted sums match hand calculations exactly.
 - [x] Confirm both shared-template and separate-template periods ingest correctly.
@@ -21,6 +27,9 @@ Use this checklist when `IP-3` lands.
 
 - Exact integration test command and result
   `pytest apps/backend/tests/integration/test_evaluation_analysis_ingestion.py -q` passed (`2 passed in 0.70s`).
+- Reusable manual-QA workflow
+  `./.venv/bin/python scripts/seed_evaluator_execution_qa.py --include-analysis` seeds the evaluator and analysis QA slices.
+  `./.venv/bin/python scripts/run_analysis_pipeline_qa.py` verifies the current `IP-3` persisted quantitative state and remains replay-safe on rerun.
 - Focused regression follow-up
   `pytest apps/backend/tests/integration/test_evaluation_analysis_runs.py apps/backend/tests/unit/test_analysis_models.py apps/backend/tests/integration/test_evaluation_analysis_schema.py -q` passed (`8 passed in 1.78s`).
 - Docker MySQL migration validation
@@ -30,6 +39,6 @@ Use this checklist when `IP-3` lands.
   `make ci` passed.
   `cd apps/frontend && npm run build` passed.
 - Fixture IDs used for manual spot checks
-  Shared template criteria/questions from `ANL-SHARED-001`; separate student criteria/questions from `ANL-STUDENT-001`; separate department-head criteria/questions from `ANL-HEAD-001`.
+  Use the reusable seed-and-check guide for the current QA period IDs and exact persisted expectations.
 - Any drift between expected and persisted quantitative values
   None. Persisted sums, counts, question averages, criterion averages, weighted sums, and run-level normalized-weight audit fields matched the hand-calculated expectations in both template modes.

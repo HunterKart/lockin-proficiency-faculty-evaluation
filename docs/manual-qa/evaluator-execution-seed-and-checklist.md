@@ -48,6 +48,21 @@ Docker:
 docker compose -f infra/docker-compose.dev.yml exec backend /opt/venv/bin/python scripts/seed_evaluator_execution_qa.py
 ```
 
+If you also need the reusable analysis-pipeline QA slice in the same run, use:
+
+```bash
+./.venv/bin/python scripts/seed_evaluator_execution_qa.py --include-analysis
+```
+
+The analysis-specific workflow is documented in `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`.
+
+Important when `--include-analysis` is used:
+
+- the analysis QA slice reuses the same UCLM evaluator accounts
+- that can add extra submitted rows to Evaluation History
+- it must not add extra pending rows to the student or department-head queues
+- after running `scripts/run_analysis_pipeline_qa.py`, the pending counts for the original evaluator-execution QA slice should stay the same
+
 What to expect after it runs:
 
 - it prints the seeded account credentials

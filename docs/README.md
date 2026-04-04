@@ -46,6 +46,7 @@ Guide ownership rule:
 - **Analysis-pipeline implementation prompt package:** `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-prompt.md`
 - **Database schema notes:** `docs/database-schema.md`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
+- **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
 - **Analysis-pipeline manual QA checklists:** `docs/manual-qa/analysis-pipeline/`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

@@ -138,11 +138,12 @@ async def run_evaluation_analysis_job(
 
     status_before = run.status.value
     if run.status in {AnalysisRunStatus.COMPLETED, AnalysisRunStatus.COMPLETED_PARTIAL}:
-        await session.rollback()
+        run_id = run.id
         detail = run_service.build_run_detail(run=run)
+        await session.rollback()
         return EvaluationAnalysisJobResult(
             period_id=period_id,
-            run_id=run.id,
+            run_id=run_id,
             action='noop',
             status_before=status_before,
             status_after=status_before,

@@ -1,0 +1,326 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import app.jobs.evaluation_analysis as analysis_jobs
+import app.jobs.evaluations as lifecycle_jobs
+from app.core.config import Settings, settings
+from app.db.seeds import (
+    ANALYSIS_QA_SEED_KEY,
+    AnalysisQaPeriodExpectation,
+    build_analysis_period_expectation,
+    load_seeded_analysis_periods,
+)
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    EvaluationAnalysisQualitativeResponse,
+    EvaluationAnalysisQuantitativeAccumulator,
+    EvaluationAnalysisQuantitativeCriterionAccumulator,
+    EvaluationAnalysisRun,
+)
+from app.services.evaluations.analysis_preflight import EvaluationAnalysisPreflightService
+
+BACKEND_ROOT = Path(__file__).resolve().parents[3]
+ALEMBIC_INI_PATH = BACKEND_ROOT / 'alembic.ini'
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisPipelineQaPeriodResult:
+    period_id: int
+    seed_variant: str
+    lifecycle_action: str
+    analysis_action: str
+    run_id: int
+    status_after: str
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisPipelineQaRunSummary:
+    alembic_head_revision: str
+    periods: tuple[AnalysisPipelineQaPeriodResult, ...]
+
+
+def get_alembic_head_revision() -> str:
+    config = Config(str(ALEMBIC_INI_PATH))
+    script = ScriptDirectory.from_config(config)
+    head = script.get_current_head()
+    if head is None:
+        raise RuntimeError('Unable to resolve the Alembic head revision.')
+    return head
+
+
+async def run_analysis_pipeline_qa(
+    session: AsyncSession,
+    *,
+    qa_settings: Settings = settings,
+) -> AnalysisPipelineQaRunSummary:
+    head_revision = get_alembic_head_revision()
+    await _ensure_database_at_head(session, head_revision=head_revision)
+    if not qa_settings.analysis_pipeline_enabled:
+        raise RuntimeError('analysis_pipeline_enabled is off.')
+
+    periods = await load_seeded_analysis_periods(session)
+    if not periods:
+        raise RuntimeError(
+            f'No seeded analysis QA periods were found for seed key {ANALYSIS_QA_SEED_KEY}.'
+        )
+
+    preflight_service = EvaluationAnalysisPreflightService(
+        session=session,
+        settings=qa_settings,
+    )
+    preflight_service._ensure_model_release_is_staged()
+
+    period_inputs = [(period.id, period.end_at) for period in periods]
+
+    period_results: list[AnalysisPipelineQaPeriodResult] = []
+    for period_id, period_end_at in period_inputs:
+        expectation = await build_analysis_period_expectation(session, period_id=period_id)
+        lifecycle_result = await lifecycle_jobs.run_end_job(
+            session=session,
+            period_id=period_id,
+            reference_time=period_end_at + timedelta(minutes=10),
+        )
+        if lifecycle_result.action not in {'ended', 'noop'}:
+            raise RuntimeError(
+                f'Unexpected lifecycle action for analysis QA period {period_id}: '
+                f'{lifecycle_result.action}'
+            )
+
+        analysis_result = await analysis_jobs.run_evaluation_analysis_job(
+            session=session,
+            period_id=period_id,
+        )
+        if analysis_result.action not in {'completed', 'noop'}:
+            raise RuntimeError(
+                f'Unexpected analysis action for analysis QA period {period_id}: '
+                f'{analysis_result.action}'
+            )
+        if analysis_result.run_id is None:
+            raise RuntimeError(f'Analysis QA period {period_id} did not resolve a run id.')
+
+        run = await session.scalar(
+            select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.id == analysis_result.run_id)
+        )
+        if run is None:
+            raise RuntimeError(f'Analysis QA run {analysis_result.run_id} is missing.')
+        if run.status is not AnalysisRunStatus.COMPLETED:
+            raise RuntimeError(
+                f'Analysis QA period {period_id} ended with status {run.status.value}, '
+                'expected completed.'
+            )
+
+        duplicate_count = await session.scalar(
+            select(func.count(EvaluationAnalysisRun.id)).where(
+                EvaluationAnalysisRun.period_id == period_id
+            )
+        )
+        if int(duplicate_count or 0) != 1:
+            raise RuntimeError(
+                f'Analysis QA period {period_id} expected exactly one run, found '
+                f'{int(duplicate_count or 0)}.'
+            )
+
+        await _verify_run_against_expectation(
+            session,
+            run_id=run.id,
+            expectation=expectation,
+        )
+        period_results.append(
+            AnalysisPipelineQaPeriodResult(
+                period_id=period_id,
+                seed_variant=expectation.seed_variant,
+                lifecycle_action=lifecycle_result.action,
+                analysis_action=analysis_result.action,
+                run_id=run.id,
+                status_after=run.status.value,
+            )
+        )
+
+    return AnalysisPipelineQaRunSummary(
+        alembic_head_revision=head_revision,
+        periods=tuple(period_results),
+    )
+
+
+async def _ensure_database_at_head(
+    session: AsyncSession,
+    *,
+    head_revision: str,
+) -> None:
+    try:
+        version_rows = (
+            (await session.execute(text('SELECT version_num FROM alembic_version'))).scalars().all()
+        )
+    except SQLAlchemyError as exc:
+        raise RuntimeError('Missing Alembic version table. Apply migrations before QA.') from exc
+
+    current_revisions = {str(row) for row in version_rows if row is not None}
+    if current_revisions != {head_revision}:
+        raise RuntimeError(
+            'Database is not at Alembic head. '
+            f'Current revisions: {sorted(current_revisions) or ["<none>"]}; '
+            f'expected: {head_revision}.'
+        )
+
+
+async def _verify_run_against_expectation(
+    session: AsyncSession,
+    *,
+    run_id: int,
+    expectation: AnalysisQaPeriodExpectation,
+) -> None:
+    run = await session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.id == run_id)
+    )
+    if run is None:
+        raise RuntimeError(f'Analysis QA run {run_id} is missing during verification.')
+
+    if run.weight_normalization_applied is not expectation.weight_normalization_applied:
+        raise RuntimeError(
+            f'Run {run_id} weight_normalization_applied mismatch: '
+            f'{run.weight_normalization_applied} != {expectation.weight_normalization_applied}'
+        )
+    if run.original_weights != expectation.original_weights:
+        raise RuntimeError(
+            f'Run {run_id} original_weights mismatch: '
+            f'{run.original_weights} != {expectation.original_weights}'
+        )
+    if run.normalized_weights != expectation.normalized_weights:
+        raise RuntimeError(
+            f'Run {run_id} normalized_weights mismatch: '
+            f'{run.normalized_weights} != {expectation.normalized_weights}'
+        )
+
+    question_rows = (
+        (
+            await session.execute(
+                select(EvaluationAnalysisQuantitativeAccumulator)
+                .where(EvaluationAnalysisQuantitativeAccumulator.run_id == run_id)
+                .order_by(
+                    EvaluationAnalysisQuantitativeAccumulator.evaluator_role,
+                    EvaluationAnalysisQuantitativeAccumulator.template_question_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    expected_question_rows = {
+        (row.evaluator_role, row.template_question_id): row for row in expectation.question_rows
+    }
+    if len(question_rows) != len(expected_question_rows):
+        raise RuntimeError(
+            f'Run {run_id} question row count mismatch: '
+            f'{len(question_rows)} != {len(expected_question_rows)}'
+        )
+    for row in question_rows:
+        key = (row.evaluator_role, row.template_question_id)
+        expected = expected_question_rows.get(key)
+        if expected is None:
+            raise RuntimeError(f'Run {run_id} has unexpected question accumulator row {key}.')
+        _assert_decimal(
+            f'run {run_id} question {row.template_question_id} quantitative_sum',
+            row.quantitative_sum,
+            expected.quantitative_sum,
+        )
+        if row.response_count != expected.response_count:
+            raise RuntimeError(
+                f'Run {run_id} question {row.template_question_id} response_count mismatch: '
+                f'{row.response_count} != {expected.response_count}'
+            )
+        _assert_decimal(
+            f'run {run_id} question {row.template_question_id} question_average',
+            row.question_average,
+            expected.question_average,
+        )
+
+    criterion_rows = (
+        (
+            await session.execute(
+                select(EvaluationAnalysisQuantitativeCriterionAccumulator)
+                .where(EvaluationAnalysisQuantitativeCriterionAccumulator.run_id == run_id)
+                .order_by(
+                    EvaluationAnalysisQuantitativeCriterionAccumulator.evaluator_role,
+                    EvaluationAnalysisQuantitativeCriterionAccumulator.criterion_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    expected_criterion_rows = {
+        (row.evaluator_role, row.criterion_id): row for row in expectation.criterion_rows
+    }
+    if len(criterion_rows) != len(expected_criterion_rows):
+        raise RuntimeError(
+            f'Run {run_id} criterion row count mismatch: '
+            f'{len(criterion_rows)} != {len(expected_criterion_rows)}'
+        )
+    for row in criterion_rows:
+        key = (row.evaluator_role, row.criterion_id)
+        expected = expected_criterion_rows.get(key)
+        if expected is None:
+            raise RuntimeError(f'Run {run_id} has unexpected criterion accumulator row {key}.')
+        if row.question_average_map != expected.question_average_map:
+            raise RuntimeError(
+                f'Run {run_id} criterion {row.criterion_id} question_average_map mismatch: '
+                f'{row.question_average_map} != {expected.question_average_map}'
+            )
+        _assert_decimal(
+            f'run {run_id} criterion {row.criterion_id} criterion_average',
+            row.criterion_average,
+            expected.criterion_average,
+        )
+        _assert_decimal(
+            f'run {run_id} criterion {row.criterion_id} criterion_weight',
+            row.criterion_weight,
+            expected.criterion_weight,
+        )
+        _assert_decimal(
+            f'run {run_id} criterion {row.criterion_id} criterion_weight_normalized',
+            row.criterion_weight_normalized,
+            expected.criterion_weight_normalized,
+        )
+        _assert_decimal(
+            f'run {run_id} criterion {row.criterion_id} weighted_sum',
+            row.weighted_sum,
+            expected.weighted_sum,
+        )
+        if row.question_count != expected.question_count:
+            raise RuntimeError(
+                f'Run {run_id} criterion {row.criterion_id} question_count mismatch: '
+                f'{row.question_count} != {expected.question_count}'
+            )
+
+    qualitative_count = await session.scalar(
+        select(func.count(EvaluationAnalysisQualitativeResponse.id)).where(
+            EvaluationAnalysisQualitativeResponse.run_id == run_id
+        )
+    )
+    if int(qualitative_count or 0) != 0:
+        raise RuntimeError(
+            f'Run {run_id} expected zero qualitative rows, found {int(qualitative_count or 0)}.'
+        )
+
+
+def _assert_decimal(label: str, value: object, expected: str) -> None:
+    if Decimal(str(value)) != Decimal(expected):
+        raise RuntimeError(f'{label} mismatch: {value} != {expected}')
+
+
+__all__ = [
+    'AnalysisPipelineQaPeriodResult',
+    'AnalysisPipelineQaRunSummary',
+    'get_alembic_head_revision',
+    'run_analysis_pipeline_qa',
+]
