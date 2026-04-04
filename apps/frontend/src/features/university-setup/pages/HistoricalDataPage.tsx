@@ -213,7 +213,10 @@ function searchToObject(search: unknown): Record<string, unknown> {
 
 function isEligibleHistoricalTemplate(template: TemplateSummary): boolean {
   return (
-    template.status === 'active' || template.status === 'assigned' || template.status === 'archived'
+    template.intended_evaluator === 'student' &&
+    (template.status === 'active' ||
+      template.status === 'assigned' ||
+      template.status === 'archived')
   )
 }
 
@@ -1062,8 +1065,8 @@ export default function HistoricalDataPage(): JSX.Element {
                           </div>
                         ) : eligibleTemplates.length === 0 ? (
                           <EvaluationFormAvailabilityNotice
-                            title="An evaluation form template is required before you can import historical evaluations."
-                            description="This university does not have any Evaluation Form templates available for historical mapping yet. Open Evaluation Form to import a template or create one manually, then return here to continue the import."
+                            title="A student evaluation form template is required before you can import historical evaluations."
+                            description="This university does not have a student evaluation form template available for historical imports yet. Open Evaluation Form to import one or create one manually, then return here to continue."
                             actionLabel="Open Evaluation Form"
                             onOpenTemplates={() => setTemplateRecoveryChoiceOpen(true)}
                           />
@@ -1079,8 +1082,8 @@ export default function HistoricalDataPage(): JSX.Element {
                               ariaInvalid={showMetaValidation && metaTemplateId === ''}
                             />
                             <p className="pt-1 text-sm text-muted-foreground">
-                              Historical imports can be mapped to current active, assigned, or
-                              archived templates.
+                              Historical evaluations currently support student evaluation forms
+                              only.
                             </p>
                           </>
                         )}

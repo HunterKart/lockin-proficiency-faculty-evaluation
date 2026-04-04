@@ -46,12 +46,13 @@ function buildTemplateSummary(
   name: string,
   status: TemplateStatus,
   version: number,
+  intendedEvaluator: TemplateSummary['intended_evaluator'] = 'student',
 ): TemplateSummary {
   return {
     id,
     code: `TMP-${id}`,
     name,
-    intended_evaluator: 'student',
+    intended_evaluator: intendedEvaluator,
     status,
     likert_scale: '5_point',
     version,
@@ -77,6 +78,8 @@ describe('HistoricalDataPage', () => {
     schedulingTemplatesQueryState.data = [
       buildTemplateSummary(101, 'Student Faculty Evaluation', 'active', 3),
       buildTemplateSummary(102, 'Legacy Faculty Evaluation', 'archived', 2),
+      buildTemplateSummary(103, 'Department Head Evaluation', 'active', 1, 'department_head'),
+      buildTemplateSummary(104, 'Shared Evaluation Form', 'assigned', 4, 'shared'),
     ]
   })
 
@@ -127,6 +130,21 @@ describe('HistoricalDataPage', () => {
           name: /Legacy Faculty Evaluation · Archived · v2/i,
         }),
       ).toBeInTheDocument()
+      expect(
+        within(listbox).queryByRole('option', {
+          name: /Department Head Evaluation · Active · v1/i,
+        }),
+      ).not.toBeInTheDocument()
+      expect(
+        within(listbox).queryByRole('option', {
+          name: /Shared Evaluation Form · Assigned · v4/i,
+        }),
+      ).not.toBeInTheDocument()
+      expect(
+        within(dialog).getByText(
+          /Historical evaluations currently support student evaluation forms only\./i,
+        ),
+      ).toBeVisible()
     },
   )
 
@@ -248,7 +266,7 @@ describe('HistoricalDataPage', () => {
 
     expect(
       within(dialog).getByText(
-        /an evaluation form template is required before you can import historical evaluations/i,
+        /a student evaluation form template is required before you can import historical evaluations/i,
       ),
     ).toBeVisible()
 
@@ -264,6 +282,30 @@ describe('HistoricalDataPage', () => {
         templateMode: 'import',
       },
     })
+  })
+
+  it('shows the student-template recovery notice when only non-student templates exist', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    schedulingTemplatesQueryState.data = [
+      buildTemplateSummary(201, 'Department Head Evaluation', 'active', 1, 'department_head'),
+      buildTemplateSummary(202, 'Shared Evaluation Form', 'assigned', 2, 'shared'),
+    ]
+
+    render(<HistoricalDataPage />)
+
+    await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
+
+    expect(
+      within(dialog).getByText(
+        /a student evaluation form template is required before you can import historical evaluations/i,
+      ),
+    ).toBeVisible()
+    expect(
+      within(dialog).getByText(
+        /does not have a student evaluation form template available for historical imports yet/i,
+      ),
+    ).toBeVisible()
   })
 
   it('routes the evaluation form recovery chooser to manual template creation', async () => {
