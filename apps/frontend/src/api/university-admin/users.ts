@@ -137,23 +137,12 @@ export async function applyUniversitySetupUsersImport(
 }
 
 export function downloadUniversityUsersTemplate(): void {
-  const content = [
-    'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head',
-    'student,23210792,Delos Santos,Maria,Reyes,COE,BSCE,false',
-    'student,23210814,Ramos,Lia,Mae,CHTM,BSHM,false',
-    'faculty,20240021,Cruz,Antonio,Perez,COE,,false',
-    'faculty,20240031,Garcia,Nina,Santos,CHTM,,false',
-    'department_head,20240001,Navarro,Elena,Lopez,CHTM,,true',
-  ].join('\n')
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
-  const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
-  link.href = url
+  link.href = '/university-setup/import-templates/university_users_template.csv'
   link.download = 'university_users_template.csv'
   document.body.append(link)
   link.click()
   link.remove()
-  window.URL.revokeObjectURL(url)
 }
 
 export async function createUniversitySetupUser(

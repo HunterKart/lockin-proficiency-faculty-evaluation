@@ -136,24 +136,12 @@ export async function applyDepartmentsProgramsImport(
 }
 
 export function downloadDepartmentsProgramsTemplate(): void {
-  const content = [
-    'row_type,entity_code,entity_name,major_department_alias,department_alias',
-    'department,COE,College of Engineering,COL,',
-    'program,BSCE,BS Civil Engineering,,COE',
-    'program,BSEE,BS Electrical Engineering,,COE',
-    'department,CHTM,College of Hospitality and Tourism Management,COL,',
-    'program,BSHM,BS Hospitality Management,,CHTM',
-    'program,BSTM,BS Tourism Management,,CHTM',
-  ].join('\n')
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
-  const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
-  link.href = url
+  link.href = '/university-setup/import-templates/departments_programs_template.csv'
   link.download = 'departments_programs_template.csv'
   document.body.append(link)
   link.click()
   link.remove()
-  window.URL.revokeObjectURL(url)
 }
 
 export async function createDepartment(

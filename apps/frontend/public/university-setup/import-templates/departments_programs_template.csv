@@ -1,0 +1,7 @@
+row_type,entity_code,entity_name,major_department_alias,department_alias
+department,COE,College of Engineering,COL,
+program,BSCE,BS Civil Engineering,,COE
+program,BSEE,BS Electrical Engineering,,COE
+department,CHTM,College of Hospitality and Tourism Management,COL,
+program,BSHM,BS Hospitality Management,,CHTM
+program,BSTM,BS Tourism Management,,CHTM

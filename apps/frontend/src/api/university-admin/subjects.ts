@@ -101,22 +101,12 @@ export async function applyUniversitySetupSubjectsImport(
 }
 
 export function downloadSubjectImportTemplate(): void {
-  const content = [
-    'subject_code,subject_title',
-    'CHEM101,General Chemistry',
-    'HRM35,Hospitality Management Operations',
-    'MATH101,College Algebra',
-    'ENG201,Technical Writing',
-  ].join('\n')
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
-  const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
-  link.href = url
+  link.href = '/university-setup/import-templates/subject_import_template.csv'
   link.download = 'subject_import_template.csv'
   document.body.append(link)
   link.click()
   link.remove()
-  window.URL.revokeObjectURL(url)
 }
 
 export async function updateUniversitySetupSubject(

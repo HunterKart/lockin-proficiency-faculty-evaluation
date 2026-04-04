@@ -148,21 +148,12 @@ export async function applyUniversitySetupSubjectOfferingsImport(
 }
 
 export function downloadSubjectOfferingsTemplate(): void {
-  const content = [
-    'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,subject_type,days,start_time,end_time,room',
-    '2025-2026,1st Semester,Face-to-Face,16,CHEM101,20240021,Standard,MWF,08:00,09:00,RM-201',
-    '2025-2026,1st Semester,Hybrid,452,HRM35,20240031,Lab,TTh,13:00,15:00,HRM-LAB',
-    '2025-2026,2nd Semester,Online,108,MATH101,20240045,Elective,MW,10:00,11:30,ONLINE',
-  ].join('\n')
-  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
-  const url = window.URL.createObjectURL(blob)
   const link = document.createElement('a')
-  link.href = url
+  link.href = '/university-setup/import-templates/subject_offerings_template.csv'
   link.download = 'subject_offerings_template.csv'
   document.body.append(link)
   link.click()
   link.remove()
-  window.URL.revokeObjectURL(url)
 }
 
 export async function updateUniversitySetupSubjectOffering(
