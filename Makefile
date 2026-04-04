@@ -58,7 +58,7 @@ dc-start: ## Build, start Docker dev stack, and run migrations (ensures env file
 	$(MAKE) migrate-dc
 
 compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
-	docker run --rm -v "$(PWD)/apps/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"
+	docker run --rm -v "$(PWD)/apps/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in && pip-compile --output-file=requirements-docker-dev.txt requirements-docker-dev.in"
 
 dev-backend: ## Start FastAPI dev server (requires make setup)
 	cd apps/backend && .venv/bin/python -m uvicorn app.main:app --reload --port $(DEV_BACKEND_PORT)

@@ -64,4 +64,4 @@ peft
 tensorboard
 
 ### External AI/ML (AI Suggestion Feature)
-google-genai
+google-genai==1.70.0

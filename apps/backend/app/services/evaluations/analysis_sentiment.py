@@ -10,8 +10,6 @@ from typing import Any, Protocol
 
 import torch
 import yaml
-from google import genai
-from google.genai import types
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
@@ -61,6 +59,21 @@ _GEMINI_RESPONSE_JSON_SCHEMA = {
 _PROBABILITY_SUM_TOLERANCE = 1e-6
 
 logger = logging.getLogger(__name__)
+
+
+def _build_gemini_client(*, api_key: str | None) -> Any:
+    from google import genai
+
+    return genai.Client(api_key=api_key)
+
+
+def _build_gemini_generate_content_config() -> Any:
+    from google.genai import types
+
+    return types.GenerateContentConfig(
+        response_mime_type='application/json',
+        response_json_schema=_GEMINI_RESPONSE_JSON_SCHEMA,
+    )
 
 
 class _Tokenizer(Protocol):
@@ -461,10 +474,12 @@ class GeminiSentimentFallbackService:
         api_key: str | None,
         model_name: str,
         client_factory: Any | None = None,
+        config_factory: Any | None = None,
     ) -> None:
         self.api_key = api_key.strip() if isinstance(api_key, str) else None
         self.model_name = model_name
-        self._client_factory = client_factory or genai.Client
+        self._client_factory = client_factory or _build_gemini_client
+        self._config_factory = config_factory or _build_gemini_generate_content_config
         self._client: Any | None = None
 
     @classmethod
@@ -489,15 +504,12 @@ class GeminiSentimentFallbackService:
             )
 
         started_at = perf_counter()
-        response: types.GenerateContentResponse | None = None
+        response: Any | None = None
         try:
             response = self._get_client().models.generate_content(
                 model=self.model_name,
                 contents=build_gemini_sentiment_prompt(text),
-                config=types.GenerateContentConfig(
-                    response_mime_type='application/json',
-                    response_json_schema=_GEMINI_RESPONSE_JSON_SCHEMA,
-                ),
+                config=self._config_factory(),
             )
             payload = self._extract_payload(response)
             result = self._normalize_payload(payload)
@@ -544,7 +556,7 @@ class GeminiSentimentFallbackService:
                 ) from exc
         return self._client
 
-    def _extract_payload(self, response: types.GenerateContentResponse) -> object:
+    def _extract_payload(self, response: Any) -> object:
         if isinstance(response.parsed, dict):
             return response.parsed
         response_text = response.text
@@ -612,7 +624,7 @@ class GeminiSentimentFallbackService:
         metadata: Mapping[str, object] | None,
         outcome: str,
         latency_ms: int,
-        response: types.GenerateContentResponse | None,
+        response: Any | None,
         error_category: str | None = None,
         exception_type: str | None = None,
     ) -> None:
