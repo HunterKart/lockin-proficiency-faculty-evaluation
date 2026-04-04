@@ -4,21 +4,30 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, time
 from io import StringIO
+import re
 from typing import Literal
 
-from sqlalchemy import Select, distinct, select
+from sqlalchemy import Select, distinct, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 from fastapi import UploadFile
 
-from app.models.academic import Enrollment, Modality, SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
+from app.models.academic import (
+    Enrollment,
+    Modality,
+    SchoolTerm,
+    SchoolYear,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
 from app.models.department import Department
 from app.models.evaluations import EvaluationSubmission, EvaluationTask, EvaluationTaskDraft
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import Role, RoleName
-from app.models.user import User
+from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.schemas.university_setup import (
     DepartmentCreateRequest,
@@ -31,6 +40,14 @@ from app.schemas.university_setup import (
     DepartmentRead,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
+    EnrollmentImportAnalyzeResponse,
+    EnrollmentImportApplyRequest,
+    EnrollmentImportApplyResponse,
+    EnrollmentImportBatchRead,
+    EnrollmentImportBatchesResponse,
+    EnrollmentImportDuplicateMatch,
+    EnrollmentImportRowInput,
+    EnrollmentImportRowPreview,
     HeadUserOption,
     MajorDepartmentCreateRequest,
     MajorDepartmentOption,
@@ -92,6 +109,7 @@ SUBJECT_OFFERING_IMPORT_HEADERS = [
     'end_time',
     'room',
 ]
+ENROLLMENT_IMPORT_HEADERS = ['student_school_id', 'edp_code']
 
 
 @dataclass(slots=True)
@@ -164,7 +182,28 @@ class _SubjectOfferingsImportValidationResult:
 class _ExistingSubjectOfferingImportSummary:
     offering: SubjectOffering
     course_code: str
+    descriptive_title: str | None
     academic_term_label: str
+    academic_year_label: str
+    semester_label: str
+
+
+@dataclass(slots=True)
+class _EnrollmentImportRow:
+    row_number: int
+    student_school_id: str
+    edp_code: str
+
+
+@dataclass(slots=True)
+class _EnrollmentImportValidationResult:
+    rows: list[EnrollmentImportRowPreview]
+    duplicate_matches: list[EnrollmentImportDuplicateMatch]
+    global_errors: list[str]
+    rows_detected: int
+    valid_rows: int
+    warning_count: int
+    error_count: int
 
 
 @dataclass(slots=True)
@@ -626,6 +665,232 @@ class UniversitySetupService:
             ],
         )
 
+    async def list_enrollment_import_batches(
+        self,
+        *,
+        university_id: int | None,
+    ) -> EnrollmentImportBatchesResponse:
+        if university_id is None:
+            return EnrollmentImportBatchesResponse(batches=[])
+
+        result = await self._session.execute(
+            select(
+                SchoolTerm.id,
+                SchoolYear.year_start,
+                SchoolYear.year_end,
+                SchoolTerm.semester,
+                func.max(Enrollment.created_at),
+                func.count(Enrollment.id),
+            )
+            .select_from(Enrollment)
+            .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
+            .join(SchoolTerm, SchoolTerm.id == SubjectOffering.school_term_id)
+            .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+            .where(Enrollment.university_id == university_id)
+            .group_by(
+                SchoolTerm.id,
+                SchoolYear.year_start,
+                SchoolYear.year_end,
+                SchoolTerm.semester,
+            )
+            .order_by(func.max(Enrollment.created_at).desc(), SchoolTerm.id.desc())
+        )
+        return EnrollmentImportBatchesResponse(
+            batches=[
+                EnrollmentImportBatchRead(
+                    id=int(term_id),
+                    academic_year=f'{year_start}-{year_end}',
+                    semester=semester.value if hasattr(semester, 'value') else str(semester),
+                    uploaded_at=uploaded_at.isoformat() if uploaded_at is not None else '',
+                    file_name='Derived from existing enrollments',
+                    file_size_bytes=0,
+                    rows_detected=int(rows_detected or 0),
+                    archived=False,
+                    download_available=bool(rows_detected),
+                )
+                for term_id, year_start, year_end, semester, uploaded_at, rows_detected in result.all()
+            ]
+        )
+
+    async def export_enrollment_import_batch_csv(
+        self,
+        *,
+        university_id: int | None,
+        batch_id: int,
+    ) -> tuple[bytes, str]:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        rows_result = await self._session.execute(
+            select(
+                SchoolYear.year_start,
+                SchoolYear.year_end,
+                SchoolTerm.semester,
+                User.school_id,
+                SubjectOffering.edp_code,
+                Subject.subject_name_abbreviated,
+                Subject.subject_full_name,
+            )
+            .select_from(Enrollment)
+            .join(User, User.id == Enrollment.student_id)
+            .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
+            .join(Subject, Subject.id == SubjectOffering.subject_id)
+            .join(SchoolTerm, SchoolTerm.id == SubjectOffering.school_term_id)
+            .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+            .where(
+                Enrollment.university_id == university_id,
+                SchoolTerm.id == batch_id,
+            )
+            .order_by(User.school_id.asc(), SubjectOffering.edp_code.asc(), Enrollment.id.asc())
+        )
+        rows = rows_result.all()
+        if not rows:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='ENROLLMENT_IMPORT_BATCH_NOT_FOUND',
+                message='Enrollment export data not found for the selected academic term.',
+            )
+
+        first_row = rows[0]
+        academic_year = f'{first_row.year_start}-{first_row.year_end}'
+        semester = (
+            first_row.semester.value
+            if hasattr(first_row.semester, 'value')
+            else str(first_row.semester)
+        )
+
+        output = StringIO()
+        writer = csv.writer(output, lineterminator='\n')
+        writer.writerow(
+            [
+                'academic_year',
+                'semester',
+                'student_school_id',
+                'subject_offering_edp_code',
+                'subject_code',
+                'subject_title',
+            ]
+        )
+        for row in rows:
+            writer.writerow(
+                [
+                    f'{row.year_start}-{row.year_end}',
+                    row.semester.value if hasattr(row.semester, 'value') else str(row.semester),
+                    row.school_id,
+                    row.edp_code,
+                    row.subject_name_abbreviated,
+                    row.subject_full_name or '',
+                ]
+            )
+
+        slug = re.sub(r'[^a-z0-9]+', '-', semester.lower()).strip('-')
+        filename = f'enrollments-exported-{academic_year}-{slug}.csv'
+        return output.getvalue().encode('utf-8'), filename
+
+    async def analyze_enrollment_import(
+        self,
+        *,
+        university_id: int | None,
+        file: UploadFile,
+    ) -> EnrollmentImportAnalyzeResponse:
+        if university_id is None:
+            return EnrollmentImportAnalyzeResponse(
+                rows_detected=0,
+                valid_rows=0,
+                warning_count=0,
+                error_count=1,
+                global_errors=['Your account is not linked to a university.'],
+            )
+
+        rows, global_errors = await _parse_enrollment_import_file(file)
+        validation = await self._validate_enrollment_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=global_errors,
+        )
+        return EnrollmentImportAnalyzeResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=validation.error_count,
+            global_errors=validation.global_errors,
+            rows=validation.rows,
+            duplicate_matches=validation.duplicate_matches,
+        )
+
+    async def apply_enrollment_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: EnrollmentImportApplyRequest,
+    ) -> EnrollmentImportApplyResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        rows = [
+            _EnrollmentImportRow(
+                row_number=item.row_number,
+                student_school_id=item.student_school_id,
+                edp_code=item.edp_code,
+            )
+            for item in payload.rows
+        ]
+        validation = await self._validate_enrollment_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=[],
+        )
+        if validation.error_count > 0 or validation.global_errors:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_VALIDATION_FAILED',
+                message='Resolve all import errors before applying the file.',
+            )
+
+        students_by_school_id = await self._load_students_by_school_id(university_id=university_id)
+        offerings_by_edp_code = await self._load_subject_offerings_by_edp_code(university_id=university_id)
+        existing_enrollments = await self._load_existing_enrollments(university_id=university_id)
+
+        enrollments_created = 0
+        enrollments_skipped = 0
+        for row in rows:
+            student = students_by_school_id[_normalized_key(row.student_school_id)]
+            offering_summary = offerings_by_edp_code[_normalized_key(row.edp_code)]
+            enrollment_key = (int(student.id), int(offering_summary.offering.id))
+
+            if enrollment_key in existing_enrollments:
+                enrollments_skipped += 1
+                continue
+
+            enrollment = Enrollment(
+                university_id=university_id,
+                student_id=student.id,
+                subject_offering_id=offering_summary.offering.id,
+            )
+            self._session.add(enrollment)
+            await self._session.flush()
+            existing_enrollments[enrollment_key] = enrollment
+            enrollments_created += 1
+
+        await self._commit_with_conflict_handling(entity='enrollment')
+
+        return EnrollmentImportApplyResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=0,
+            enrollments_created=enrollments_created,
+            enrollments_skipped=enrollments_skipped,
+        )
+
     async def analyze_subject_offerings_import(
         self,
         *,
@@ -742,7 +1007,10 @@ class UniversitySetupService:
                 existing_offerings[edp_key] = _ExistingSubjectOfferingImportSummary(
                     offering=offering,
                     course_code=subject.subject_name_abbreviated,
+                    descriptive_title=subject.subject_full_name,
                     academic_term_label=f'{row.academic_year_label} · {row.semester}',
+                    academic_year_label=row.academic_year_label,
+                    semester_label=row.semester,
                 )
                 offerings_created += 1
                 continue
@@ -1562,6 +1830,7 @@ class UniversitySetupService:
             select(
                 SubjectOffering,
                 subject_alias.subject_name_abbreviated,
+                subject_alias.subject_full_name,
                 school_term_alias.semester,
                 school_year_alias.year_start,
                 school_year_alias.year_end,
@@ -1572,16 +1841,158 @@ class UniversitySetupService:
             .where(SubjectOffering.university_id == university_id)
         )
         offerings_by_edp_code: dict[str, _ExistingSubjectOfferingImportSummary] = {}
-        for offering, course_code, semester, year_start, year_end in result.all():
+        for offering, course_code, descriptive_title, semester, year_start, year_end in result.all():
             key = _normalized_key(offering.edp_code)
             if key is not None and key not in offerings_by_edp_code:
                 semester_label = semester.value if hasattr(semester, 'value') else str(semester)
                 offerings_by_edp_code[key] = _ExistingSubjectOfferingImportSummary(
                     offering=offering,
                     course_code=course_code,
+                    descriptive_title=descriptive_title,
                     academic_term_label=f'{year_start}-{year_end} · {semester_label}',
+                    academic_year_label=f'{year_start}-{year_end}',
+                    semester_label=semester_label,
                 )
         return offerings_by_edp_code
+
+    async def _load_students_by_school_id(self, *, university_id: int) -> dict[str, User]:
+        result = await self._session.execute(
+            select(User)
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                User.university_id == university_id,
+                User.is_active.is_(True),
+                User.status == UserStatus.ACTIVE.value,
+                Role.name == RoleName.STUDENT.value,
+            )
+        )
+        students_by_school_id: dict[str, User] = {}
+        for user in result.scalars().all():
+            key = _normalized_key(user.school_id)
+            if key is not None and key not in students_by_school_id:
+                students_by_school_id[key] = user
+        return students_by_school_id
+
+    async def _load_existing_enrollments(
+        self, *, university_id: int
+    ) -> dict[tuple[int, int], Enrollment]:
+        result = await self._session.execute(
+            select(Enrollment).where(Enrollment.university_id == university_id)
+        )
+        return {
+            (int(enrollment.student_id), int(enrollment.subject_offering_id)): enrollment
+            for enrollment in result.scalars().all()
+        }
+
+    async def _validate_enrollment_import_rows(
+        self,
+        *,
+        university_id: int,
+        rows: list[_EnrollmentImportRow],
+        global_errors: list[str],
+    ) -> _EnrollmentImportValidationResult:
+        students_by_school_id = await self._load_students_by_school_id(university_id=university_id)
+        offerings_by_edp_code = await self._load_subject_offerings_by_edp_code(university_id=university_id)
+        existing_enrollments = await self._load_existing_enrollments(university_id=university_id)
+
+        seen_pairs: dict[tuple[str, str], int] = {}
+        preview_rows: list[EnrollmentImportRowPreview] = []
+        duplicate_matches: list[EnrollmentImportDuplicateMatch] = []
+        valid_rows = 0
+        warning_count = 0
+        error_count = len(global_errors)
+
+        for row in rows:
+            messages: list[str] = []
+            status: Literal['valid', 'warning', 'error'] = 'valid'
+            student_key = _normalized_key(row.student_school_id)
+            edp_key = _normalized_key(row.edp_code)
+            pair_key = (student_key or '', edp_key or '')
+
+            if student_key is None:
+                messages.append('Student school ID is required.')
+                status = 'error'
+            if edp_key is None:
+                messages.append('EDP code is required.')
+                status = 'error'
+            if student_key is not None and edp_key is not None:
+                if pair_key in seen_pairs:
+                    messages.append(
+                        'This student and EDP code pair is duplicated in this file '
+                        f'(first seen on row {seen_pairs[pair_key]}).'
+                    )
+                    status = 'error'
+                else:
+                    seen_pairs[pair_key] = row.row_number
+
+            student = students_by_school_id.get(student_key) if student_key is not None else None
+            if student is None:
+                messages.append(f'Unknown active student school ID "{row.student_school_id}".')
+                status = 'error'
+
+            offering_summary = offerings_by_edp_code.get(edp_key) if edp_key is not None else None
+            if offering_summary is None:
+                messages.append(f'Unknown EDP code "{row.edp_code}".')
+                status = 'error'
+
+            if student is not None and offering_summary is not None:
+                existing_enrollment = existing_enrollments.get(
+                    (int(student.id), int(offering_summary.offering.id))
+                )
+                if existing_enrollment is not None:
+                    duplicate_matches.append(
+                        EnrollmentImportDuplicateMatch(
+                            row_number=row.row_number,
+                            student_school_id=row.student_school_id,
+                            edp_code=row.edp_code,
+                            existing_id=int(existing_enrollment.id),
+                            existing_student_name=_full_name(student.first_name, student.last_name),
+                            existing_course_code=offering_summary.course_code,
+                            existing_academic_term_label=offering_summary.academic_term_label,
+                        )
+                    )
+                    if status != 'error':
+                        messages.append(
+                            'This student is already enrolled in the selected subject offering.'
+                        )
+                        status = 'warning'
+
+            if status == 'valid':
+                valid_rows += 1
+            elif status == 'warning':
+                valid_rows += 1
+                warning_count += 1
+            else:
+                error_count += 1
+
+            preview_rows.append(
+                EnrollmentImportRowPreview(
+                    row_number=row.row_number,
+                    student_school_id=row.student_school_id,
+                    edp_code=row.edp_code,
+                    status=status,
+                    messages=messages,
+                    student_name=(
+                        _full_name(student.first_name, student.last_name) if student is not None else None
+                    ),
+                    course_code=offering_summary.course_code if offering_summary is not None else None,
+                    descriptive_title=offering_summary.descriptive_title if offering_summary is not None else None,
+                    academic_term_label=(
+                        offering_summary.academic_term_label if offering_summary is not None else None
+                    ),
+                )
+            )
+
+        return _EnrollmentImportValidationResult(
+            rows=preview_rows,
+            duplicate_matches=duplicate_matches,
+            global_errors=list(global_errors),
+            rows_detected=len(rows),
+            valid_rows=valid_rows,
+            warning_count=warning_count,
+            error_count=error_count,
+        )
 
     async def _validate_subjects_import_rows(
         self,
@@ -2123,6 +2534,12 @@ class UniversitySetupService:
                     code='SUBJECT_OFFERING_CONFLICT',
                     message=SUBJECT_OFFERING_DUPLICATE_MESSAGE,
                 ) from exc
+            if entity == 'enrollment' and 'uq_enrollments_student_offering' in message:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='ENROLLMENT_CONFLICT',
+                    message='One or more students are already enrolled in the selected offering.',
+                ) from exc
             raise
 
 
@@ -2296,6 +2713,52 @@ async def _parse_subject_offerings_import_file(
                 start_time=normalized_row.get('start_time', '').strip(),
                 end_time=normalized_row.get('end_time', '').strip(),
                 room=normalized_row.get('room', '').strip(),
+            )
+        )
+
+    return rows, global_errors
+
+
+async def _parse_enrollment_import_file(
+    file: UploadFile,
+) -> tuple[list[_EnrollmentImportRow], list[str]]:
+    filename = (file.filename or '').strip()
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the enrollments import template.']
+
+    raw = await file.read()
+    if not raw:
+        return [], ['The selected CSV file is empty.']
+
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != ENROLLMENT_IMPORT_HEADERS:
+        return [
+            [],
+            ['The CSV headers must exactly match: ' + ', '.join(ENROLLMENT_IMPORT_HEADERS) + '.'],
+        ]
+
+    rows: list[_EnrollmentImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        rows.append(
+            _EnrollmentImportRow(
+                row_number=row_number,
+                student_school_id=normalized_row.get('student_school_id', '').strip(),
+                edp_code=normalized_row.get('edp_code', '').strip(),
             )
         )
 

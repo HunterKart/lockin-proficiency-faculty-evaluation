@@ -1,184 +1,194 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const navigateMock = vi.fn()
-const routerStateMock = {
-  location: {
-    pathname: '/university-admin/dashboard',
-    search: {
-      view: 'university_setup_enrollments',
-    } as Record<string, unknown>,
-  },
-}
-
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => navigateMock,
-  useRouterState: ({
-    select,
-  }: {
-    select?: (state: typeof routerStateMock) => unknown
-  } = {}) => (select ? select(routerStateMock) : routerStateMock),
-}))
-
+import {
+  analyzeUniversitySetupEnrollmentImport,
+  applyUniversitySetupEnrollmentImport,
+  downloadEnrollmentImportTemplate,
+  downloadUniversitySetupEnrollmentBatch,
+  listUniversitySetupEnrollmentImportBatches,
+} from '@/api/university-admin/enrollments'
 import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
 
-const IMPORT_FLOW_TIMEOUT_MS = 35_000
+vi.mock('@/api/university-admin/enrollments', () => ({
+  listUniversitySetupEnrollmentImportBatches: vi.fn(),
+  analyzeUniversitySetupEnrollmentImport: vi.fn(),
+  applyUniversitySetupEnrollmentImport: vi.fn(),
+  downloadEnrollmentImportTemplate: vi.fn(),
+  downloadUniversitySetupEnrollmentBatch: vi.fn(),
+}))
+
+function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <EnrollmentsPage />
+    </QueryClientProvider>,
+  )
+}
 
 describe('EnrollmentsPage', { timeout: 35_000 }, () => {
   beforeEach(() => {
-    navigateMock.mockReset()
-    routerStateMock.location.pathname = '/university-admin/dashboard'
-    routerStateMock.location.search = {
-      view: 'university_setup_enrollments',
-    }
+    vi.clearAllMocks()
+    vi.mocked(listUniversitySetupEnrollmentImportBatches).mockResolvedValue({
+      batches: [
+        {
+          id: 11,
+          academicYear: '2025-2026',
+          semester: '1st Semester',
+          uploadedAt: '2026-04-04T10:00:00+08:00',
+          fileName: 'enrollments_sy_2025_term1.csv',
+          fileSizeBytes: 2048,
+          rowsDetected: 1248,
+          archived: false,
+          downloadAvailable: true,
+        },
+        {
+          id: 12,
+          academicYear: 'Multiple academic years',
+          semester: 'Multiple terms',
+          uploadedAt: '2026-04-03T10:00:00+08:00',
+          fileName: 'enrollments_multi_term.csv',
+          fileSizeBytes: 1024,
+          rowsDetected: 384,
+          archived: false,
+          downloadAvailable: true,
+        },
+      ],
+    })
+    vi.mocked(analyzeUniversitySetupEnrollmentImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      globalErrors: [],
+      duplicateMatches: [
+        {
+          rowNumber: 3,
+          studentSchoolId: '23210814',
+          edpCode: '452',
+          existingId: 77,
+          existingStudentName: 'Lia Ramos',
+          existingCourseCode: 'HRM35',
+          existingAcademicTermLabel: '2025-2026 · 1st Semester',
+        },
+      ],
+      rows: [
+        {
+          rowNumber: 2,
+          studentSchoolId: '23210792',
+          edpCode: '16',
+          status: 'valid',
+          messages: [],
+          studentName: 'Maria Delos Santos',
+          courseCode: 'CHEM101',
+          descriptiveTitle: 'General Chemistry',
+          academicTermLabel: '2025-2026 · 1st Semester',
+        },
+        {
+          rowNumber: 3,
+          studentSchoolId: '23210814',
+          edpCode: '452',
+          status: 'warning',
+          messages: ['This student is already enrolled in the selected subject offering.'],
+          studentName: 'Lia Ramos',
+          courseCode: 'HRM35',
+          descriptiveTitle: 'Hospitality Management Operations',
+          academicTermLabel: '2025-2026 · 1st Semester',
+        },
+      ],
+    })
+    vi.mocked(applyUniversitySetupEnrollmentImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      enrollmentsCreated: 1,
+      enrollmentsSkipped: 1,
+    })
   })
 
-  it('keeps the page import-only with batch-level table columns', () => {
-    render(<EnrollmentsPage />)
+  it('loads the real batch history table and keeps import-only actions', async () => {
+    renderPage()
 
-    const namedHeaders = screen
-      .getAllByRole('columnheader')
-      .map((header) => header.textContent?.trim() ?? '')
-      .filter(Boolean)
-
-    expect(namedHeaders).toEqual(['Academic Year', 'Semester', 'Date Uploaded', 'Actions'])
+    const namedHeaders = await screen.findAllByRole('columnheader')
+    expect(
+      namedHeaders
+        .map((header) => header.textContent?.trim() ?? '')
+        .filter(Boolean),
+    ).toEqual(['Academic Year', 'Semester', 'Date Uploaded', 'Actions'])
     expect(screen.getByRole('button', { name: /Import Enrollments/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Add Enrollment/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Edit enrollment/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('columnheader', { name: /Student/i })).not.toBeInTheDocument()
-    expect(screen.queryByText(/rows detected/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/enrollments_sy_2025_summer\.csv/i)).not.toBeInTheDocument()
-    expect(screen.getByText(/^Jun 03, 2025$/i)).toBeInTheDocument()
-    expect(screen.queryByText(/9:18 AM/i)).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', {
+        name: /Archive record unavailable for 2025-2026 1st Semester/i,
+      }),
+    ).toBeDisabled()
+    expect(screen.getByText(/^Multiple academic years$/i)).toBeInTheDocument()
+    expect(screen.getByText(/^Multiple terms$/i)).toBeInTheDocument()
   })
 
-  it(
-    'uses academic year and semester selects in the import flow and adds a new batch',
-    { timeout: IMPORT_FLOW_TIMEOUT_MS },
-    async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 'never' })
-
-      render(<EnrollmentsPage />)
-
-      await user.click(screen.getByRole('button', { name: /Import Enrollments/i }))
-
-      const selectDialog = screen.getByRole('dialog', { name: /Import Enrollments/i })
-      expect(within(selectDialog).getByText(/^Fill Up$/i)).toBeInTheDocument()
-      expect(within(selectDialog).queryByText(/^Enrollment File$/i)).not.toBeInTheDocument()
-
-      const academicYearField = within(selectDialog).getByRole('combobox', {
-        name: /Academic Year/i,
-      })
-      const semesterField = within(selectDialog).getByRole('combobox', { name: /Semester/i })
-
-      await user.click(academicYearField)
-      let listbox = await screen.findByRole('listbox')
-      await user.click(within(listbox).getByRole('option', { name: /^2026-2027$/i }))
-
-      await user.click(semesterField)
-      listbox = await screen.findByRole('listbox')
-      await user.click(within(listbox).getByRole('option', { name: /^2nd Semester$/i }))
-
-      await user.click(within(selectDialog).getByRole('button', { name: /^Continue$/i }))
-
-      const uploadDialog = screen.getByRole('dialog', { name: /Import Enrollments/i })
-      expect(within(uploadDialog).getByText(/^Upload File$/i)).toBeInTheDocument()
-      expect(within(uploadDialog).getByRole('button', { name: /^Back$/i })).toBeInTheDocument()
-      expect(within(uploadDialog).getByText(/^Enrollment File$/i)).toBeInTheDocument()
-      expect(within(uploadDialog).getByText(/Need a template\?/i)).toBeInTheDocument()
-
-      const fileInput = uploadDialog.ownerDocument.getElementById(
-        'enrollments-import-file',
-      ) as HTMLInputElement
-      const file = new File(
-        ['student_id,subject_code\n2025101,CC-DASTRUC21\n'],
-        'enrollments_ready.xlsx',
-        {
-          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        },
-      )
-
-      await user.upload(fileInput, file)
-      expect(
-        within(uploadDialog).queryByRole('button', { name: /Replace File/i }),
-      ).not.toBeInTheDocument()
-      expect(
-        within(uploadDialog).queryByRole('button', { name: /^Remove$/i }),
-      ).not.toBeInTheDocument()
-      expect(within(uploadDialog).getByRole('button', { name: /Remove file/i })).toBeInTheDocument()
-      await user.click(within(uploadDialog).getByRole('button', { name: /^Analyze File$/i }))
-
-      const analyzeDialog = screen.getByRole('dialog', { name: /Import Enrollments/i })
-      expect(within(analyzeDialog).getByText(/^Analyze File$/i)).toBeInTheDocument()
-      expect(analyzeDialog).toHaveClass('sm:max-w-3xl')
-      expect(analyzeDialog).toHaveClass('max-h-[calc(100vh-2rem)]')
-      expect(screen.getByTestId('enrollments-import-modal-body')).toHaveClass('overflow-y-auto')
-      expect(
-        within(analyzeDialog).getByText(/Enrollment file is ready to import\./i),
-      ).toBeInTheDocument()
-
-      await user.click(within(analyzeDialog).getByRole('button', { name: /^Import Enrollments$/i }))
-
-      expect(screen.queryByRole('dialog', { name: /Import Enrollments/i })).not.toBeInTheDocument()
-      const academicYear = screen.getByText(/^2026-2027$/i)
-      const row = academicYear.closest('tr')
-
-      expect(row).not.toBeNull()
-      expect(within(row as HTMLTableRowElement).getByText(/^2026-2027$/i)).toBeInTheDocument()
-      expect(within(row as HTMLTableRowElement).getByText(/^2nd Semester$/i)).toBeInTheDocument()
-      expect(
-        within(row as HTMLTableRowElement).queryByText(/enrollments_ready\.xlsx/i),
-      ).not.toBeInTheDocument()
-      expect(
-        within(row as HTMLTableRowElement).queryByText(/rows detected/i),
-      ).not.toBeInTheDocument()
-    },
-  )
-
-  it(
-    'archives a batch through the confirmation dialog',
-    { timeout: IMPORT_FLOW_TIMEOUT_MS },
-    async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 'never' })
-
-      render(<EnrollmentsPage />)
-
-      expect(
-        screen.getByRole('button', { name: /Archive record for 2025-2026 1st Semester/i }),
-      ).toBeInTheDocument()
-
-      await user.click(
-        screen.getByRole('button', { name: /Archive record for 2025-2026 1st Semester/i }),
-      )
-
-      const dialog = screen.getByRole('dialog', { name: /Archive Enrollment Record\?/i })
-      expect(
-        within(dialog).getByText(/This enrollment dataset will be archived and removed/i),
-      ).toBeInTheDocument()
-
-      await user.click(within(dialog).getByRole('button', { name: /^Archive$/i }))
-
-      expect(
-        screen.queryByRole('button', { name: /Archive record for 2025-2026 1st Semester/i }),
-      ).not.toBeInTheDocument()
-    },
-  )
-
-  it('links academic year helper to manage school years modal in evaluation assignment', async () => {
+  it('downloads an exported enrollment csv for the selected academic term', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(downloadUniversitySetupEnrollmentBatch).mockResolvedValue()
+    renderPage()
 
-    render(<EnrollmentsPage />)
+    await user.click(
+      await screen.findByRole('button', { name: /Download file for 2025-2026 1st Semester/i }),
+    )
 
-    await user.click(screen.getByRole('button', { name: /Import Enrollments/i }))
-    await user.click(screen.getByRole('button', { name: /Manage school years/i }))
+    expect(downloadUniversitySetupEnrollmentBatch).toHaveBeenCalledWith(11)
+  })
 
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/university-admin/dashboard',
-      search: {
-        view: 'evaluation_assignment',
-        manageSchoolYears: 'open',
-      },
+  it('downloads the enrollment template from the upload step', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: /Import Enrollments/i }))
+    await user.click(screen.getByRole('button', { name: /^Continue$/i }))
+    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+
+    expect(downloadEnrollmentImportTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('analyzes and applies an enrollment import file', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: /Import Enrollments/i }))
+    await user.click(screen.getByRole('button', { name: /^Continue$/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /Import Enrollments/i })
+    const fileInput = dialog.ownerDocument.getElementById(
+      'enrollments-import-file',
+    ) as HTMLInputElement
+    const file = new File(['student_school_id,edp_code\n23210792,16\n23210814,452\n'], 'enrollments.csv', {
+      type: 'text/csv',
+    })
+
+    await user.upload(fileInput, file)
+    await user.click(within(dialog).getByRole('button', { name: /^Analyze File$/i }))
+
+    expect(await screen.findByText(/1 duplicate match detected/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Import Enrollments$/i }))
+
+    expect(applyUniversitySetupEnrollmentImport).toHaveBeenCalledWith({
+      duplicateMode: 'skip',
+      fileName: 'enrollments.csv',
+      fileSizeBytes: file.size,
+      rows: [
+        { rowNumber: 2, studentSchoolId: '23210792', edpCode: '16' },
+        { rowNumber: 3, studentSchoolId: '23210814', edpCode: '452' },
+      ],
     })
   })
 })

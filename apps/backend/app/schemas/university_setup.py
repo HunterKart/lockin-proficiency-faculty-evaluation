@@ -166,6 +166,75 @@ class SubjectOfferingsResponse(CamelCaseModel):
     faculty: list[SubjectOfferingFacultyOption]
 
 
+class EnrollmentImportBatchRead(CamelCaseModel):
+    id: int
+    academic_year: str
+    semester: str
+    uploaded_at: str
+    file_name: str
+    file_size_bytes: int
+    rows_detected: int
+    archived: bool = False
+    download_available: bool = False
+
+
+class EnrollmentImportBatchesResponse(CamelCaseModel):
+    batches: list[EnrollmentImportBatchRead]
+
+
+class EnrollmentImportRowInput(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    student_school_id: str = Field(..., min_length=1, max_length=100)
+    edp_code: str = Field(..., min_length=1, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class EnrollmentImportRowPreview(EnrollmentImportRowInput):
+    status: Literal['valid', 'warning', 'error']
+    messages: list[str] = Field(default_factory=list)
+    student_name: str | None = None
+    course_code: str | None = None
+    descriptive_title: str | None = None
+    academic_term_label: str | None = None
+
+
+class EnrollmentImportDuplicateMatch(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    student_school_id: str
+    edp_code: str
+    existing_id: int = Field(..., ge=1)
+    existing_student_name: str | None = None
+    existing_course_code: str | None = None
+    existing_academic_term_label: str | None = None
+
+
+class EnrollmentImportAnalyzeResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    global_errors: list[str] = Field(default_factory=list)
+    rows: list[EnrollmentImportRowPreview] = Field(default_factory=list)
+    duplicate_matches: list[EnrollmentImportDuplicateMatch] = Field(default_factory=list)
+
+
+class EnrollmentImportApplyRequest(CamelCaseModel):
+    duplicate_mode: Literal['replace', 'skip']
+    file_name: str = Field(..., min_length=1, max_length=255)
+    file_size_bytes: int = Field(..., ge=0)
+    rows: list[EnrollmentImportRowInput] = Field(default_factory=list)
+
+
+class EnrollmentImportApplyResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    enrollments_created: int = Field(..., ge=0)
+    enrollments_skipped: int = Field(..., ge=0)
+
+
 class DepartmentRead(CamelCaseModel):
     id: int
     name: str

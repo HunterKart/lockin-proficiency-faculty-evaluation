@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
@@ -17,6 +19,10 @@ from app.schemas.university_setup import (
     DepartmentRead,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
+    EnrollmentImportAnalyzeResponse,
+    EnrollmentImportApplyRequest,
+    EnrollmentImportApplyResponse,
+    EnrollmentImportBatchesResponse,
     MajorDepartmentCreateRequest,
     MajorDepartmentOption,
     MajorDepartmentUpdateRequest,
@@ -90,6 +96,89 @@ async def list_departments_programs(
         return await service.list_departments_programs(university_id=user.university_id)
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
+
+
+@router.get('/enrollments/import-batches', response_model=EnrollmentImportBatchesResponse)
+async def list_enrollment_import_batches(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentImportBatchesResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.list_enrollment_import_batches(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/enrollments/import/analyze', response_model=EnrollmentImportAnalyzeResponse)
+async def analyze_enrollment_import(
+    request: Request,
+    user: SessionUser,
+    file: UploadFile = File(...),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentImportAnalyzeResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.analyze_enrollment_import(
+            university_id=user.university_id,
+            file=file,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/enrollments/import/apply', response_model=EnrollmentImportApplyResponse)
+async def apply_enrollment_import(
+    request: Request,
+    user: SessionUser,
+    payload: EnrollmentImportApplyRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentImportApplyResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.apply_enrollment_import(
+            university_id=user.university_id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get('/enrollments/import-batches/{batch_id}/download')
+async def download_enrollment_import_batch(
+    batch_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        payload, filename = await service.export_enrollment_import_batch_csv(
+            university_id=user.university_id,
+            batch_id=batch_id,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+    response = StreamingResponse(
+        io.BytesIO(payload),
+        media_type='text/csv; charset=utf-8',
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
 
 
 @router.post('/departments-programs/import/analyze', response_model=DepartmentsProgramsImportAnalyzeResponse)
