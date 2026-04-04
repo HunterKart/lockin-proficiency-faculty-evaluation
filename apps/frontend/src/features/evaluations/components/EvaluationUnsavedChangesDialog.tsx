@@ -28,7 +28,7 @@ export function EvaluationUnsavedChangesDialog({
       <DialogContent
         showCloseButton={false}
         className="rounded-2xl border-border/70 p-6 shadow-xl sm:max-w-lg"
-        onInteractOutside={(event) => event.preventDefault()}
+        dismissOnInteractOutside={false}
       >
         <DialogHeader className="space-y-3 text-left">
           <DialogTitle className="text-xl font-semibold">Unsaved Changes</DialogTitle>

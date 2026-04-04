@@ -1570,8 +1570,8 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
         <DialogContent
           overlayClassName="bg-transparent pointer-events-none"
           className="h-[90vh] max-h-[90vh] w-full !max-w-[min(26rem,calc(100vw-2rem))] !grid !grid-rows-[auto_minmax(0,1fr)_auto] !gap-0 overflow-hidden rounded-2xl border border-border/80 p-0 shadow-2xl !z-[60] 2xl:!left-[calc(50%+19rem)] 2xl:!translate-x-0"
-          onInteractOutside={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => event.preventDefault()}
+          dismissOnInteractOutside={false}
+          dismissOnEscapeKeyDown={false}
         >
           {selectedRecord ? (
             <>

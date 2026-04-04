@@ -37,11 +37,7 @@ export default function TeacherDetailsModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent
-        showCloseButton={false}
-        className="sm:max-w-[480px]"
-        onInteractOutside={(event) => event.preventDefault()}
-      >
+      <DialogContent showCloseButton={false} className="sm:max-w-[480px]">
         <DialogHeader className="space-y-2 text-left">
           <DialogTitle>Teacher Details</DialogTitle>
           <DialogDescription>

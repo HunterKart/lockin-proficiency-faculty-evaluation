@@ -117,7 +117,6 @@ export function EvaluationSubmissionModal({
       <DialogContent
         showCloseButton={false}
         className="!flex max-h-[90vh] w-[min(96vw,72rem)] !max-w-[72rem] flex-col gap-0 overflow-hidden p-0 shadow-xl"
-        onInteractOutside={(event) => event.preventDefault()}
       >
         <div className="sticky top-0 z-20 flex items-center justify-between border-b bg-background px-6 py-4">
           <div>
