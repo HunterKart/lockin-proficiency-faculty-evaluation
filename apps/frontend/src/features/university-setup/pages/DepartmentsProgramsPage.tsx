@@ -58,6 +58,9 @@ import { useDebouncedValue } from '@/hooks/use-debounce'
 const QUERY_KEY = ['university-setup', 'departments-programs']
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
 const UNASSIGNED_HEAD_USER_VALUE = '__none__'
+const EMPTY_DEPARTMENTS: UniversitySetupDepartment[] = []
+const EMPTY_MAJOR_DEPARTMENTS: MajorDepartmentOption[] = []
+const EMPTY_HEAD_USERS: HeadUserOption[] = []
 
 type SetupType = 'departments' | 'programs' | 'departments_and_programs'
 type DialogMode = 'add' | 'edit'
@@ -167,7 +170,9 @@ async function syncProgramsForDepartment(args: {
   original: ProgramDraft[]
   next: ProgramDraft[]
 }): Promise<void> {
-  const originalById = new Map(args.original.filter((item) => item.id != null).map((item) => [item.id!, item]))
+  const originalById = new Map(
+    args.original.filter((item) => item.id != null).map((item) => [item.id!, item]),
+  )
 
   for (const draft of args.next) {
     if (draft.removed) continue
@@ -213,11 +218,13 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const setupQuery = useQuery({
     queryKey: QUERY_KEY,
     queryFn: listDepartmentsPrograms,
+    retry: false,
+    refetchOnWindowFocus: false,
   })
 
-  const departments = setupQuery.data?.departments ?? []
-  const majorDepartments = setupQuery.data?.majorDepartments ?? []
-  const headUsers = setupQuery.data?.headUsers ?? []
+  const departments = setupQuery.data?.departments ?? EMPTY_DEPARTMENTS
+  const majorDepartments = setupQuery.data?.majorDepartments ?? EMPTY_MAJOR_DEPARTMENTS
+  const headUsers = setupQuery.data?.headUsers ?? EMPTY_HEAD_USERS
 
   const filteredDepartments = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase()
@@ -459,10 +466,17 @@ export default function DepartmentsProgramsPage(): JSX.Element {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground">
-          {setupQuery.isFetching ? 'Refreshing academic structure...' : `${filteredDepartments.length} departments`}
+          {setupQuery.isFetching
+            ? 'Refreshing academic structure...'
+            : `${filteredDepartments.length} departments`}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" disabled={importDisabled} title="Import is planned for a later backend feature.">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={importDisabled}
+            title="Import is planned for a later backend feature."
+          >
             <Upload className="mr-2 h-4 w-4" />
             Import
           </Button>
@@ -534,7 +548,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <TableBody>
               {pagedDepartments.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
+                  <TableCell
+                    colSpan={7}
+                    className="py-10 text-center text-sm text-muted-foreground"
+                  >
                     No departments matched your current filters.
                   </TableCell>
                 </TableRow>
@@ -656,7 +673,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       )}
 
       <p className="text-sm text-muted-foreground">
-        Import preview and template analysis are intentionally deferred for this CRUD pass. The button remains visible to preserve the page layout.
+        Import preview and template analysis are intentionally deferred for this CRUD pass. The
+        button remains visible to preserve the page layout.
       </p>
 
       <Dialog
@@ -668,7 +686,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <div className="border-b px-6 py-5">
               <DialogTitle>Manage Major Departments</DialogTitle>
               <DialogDescription className="mt-2">
-              Manage top-level academic categories used to group departments.
+                Manage top-level academic categories used to group departments.
               </DialogDescription>
             </div>
           </DialogHeader>
@@ -814,11 +832,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
           <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="major-department-name">Major Department Name *</Label>
-              <Input
-                id="major-department-name"
-                placeholder="e.g., Graduate School"
-                disabled
-              />
+              <Input id="major-department-name" placeholder="e.g., Graduate School" disabled />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="major-department-code">Code *</Label>
@@ -856,7 +870,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>
-              {dialogState.mode === 'edit' ? 'Edit Department & Programs' : 'Add Academic Structure'}
+              {dialogState.mode === 'edit'
+                ? 'Edit Department & Programs'
+                : 'Add Academic Structure'}
             </DialogTitle>
             <DialogDescription>
               {dialogState.mode === 'edit'
@@ -1051,7 +1067,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
               Cancel
             </Button>
             {dialogState.mode === 'add' && dialogState.setupType == null ? null : (
-              <Button type="button" onClick={() => saveDialogMutation.mutate()} disabled={saveDialogMutation.isPending}>
+              <Button
+                type="button"
+                onClick={() => saveDialogMutation.mutate()}
+                disabled={saveDialogMutation.isPending}
+              >
                 {saveDialogMutation.isPending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1068,7 +1088,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={deleteTarget != null} onOpenChange={(open) => (!open ? setDeleteTarget(null) : null)}>
+      <Dialog
+        open={deleteTarget != null}
+        onOpenChange={(open) => (!open ? setDeleteTarget(null) : null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Delete Record</DialogTitle>
@@ -1079,10 +1102,20 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleteMutation.isPending}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteMutation.isPending}
+            >
               Cancel
             </Button>
-            <Button type="button" variant="destructive" onClick={() => deleteMutation.mutate()} disabled={deleteMutation.isPending}>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
               {deleteMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

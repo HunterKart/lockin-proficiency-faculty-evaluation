@@ -37,9 +37,7 @@ const MOCK_RESPONSE = {
     { id: 1, name: 'College', shortName: 'COL' },
     { id: 2, name: 'Basic Education', shortName: 'BED' },
   ],
-  headUsers: [
-    { id: 10, fullName: 'Dahlia Head', roleNames: ['department_head'] },
-  ],
+  headUsers: [{ id: 10, fullName: 'Dahlia Head', roleNames: ['department_head'] }],
   departments: [
     {
       id: 100,
@@ -181,7 +179,9 @@ describe('DepartmentsProgramsPage', () => {
     renderWithQueryClient(<DepartmentsProgramsPage />)
     await screen.findByText('College of Computer Science')
 
-    await user.click(screen.getByRole('button', { name: /Edit department College of Computer Science/i }))
+    await user.click(
+      screen.getByRole('button', { name: /Edit department College of Computer Science/i }),
+    )
     const dialog = screen.getByRole('dialog', { name: /Edit Department & Programs/i })
 
     const nameInput = within(dialog).getByLabelText(/Department Name/i)
@@ -224,7 +224,9 @@ describe('DepartmentsProgramsPage', () => {
     renderWithQueryClient(<DepartmentsProgramsPage />)
     await screen.findByText('College of Computer Science')
 
-    await user.click(screen.getByRole('button', { name: /Delete department Basic Education Department/i }))
+    await user.click(
+      screen.getByRole('button', { name: /Delete department Basic Education Department/i }),
+    )
     await user.click(screen.getByRole('button', { name: /^Delete$/i }))
     await waitFor(() => expect(deleteDepartment).toHaveBeenCalledWith(101))
 

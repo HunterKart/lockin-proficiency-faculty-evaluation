@@ -171,7 +171,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     render(<EnrollmentsPage />)
 
     await user.click(screen.getByRole('button', { name: /Import Enrollments/i }))
-    await user.click(screen.getByRole('button', { name: /Year Not Found\? Click Here/i }))
+    await user.click(screen.getByRole('button', { name: /Manage school years/i }))
 
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/university-admin/dashboard',

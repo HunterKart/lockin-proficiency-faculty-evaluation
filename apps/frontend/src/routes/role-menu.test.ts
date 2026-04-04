@@ -73,7 +73,7 @@ describe('role-menu', () => {
         { label: 'Subjects', view: 'university_setup_subjects' },
         { label: 'Subject Offerings', view: 'university_setup_subject_offerings' },
         { label: 'Enrollments', view: 'university_setup_enrollments' },
-        { label: 'Historical Data', view: 'university_setup_historical_data' },
+        { label: 'Historical Evaluations', view: 'university_setup_historical_data' },
       ],
     })
 

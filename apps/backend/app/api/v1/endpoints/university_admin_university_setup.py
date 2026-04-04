@@ -12,8 +12,8 @@ from app.models.user import User
 from app.schemas.university_setup import (
     DepartmentCreateRequest,
     DepartmentRead,
-    DepartmentUpdateRequest,
     DepartmentsProgramsResponse,
+    DepartmentUpdateRequest,
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
@@ -66,7 +66,10 @@ async def list_departments_programs(
     if denied is not None:
         return denied
     service = UniversitySetupService(session)
-    return await service.list_departments_programs(university_id=user.university_id)
+    try:
+        return await service.list_departments_programs(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
 
 
 @router.get('/departments/{department_id}', response_model=DepartmentRead)
@@ -81,7 +84,9 @@ async def get_department(
         return denied
     service = UniversitySetupService(session)
     try:
-        return await service.get_department(university_id=user.university_id, department_id=department_id)
+        return await service.get_department(
+            university_id=user.university_id, department_id=department_id
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 
@@ -137,7 +142,9 @@ async def delete_department(
         return denied
     service = UniversitySetupService(session)
     try:
-        await service.delete_department(university_id=user.university_id, department_id=department_id)
+        await service.delete_department(
+            university_id=user.university_id, department_id=department_id
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

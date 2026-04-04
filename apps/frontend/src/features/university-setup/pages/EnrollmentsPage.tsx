@@ -767,10 +767,10 @@ export default function EnrollmentsPage(): JSX.Element {
                         <Button
                           type="button"
                           variant="ghost"
-                          className="h-auto p-0 text-[9px] font-normal leading-none text-blue-600 underline underline-offset-2 hover:bg-transparent hover:text-blue-700"
+                          className="h-auto p-0 text-xs font-medium text-primary underline underline-offset-2 hover:bg-transparent hover:text-primary/80"
                           onClick={openSchoolYearManager}
                         >
-                          Year Not Found? Click Here
+                          Manage school years
                         </Button>
                       </div>
                       <SharedSelectField

@@ -133,15 +133,16 @@ const CARDS: SetupCard[] = [
   },
   {
     key: 'historical',
-    label: 'Historical Data',
+    label: 'Historical Evaluations',
     count: 8,
-    description: 'Imported historical datasets retained for audit and archival review.',
+    description:
+      'Imported historical evaluation datasets retained for audit, archival review, and template mapping.',
     icon: Database,
     accentClassName: 'bg-slate-600 dark:bg-slate-400',
     iconContainerClassName: 'bg-slate-500/10',
     iconClassName: 'size-5 text-slate-700 dark:text-slate-200',
     action: { type: 'view', view: 'university_setup_historical_data' },
-    actionLabel: 'Open historical data setup',
+    actionLabel: 'Open historical evaluations setup',
   },
 ]
 

@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react'
 
+import type { TemplateStatus, TemplateSummary } from '@/api/evaluations/templates'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
@@ -39,9 +40,17 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useDebouncedValue } from '@/hooks/use-debounce'
+import { useAssignmentSchedulingTemplates } from '@/hooks/useEvaluationTemplates'
 import { cn } from '@/lib/utils'
 
 type HistoricalRowType = 'College' | 'Senior High' | 'Basic Ed'
+
+type HistoricalTemplateBinding = {
+  id: number
+  name: string
+  status: TemplateStatus
+  version: number
+}
 
 type HistoricalArchiveRow = {
   id: string
@@ -51,6 +60,7 @@ type HistoricalArchiveRow = {
   uploadedAt: string
   fileName: string
   sizeBytes: number
+  evaluationTemplate: HistoricalTemplateBinding
   deleted?: boolean
 }
 
@@ -75,6 +85,12 @@ const BASE_ROWS: HistoricalArchiveRow[] = [
     uploadedAt: 'Oct 12, 2023',
     fileName: 'basic_ed_eval_2022_1st.csv',
     sizeBytes: 184_000,
+    evaluationTemplate: {
+      id: 1001,
+      name: 'Basic Education Faculty Evaluation',
+      status: 'active',
+      version: 3,
+    },
   },
   {
     id: 'h-2',
@@ -84,6 +100,12 @@ const BASE_ROWS: HistoricalArchiveRow[] = [
     uploadedAt: 'May 24, 2023',
     fileName: 'shs_eval_2022_2nd.xlsx',
     sizeBytes: 2_100_000,
+    evaluationTemplate: {
+      id: 1002,
+      name: 'Senior High Faculty Evaluation',
+      status: 'assigned',
+      version: 4,
+    },
   },
   {
     id: 'h-3',
@@ -93,6 +115,12 @@ const BASE_ROWS: HistoricalArchiveRow[] = [
     uploadedAt: 'Nov 05, 2022',
     fileName: 'college_eval_2021_1st.xlsx',
     sizeBytes: 840_000,
+    evaluationTemplate: {
+      id: 1003,
+      name: 'College Faculty Evaluation',
+      status: 'archived',
+      version: 2,
+    },
   },
   {
     id: 'h-4',
@@ -102,6 +130,12 @@ const BASE_ROWS: HistoricalArchiveRow[] = [
     uploadedAt: 'Jun 18, 2022',
     fileName: 'college_eval_2021_2nd.csv',
     sizeBytes: 1_020_000,
+    evaluationTemplate: {
+      id: 1004,
+      name: 'College Peer Evaluation',
+      status: 'active',
+      version: 5,
+    },
   },
   {
     id: 'h-5',
@@ -111,6 +145,12 @@ const BASE_ROWS: HistoricalArchiveRow[] = [
     uploadedAt: 'Jun 18, 2022',
     fileName: 'shs_eval_2021_1st.csv',
     sizeBytes: 640_000,
+    evaluationTemplate: {
+      id: 1005,
+      name: 'Senior High Classroom Evaluation',
+      status: 'archived',
+      version: 1,
+    },
   },
 ]
 
@@ -169,6 +209,30 @@ function searchToObject(search: unknown): Record<string, unknown> {
     return Object.fromEntries(search.entries())
   }
   return search as Record<string, unknown>
+}
+
+function isEligibleHistoricalTemplate(template: TemplateSummary): boolean {
+  return (
+    template.status === 'active' || template.status === 'assigned' || template.status === 'archived'
+  )
+}
+
+function formatTemplateStatus(status: TemplateStatus): string {
+  if (status === 'assigned') return 'Assigned'
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}
+
+function formatTemplateLabel(template: HistoricalTemplateBinding): string {
+  return `${template.name} · ${formatTemplateStatus(template.status)} · v${template.version}`
+}
+
+function toHistoricalTemplateBinding(template: TemplateSummary): HistoricalTemplateBinding {
+  return {
+    id: template.id,
+    name: template.name,
+    status: template.status,
+    version: template.version,
+  }
 }
 
 function SelectField(props: {
@@ -263,9 +327,71 @@ function HistoricalImportStepIndicator({
   )
 }
 
+function EvaluationFormAvailabilityNotice({
+  title,
+  description,
+  actionLabel,
+  onOpenTemplates,
+}: {
+  title: string
+  description: string
+  actionLabel: string
+  onOpenTemplates: () => void
+}): JSX.Element {
+  return (
+    <div className="rounded-xl border border-dashed border-amber-400/60 bg-amber-50/70 p-4 text-sm text-amber-950">
+      <div className="flex items-start gap-3">
+        <CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <div className="space-y-2">
+          <p className="font-semibold">{title}</p>
+          <p>{description}</p>
+          <Button type="button" variant="secondary" onClick={onOpenTemplates}>
+            {actionLabel}
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EvaluationFormRecoveryChoiceDialog({
+  open,
+  onOpenChange,
+  onImport,
+  onCreate,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onImport: () => void
+  onCreate: () => void
+}): JSX.Element {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(92vw,30rem)] rounded-xl">
+        <DialogHeader>
+          <DialogTitle>Open Evaluation Form</DialogTitle>
+          <DialogDescription>
+            Choose how you want to prepare the evaluation form template before returning to
+            historical evaluations import.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Button type="button" onClick={onImport}>
+            Import Form
+          </Button>
+          <Button type="button" variant="outline" onClick={onCreate}>
+            Create Template
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export default function HistoricalDataPage(): JSX.Element {
   const navigate = useNavigate()
   const location = useRouterState({ select: (state) => state.location })
+  const schedulingTemplatesQuery = useAssignmentSchedulingTemplates()
   const [archiveRows, setArchiveRows] = useState<HistoricalArchiveRow[]>(() => BASE_ROWS)
   const [search, setSearch] = useState('')
   const [yearFilter, setYearFilter] = useState('all')
@@ -280,6 +406,7 @@ export default function HistoricalDataPage(): JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
 
   const [importOpen, setImportOpen] = useState(false)
+  const [templateRecoveryChoiceOpen, setTemplateRecoveryChoiceOpen] = useState(false)
   const [importStep, setImportStep] = useState<ImportStep>('meta')
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importDragging, setImportDragging] = useState(false)
@@ -288,6 +415,7 @@ export default function HistoricalDataPage(): JSX.Element {
   const [metaType, setMetaType] = useState<HistoricalRowType | ''>('')
   const [metaAcademicYear, setMetaAcademicYear] = useState('')
   const [metaSemester, setMetaSemester] = useState('')
+  const [metaTemplateId, setMetaTemplateId] = useState('')
   const [showMetaValidation, setShowMetaValidation] = useState(false)
 
   const [analyzeRowsDetected, setAnalyzeRowsDetected] = useState<number | null>(null)
@@ -298,8 +426,18 @@ export default function HistoricalDataPage(): JSX.Element {
     academicYear: string
     semester: string
     sizeLabel: string
+    evaluationTemplate: HistoricalTemplateBinding
   } | null>(null)
-  const metaReady = metaType !== '' && metaAcademicYear !== '' && metaSemester !== ''
+  const eligibleTemplates = useMemo(
+    () => (schedulingTemplatesQuery.data ?? []).filter(isEligibleHistoricalTemplate),
+    [schedulingTemplatesQuery.data],
+  )
+  const selectedTemplate = useMemo(
+    () => eligibleTemplates.find((template) => String(template.id) === metaTemplateId) ?? null,
+    [eligibleTemplates, metaTemplateId],
+  )
+  const metaReady =
+    metaType !== '' && metaAcademicYear !== '' && metaSemester !== '' && selectedTemplate != null
   const analyzedRowCount = analyzeRowsDetected ?? 0
   const analyzedIssueCount =
     analyzeStatus === 'errors' ? analyzeErrorCount : analyzeStatus === 'warnings' ? 1 : 0
@@ -341,6 +479,15 @@ export default function HistoricalDataPage(): JSX.Element {
     return years.map((academicYear) => ({ value: academicYear, label: academicYear }))
   }, [archiveRows])
 
+  const templateOptions = useMemo(
+    () =>
+      eligibleTemplates.map((template) => ({
+        value: String(template.id),
+        label: formatTemplateLabel(toHistoricalTemplateBinding(template)),
+      })),
+    [eligibleTemplates],
+  )
+
   const yearOptions = useMemo(() => {
     const years = Array.from(
       new Set(archiveRows.filter((r) => !r.deleted).map((r) => r.academicYear)),
@@ -362,7 +509,9 @@ export default function HistoricalDataPage(): JSX.Element {
           r.fileName.toLowerCase().includes(q) ||
           r.type.toLowerCase().includes(q) ||
           r.semester.toLowerCase().includes(q) ||
-          r.uploadedAt.toLowerCase().includes(q)
+          r.uploadedAt.toLowerCase().includes(q) ||
+          r.evaluationTemplate.name.toLowerCase().includes(q) ||
+          formatTemplateLabel(r.evaluationTemplate).toLowerCase().includes(q)
         )
       })
   }, [archiveRows, debouncedSearch, yearFilter])
@@ -436,9 +585,11 @@ export default function HistoricalDataPage(): JSX.Element {
     setImportFile(null)
     setImportDragging(false)
     setImportError(null)
+    setTemplateRecoveryChoiceOpen(false)
     setMetaType('')
     setMetaAcademicYear('')
     setMetaSemester('')
+    setMetaTemplateId('')
     setShowMetaValidation(false)
     setAnalyzeRowsDetected(null)
     setAnalyzeStatus('valid')
@@ -458,7 +609,7 @@ export default function HistoricalDataPage(): JSX.Element {
 
   const confirmArchive = () => {
     if (!importFile) return
-    if (!metaType || !metaAcademicYear || !metaSemester) return
+    if (!metaType || !metaAcademicYear || !metaSemester || !selectedTemplate) return
 
     const uploadedAt = new Date().toLocaleDateString(undefined, {
       year: 'numeric',
@@ -474,6 +625,7 @@ export default function HistoricalDataPage(): JSX.Element {
       uploadedAt,
       fileName: importFile.name,
       sizeBytes: importFile.size,
+      evaluationTemplate: toHistoricalTemplateBinding(selectedTemplate),
     }
     setArchiveRows((prev) => [nextRow, ...prev])
     setCompletedInfo({
@@ -481,6 +633,7 @@ export default function HistoricalDataPage(): JSX.Element {
       academicYear,
       semester: metaSemester,
       sizeLabel: formatBytes(nextRow.sizeBytes),
+      evaluationTemplate: nextRow.evaluationTemplate,
     })
     setImportStep('success')
   }
@@ -496,12 +649,26 @@ export default function HistoricalDataPage(): JSX.Element {
     })
   }
 
+  const openEvaluationForm = (mode: 'create' | 'import') => {
+    setTemplateRecoveryChoiceOpen(false)
+    setImportOpen(false)
+    resetImport()
+    void navigate({
+      to: location.pathname,
+      search: {
+        ...searchToObject(location.search),
+        view: 'evaluation_form',
+        templateMode: mode,
+      },
+    })
+  }
+
   return (
-    <section aria-label="University setup historical evaluation" className="space-y-6">
+    <section aria-label="University setup historical evaluations" className="space-y-6">
       <PageSectionIntro
         eyebrow="University Setup"
-        title="Historical Data"
-        description="Manage archived onboarding files and reference imports used for audit and historical review."
+        title="Historical Evaluations"
+        description="Manage archived historical evaluation imports and their mapped evaluation form templates for audit and review."
         actions={
           <Button
             onClick={() => {
@@ -510,7 +677,7 @@ export default function HistoricalDataPage(): JSX.Element {
             }}
           >
             <Upload className="mr-2 size-4" />
-            Import new data
+            Import historical evaluations
           </Button>
         }
       />
@@ -525,8 +692,8 @@ export default function HistoricalDataPage(): JSX.Element {
                 setSearch(e.target.value)
                 setPage(1)
               }}
-              placeholder="Search archive files"
-              aria-label="Search archive files"
+              placeholder="Search historical evaluation files"
+              aria-label="Search historical evaluation files"
               className="pl-9"
             />
           </div>
@@ -562,6 +729,7 @@ export default function HistoricalDataPage(): JSX.Element {
               <TableHead>Academic Year</TableHead>
               <TableHead>Semester</TableHead>
               <TableHead>Type</TableHead>
+              <TableHead>Evaluation Form</TableHead>
               <TableHead>Date Uploaded</TableHead>
               <TableHead className="w-24 text-right">Action</TableHead>
             </TableRow>
@@ -569,9 +737,9 @@ export default function HistoricalDataPage(): JSX.Element {
           <TableBody>
             {filtered.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="p-8 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={7} className="p-8 text-center text-sm text-muted-foreground">
                   {archiveRows.filter((r) => !r.deleted).length === 0
-                    ? 'No historical records uploaded yet.'
+                    ? 'No historical evaluations uploaded yet.'
                     : 'No matching files found.'}
                 </TableCell>
               </TableRow>
@@ -588,6 +756,9 @@ export default function HistoricalDataPage(): JSX.Element {
                   <TableCell className="font-medium text-foreground">{r.academicYear}</TableCell>
                   <TableCell className="text-muted-foreground">{r.semester}</TableCell>
                   <TableCell className="text-muted-foreground">{r.type}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatTemplateLabel(r.evaluationTemplate)}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">{r.uploadedAt}</TableCell>
                   <TableCell className="text-right">
                     <div className="inline-flex items-center gap-1">
@@ -599,7 +770,7 @@ export default function HistoricalDataPage(): JSX.Element {
                         onClick={() => {
                           downloadTextFile(
                             r.fileName,
-                            `academicYear,semester,type,uploadedAt,fileName,size\n${r.academicYear},${r.semester},${r.type},${r.uploadedAt},${r.fileName},${formatBytes(r.sizeBytes)}\n`,
+                            `academicYear,semester,type,evaluationForm,uploadedAt,fileName,size\n${r.academicYear},${r.semester},${r.type},${formatTemplateLabel(r.evaluationTemplate)},${r.uploadedAt},${r.fileName},${formatBytes(r.sizeBytes)}\n`,
                             'text/csv;charset=utf-8',
                           )
                         }}
@@ -699,7 +870,7 @@ export default function HistoricalDataPage(): JSX.Element {
                   </p>
                   <p className="text-sm text-muted-foreground">
                     {importFile?.name ?? 'The file'} has been securely stored in the repository and
-                    is now available for download.
+                    is now available in historical evaluations.
                   </p>
                 </div>
                 <div className="rounded-xl border border-border bg-muted/10 p-4 text-left">
@@ -732,6 +903,14 @@ export default function HistoricalDataPage(): JSX.Element {
                         {completedInfo?.semester ?? '—'}
                       </p>
                     </div>
+                    <div className="col-span-2">
+                      <p className="text-xs font-semibold text-muted-foreground">EVALUATION FORM</p>
+                      <p className="font-medium text-foreground">
+                        {completedInfo
+                          ? formatTemplateLabel(completedInfo.evaluationTemplate)
+                          : '—'}
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -740,21 +919,22 @@ export default function HistoricalDataPage(): JSX.Element {
                 <Button variant="outline" onClick={() => setImportOpen(false)}>
                   Close
                 </Button>
-                <Button onClick={() => setImportOpen(false)}>Go to Historical Archive</Button>
+                <Button onClick={() => setImportOpen(false)}>Go to Historical Evaluations</Button>
               </DialogFooter>
             </>
           </DialogContent>
         ) : (
           <DialogContent
             className={cn(
-              'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
-              importStep === 'meta' ? 'sm:max-w-2xl' : 'sm:max-w-3xl',
+              'max-h-[calc(100vh-1.5rem)] max-w-[calc(100vw-1.5rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
+              importStep === 'meta' ? 'sm:max-w-4xl' : 'lg:max-w-5xl',
             )}
           >
             <DialogHeader className="border-b px-6 py-5">
-              <DialogTitle>Import Historical Data</DialogTitle>
+              <DialogTitle>Import Historical Evaluations</DialogTitle>
               <DialogDescription>
-                Upload legacy evaluation file into secure archive storage.
+                Upload a historical evaluation file and map it to the evaluation form template used
+                for that dataset.
               </DialogDescription>
             </DialogHeader>
 
@@ -822,10 +1002,10 @@ export default function HistoricalDataPage(): JSX.Element {
                             <Button
                               type="button"
                               variant="ghost"
-                              className="h-auto p-0 text-[11px] font-medium text-blue-600 underline underline-offset-2 hover:bg-transparent hover:text-blue-700"
+                              className="h-auto p-0 text-xs font-medium text-primary underline underline-offset-2 hover:bg-transparent hover:text-primary/80"
                               onClick={openSchoolYearManager}
                             >
-                              Year Not Found? Click Here
+                              Manage school years
                             </Button>
                           </div>
                           <SharedSelectField
@@ -862,6 +1042,59 @@ export default function HistoricalDataPage(): JSX.Element {
                         </div>
                       </div>
                     </div>
+
+                    <div className="px-6 py-5">
+                      <div className="space-y-1.5">
+                        {schedulingTemplatesQuery.isLoading ? (
+                          <SharedSelectField
+                            id="historical-template"
+                            value=""
+                            onValueChange={() => undefined}
+                            options={[]}
+                            disabled
+                            placeholder="Loading evaluation form templates"
+                            triggerClassName="h-11 px-4"
+                          />
+                        ) : schedulingTemplatesQuery.isError ? (
+                          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                            Unable to load evaluation form templates right now. Close this dialog
+                            and try again.
+                          </div>
+                        ) : eligibleTemplates.length === 0 ? (
+                          <EvaluationFormAvailabilityNotice
+                            title="An evaluation form template is required before you can import historical evaluations."
+                            description="This university does not have any Evaluation Form templates available for historical mapping yet. Open Evaluation Form to import a template or create one manually, then return here to continue the import."
+                            actionLabel="Open Evaluation Form"
+                            onOpenTemplates={() => setTemplateRecoveryChoiceOpen(true)}
+                          />
+                        ) : (
+                          <>
+                            <SelectField
+                              id="historical-template"
+                              label="Evaluation Form Template"
+                              value={metaTemplateId}
+                              onChange={setMetaTemplateId}
+                              options={templateOptions}
+                              placeholder="Select an evaluation form template"
+                              ariaInvalid={showMetaValidation && metaTemplateId === ''}
+                            />
+                            <p className="pt-1 text-sm text-muted-foreground">
+                              Historical imports can be mapped to current active, assigned, or
+                              archived templates.
+                            </p>
+                          </>
+                        )}
+                        <div className="min-h-4">
+                          {showMetaValidation &&
+                          metaTemplateId === '' &&
+                          eligibleTemplates.length > 0 ? (
+                            <p className="text-xs text-destructive">
+                              Evaluation form template is required.
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -875,6 +1108,11 @@ export default function HistoricalDataPage(): JSX.Element {
                       if (!metaReady) return
                       setImportStep('upload')
                     }}
+                    disabled={
+                      schedulingTemplatesQuery.isLoading ||
+                      schedulingTemplatesQuery.isError ||
+                      eligibleTemplates.length === 0
+                    }
                   >
                     Continue
                   </Button>
@@ -896,6 +1134,16 @@ export default function HistoricalDataPage(): JSX.Element {
                       <div>
                         <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
                         <p className="font-medium text-foreground">{metaSemester || '—'}</p>
+                      </div>
+                      <div className="sm:col-span-3">
+                        <p className="text-xs font-semibold text-muted-foreground">
+                          EVALUATION FORM
+                        </p>
+                        <p className="font-medium text-foreground">
+                          {selectedTemplate
+                            ? formatTemplateLabel(toHistoricalTemplateBinding(selectedTemplate))
+                            : '—'}
+                        </p>
                       </div>
                     </div>
 
@@ -1031,8 +1279,8 @@ export default function HistoricalDataPage(): JSX.Element {
                         className="text-primary"
                         onClick={() =>
                           downloadTextFile(
-                            'historical_data_template.csv',
-                            'academic_year,semester,type\n',
+                            'historical_evaluations_template.csv',
+                            'academic_year,semester,type,evaluation_form_template\n',
                             'text/csv;charset=utf-8',
                           )
                         }
@@ -1214,6 +1462,14 @@ export default function HistoricalDataPage(): JSX.Element {
                             </span>
                           </div>
                           <div className="flex items-start justify-between gap-3">
+                            <span className="text-muted-foreground">Evaluation form</span>
+                            <span className="text-right font-medium text-foreground">
+                              {selectedTemplate
+                                ? formatTemplateLabel(toHistoricalTemplateBinding(selectedTemplate))
+                                : '-'}
+                            </span>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
                             <span className="text-muted-foreground">File name</span>
                             <span className="text-right font-medium text-foreground">
                               {importFile?.name ?? '-'}
@@ -1254,7 +1510,7 @@ export default function HistoricalDataPage(): JSX.Element {
                       }}
                       disabled={analyzeStatus === 'errors'}
                     >
-                      Import Historical Data
+                      Import Historical Evaluations
                     </Button>
                   </div>
                 </DialogFooter>
@@ -1263,6 +1519,13 @@ export default function HistoricalDataPage(): JSX.Element {
           </DialogContent>
         )}
       </Dialog>
+
+      <EvaluationFormRecoveryChoiceDialog
+        open={templateRecoveryChoiceOpen}
+        onOpenChange={setTemplateRecoveryChoiceOpen}
+        onImport={() => openEvaluationForm('import')}
+        onCreate={() => openEvaluationForm('create')}
+      />
     </section>
   )
 }

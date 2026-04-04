@@ -54,9 +54,9 @@ const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetup
       'Manage imported enrollment datasets that connect students to enrolled subjects for each academic term.',
   },
   university_setup_historical_data: {
-    title: 'Historical Data',
+    title: 'Historical Evaluations',
     description:
-      'Store and download imported files for auditing. This area is read-only and intended for archival reference.',
+      'Store and review imported historical evaluation files together with their mapped evaluation form templates.',
   },
 }
 

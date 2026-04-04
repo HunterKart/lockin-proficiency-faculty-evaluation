@@ -40,7 +40,7 @@ type ModuleType =
   | 'Subjects'
   | 'Offerings'
   | 'Enrollments'
-  | 'Historical Data'
+  | 'Historical Evaluations'
 
 type ActivityRow = {
   id: string
@@ -74,7 +74,7 @@ const SAMPLE_ACTIVITY: ActivityRow[] = [
     id: '1',
     filename: 'historical_faculty_2025.zip',
     detail: 'Batch Import',
-    module: 'Historical Data',
+    module: 'Historical Evaluations',
     user: 'Jane Doe',
     timestampIso: '2026-03-31T06:42:00.000Z',
     affectedRecords: 4250,
@@ -166,7 +166,7 @@ const MODULE_FILTERS: Array<{ value: ModuleFilter; label: string }> = [
   { value: 'Subjects', label: 'Subjects' },
   { value: 'Offerings', label: 'Offerings' },
   { value: 'Enrollments', label: 'Enrollments' },
-  { value: 'Historical Data', label: 'Historical Data' },
+  { value: 'Historical Evaluations', label: 'Historical Evaluations' },
 ]
 
 const DATE_RANGE_FILTERS: Array<{ value: DateRangeFilter; label: string }> = [
