@@ -4,12 +4,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from app.core.timezone import ensure_timezone
 from app.models.academic import Modality, SchoolTerm, Subject, SubjectOffering, SubjectType
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
     EvaluationPeriodTemplate,
     EvaluationTask,
+    EvaluationTaskDraft,
     EvaluationTemplate,
     EvaluationTemplateVersion,
     IntendedEvaluator,
@@ -383,6 +385,49 @@ async def test_pending_detail_returns_404_for_unowned_task(
 
 
 @pytest.mark.asyncio
+async def test_pending_detail_normalizes_naive_draft_timestamps(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    draft_started_at = datetime(2026, 4, 4, 5, 0, 0)
+    draft_saved_at = datetime(2026, 4, 4, 5, 10, 0)
+    fixture.task.started_at = draft_started_at
+    db_session.add(
+        EvaluationTaskDraft(
+            task_id=fixture.task.id,
+            evaluator_id=fixture.owner.user.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            faculty_id=fixture.faculty.user.id,
+            subject_id=fixture.task.subject_id,
+            subject_offering_id=fixture.task.subject_offering_id,
+            draft_payload={'responses': []},
+            progress_pct=25,
+            started_at=draft_started_at,
+            last_saved_at=draft_saved_at,
+        )
+    )
+    await db_session.commit()
+    await login_context(api_client, fixture.owner)
+
+    response = await api_client.get(f'/api/v1/me/evaluations/pending/{fixture.task.id}')
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['draft']['started_at'] == ensure_timezone(draft_started_at).isoformat()
+    assert body['draft']['draft_saved_at'] == ensure_timezone(draft_saved_at).isoformat()
+    assert body['draft_saved_at'] == ensure_timezone(draft_saved_at).isoformat()
+
+
+@pytest.mark.asyncio
 async def test_submit_returns_409_when_task_is_already_submitted(
     api_client: AsyncClient,
     db_session: AsyncSession,
@@ -428,6 +473,50 @@ async def test_submit_returns_409_when_task_is_already_submitted(
     body = second_response.json()
     assert body['error']['code'] == 'EVALUATION_CONFLICT'
     assert body['requestId']
+
+
+@pytest.mark.asyncio
+async def test_submit_succeeds_with_naive_persisted_started_at(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    fixture.task.started_at = datetime(2026, 4, 4, 5, 0, 0)
+    await db_session.commit()
+    await login_context(api_client, fixture.owner)
+
+    submitted_at = datetime(2026, 4, 4, 5, 0, 5, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    response = await api_client.post(
+        f'/api/v1/me/evaluations/pending/{fixture.task.id}/submission',
+        json={
+            'responses': [
+                {'question_id': fixture.question_ids[0], 'likert_value': 5},
+                {'question_id': fixture.question_ids[1], 'likert_value': 4},
+                {'question_id': fixture.question_ids[2], 'likert_value': 5},
+                {
+                    'question_id': fixture.question_ids[3],
+                    'text_value': (
+                        'The practical examples and structured walkthroughs made the lessons much '
+                        'easier to understand throughout the term.'
+                    ),
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    assert response.json()['submitted_at'] == ensure_timezone(submitted_at).isoformat()
 
 
 @pytest.mark.asyncio

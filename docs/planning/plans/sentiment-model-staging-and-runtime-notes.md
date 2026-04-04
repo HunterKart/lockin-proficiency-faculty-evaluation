@@ -1,6 +1,6 @@
 # Sentiment Model Staging and Runtime Notes
 
-**Status:** Planned staging only. The model asset is now owned by the main repository for later wiring, but no backend inference or Gemini execution is active yet.
+**Status:** Repo-staged asset with standalone backend loader/inference support from `IP-4`. Pipeline ingestion, Gemini fallback, and API exposure are still not active.
 
 ## Purpose
 
@@ -70,12 +70,51 @@ Authoritative runtime cap for later implementation:
 - Source of truth: `training_config.yaml` and `artifact-manifest.json`
 - The tokenizer default hint in `tokenizer_config.json` is not the release contract
 
+## Current Runtime State
+
+Current repository state after `IP-4`:
+
+- a standalone backend loader and primary inference service exists for the staged release
+- the loader validates the staged payload locally before initialization
+- runtime inference enforces the `256` token cap anchored to the staged release contract
+- the service remains standalone only; it is not wired into qualitative ingestion or any public API yet
+
+## Observed Runtime Caveat
+
+During local Python `3.12.x` runs, importing `sentencepiece` currently emits the following non-fatal deprecation warnings:
+
+- `SwigPyPacked has no __module__ attribute`
+- `SwigPyObject has no __module__ attribute`
+- `swigvarlink has no __module__ attribute`
+
+Current repo-local evidence:
+
+- the warning reproduces on bare `import sentencepiece`
+- the staged XLM-R tokenizer still resolves to `XLMRobertaTokenizerFast`
+- the standalone staged-release loader still initializes and returns valid `primary_*` inference output
+- the warning is therefore treated as an upstream dependency issue, not an `IP-4` loader correctness defect
+
+Observed local package surface during investigation:
+
+- Python `3.12.10`
+- `sentencepiece 0.2.1`
+- `transformers 4.55.4`
+- `tokenizers 0.21.4`
+
+Upstream tracking:
+
+- SWIG issue `#2881` documents the same `Swig*` `__module__` warnings on Python `3.12`
+- SentencePiece issue `#1150` tracks suppressing the warning in a future release
+
+Repository handling rule for now:
+
+- do not add ad hoc runtime warning suppression inside analysis-pipeline code
+- revisit only if the warning becomes a hard failure, pollutes CI materially, or is resolved by a safe upstream dependency update
+
 ## What Is Not Implemented Yet
 
 This staging iteration does **not** introduce:
 
-- backend model loading
-- inference services or jobs
 - API endpoints
 - database schema changes
 - frontend consumers
@@ -83,7 +122,7 @@ This staging iteration does **not** introduce:
 - staged keyphrase embedder assets
 - staged spaCy runtime assets
 
-If the backend currently appears to expose AI or analytics views elsewhere in the repository, those remain existing placeholders or planning surfaces until a later implementation iteration uses this staged asset.
+If the backend currently appears to expose AI or analytics views elsewhere in the repository, those remain existing placeholders or planning surfaces until a later implementation iteration wires this staged asset into the full analysis pipeline.
 
 ## Planned Runtime Direction
 

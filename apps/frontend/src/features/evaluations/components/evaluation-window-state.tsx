@@ -54,6 +54,12 @@ function formatTemplateMode(value: EvaluationOverviewPeriod['template_mode']): s
   return value === 'shared' ? 'Shared form' : 'Separate forms'
 }
 
+function getPeriodHeading(period: EvaluationOverviewPeriod, activePeriodsCount: number): string {
+  return activePeriodsCount === 1
+    ? 'Evaluation window'
+    : `${formatAssessmentPeriod(period.assessment_period)} evaluation`
+}
+
 function readHiddenState(storageKey: string): boolean {
   if (typeof window === 'undefined') {
     return false
@@ -225,23 +231,38 @@ export function EvaluatorActiveWindowBanner({
                   {activePeriods.map((period) => (
                     <div
                       key={period.period_id}
-                      className="rounded-lg border border-sky-200/70 bg-sky-50/70 p-4 text-sm leading-6 text-sky-950 dark:border-sky-900/40 dark:bg-sky-900/20 dark:text-sky-100"
+                      className="rounded-lg border border-sky-200/70 bg-sky-50/70 p-4 text-sm text-sky-950 dark:border-sky-900/40 dark:bg-sky-900/20 dark:text-sky-100"
                     >
-                      <p className="font-medium">
-                        {activePeriods.length === 1
-                          ? 'Evaluation window'
-                          : `${formatAssessmentPeriod(period.assessment_period)} evaluation`}
-                      </p>
-                      <p>
-                        {period.school_year_label ?? 'School year unavailable'} • {period.semester}
-                      </p>
-                      <p>
-                        {formatShortDate(period.start_at)} to {formatShortDate(period.end_at)}
-                      </p>
-                      <p>
-                        {period.modality_label ?? 'Modality not specified'} •{' '}
-                        {formatTemplateMode(period.template_mode)}
-                      </p>
+                      <div className="space-y-3">
+                        <p className="font-semibold">
+                          {getPeriodHeading(period, activePeriods.length)}
+                        </p>
+
+                        <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:items-start">
+                          <dt className="text-xs font-medium text-sky-800/80 dark:text-sky-200/80">
+                            Academic term
+                          </dt>
+                          <dd className="leading-6">
+                            {period.school_year_label ?? 'School year unavailable'} •{' '}
+                            {period.semester} • {formatAssessmentPeriod(period.assessment_period)}
+                          </dd>
+
+                          <dt className="text-xs font-medium text-sky-800/80 dark:text-sky-200/80">
+                            Schedule
+                          </dt>
+                          <dd className="leading-6">
+                            {formatShortDate(period.start_at)} to {formatShortDate(period.end_at)}
+                          </dd>
+
+                          <dt className="text-xs font-medium text-sky-800/80 dark:text-sky-200/80">
+                            Setup
+                          </dt>
+                          <dd className="leading-6">
+                            {period.modality_label ?? 'Modality not specified'} •{' '}
+                            {formatTemplateMode(period.template_mode)}
+                          </dd>
+                        </dl>
+                      </div>
                     </div>
                   ))}
                 </div>

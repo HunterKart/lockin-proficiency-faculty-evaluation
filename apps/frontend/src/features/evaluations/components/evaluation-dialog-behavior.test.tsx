@@ -123,6 +123,10 @@ describe('evaluation dialog behavior', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /evaluation period information/i })
     expect(dialog.className).toContain('sm:max-w-xl')
+    expect(screen.getByText('Academic term')).toBeVisible()
+    expect(screen.getByText('Schedule')).toBeVisible()
+    expect(screen.getByText('Setup')).toBeVisible()
+    expect(screen.getByText(/AY 2025 - 2026 • 1st Semester • Midterm/i)).toBeVisible()
 
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() =>
@@ -130,5 +134,49 @@ describe('evaluation dialog behavior', () => {
         screen.queryByRole('dialog', { name: /evaluation period information/i }),
       ).not.toBeInTheDocument(),
     )
+  })
+
+  it('renders a structured summary block for each active period', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <EvaluatorActiveWindowBanner
+        role="student"
+        storageKey="student-test-banner-multiple"
+        activePeriods={[
+          {
+            period_id: 101,
+            school_year_label: 'AY 2025 - 2026',
+            semester: '1st Semester',
+            assessment_period: 'midterm',
+            modality_label: 'Face-to-Face',
+            template_mode: 'shared',
+            start_at: '2026-03-20T08:00:00+08:00',
+            end_at: '2026-04-20T17:00:00+08:00',
+            state: 'active',
+          },
+          {
+            period_id: 102,
+            school_year_label: 'AY 2025 - 2026',
+            semester: '2nd Semester',
+            assessment_period: 'final',
+            modality_label: 'Online',
+            template_mode: 'separate',
+            start_at: '2026-05-01T08:00:00+08:00',
+            end_at: '2026-05-15T17:00:00+08:00',
+            state: 'active',
+          },
+        ]}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /view details/i }))
+
+    await screen.findByRole('dialog', { name: /evaluation period information/i })
+    expect(screen.getByText('Midterm evaluation')).toBeVisible()
+    expect(screen.getByText('Final evaluation')).toBeVisible()
+    expect(screen.getAllByText('Academic term')).toHaveLength(2)
+    expect(screen.getAllByText('Schedule')).toHaveLength(2)
+    expect(screen.getAllByText('Setup')).toHaveLength(2)
   })
 })

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -50,7 +50,11 @@ from app.schemas.evaluations.execution import (
 )
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
-from app.services.evaluations.integrity import detect_submission_nudges
+from app.services.evaluations.integrity import (
+    detect_submission_nudges,
+    normalize_execution_datetime,
+    normalize_optional_execution_datetime,
+)
 
 OPEN_ENDED_MIN_LENGTH = 30
 OPEN_ENDED_MAX_LENGTH = 2000
@@ -116,6 +120,20 @@ def _likert_bounds(likert_scale: str) -> tuple[int, int]:
     if bounds is None:
         raise EvaluationValidationError(f'Unsupported likert scale: {likert_scale}.')
     return bounds
+
+
+def _coerce_execution_started_at(
+    current_value: datetime | None,
+    *,
+    incoming_value: datetime | None,
+    fallback_value: datetime,
+) -> datetime:
+    normalized_current = normalize_optional_execution_datetime(current_value)
+    if normalized_current is not None:
+        return normalized_current
+    if incoming_value is not None:
+        return normalize_execution_datetime(incoming_value)
+    return normalize_execution_datetime(fallback_value)
 
 
 class EvaluationExecutionService(BaseEvaluationService):
@@ -266,14 +284,16 @@ class EvaluationExecutionService(BaseEvaluationService):
             responses=payload.responses,
             require_complete=False,
         )
-        saved_at = now()
+        saved_at = normalize_execution_datetime(now())
         progress_pct = self._derive_progress_pct(task=task, responses=normalized_responses)
 
         if task.status is TaskStatus.PENDING:
             task.status = TaskStatus.STARTED
-            task.started_at = payload.started_at or saved_at
-        elif task.started_at is None:
-            task.started_at = payload.started_at or saved_at
+        task.started_at = _coerce_execution_started_at(
+            task.started_at,
+            incoming_value=payload.started_at,
+            fallback_value=saved_at,
+        )
 
         draft = task.draft
         if draft is None:
@@ -286,7 +306,7 @@ class EvaluationExecutionService(BaseEvaluationService):
                 subject_offering_id=task.subject_offering_id,
                 draft_payload={},
                 progress_pct=progress_pct,
-                started_at=task.started_at,
+                started_at=normalize_optional_execution_datetime(task.started_at),
                 last_saved_at=saved_at,
             )
             self.session.add(draft)
@@ -296,7 +316,7 @@ class EvaluationExecutionService(BaseEvaluationService):
             'responses': [response.model_dump() for response in normalized_responses],
         }
         draft.progress_pct = progress_pct
-        draft.started_at = task.started_at
+        draft.started_at = normalize_optional_execution_datetime(task.started_at)
         draft.last_saved_at = saved_at
         await self.session.flush()
 
@@ -355,9 +375,12 @@ class EvaluationExecutionService(BaseEvaluationService):
             responses=payload.responses,
             require_complete=True,
         )
-        submitted_at = now()
-        if task.started_at is None:
-            task.started_at = payload.started_at or submitted_at
+        submitted_at = normalize_execution_datetime(now())
+        task.started_at = _coerce_execution_started_at(
+            task.started_at,
+            incoming_value=payload.started_at,
+            fallback_value=submitted_at,
+        )
         template_snapshot = self._build_template_snapshot(task=task)
 
         submission = EvaluationSubmission(
@@ -714,7 +737,11 @@ class EvaluationExecutionService(BaseEvaluationService):
         subject_map: dict[int, EvaluationSubjectContext],
         offering_map: dict[int, EvaluationSubjectOfferingContext],
     ) -> EvaluationPendingListItem:
-        draft_saved_at = task.draft.last_saved_at if task.draft is not None else None
+        draft_saved_at = (
+            normalize_optional_execution_datetime(task.draft.last_saved_at)
+            if task.draft is not None
+            else None
+        )
         progress_pct = task.draft.progress_pct if task.draft is not None else 0
         return EvaluationPendingListItem(
             evaluation_id=task.id,
@@ -756,7 +783,7 @@ class EvaluationExecutionService(BaseEvaluationService):
                 if task.subject_offering_id is not None
                 else None
             ),
-            submitted_at=submission.submitted_at,
+            submitted_at=normalize_execution_datetime(submission.submitted_at),
         )
 
     def _build_period_context(
@@ -872,8 +899,8 @@ class EvaluationExecutionService(BaseEvaluationService):
             task_id=draft.task_id,
             responses=responses,
             progress_pct=draft.progress_pct,
-            started_at=draft.started_at,
-            draft_saved_at=draft.last_saved_at,
+            started_at=normalize_optional_execution_datetime(draft.started_at),
+            draft_saved_at=normalize_execution_datetime(draft.last_saved_at),
         )
 
     def _can_submit(self, task: EvaluationTask) -> bool:

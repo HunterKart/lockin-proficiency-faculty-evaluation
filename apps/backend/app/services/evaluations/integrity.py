@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Any
 
+from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone
 from app.schemas.evaluations.execution import (
     EvaluationDraftResponseInput,
     EvaluationQuestionSnapshot,
@@ -15,6 +16,23 @@ LIKERT_QUESTION_TYPE = 'likert'
 OPEN_ENDED_QUESTION_TYPE = 'open_ended'
 MIN_FAST_COMPLETION_SECONDS = 15
 MAX_FAST_COMPLETION_SECONDS = 60
+
+
+def normalize_execution_datetime(value: datetime) -> datetime:
+    """Normalize evaluation execution timestamps into Manila time.
+
+    Evaluation execution timestamps originate from browser ISO payloads and backend-generated
+    `now()` values. If a database driver returns one of those instants without tzinfo, treat it as
+    UTC before converting it to the application's preferred timezone.
+    """
+
+    return ensure_timezone(value, target=PREFERRED_TIMEZONE)
+
+
+def normalize_optional_execution_datetime(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return normalize_execution_datetime(value)
 
 
 def compute_fast_completion_threshold_seconds(
@@ -40,6 +58,8 @@ def detect_submission_nudges(
     started_at: datetime | None,
     submitted_at: datetime,
 ) -> dict[str, Any] | None:
+    normalized_started_at = normalize_optional_execution_datetime(started_at)
+    normalized_submitted_at = normalize_execution_datetime(submitted_at)
     likert_questions = sorted(
         (question for question in template.questions if question.type == LIKERT_QUESTION_TYPE),
         key=lambda question: question.order_index,
@@ -66,7 +86,11 @@ def detect_submission_nudges(
     )
     elapsed_seconds = max(
         0,
-        int((submitted_at - (started_at or submitted_at)).total_seconds()),
+        int(
+            (
+                normalized_submitted_at - (normalized_started_at or normalized_submitted_at)
+            ).total_seconds()
+        ),
     )
     if elapsed_seconds < fast_completion_threshold_seconds:
         codes.append('fast_completion')

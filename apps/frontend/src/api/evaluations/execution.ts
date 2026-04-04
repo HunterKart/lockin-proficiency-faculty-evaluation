@@ -198,9 +198,18 @@ export type EvaluationHistoryDetail = EvaluationHistoryListItem & {
 }
 
 function toExecutionApiError(error: unknown): EvaluationExecutionApiError {
-  if (axios.isAxiosError(error) && error.response) {
-    const responsePayload = error.response.data as ErrorEnvelope | undefined
+  if (axios.isAxiosError(error)) {
     const requestId = (error as AxiosError & { requestId?: string }).requestId
+    if (!error.response) {
+      return {
+        status: 0,
+        code: null,
+        message: null,
+        requestId,
+      }
+    }
+
+    const responsePayload = error.response.data as ErrorEnvelope | undefined
     return {
       status: error.response.status,
       code: responsePayload?.error?.code ?? null,

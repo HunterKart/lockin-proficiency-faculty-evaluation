@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 from app.core.config import get_settings
+from app.core.timezone import ensure_timezone
 from app.models.academic import Subject, SubjectOffering, SubjectType
 from app.models.department import Department
 from app.models.evaluations import (
@@ -617,6 +618,52 @@ async def test_submit_persists_fast_completion_nudge_details(
     assert submission.low_confidence is False
     assert submission.recycled_content is False
     assert submission.flags == []
+
+
+@pytest.mark.asyncio
+async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.started_at = datetime(2026, 4, 4, 5, 0, 0)
+    await db_session.flush()
+    submitted_at = datetime(2026, 4, 4, 5, 0, 5, tzinfo=UTC)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 3],
+            )
+        ),
+    )
+
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    assert task.started_at == ensure_timezone(datetime(2026, 4, 4, 5, 0, 0))
+    assert submission.nudges_triggered == {
+        'version': 1,
+        'codes': ['fast_completion'],
+        'details': {
+            'fast_completion': {
+                'elapsed_seconds': 5,
+                'threshold_seconds': 17,
+            }
+        },
+    }
 
 
 @pytest.mark.asyncio
