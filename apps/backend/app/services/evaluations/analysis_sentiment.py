@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter
 from typing import Any, Protocol
 
 import torch
 import yaml
+from google import genai
+from google.genai import types
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
@@ -24,6 +29,38 @@ _REQUIRED_RELEASE_FILES = (
 _CANONICAL_LABELS = ('negative', 'neutral', 'positive')
 _PROBABILITY_OUTPUT_ORDER = ('positive', 'neutral', 'negative')
 _RUNTIME_MAX_LENGTH = 256
+_GEMINI_SENTIMENT_PROMPT_TEMPLATE = (
+    'You are a sentiment scoring function.\n'
+    'Analyze the input text and return only a JSON object with exactly three keys: '
+    '"positive", "neutral", and "negative".\n'
+    'Each value must be a float between 0.0 and 1.0.\n'
+    'The three values must sum to 1.0.\n'
+    'If the input text is empty or whitespace-only, return {"positive": 0.0, "neutral": 1.0, '
+    '"negative": 0.0}.\n'
+    'Do not return any other keys, text, explanation, markdown, or code fences.\n'
+    'Input text:\n'
+    '<<<INPUT_TEXT>>>\n'
+    'Output format:\n'
+    '{"positive": <float>, "neutral": <float>, "negative": <float>}'
+)
+_GEMINI_NEUTRAL_DISTRIBUTION = {
+    'positive': 0.0,
+    'neutral': 1.0,
+    'negative': 0.0,
+}
+_GEMINI_RESPONSE_JSON_SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'positive': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
+        'neutral': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
+        'negative': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
+    },
+    'required': ['positive', 'neutral', 'negative'],
+    'additionalProperties': False,
+}
+_PROBABILITY_SUM_TOLERANCE = 1e-6
+
+logger = logging.getLogger(__name__)
 
 
 class _Tokenizer(Protocol):
@@ -76,6 +113,25 @@ class PreparedPrimarySentimentText:
 
 
 @dataclass(frozen=True, slots=True)
+class GeminiSentimentInferenceResult:
+    sentiment_label: str
+    confidence_score: float
+    sentiment_distribution: dict[str, float]
+
+
+@dataclass(frozen=True, slots=True)
+class AuthoritativeSentimentResult:
+    primary_sentiment_label: str
+    primary_confidence_score: float
+    primary_sentiment_distribution: dict[str, float]
+    sentiment_label: str
+    confidence_score: float
+    sentiment_distribution: dict[str, float]
+    analysis_source: str
+    low_confidence: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _ReleaseMetadata:
     label_order: tuple[str, ...]
 
@@ -86,6 +142,39 @@ class AnalysisSentimentError(RuntimeError):
 
 class AnalysisSentimentReleaseError(AnalysisSentimentError):
     """Raised when the staged release payload is missing or malformed."""
+
+
+class GeminiSentimentError(AnalysisSentimentError):
+    """Base error for Gemini fallback failures."""
+
+    def __init__(self, message: str, *, error_category: str) -> None:
+        super().__init__(message)
+        self.error_category = error_category
+
+
+class GeminiSentimentContractError(GeminiSentimentError):
+    """Raised when Gemini returns a payload outside the required JSON contract."""
+
+
+def build_gemini_sentiment_prompt(text: str) -> str:
+    return _GEMINI_SENTIMENT_PROMPT_TEMPLATE.replace('<<<INPUT_TEXT>>>', text)
+
+
+def neutral_gemini_sentiment_result() -> GeminiSentimentInferenceResult:
+    return GeminiSentimentInferenceResult(
+        sentiment_label='neutral',
+        confidence_score=_GEMINI_NEUTRAL_DISTRIBUTION['neutral'],
+        sentiment_distribution=dict(_GEMINI_NEUTRAL_DISTRIBUTION),
+    )
+
+
+def should_route_to_gemini_fallback(
+    *,
+    settings: Any,
+    primary_confidence_score: float,
+) -> bool:
+    threshold = float(settings.analysis_pipeline_primary_confidence_threshold)
+    return bool(settings.analysis_pipeline_gemini_enabled and primary_confidence_score < threshold)
 
 
 def resolve_model_release_path(*, settings: Any) -> Path:
@@ -365,8 +454,316 @@ class PrimarySentimentInferenceService:
         )
 
 
+class GeminiSentimentFallbackService:
+    def __init__(
+        self,
+        *,
+        api_key: str | None,
+        model_name: str,
+        client_factory: Any | None = None,
+    ) -> None:
+        self.api_key = api_key.strip() if isinstance(api_key, str) else None
+        self.model_name = model_name
+        self._client_factory = client_factory or genai.Client
+        self._client: Any | None = None
+
+    @classmethod
+    def from_settings(cls, *, settings: Any) -> GeminiSentimentFallbackService:
+        return cls(
+            api_key=settings.gemini_api_key,
+            model_name=settings.analysis_pipeline_gemini_model,
+        )
+
+    def infer(
+        self,
+        text: str,
+        *,
+        metadata: Mapping[str, object] | None = None,
+    ) -> GeminiSentimentInferenceResult:
+        if not text.strip():
+            return neutral_gemini_sentiment_result()
+        if not self.api_key:
+            raise GeminiSentimentError(
+                'Gemini API key is not configured.',
+                error_category='missing_api_key',
+            )
+
+        started_at = perf_counter()
+        response: types.GenerateContentResponse | None = None
+        try:
+            response = self._get_client().models.generate_content(
+                model=self.model_name,
+                contents=build_gemini_sentiment_prompt(text),
+                config=types.GenerateContentConfig(
+                    response_mime_type='application/json',
+                    response_json_schema=_GEMINI_RESPONSE_JSON_SCHEMA,
+                ),
+            )
+            payload = self._extract_payload(response)
+            result = self._normalize_payload(payload)
+        except GeminiSentimentError as exc:
+            self._log_request(
+                metadata=metadata,
+                outcome='failed',
+                latency_ms=self._latency_ms(started_at),
+                response=response,
+                error_category=exc.error_category,
+                exception_type=type(exc).__name__,
+            )
+            raise
+        except Exception as exc:
+            self._log_request(
+                metadata=metadata,
+                outcome='failed',
+                latency_ms=self._latency_ms(started_at),
+                response=response,
+                error_category='client_error',
+                exception_type=type(exc).__name__,
+            )
+            raise GeminiSentimentError(
+                'Gemini sentiment request failed.',
+                error_category='client_error',
+            ) from exc
+
+        self._log_request(
+            metadata=metadata,
+            outcome='success',
+            latency_ms=self._latency_ms(started_at),
+            response=response,
+        )
+        return result
+
+    def _get_client(self) -> Any:
+        if self._client is None:
+            try:
+                self._client = self._client_factory(api_key=self.api_key)
+            except Exception as exc:
+                raise GeminiSentimentError(
+                    'Gemini client initialization failed.',
+                    error_category='client_initialization_failed',
+                ) from exc
+        return self._client
+
+    def _extract_payload(self, response: types.GenerateContentResponse) -> object:
+        if isinstance(response.parsed, dict):
+            return response.parsed
+        response_text = response.text
+        if not isinstance(response_text, str) or not response_text.strip():
+            raise GeminiSentimentContractError(
+                'Gemini response text is empty.',
+                error_category='empty_response',
+            )
+        try:
+            return json.loads(response_text)
+        except json.JSONDecodeError as exc:
+            raise GeminiSentimentContractError(
+                'Gemini response is not valid JSON.',
+                error_category='invalid_json',
+            ) from exc
+
+    def _normalize_payload(self, payload: object) -> GeminiSentimentInferenceResult:
+        if not isinstance(payload, dict):
+            raise GeminiSentimentContractError(
+                'Gemini payload must be a JSON object.',
+                error_category='non_object_payload',
+            )
+        if set(payload) != set(_PROBABILITY_OUTPUT_ORDER):
+            raise GeminiSentimentContractError(
+                'Gemini payload must contain exactly positive, neutral, and negative keys.',
+                error_category='invalid_keys',
+            )
+
+        normalized_distribution: dict[str, float] = {}
+        for label in _PROBABILITY_OUTPUT_ORDER:
+            value = payload[label]
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise GeminiSentimentContractError(
+                    f'Gemini payload value for {label} must be numeric.',
+                    error_category='invalid_value_type',
+                )
+            numeric_value = float(value)
+            if not 0.0 <= numeric_value <= 1.0:
+                raise GeminiSentimentContractError(
+                    f'Gemini payload value for {label} must be between 0.0 and 1.0.',
+                    error_category='out_of_range_value',
+                )
+            normalized_distribution[label] = numeric_value
+
+        probability_sum = sum(normalized_distribution.values())
+        if abs(probability_sum - 1.0) > _PROBABILITY_SUM_TOLERANCE:
+            raise GeminiSentimentContractError(
+                'Gemini payload probabilities must sum to 1.0.',
+                error_category='invalid_probability_sum',
+            )
+
+        winning_label = max(
+            _PROBABILITY_OUTPUT_ORDER,
+            key=lambda label: normalized_distribution[label],
+        )
+        return GeminiSentimentInferenceResult(
+            sentiment_label=winning_label,
+            confidence_score=normalized_distribution[winning_label],
+            sentiment_distribution=normalized_distribution,
+        )
+
+    def _log_request(
+        self,
+        *,
+        metadata: Mapping[str, object] | None,
+        outcome: str,
+        latency_ms: int,
+        response: types.GenerateContentResponse | None,
+        error_category: str | None = None,
+        exception_type: str | None = None,
+    ) -> None:
+        log_fields: dict[str, object] = {
+            'event': 'analysis_gemini_sentiment_fallback',
+            'model_name': self.model_name,
+            'attempt_count': 1,
+            'outcome': outcome,
+            'latency_ms': latency_ms,
+        }
+        if metadata:
+            log_fields.update(dict(metadata))
+        if response is not None:
+            if response.response_id:
+                log_fields['response_id'] = response.response_id
+            if response.model_version:
+                log_fields['model_version'] = response.model_version
+            if response.usage_metadata is not None:
+                usage_metadata = response.usage_metadata
+                for field_name, log_key in (
+                    ('prompt_token_count', 'prompt_token_count'),
+                    ('candidates_token_count', 'candidates_token_count'),
+                    ('total_token_count', 'total_token_count'),
+                ):
+                    value = getattr(usage_metadata, field_name, None)
+                    if value is not None:
+                        log_fields[log_key] = value
+        if error_category:
+            log_fields['error_category'] = error_category
+        if exception_type:
+            log_fields['exception_type'] = exception_type
+        log_method = logger.info if outcome == 'success' else logger.warning
+        log_method('Gemini sentiment fallback request.', extra=log_fields)
+
+    def _latency_ms(self, started_at: float) -> int:
+        return int((perf_counter() - started_at) * 1000)
+
+
+class AuthoritativeSentimentService:
+    def __init__(
+        self,
+        *,
+        settings: Any,
+        primary_service: PrimarySentimentInferenceService,
+        gemini_service: GeminiSentimentFallbackService | None = None,
+    ) -> None:
+        self._settings = settings
+        self._primary_service = primary_service
+        self._gemini_service = gemini_service
+
+    @classmethod
+    def from_settings(cls, *, settings: Any) -> AuthoritativeSentimentService:
+        return cls(
+            settings=settings,
+            primary_service=PrimarySentimentInferenceService.from_settings(settings=settings),
+            gemini_service=(
+                GeminiSentimentFallbackService.from_settings(settings=settings)
+                if settings.analysis_pipeline_gemini_enabled
+                else None
+            ),
+        )
+
+    def prepare_text(self, text: str) -> PreparedPrimarySentimentText:
+        return self._primary_service.prepare_text(text)
+
+    def analyze(
+        self,
+        text: str,
+        *,
+        metadata: Mapping[str, object] | None = None,
+    ) -> AuthoritativeSentimentResult:
+        primary_result = self._primary_service.infer(text)
+        if not should_route_to_gemini_fallback(
+            settings=self._settings,
+            primary_confidence_score=primary_result.primary_confidence_score,
+        ):
+            return self._build_result(
+                primary=primary_result,
+                authoritative=GeminiSentimentInferenceResult(
+                    sentiment_label=primary_result.primary_sentiment_label,
+                    confidence_score=primary_result.primary_confidence_score,
+                    sentiment_distribution=primary_result.primary_sentiment_distribution,
+                ),
+                analysis_source='primary',
+                low_confidence=False,
+            )
+
+        if self._gemini_service is None:
+            return self._build_result(
+                primary=primary_result,
+                authoritative=GeminiSentimentInferenceResult(
+                    sentiment_label=primary_result.primary_sentiment_label,
+                    confidence_score=primary_result.primary_confidence_score,
+                    sentiment_distribution=primary_result.primary_sentiment_distribution,
+                ),
+                analysis_source='primary',
+                low_confidence=False,
+            )
+
+        try:
+            authoritative_result = self._gemini_service.infer(text, metadata=metadata)
+        except GeminiSentimentError:
+            return self._build_result(
+                primary=primary_result,
+                authoritative=GeminiSentimentInferenceResult(
+                    sentiment_label=primary_result.primary_sentiment_label,
+                    confidence_score=primary_result.primary_confidence_score,
+                    sentiment_distribution=primary_result.primary_sentiment_distribution,
+                ),
+                analysis_source='primary_fallback',
+                low_confidence=True,
+            )
+
+        return self._build_result(
+            primary=primary_result,
+            authoritative=authoritative_result,
+            analysis_source='gemini',
+            low_confidence=False,
+        )
+
+    def _build_result(
+        self,
+        *,
+        primary: PrimarySentimentInferenceResult,
+        authoritative: GeminiSentimentInferenceResult,
+        analysis_source: str,
+        low_confidence: bool,
+    ) -> AuthoritativeSentimentResult:
+        return AuthoritativeSentimentResult(
+            primary_sentiment_label=primary.primary_sentiment_label,
+            primary_confidence_score=primary.primary_confidence_score,
+            primary_sentiment_distribution=primary.primary_sentiment_distribution,
+            sentiment_label=authoritative.sentiment_label,
+            confidence_score=authoritative.confidence_score,
+            sentiment_distribution=authoritative.sentiment_distribution,
+            analysis_source=analysis_source,
+            low_confidence=low_confidence,
+        )
+
+
 __all__ = [
+    'AuthoritativeSentimentResult',
+    'AuthoritativeSentimentService',
+    'GeminiSentimentContractError',
+    'GeminiSentimentError',
+    'GeminiSentimentFallbackService',
+    'GeminiSentimentInferenceResult',
     'PreparedPrimarySentimentText',
     'PrimarySentimentInferenceResult',
     'PrimarySentimentInferenceService',
+    'build_gemini_sentiment_prompt',
+    'neutral_gemini_sentiment_result',
+    'should_route_to_gemini_fallback',
 ]

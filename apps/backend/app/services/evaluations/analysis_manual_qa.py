@@ -332,17 +332,17 @@ async def _verify_run_against_expectation(
     truncated_count = 0
     below_threshold_count = 0
     for row in qualitative_rows:
-        if row.analysis_source is not AnalysisSource.PRIMARY:
-            raise RuntimeError(
-                f'Run {run_id} qualitative row {row.id} expected analysis_source=primary, '
-                f'found {row.analysis_source.value}.'
-            )
-        if row.low_confidence:
-            raise RuntimeError(
-                f'Run {run_id} qualitative row {row.id} unexpectedly set low_confidence=true.'
-            )
-
         if row.skipped:
+            if row.analysis_source is not AnalysisSource.PRIMARY:
+                raise RuntimeError(
+                    f'Run {run_id} skipped qualitative row {row.id} expected '
+                    f'analysis_source=primary, found {row.analysis_source.value}.'
+                )
+            if row.low_confidence:
+                raise RuntimeError(
+                    f'Run {run_id} skipped qualitative row {row.id} unexpectedly set '
+                    'low_confidence=true.'
+                )
             skipped_count += 1
             if row.skip_reason not in {
                 AnalysisSkipReason.EMPTY_RESPONSE,
@@ -371,6 +371,87 @@ async def _verify_run_against_expectation(
 
         if row.truncated:
             truncated_count += 1
+        primary_confidence = Decimal(str(row.primary_confidence_score))
+        is_below_threshold = primary_confidence < Decimal(
+            str(qa_settings.analysis_pipeline_primary_confidence_threshold)
+        )
+        if is_below_threshold:
+            below_threshold_count += 1
+            if qa_settings.analysis_pipeline_gemini_enabled:
+                if row.analysis_source not in {
+                    AnalysisSource.GEMINI,
+                    AnalysisSource.PRIMARY_FALLBACK,
+                }:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {row.id} expected analysis_source=gemini '
+                        'or primary_fallback after IP-6a, '
+                        f'found {row.analysis_source.value}.'
+                    )
+                if row.analysis_source is AnalysisSource.PRIMARY_FALLBACK:
+                    if not row.low_confidence:
+                        raise RuntimeError(
+                            f'Run {run_id} qualitative row {row.id} expected '
+                            'low_confidence=true for primary_fallback.'
+                        )
+                    if row.primary_sentiment_label != row.sentiment_label:
+                        raise RuntimeError(
+                            f'Run {run_id} qualitative row {row.id} label drifted on '
+                            'primary_fallback.'
+                        )
+                    if row.primary_sentiment_distribution != row.sentiment_distribution:
+                        raise RuntimeError(
+                            f'Run {run_id} qualitative row {row.id} distribution drifted on '
+                            'primary_fallback.'
+                        )
+                    if primary_confidence != Decimal(str(row.confidence_score)):
+                        raise RuntimeError(
+                            f'Run {run_id} qualitative row {row.id} confidence drifted on '
+                            'primary_fallback.'
+                        )
+                else:
+                    if row.low_confidence:
+                        raise RuntimeError(
+                            f'Run {run_id} qualitative row {row.id} unexpectedly set '
+                            'low_confidence=true for gemini.'
+                        )
+            else:
+                if row.analysis_source is not AnalysisSource.PRIMARY:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {row.id} expected analysis_source=primary '
+                        'when Gemini is disabled, '
+                        f'found {row.analysis_source.value}.'
+                    )
+                if row.low_confidence:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {row.id} unexpectedly set '
+                        'low_confidence=true while Gemini is disabled.'
+                    )
+                if row.primary_sentiment_label != row.sentiment_label:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {row.id} label drifted between primary '
+                        'and authoritative fields.'
+                    )
+                if row.primary_sentiment_distribution != row.sentiment_distribution:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {row.id} distribution drifted between '
+                        'primary and authoritative fields.'
+                    )
+                if primary_confidence != Decimal(str(row.confidence_score)):
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {row.id} confidence drifted between '
+                        'primary and authoritative fields.'
+                    )
+            continue
+
+        if row.analysis_source is not AnalysisSource.PRIMARY:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} expected analysis_source=primary, '
+                f'found {row.analysis_source.value}.'
+            )
+        if row.low_confidence:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {row.id} unexpectedly set low_confidence=true.'
+            )
         if row.primary_sentiment_label != row.sentiment_label:
             raise RuntimeError(
                 f'Run {run_id} qualitative row {row.id} label drifted between primary and '
@@ -381,15 +462,11 @@ async def _verify_run_against_expectation(
                 f'Run {run_id} qualitative row {row.id} distribution drifted between primary and '
                 'authoritative fields.'
             )
-        if Decimal(str(row.primary_confidence_score)) != Decimal(str(row.confidence_score)):
+        if primary_confidence != Decimal(str(row.confidence_score)):
             raise RuntimeError(
                 f'Run {run_id} qualitative row {row.id} confidence drifted between primary and '
                 'authoritative fields.'
             )
-        if Decimal(str(row.primary_confidence_score)) < Decimal(
-            str(qa_settings.analysis_pipeline_primary_confidence_threshold)
-        ):
-            below_threshold_count += 1
 
     if skipped_count != expectation.skipped_response_count:
         raise RuntimeError(

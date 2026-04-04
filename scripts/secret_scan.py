@@ -75,7 +75,10 @@ def git_tracked_files() -> list[str]:
 
 
 def normalize_value(value: str) -> str:
-    normalized = value.strip().rstrip(',').strip().strip('\'"`')
+    normalized = value.strip().rstrip(',').strip()
+    if normalized.endswith('\\'):
+        normalized = normalized[:-1].rstrip()
+    normalized = normalized.strip('\'"`')
     return normalized
 
 

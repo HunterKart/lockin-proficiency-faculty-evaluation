@@ -41,6 +41,7 @@ from app.models.evaluations_analysis import (
 )
 from app.models.university import University
 from app.services.evaluations.analysis_sentiment import (
+    AuthoritativeSentimentResult,
     PreparedPrimarySentimentText,
     PrimarySentimentInferenceResult,
 )
@@ -96,6 +97,25 @@ class _FakePrimarySentimentService:
                 return case.inference
         raise AssertionError(f'Unexpected inference text: {text!r}')
 
+    def analyze(
+        self,
+        text: str,
+        *,
+        metadata: dict[str, object] | None = None,
+    ) -> AuthoritativeSentimentResult:
+        _ = metadata
+        inference = self.infer(text)
+        return AuthoritativeSentimentResult(
+            primary_sentiment_label=inference.primary_sentiment_label,
+            primary_confidence_score=inference.primary_confidence_score,
+            primary_sentiment_distribution=inference.primary_sentiment_distribution,
+            sentiment_label=inference.primary_sentiment_label,
+            confidence_score=inference.primary_confidence_score,
+            sentiment_distribution=inference.primary_sentiment_distribution,
+            analysis_source='primary',
+            low_confidence=False,
+        )
+
 
 def _analysis_test_settings(**updates: object):
     return settings.model_copy(
@@ -129,7 +149,7 @@ def _patch_primary_sentiment_service(
 ) -> None:
     fake_service = _FakePrimarySentimentService(prepared_cases)
     monkeypatch.setattr(
-        analysis_ingestion_service.PrimarySentimentInferenceService,
+        analysis_ingestion_service.AuthoritativeSentimentService,
         'from_settings',
         classmethod(lambda cls, *, settings: fake_service),
     )

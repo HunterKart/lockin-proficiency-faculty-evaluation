@@ -819,6 +819,7 @@ From the project root:
   ```
 
   - Mirrors the main local quality gate and includes both frontend test tiers.
+  - `make secret-scan` allows explicit placeholder examples such as `<your-gemini-developer-api-key>`, including shell snippets that use a trailing line-continuation `\`.
   - If a long-running shell or agent session is interrupted, resume from the smallest unfinished checkpoint instead of restarting `make ci` from zero.
 
 ---

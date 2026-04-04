@@ -1,6 +1,6 @@
 # Analysis Pipeline Seed And Checklist
 
-This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-5`.
+This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-6a`.
 
 It extends the existing evaluator-execution QA seed family with an analysis-specific slice and a rerunnable verification script.
 
@@ -57,7 +57,8 @@ Expected successful behavior:
 - on the second pass, each seeded period reports `lifecycle=noop` and `analysis=noop`
 - each seeded period keeps exactly one persisted analysis run with terminal status `completed`
 - each seeded period now writes qualitative response rows in addition to the quantitative accumulators
-- every seeded qualitative row remains `analysis_source = primary` with `low_confidence = false` in `IP-5`
+- with `analysis_pipeline_gemini_enabled=false`, every seeded qualitative row remains `analysis_source = primary` with `low_confidence = false`
+- with `analysis_pipeline_gemini_enabled=true`, the shared seeded below-threshold row resolves to `analysis_source = gemini` on Gemini success or `analysis_source = primary_fallback` on Gemini/config failure; `low_confidence = true` is allowed only for `primary_fallback`
 - running the verification must not create new pending evaluator rows for the seeded student or department-head QA accounts
 - because the analysis QA slice reuses the same evaluator accounts, Evaluation History may contain extra submitted rows after seeding, but the pending queues must stay clean
 
@@ -95,9 +96,12 @@ Qualitative expectations:
 - qualitative response count: `2`
 - no skipped rows
 - no truncated rows
-- one shared row must stay primary-only below threshold:
+- one shared row must stay below threshold on the primary model:
   - text: `Some lessons helped, some did not.`
-  - expected outcome: `analysis_source = primary`, `low_confidence = false`, and `primary_confidence_score < 0.55`
+  - expected outcome when Gemini is disabled: `analysis_source = primary`, `low_confidence = false`, and `primary_confidence_score < 0.55`
+  - expected outcome when Gemini is enabled:
+    - `analysis_source = gemini` with `low_confidence = false` if Gemini returns a valid three-key payload
+    - `analysis_source = primary_fallback` with `low_confidence = true` if Gemini fails or is not configured
 
 ### Separate period
 

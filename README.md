@@ -152,6 +152,7 @@ Run `make help` for the full list.
 
 - Keep only `.env.example` and `.template` files in Git. Real `.env`, `.env.docker`, and deployment secrets must stay ignored or live in a private secret store.
 - `make secret-scan` checks tracked files for likely real secrets. Run it before pushing any env, config, or security-related changes.
+- Placeholder examples such as `<your-gemini-developer-api-key>` are allowed, including shell-doc snippets that use line continuations.
 - Enable GitHub secret scanning and push protection for this repository when your plan supports it, but do not rely on that as the only safeguard.
 
 ## Where to find feature details

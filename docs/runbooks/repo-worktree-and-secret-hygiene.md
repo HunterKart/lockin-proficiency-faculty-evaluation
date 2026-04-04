@@ -46,6 +46,8 @@ before pushing env, config, CI, or security-sensitive changes.
 
 `repo-sanity` blocks tracked real env files, legacy layout drift, and tracked VS Code workspace drift around the backend terminal activation profile. `secret-scan` checks tracked file contents for likely real secret values.
 
+The scanner intentionally allows explicit placeholders such as `<your-gemini-developer-api-key>`, including shell examples that end the assignment with a line-continuation `\`.
+
 ## 3. If a likely secret is found
 
 Treat it as an incident until proven otherwise.

@@ -32,8 +32,8 @@ from app.models.evaluations_analysis import (
 )
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
 from app.services.evaluations.analysis_sentiment import (
-    PrimarySentimentInferenceResult,
-    PrimarySentimentInferenceService,
+    AuthoritativeSentimentResult,
+    AuthoritativeSentimentService,
 )
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.execution import LIKERT_SCALE_LIMITS, OPEN_ENDED_MIN_LENGTH
@@ -148,7 +148,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         run: EvaluationAnalysisRun,
         submissions: list[EvaluationSubmission],
     ) -> None:
-        sentiment_service: PrimarySentimentInferenceService | None = None
+        sentiment_service: AuthoritativeSentimentService | None = None
 
         for submission in submissions:
             evaluator_role = self._normalize_evaluator_role(submission.evaluator_role)
@@ -183,7 +183,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                     continue
 
                 if sentiment_service is None:
-                    sentiment_service = PrimarySentimentInferenceService.from_settings(
+                    sentiment_service = AuthoritativeSentimentService.from_settings(
                         settings=self.settings
                     )
 
@@ -191,8 +191,15 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                 row.raw_text = prepared_for_model.text
                 row.truncated = prepared_for_model.truncated
 
-                inference = sentiment_service.infer(row.raw_text)
-                self._apply_primary_only_sentiment(row=row, inference=inference)
+                sentiment_result = sentiment_service.analyze(
+                    row.raw_text,
+                    metadata={
+                        'run_id': run.id,
+                        'response_id': submission.id,
+                        'submission_item_id': item.id,
+                    },
+                )
+                self._apply_authoritative_sentiment(row=row, result=sentiment_result)
                 self.session.add(row)
 
         await self.session.flush()
@@ -575,25 +582,23 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
             return unescape(stripped_text)
         return unescape(_HTML_TAG_RE.sub('', value))
 
-    def _apply_primary_only_sentiment(
+    def _apply_authoritative_sentiment(
         self,
         *,
         row: EvaluationAnalysisQualitativeResponse,
-        inference: PrimarySentimentInferenceResult,
+        result: AuthoritativeSentimentResult,
     ) -> None:
-        distribution = inference.primary_sentiment_distribution
-        label = AnalysisSentimentLabel(inference.primary_sentiment_label)
-        row.primary_sentiment_label = label
-        row.primary_sentiment_distribution = distribution
-        row.primary_confidence_score = self._quantize_probability(
-            inference.primary_confidence_score
-        )
-        row.sentiment_label = label
-        row.sentiment_distribution = distribution
-        row.confidence_score = self._quantize_probability(inference.primary_confidence_score)
-        row.analysis_source = AnalysisSource.PRIMARY
-        row.low_confidence = False
-        row.qualitative_score = self._compute_qualitative_score(distribution)
+        primary_label = AnalysisSentimentLabel(result.primary_sentiment_label)
+        authoritative_label = AnalysisSentimentLabel(result.sentiment_label)
+        row.primary_sentiment_label = primary_label
+        row.primary_sentiment_distribution = result.primary_sentiment_distribution
+        row.primary_confidence_score = self._quantize_probability(result.primary_confidence_score)
+        row.sentiment_label = authoritative_label
+        row.sentiment_distribution = result.sentiment_distribution
+        row.confidence_score = self._quantize_probability(result.confidence_score)
+        row.analysis_source = AnalysisSource(result.analysis_source)
+        row.low_confidence = result.low_confidence
+        row.qualitative_score = self._compute_qualitative_score(result.sentiment_distribution)
 
     def _normalize_evaluator_role(
         self,

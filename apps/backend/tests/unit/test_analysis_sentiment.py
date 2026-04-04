@@ -9,8 +9,17 @@ import pytest
 import torch
 from app.services.evaluations.analysis_sentiment import (
     AnalysisSentimentReleaseError,
+    AuthoritativeSentimentService,
+    GeminiSentimentContractError,
+    GeminiSentimentError,
+    GeminiSentimentFallbackService,
+    GeminiSentimentInferenceResult,
+    PrimarySentimentInferenceResult,
     PrimarySentimentInferenceService,
+    build_gemini_sentiment_prompt,
+    neutral_gemini_sentiment_result,
     resolve_model_release_path,
+    should_route_to_gemini_fallback,
 )
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +81,86 @@ class _ModelSpy:
     def __call__(self, **inputs: torch.Tensor) -> SimpleNamespace:
         assert 'input_ids' in inputs
         return SimpleNamespace(logits=self.logits)
+
+
+class _GeminiResponseStub:
+    def __init__(
+        self,
+        *,
+        text: str | None = None,
+        parsed: object = None,
+        response_id: str | None = 'response-123',
+        model_version: str | None = 'gemini-2.5-flash-lite',
+        usage_metadata: object | None = None,
+    ) -> None:
+        self.text = text
+        self.parsed = parsed
+        self.response_id = response_id
+        self.model_version = model_version
+        self.usage_metadata = usage_metadata
+
+
+class _GeminiClientSpy:
+    def __init__(
+        self,
+        *,
+        response: _GeminiResponseStub | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.response = response
+        self.error = error
+        self.calls: list[dict[str, object]] = []
+        self.models = self
+
+    def generate_content(self, *, model: str, contents: str, config: object) -> _GeminiResponseStub:
+        self.calls.append(
+            {
+                'model': model,
+                'contents': contents,
+                'config': config,
+            }
+        )
+        if self.error is not None:
+            raise self.error
+        assert self.response is not None
+        return self.response
+
+
+class _PrimaryServiceStub:
+    def __init__(self, result: PrimarySentimentInferenceResult) -> None:
+        self.result = result
+        self.infer_calls: list[str] = []
+
+    def prepare_text(self, text: str):
+        raise AssertionError(f'prepare_text should not be called in this unit test: {text!r}')
+
+    def infer(self, text: str) -> PrimarySentimentInferenceResult:
+        self.infer_calls.append(text)
+        return self.result
+
+
+class _GeminiServiceStub:
+    def __init__(
+        self,
+        *,
+        result: GeminiSentimentInferenceResult | None = None,
+        error: GeminiSentimentError | None = None,
+    ) -> None:
+        self.result = result
+        self.error = error
+        self.calls: list[dict[str, object]] = []
+
+    def infer(
+        self,
+        text: str,
+        *,
+        metadata: dict[str, object] | None = None,
+    ) -> GeminiSentimentInferenceResult:
+        self.calls.append({'text': text, 'metadata': metadata})
+        if self.error is not None:
+            raise self.error
+        assert self.result is not None
+        return self.result
 
 
 def _write_fake_release(
@@ -398,3 +487,271 @@ def test_staged_release_produces_primary_output_shape() -> None:
     assert list(result.primary_sentiment_distribution) == ['positive', 'neutral', 'negative']
     assert set(result.primary_sentiment_distribution) == {'positive', 'neutral', 'negative'}
     assert sum(result.primary_sentiment_distribution.values()) == pytest.approx(1.0)
+
+
+def test_build_gemini_sentiment_prompt_matches_pd4_contract() -> None:
+    assert build_gemini_sentiment_prompt('Faculty feedback here.') == (
+        'You are a sentiment scoring function.\n'
+        'Analyze the input text and return only a JSON object with exactly three keys: '
+        '"positive", "neutral", and "negative".\n'
+        'Each value must be a float between 0.0 and 1.0.\n'
+        'The three values must sum to 1.0.\n'
+        'If the input text is empty or whitespace-only, return {"positive": 0.0, "neutral": 1.0, '
+        '"negative": 0.0}.\n'
+        'Do not return any other keys, text, explanation, markdown, or code fences.\n'
+        'Input text:\n'
+        'Faculty feedback here.\n'
+        'Output format:\n'
+        '{"positive": <float>, "neutral": <float>, "negative": <float>}'
+    )
+
+
+def test_neutral_gemini_sentiment_result_uses_exact_three_key_contract() -> None:
+    result = neutral_gemini_sentiment_result()
+
+    assert result.sentiment_label == 'neutral'
+    assert result.confidence_score == 1.0
+    assert result.sentiment_distribution == {
+        'positive': 0.0,
+        'neutral': 1.0,
+        'negative': 0.0,
+    }
+
+
+def test_gemini_fallback_service_returns_neutral_for_empty_input_without_api_call() -> None:
+    client = _GeminiClientSpy(
+        response=_GeminiResponseStub(parsed={'positive': 0.1, 'neutral': 0.2, 'negative': 0.7})
+    )
+    service = GeminiSentimentFallbackService(
+        api_key='test-key',
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: client,
+    )
+
+    result = service.infer('   \n\t  ')
+
+    assert client.calls == []
+    assert result == GeminiSentimentInferenceResult(
+        sentiment_label='neutral',
+        confidence_score=1.0,
+        sentiment_distribution={'positive': 0.0, 'neutral': 1.0, 'negative': 0.0},
+    )
+
+
+def test_gemini_fallback_service_sends_exact_prompt_and_json_mode() -> None:
+    client = _GeminiClientSpy(
+        response=_GeminiResponseStub(parsed={'positive': 0.15, 'neutral': 0.25, 'negative': 0.6})
+    )
+    service = GeminiSentimentFallbackService(
+        api_key='test-key',
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: client,
+    )
+
+    result = service.infer('Mixed but mostly negative feedback.')
+
+    assert result == GeminiSentimentInferenceResult(
+        sentiment_label='negative',
+        confidence_score=0.6,
+        sentiment_distribution={'positive': 0.15, 'neutral': 0.25, 'negative': 0.6},
+    )
+    assert len(client.calls) == 1
+    call = client.calls[0]
+    assert call['model'] == 'gemini-2.5-flash-lite'
+    assert call['contents'] == build_gemini_sentiment_prompt('Mixed but mostly negative feedback.')
+    assert call['config'].response_mime_type == 'application/json'
+    assert call['config'].response_json_schema == {
+        'type': 'object',
+        'properties': {
+            'positive': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
+            'neutral': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
+            'negative': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
+        },
+        'required': ['positive', 'neutral', 'negative'],
+        'additionalProperties': False,
+    }
+
+
+def test_gemini_fallback_service_accepts_integer_json_numbers() -> None:
+    client = _GeminiClientSpy(
+        response=_GeminiResponseStub(parsed={'positive': 1, 'neutral': 0, 'negative': 0})
+    )
+    service = GeminiSentimentFallbackService(
+        api_key='test-key',
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: client,
+    )
+
+    result = service.infer('Positive feedback to normalize.')
+
+    assert result == GeminiSentimentInferenceResult(
+        sentiment_label='positive',
+        confidence_score=1.0,
+        sentiment_distribution={'positive': 1.0, 'neutral': 0.0, 'negative': 0.0},
+    )
+
+
+@pytest.mark.parametrize(
+    ('response', 'message'),
+    [
+        (
+            _GeminiResponseStub(
+                parsed={'positive': 0.4, 'neutral': 0.3, 'negative': 0.3, 'extra': 0.0}
+            ),
+            'exactly positive, neutral, and negative keys',
+        ),
+        (
+            _GeminiResponseStub(parsed={'positive': 0.4, 'neutral': 0.6}),
+            'exactly positive, neutral, and negative keys',
+        ),
+        (
+            _GeminiResponseStub(
+                text=('```json\\n{"positive": 0.4, "neutral": 0.3, "negative": 0.3}\\n```')
+            ),
+            'not valid JSON',
+        ),
+        (
+            _GeminiResponseStub(parsed={'positive': '1.0', 'neutral': 0.0, 'negative': 0.0}),
+            'must be numeric',
+        ),
+        (
+            _GeminiResponseStub(parsed={'positive': 1.2, 'neutral': -0.1, 'negative': -0.1}),
+            'must be between 0.0 and 1.0',
+        ),
+        (
+            _GeminiResponseStub(parsed={'positive': 0.4, 'neutral': 0.3, 'negative': 0.2}),
+            'must sum to 1.0',
+        ),
+    ],
+)
+def test_gemini_fallback_service_rejects_malformed_payloads(
+    response: _GeminiResponseStub,
+    message: str,
+) -> None:
+    client = _GeminiClientSpy(response=response)
+    service = GeminiSentimentFallbackService(
+        api_key='test-key',
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: client,
+    )
+
+    with pytest.raises(GeminiSentimentContractError, match=message):
+        service.infer('Feedback to validate.')
+
+
+def test_should_route_to_gemini_fallback_requires_enabled_and_strictly_below_threshold() -> None:
+    enabled_settings = SimpleNamespace(
+        analysis_pipeline_gemini_enabled=True,
+        analysis_pipeline_primary_confidence_threshold=0.55,
+    )
+    disabled_settings = SimpleNamespace(
+        analysis_pipeline_gemini_enabled=False,
+        analysis_pipeline_primary_confidence_threshold=0.55,
+    )
+
+    assert should_route_to_gemini_fallback(
+        settings=enabled_settings,
+        primary_confidence_score=0.5499,
+    )
+    assert not should_route_to_gemini_fallback(
+        settings=enabled_settings,
+        primary_confidence_score=0.55,
+    )
+    assert not should_route_to_gemini_fallback(
+        settings=disabled_settings,
+        primary_confidence_score=0.2,
+    )
+
+
+def test_authoritative_sentiment_service_preserves_primary_fields_on_gemini_success() -> None:
+    settings = SimpleNamespace(
+        analysis_pipeline_gemini_enabled=True,
+        analysis_pipeline_primary_confidence_threshold=0.55,
+    )
+    primary_service = _PrimaryServiceStub(
+        PrimarySentimentInferenceResult(
+            primary_sentiment_label='positive',
+            primary_confidence_score=0.4,
+            primary_sentiment_distribution={
+                'positive': 0.4,
+                'neutral': 0.35,
+                'negative': 0.25,
+            },
+        )
+    )
+    gemini_service = _GeminiServiceStub(
+        result=GeminiSentimentInferenceResult(
+            sentiment_label='neutral',
+            confidence_score=0.7,
+            sentiment_distribution={
+                'positive': 0.15,
+                'neutral': 0.7,
+                'negative': 0.15,
+            },
+        )
+    )
+    service = AuthoritativeSentimentService(
+        settings=settings,
+        primary_service=primary_service,
+        gemini_service=gemini_service,
+    )
+
+    result = service.analyze('Needs fallback', metadata={'run_id': 7})
+
+    assert primary_service.infer_calls == ['Needs fallback']
+    assert gemini_service.calls == [{'text': 'Needs fallback', 'metadata': {'run_id': 7}}]
+    assert result.primary_sentiment_label == 'positive'
+    assert result.primary_confidence_score == 0.4
+    assert result.primary_sentiment_distribution == {
+        'positive': 0.4,
+        'neutral': 0.35,
+        'negative': 0.25,
+    }
+    assert result.sentiment_label == 'neutral'
+    assert result.confidence_score == 0.7
+    assert result.sentiment_distribution == {
+        'positive': 0.15,
+        'neutral': 0.7,
+        'negative': 0.15,
+    }
+    assert result.analysis_source == 'gemini'
+    assert result.low_confidence is False
+
+
+def test_authoritative_sentiment_service_uses_primary_fallback_on_gemini_failure() -> None:
+    settings = SimpleNamespace(
+        analysis_pipeline_gemini_enabled=True,
+        analysis_pipeline_primary_confidence_threshold=0.55,
+    )
+    primary_result = PrimarySentimentInferenceResult(
+        primary_sentiment_label='positive',
+        primary_confidence_score=0.4,
+        primary_sentiment_distribution={
+            'positive': 0.4,
+            'neutral': 0.35,
+            'negative': 0.25,
+        },
+    )
+    primary_service = _PrimaryServiceStub(primary_result)
+    gemini_service = _GeminiServiceStub(
+        error=GeminiSentimentError(
+            'client failed',
+            error_category='client_error',
+        )
+    )
+    service = AuthoritativeSentimentService(
+        settings=settings,
+        primary_service=primary_service,
+        gemini_service=gemini_service,
+    )
+
+    result = service.analyze('Needs fallback')
+
+    assert result.primary_sentiment_label == primary_result.primary_sentiment_label
+    assert result.primary_confidence_score == primary_result.primary_confidence_score
+    assert result.primary_sentiment_distribution == primary_result.primary_sentiment_distribution
+    assert result.sentiment_label == primary_result.primary_sentiment_label
+    assert result.confidence_score == primary_result.primary_confidence_score
+    assert result.sentiment_distribution == primary_result.primary_sentiment_distribution
+    assert result.analysis_source == 'primary_fallback'
+    assert result.low_confidence is True
