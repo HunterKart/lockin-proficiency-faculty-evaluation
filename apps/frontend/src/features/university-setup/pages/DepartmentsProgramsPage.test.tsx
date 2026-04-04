@@ -1,272 +1,246 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
-import { selectOptionByLabel } from '@/test/utils'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
-describe('DepartmentsProgramsPage', { timeout: 35_000 }, () => {
-  it('renders the hierarchy table with a major department column and expandable programs', async () => {
+import {
+  createDepartment,
+  createProgram,
+  deleteDepartment,
+  deleteProgram,
+  listDepartmentsPrograms,
+  updateDepartment,
+  updateProgram,
+} from '@/api/university-admin/university-setup'
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+vi.mock('@/api/university-admin/university-setup', () => ({
+  listDepartmentsPrograms: vi.fn(),
+  createDepartment: vi.fn(),
+  updateDepartment: vi.fn(),
+  deleteDepartment: vi.fn(),
+  createProgram: vi.fn(),
+  updateProgram: vi.fn(),
+  deleteProgram: vi.fn(),
+}))
+
+const MOCK_RESPONSE = {
+  majorDepartments: [
+    { id: 1, name: 'College', shortName: 'COL' },
+    { id: 2, name: 'Basic Education', shortName: 'BED' },
+  ],
+  headUsers: [
+    { id: 10, fullName: 'Dahlia Head', roleNames: ['department_head'] },
+  ],
+  departments: [
+    {
+      id: 100,
+      name: 'College of Computer Science',
+      shortName: 'CCS',
+      majorDepartmentId: 1,
+      majorDepartmentName: 'College',
+      headUserId: 10,
+      headDisplayName: 'Dahlia Head',
+      programs: [
+        { id: 1000, departmentId: 100, name: 'BS Computer Science', programCode: 'BSCS' },
+        { id: 1001, departmentId: 100, name: 'BS Information Technology', programCode: 'BSIT' },
+      ],
+    },
+    {
+      id: 101,
+      name: 'Basic Education Department',
+      shortName: 'BED',
+      majorDepartmentId: 2,
+      majorDepartmentName: 'Basic Education',
+      headUserId: null,
+      headDisplayName: null,
+      programs: [],
+    },
+  ],
+}
+
+describe('DepartmentsProgramsPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(listDepartmentsPrograms).mockResolvedValue(structuredClone(MOCK_RESPONSE))
+    vi.mocked(createDepartment).mockResolvedValue(MOCK_RESPONSE.departments[0])
+    vi.mocked(updateDepartment).mockResolvedValue(MOCK_RESPONSE.departments[0])
+    vi.mocked(createProgram).mockResolvedValue(MOCK_RESPONSE.departments[0].programs[0])
+    vi.mocked(updateProgram).mockResolvedValue(MOCK_RESPONSE.departments[0].programs[0])
+    vi.mocked(deleteDepartment).mockResolvedValue()
+    vi.mocked(deleteProgram).mockResolvedValue()
+  })
+
+  it('loads live department data and expands programs under a flat department row', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<DepartmentsProgramsPage />)
+    renderWithQueryClient(<DepartmentsProgramsPage />)
 
+    expect(await screen.findByText('College of Computer Science')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Major Department' })).toBeInTheDocument()
-    expect(screen.getByText('College of Computer Science')).toBeInTheDocument()
-    expect(screen.getAllByText('College').length).toBeGreaterThan(0)
+    expect(screen.getByText('College')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Expand College of Computer Science/i }))
 
-    const firstProgramRow = screen.getByText('BS Information Technology').closest('tr')
-
-    expect(firstProgramRow).not.toBeNull()
     expect(screen.getByText('BS Information Technology')).toBeInTheDocument()
-    expect(within(firstProgramRow as HTMLElement).getByText('BSIT')).toBeInTheDocument()
     expect(screen.getByText('BSCS')).toBeInTheDocument()
-    expect(screen.queryByRole('columnheader', { name: 'Program Name' })).not.toBeInTheDocument()
-  }, 35_000)
+  })
 
-  it('filters the table by major department', async () => {
+  it('filters departments by major department from backend-provided options', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<DepartmentsProgramsPage />)
+    renderWithQueryClient(<DepartmentsProgramsPage />)
 
+    await screen.findByText('College of Computer Science')
     await selectOptionByLabel(user, /Filter by major department/i, /^Basic Education$/i)
 
     expect(screen.getByText('Basic Education Department')).toBeInTheDocument()
     expect(screen.queryByText('College of Computer Science')).not.toBeInTheDocument()
-    expect(screen.queryByText('Senior High School Department')).not.toBeInTheDocument()
   })
 
-  it('manages major departments from the dedicated modal and keeps add flow limited to three setup choices', async () => {
+  it('creates a department using the departments-only flow', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<DepartmentsProgramsPage />)
-
-    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
-
-    const majorDialog = screen.getByRole('dialog', { name: /Manage Major Departments/i })
-
-    expect(
-      within(majorDialog).getByText(
-        /Manage top-level academic categories used to group departments\./i,
-      ),
-    ).toBeInTheDocument()
-
-    await user.click(within(majorDialog).getByRole('button', { name: /^Add Major Department$/i }))
-    const majorFormDialog = screen.getByRole('dialog', { name: /Add Major Department/i })
-
-    fireEvent.change(within(majorFormDialog).getByLabelText(/Major Department Name/i), {
-      target: { value: 'Graduate School' },
-    })
-    fireEvent.change(within(majorFormDialog).getByLabelText(/^Code \*/i), {
-      target: { value: 'GS' },
-    })
-    await user.click(within(majorFormDialog).getByRole('button', { name: /^Save$/i }))
-
-    expect(within(majorDialog).getByText('Graduate School')).toBeInTheDocument()
-    expect(within(majorDialog).getByText('0')).toBeInTheDocument()
-
-    const closeButton = within(majorDialog)
-      .getAllByRole('button', { name: /^Close$/i })
-      .find((button) => button.textContent?.trim() === 'Close')
-    expect(closeButton).toBeDefined()
-    await user.click(closeButton as HTMLButtonElement)
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
 
     await user.click(screen.getByRole('button', { name: /Add Department/i }))
+    await user.click(
+      screen.getByRole('button', {
+        name: /Departments Create a child department under an existing major department\./i,
+      }),
+    )
 
     const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
+    await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i, dialog)
+    await selectOptionByLabel(
+      user,
+      /Department Head/i,
+      /^Dahlia Head \(department_head\)$/i,
+      dialog,
+    )
+    await user.type(within(dialog).getByLabelText(/Department Name/i), 'College of Engineering')
+    await user.type(within(dialog).getByLabelText(/^Code$/i), 'COE')
+    await user.click(within(dialog).getByRole('button', { name: /^Create$/i }))
 
-    expect(within(dialog).queryByText(/^Select Setup Type$/i)).not.toBeInTheDocument()
-    expect(
-      within(dialog).queryByRole('button', { name: /^Major Departments$/i }),
-    ).not.toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: /^Departments$/i })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: /^Programs$/i })).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole('button', { name: /^Departments & Programs$/i }),
-    ).toBeInTheDocument()
-
-    await user.click(within(dialog).getByRole('button', { name: /^Departments$/i }))
-    await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
-    await selectOptionByLabel(user, /Major Department/i, /^Graduate School$/i, dialog)
-  }, 35_000)
+    await waitFor(() =>
+      expect(createDepartment).toHaveBeenCalledWith({
+        name: 'College of Engineering',
+        shortName: 'COE',
+        majorDepartmentId: 1,
+        headUserId: 10,
+      }),
+    )
+  })
 
   it('adds programs through the programs-only setup option', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<DepartmentsProgramsPage />)
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
 
     await user.click(screen.getByRole('button', { name: /Add Department/i }))
+    await user.click(
+      screen.getByRole('button', {
+        name: /Programs Add one or more programs under an existing department\./i,
+      }),
+    )
 
     const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
-
-    await user.click(within(dialog).getByRole('button', { name: /^Programs$/i }))
-    await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
-
-    await selectOptionByLabel(user, /Major Department/i, /^College$/i, dialog)
-    await selectOptionByLabel(user, /^Department \*$/i, /^College of Engineering$/i, dialog)
-    await user.click(within(dialog).getByRole('button', { name: /Continue to Programs/i }))
-
-    expect(within(dialog).getByText('College of Engineering')).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(/Programs will be added under this department\./i),
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).queryByText(/Add one or more programs to the selected department\./i),
-    ).not.toBeInTheDocument()
-
-    fireEvent.change(within(dialog).getByLabelText(/Program Name/i), {
-      target: { value: 'BS Industrial Engineering' },
-    })
-    fireEvent.change(within(dialog).getByLabelText(/Program Code/i), {
-      target: { value: 'BSIE' },
-    })
-    await user.click(within(dialog).getByRole('button', { name: /^Add$/i }))
-    await user.click(within(dialog).getByRole('button', { name: /^Add Programs$/i }))
+    await selectOptionByLabel(
+      user,
+      /^Department$/i,
+      /^College of Computer Science \(CCS\)$/i,
+      dialog,
+    )
+    await user.clear(within(dialog).getByLabelText(/Program Name/i))
+    await user.type(within(dialog).getByLabelText(/Program Name/i), 'BS Information Systems')
+    await user.clear(within(dialog).getByLabelText(/Program Code/i))
+    await user.type(within(dialog).getByLabelText(/Program Code/i), 'BSIS')
+    await user.click(within(dialog).getByRole('button', { name: /^Create$/i }))
 
     await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: /Add Academic Structure/i }),
-      ).not.toBeInTheDocument(),
+      expect(createProgram).toHaveBeenCalledWith(100, {
+        name: 'BS Information Systems',
+        programCode: 'BSIS',
+      }),
     )
+  })
 
-    expect(screen.getByText('BS Industrial Engineering')).toBeInTheDocument()
-    expect(screen.getByText('BSIE')).toBeInTheDocument()
-  }, 20000)
-
-  it('uses the shared table pagination footer for the programs table in the modal', async () => {
+  it('updates department details and program rows from the edit flow', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<DepartmentsProgramsPage />)
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
 
-    await user.click(
-      screen.getByRole('button', { name: /Edit department College of Computer Science/i }),
+    await user.click(screen.getByRole('button', { name: /Edit department College of Computer Science/i }))
+    const dialog = screen.getByRole('dialog', { name: /Edit Department & Programs/i })
+
+    const nameInput = within(dialog).getByLabelText(/Department Name/i)
+    await user.clear(nameInput)
+    await user.type(nameInput, 'College of Computing')
+
+    const codeInput = within(dialog).getByLabelText(/^Code$/i)
+    await user.clear(codeInput)
+    await user.type(codeInput, 'COC')
+
+    const firstProgramName = within(dialog).getAllByLabelText(/Program Name/i)[0]
+    await user.clear(firstProgramName)
+    await user.type(firstProgramName, 'BS Computer Science Honors')
+
+    const firstProgramCode = within(dialog).getAllByLabelText(/Program Code/i)[0]
+    await user.clear(firstProgramCode)
+    await user.type(firstProgramCode, 'BSCSH')
+
+    await user.click(within(dialog).getByRole('button', { name: /Save Changes/i }))
+
+    await waitFor(() =>
+      expect(updateDepartment).toHaveBeenCalledWith(100, {
+        name: 'College of Computing',
+        shortName: 'COC',
+        majorDepartmentId: 1,
+        headUserId: 10,
+      }),
     )
+    await waitFor(() =>
+      expect(updateProgram).toHaveBeenCalledWith(1000, {
+        name: 'BS Computer Science Honors',
+        programCode: 'BSCSH',
+      }),
+    )
+  })
 
-    const dialog = screen.getByRole('dialog', { name: /Edit Department & Program/i })
-
-    expect(within(dialog).queryByText(/^Department Details$/i)).not.toBeInTheDocument()
-    expect(
-      within(dialog).queryByText(/Update the academic hierarchy details for this record\./i),
-    ).not.toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /Continue to Programs/i }))
-
-    expect(within(dialog).getByText('College of Computer Science')).toBeInTheDocument()
-    expect(
-      within(dialog).getByText(
-        /Programs under this department can be added, updated, or removed\./i,
-      ),
-    ).toBeInTheDocument()
-    expect(within(dialog).queryByText(/Add Programs \(Optional\)/i)).not.toBeInTheDocument()
-    expect(within(dialog).getByText(/Page 1 of 1 \(2 total\)/i)).toBeInTheDocument()
-    expect(within(dialog).getByRole('combobox', { name: /Rows per page/i })).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: /Go to previous page/i })).toBeDisabled()
-    expect(within(dialog).getByRole('button', { name: /Go to next page/i })).toBeDisabled()
-    expect(
-      within(dialog).queryByRole('button', { name: /Go to first page/i }),
-    ).not.toBeInTheDocument()
-  }, 20000)
-
-  it('guides the departments import flow and allows importing valid rows while excluding errors', async () => {
-    vi.useFakeTimers()
-
-    render(<DepartmentsProgramsPage />)
-
-    fireEvent.click(screen.getByRole('button', { name: /Import/i }))
-
-    const selectDialog = screen.getByRole('dialog', { name: /^Select What to Import$/i })
-    const continueButton = within(selectDialog).getByRole('button', { name: /^Continue$/i })
-
-    expect(within(selectDialog).queryByText(/^Select Type$/i)).not.toBeInTheDocument()
-    expect(
-      within(selectDialog).queryByRole('button', { name: /^Major Departments$/i }),
-    ).not.toBeInTheDocument()
-    expect(continueButton).toBeDisabled()
-    fireEvent.click(within(selectDialog).getByRole('button', { name: /^Departments$/i }))
-    expect(continueButton).toBeEnabled()
-    fireEvent.click(continueButton)
-
-    const uploadDialog = screen.getByRole('dialog', { name: /^Import Departments$/i })
-
-    expect(
-      within(uploadDialog).getByText(
-        /maps each department to an existing managed major department/i,
-      ),
-    ).toBeInTheDocument()
-    expect(within(uploadDialog).queryByText(/^Upload File$/i)).not.toBeInTheDocument()
-    expect(within(uploadDialog).getByText(/Need a template\?/i)).toBeInTheDocument()
-    expect(within(uploadDialog).queryByText(/Selected import type/i)).not.toBeInTheDocument()
-    expect(within(uploadDialog).queryByText(/What happens next/i)).not.toBeInTheDocument()
-
-    const fileInput = within(uploadDialog).getByLabelText(/Upload Departments file/i, {
-      selector: 'input',
-    })
-    const file = new File(['type,name,code,target_major_department'], 'departments-import.csv', {
-      type: 'text/csv',
-    })
-
-    fireEvent.change(fileInput, { target: { files: [file] } })
-    fireEvent.click(within(uploadDialog).getByRole('button', { name: /Analyze File/i }))
-    await act(async () => {
-      await vi.runAllTimersAsync()
-    })
-
-    const analyzeDialog = screen.getByRole('dialog', { name: /^Analyze File$/i })
-
-    expect(analyzeDialog).toHaveClass('sm:max-w-6xl')
-    expect(analyzeDialog).toHaveClass('lg:max-w-[78rem]')
-
-    expect(within(analyzeDialog).getByRole('columnheader', { name: 'Type' })).toBeInTheDocument()
-    expect(
-      within(analyzeDialog).getByRole('columnheader', { name: 'Target Major Department' }),
-    ).toBeInTheDocument()
-    expect(
-      within(analyzeDialog).queryByRole('columnheader', { name: 'Target Department' }),
-    ).not.toBeInTheDocument()
-    expect(
-      within(analyzeDialog).getByRole('columnheader', { name: 'Validation Status' }),
-    ).toBeInTheDocument()
-    expect(
-      within(analyzeDialog).getByText(
-        /Major department does not exist\. Select an existing managed major department\./i,
-      ),
-    ).toBeInTheDocument()
-    expect(
-      within(analyzeDialog).getByText(/Some rows contain errors and will be skipped/i),
-    ).toBeInTheDocument()
-    expect(
-      within(analyzeDialog).getByText(
-        /2 rows will be imported\. 1 row will be skipped due to errors\./i,
-      ),
-    ).toBeInTheDocument()
-    expect(
-      within(analyzeDialog).getByRole('button', { name: /^Download Error Rows$/i }),
-    ).toBeEnabled()
-    expect(
-      within(analyzeDialog).getByRole('button', { name: /^Import Valid Rows \(2\)$/i }),
-    ).toBeEnabled()
-    vi.useRealTimers()
-  }, 20000)
-
-  it('blocks deletion for major departments that still have linked departments', async () => {
+  it('deletes persisted department and program rows after confirmation', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<DepartmentsProgramsPage />)
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
 
-    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Delete department Basic Education Department/i }))
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => expect(deleteDepartment).toHaveBeenCalledWith(101))
 
-    const majorDialog = screen.getByRole('dialog', { name: /Manage Major Departments/i })
-    await user.click(
-      within(majorDialog).getByRole('button', { name: /Delete major department College/i }),
-    )
+    await user.click(screen.getByRole('button', { name: /Expand College of Computer Science/i }))
+    await user.click(screen.getByRole('button', { name: /Delete program BS Computer Science/i }))
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => expect(deleteProgram).toHaveBeenCalledWith(1000))
+  })
 
-    const deleteDialog = screen.getByRole('dialog', { name: /Delete major department\?/i })
+  it('renders a safe error state when loading fails', async () => {
+    vi.mocked(listDepartmentsPrograms).mockRejectedValueOnce(new Error('boom'))
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+
     expect(
-      within(deleteDialog).getByText(
-        /Reassign linked departments before deleting this major department\./i,
-      ),
+      await screen.findByText(/Unable to load departments and programs\./i),
     ).toBeInTheDocument()
-    expect(within(deleteDialog).getByRole('button', { name: /^Delete$/i })).toBeDisabled()
-  }, 20000)
+  })
 })

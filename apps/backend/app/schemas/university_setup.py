@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+from pydantic import ConfigDict, Field
+
+from app.schemas.common import CamelCaseModel
+
+
+class ProgramRead(CamelCaseModel):
+    id: int
+    department_id: int
+    name: str
+    program_code: str
+
+
+class DepartmentRead(CamelCaseModel):
+    id: int
+    name: str
+    short_name: str | None = None
+    major_department_id: int
+    major_department_name: str
+    head_user_id: int | None = None
+    head_display_name: str | None = None
+    programs: list[ProgramRead]
+
+
+class MajorDepartmentOption(CamelCaseModel):
+    id: int
+    name: str
+    short_name: str | None = None
+
+
+class HeadUserOption(CamelCaseModel):
+    id: int
+    full_name: str
+    role_names: list[str]
+
+
+class DepartmentsProgramsResponse(CamelCaseModel):
+    departments: list[DepartmentRead]
+    major_departments: list[MajorDepartmentOption]
+    head_users: list[HeadUserOption]
+
+
+class DepartmentCreateRequest(CamelCaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    short_name: str | None = Field(default=None, max_length=50)
+    major_department_id: int = Field(..., ge=1)
+    head_user_id: int | None = Field(default=None, ge=1)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class DepartmentUpdateRequest(CamelCaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    short_name: str | None = Field(default=None, max_length=50)
+    major_department_id: int = Field(..., ge=1)
+    head_user_id: int | None = Field(default=None, ge=1)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ProgramCreateRequest(CamelCaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    program_code: str = Field(..., min_length=1, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class ProgramUpdateRequest(CamelCaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    program_code: str = Field(..., min_length=1, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)

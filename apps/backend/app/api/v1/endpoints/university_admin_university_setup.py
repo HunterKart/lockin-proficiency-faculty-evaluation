@@ -1,0 +1,209 @@
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.responses import error_response
+from app.db.session import get_session
+from app.models.role import RoleName
+from app.models.user import User
+from app.schemas.university_setup import (
+    DepartmentCreateRequest,
+    DepartmentRead,
+    DepartmentUpdateRequest,
+    DepartmentsProgramsResponse,
+    ProgramCreateRequest,
+    ProgramRead,
+    ProgramUpdateRequest,
+)
+from app.services.auth.dependencies import require_session_user
+from app.services.auth.rbac import fetch_role_names
+from app.services.university_setup import UniversitySetupService, UniversitySetupServiceError
+
+router = APIRouter(
+    prefix='/university-admin/university-setup',
+    tags=['university-admin-university-setup'],
+)
+
+SessionUser = Annotated[User, Depends(require_session_user)]
+
+
+async def _ensure_university_admin(
+    *,
+    request: Request,
+    session: AsyncSession,
+    user: User,
+) -> Response | None:
+    roles = await fetch_role_names(session, user.id)
+    if RoleName.UNIVERSITY_ADMIN in roles:
+        return None
+    return error_response(
+        status_code=status.HTTP_403_FORBIDDEN,
+        code='FORBIDDEN',
+        message='You are not allowed to manage university setup.',
+        request_id=getattr(request.state, 'request_id', None),
+    )
+
+
+def _service_error_response(request: Request, exc: UniversitySetupServiceError) -> Response:
+    return error_response(
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        request_id=getattr(request.state, 'request_id', None),
+    )
+
+
+@router.get('/departments-programs', response_model=DepartmentsProgramsResponse)
+async def list_departments_programs(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> DepartmentsProgramsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    return await service.list_departments_programs(university_id=user.university_id)
+
+
+@router.get('/departments/{department_id}', response_model=DepartmentRead)
+async def get_department(
+    department_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> DepartmentRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.get_department(university_id=user.university_id, department_id=department_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/departments', response_model=DepartmentRead, status_code=status.HTTP_201_CREATED)
+async def create_department(
+    request: Request,
+    user: SessionUser,
+    payload: DepartmentCreateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> DepartmentRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.create_department(university_id=user.university_id, payload=payload)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.patch('/departments/{department_id}', response_model=DepartmentRead)
+async def update_department(
+    department_id: int,
+    request: Request,
+    user: SessionUser,
+    payload: DepartmentUpdateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> DepartmentRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.update_department(
+            university_id=user.university_id,
+            department_id=department_id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.delete('/departments/{department_id}', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_department(
+    department_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        await service.delete_department(university_id=user.university_id, department_id=department_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    '/departments/{department_id}/programs',
+    response_model=ProgramRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_program(
+    department_id: int,
+    request: Request,
+    user: SessionUser,
+    payload: ProgramCreateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ProgramRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.create_program(
+            university_id=user.university_id,
+            department_id=department_id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.patch('/programs/{program_id}', response_model=ProgramRead)
+async def update_program(
+    program_id: int,
+    request: Request,
+    user: SessionUser,
+    payload: ProgramUpdateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> ProgramRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.update_program(
+            university_id=user.university_id,
+            program_id=program_id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.delete('/programs/{program_id}', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_program(
+    program_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        await service.delete_program(university_id=user.university_id, program_id=program_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
