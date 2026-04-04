@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     super_admin_registration_requests,
     university_admin_access_codes,
     university_admin_university_setup,
+    university_admin_users,
     users,
 )
 
@@ -39,3 +40,4 @@ api_router.include_router(super_admin_registration_requests.router)
 api_router.include_router(super_admin_notifications.router)
 api_router.include_router(university_admin_access_codes.router)
 api_router.include_router(university_admin_university_setup.router)
+api_router.include_router(university_admin_users.router)
