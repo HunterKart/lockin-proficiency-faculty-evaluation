@@ -18,11 +18,14 @@ import { toast } from 'sonner'
 
 import {
   createDepartment,
+  createMajorDepartment,
   createProgram,
   deleteDepartment,
+  deleteMajorDepartment,
   deleteProgram,
   listDepartmentsPrograms,
   updateDepartment,
+  updateMajorDepartment,
   updateProgram,
   type DepartmentsProgramsResponse,
   type HeadUserOption,
@@ -92,12 +95,28 @@ type DepartmentDialogState = {
 
 type DeleteTarget =
   | { kind: 'department'; id: number; label: string }
+  | { kind: 'major_department'; id: number; label: string }
   | { kind: 'program'; id: number; label: string }
   | null
+
+type MajorDepartmentFormState = {
+  id: number | null
+  name: string
+  shortName: string
+}
 
 type MajorDepartmentManagementState = {
   open: boolean
   formOpen: boolean
+  form: MajorDepartmentFormState
+}
+
+function emptyMajorDepartmentForm(): MajorDepartmentFormState {
+  return {
+    id: null,
+    name: '',
+    shortName: '',
+  }
 }
 
 function emptyDepartmentForm(): DepartmentFormState {
@@ -212,14 +231,20 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const [dialogState, setDialogState] = useState<DepartmentDialogState>(emptyDialogState)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null)
   const [majorDepartmentManagement, setMajorDepartmentManagement] =
-    useState<MajorDepartmentManagementState>({ open: false, formOpen: false })
+    useState<MajorDepartmentManagementState>({
+      open: false,
+      formOpen: false,
+      form: emptyMajorDepartmentForm(),
+    })
   const [majorDepartmentSearch, setMajorDepartmentSearch] = useState('')
 
   const setupQuery = useQuery({
     queryKey: QUERY_KEY,
     queryFn: listDepartmentsPrograms,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
 
   const departments = setupQuery.data?.departments ?? EMPTY_DEPARTMENTS
@@ -353,6 +378,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         await deleteDepartment(deleteTarget.id)
         return
       }
+      if (deleteTarget.kind === 'major_department') {
+        await deleteMajorDepartment(deleteTarget.id)
+        return
+      }
       await deleteProgram(deleteTarget.id)
     },
     onSuccess: async () => {
@@ -362,6 +391,43 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     },
     onError: (error) => {
       toast.error(resolveApiErrorMessage(error, 'Unable to delete the selected record.'))
+    },
+  })
+
+  const saveMajorDepartmentMutation = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        name: majorDepartmentManagement.form.name.trim(),
+        shortName: majorDepartmentManagement.form.shortName.trim(),
+      }
+      if (!payload.name) {
+        throw new Error('Major department name is required.')
+      }
+      if (!payload.shortName) {
+        throw new Error('Major department code is required.')
+      }
+      if (majorDepartmentManagement.form.id != null) {
+        return updateMajorDepartment(majorDepartmentManagement.form.id, payload)
+      }
+      return createMajorDepartment(payload)
+    },
+    onSuccess: async () => {
+      await refreshData()
+      toast.success(
+        majorDepartmentManagement.form.id != null
+          ? 'Major department updated.'
+          : 'Major department created.',
+      )
+      setMajorDepartmentManagement((current) => ({
+        ...current,
+        formOpen: false,
+        form: emptyMajorDepartmentForm(),
+      }))
+    },
+    onError: (error) => {
+      const fallback =
+        error instanceof Error ? error.message : 'Unable to save the major department.'
+      toast.error(resolveApiErrorMessage(error, fallback))
     },
   })
 
@@ -390,6 +456,26 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       open: true,
       mode: 'add',
     })
+  }
+
+  function openCreateMajorDepartmentDialog(): void {
+    setMajorDepartmentManagement((current) => ({
+      ...current,
+      formOpen: true,
+      form: emptyMajorDepartmentForm(),
+    }))
+  }
+
+  function openEditMajorDepartmentDialog(majorDepartment: MajorDepartmentOption): void {
+    setMajorDepartmentManagement((current) => ({
+      ...current,
+      formOpen: true,
+      form: {
+        id: majorDepartment.id,
+        name: majorDepartment.name,
+        shortName: majorDepartment.shortName ?? '',
+      },
+    }))
   }
 
   function openEditDialog(department: UniversitySetupDepartment): void {
@@ -483,7 +569,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
           <Button
             type="button"
             variant="outline"
-            onClick={() => setMajorDepartmentManagement({ open: true, formOpen: false })}
+            onClick={() =>
+              setMajorDepartmentManagement((current) => ({
+                ...current,
+                open: true,
+                formOpen: false,
+                form: emptyMajorDepartmentForm(),
+              }))
+            }
           >
             <Layers3 className="mr-2 h-4 w-4" />
             Manage Major Departments
@@ -679,7 +772,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
 
       <Dialog
         open={majorDepartmentManagement.open}
-        onOpenChange={(open) => setMajorDepartmentManagement((current) => ({ ...current, open }))}
+        onOpenChange={(open) =>
+          setMajorDepartmentManagement((current) => ({
+            ...current,
+            open,
+            formOpen: open ? current.formOpen : false,
+            form: open ? current.form : emptyMajorDepartmentForm(),
+          }))
+        }
       >
         <DialogContent className="overflow-hidden p-0 sm:max-w-5xl">
           <DialogHeader>
@@ -706,9 +806,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 </div>
                 <Button
                   type="button"
-                  onClick={() =>
-                    setMajorDepartmentManagement((current) => ({ ...current, formOpen: true }))
-                  }
+                  onClick={openCreateMajorDepartmentDialog}
                 >
                   <Plus className="mr-2 h-4 w-4" />
                   Add Major Department
@@ -754,10 +852,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                 variant="ghost"
                                 size="icon"
                                 aria-label={`Edit major department ${majorDepartment.name}`}
-                                title="Major department editing is not connected yet."
-                                onClick={() =>
-                                  toast.info('Major department management will be wired later.')
-                                }
+                                onClick={() => openEditMajorDepartmentDialog(majorDepartment)}
                               >
                                 <Pencil className="h-4 w-4" />
                               </Button>
@@ -766,9 +861,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                 variant="ghost"
                                 size="icon"
                                 aria-label={`Delete major department ${majorDepartment.name}`}
-                                title="Major department deletion is not connected yet."
                                 onClick={() =>
-                                  toast.info('Major department management will be wired later.')
+                                  setDeleteTarget({
+                                    kind: 'major_department',
+                                    id: majorDepartment.id,
+                                    label: majorDepartment.name,
+                                  })
                                 }
                               >
                                 <Trash2 className="h-4 w-4 text-destructive" />
@@ -808,7 +906,13 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setMajorDepartmentManagement({ open: false, formOpen: false })}
+              onClick={() =>
+                setMajorDepartmentManagement({
+                  open: false,
+                  formOpen: false,
+                  form: emptyMajorDepartmentForm(),
+                })
+              }
             >
               Close
             </Button>
@@ -819,24 +923,52 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       <Dialog
         open={majorDepartmentManagement.formOpen}
         onOpenChange={(open) =>
-          setMajorDepartmentManagement((current) => ({ ...current, formOpen: open }))
+          setMajorDepartmentManagement((current) => ({
+            ...current,
+            formOpen: open,
+            form: open ? current.form : emptyMajorDepartmentForm(),
+          }))
         }
       >
         <DialogContent className="overflow-hidden p-0 sm:max-w-lg">
           <DialogHeader>
             <div className="border-b px-6 py-5">
-              <DialogTitle>Add Major Department</DialogTitle>
+              <DialogTitle>
+                {majorDepartmentManagement.form.id != null
+                  ? 'Edit Major Department'
+                  : 'Add Major Department'}
+              </DialogTitle>
             </div>
           </DialogHeader>
 
           <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="major-department-name">Major Department Name *</Label>
-              <Input id="major-department-name" placeholder="e.g., Graduate School" disabled />
+              <Input
+                id="major-department-name"
+                placeholder="e.g., Graduate School"
+                value={majorDepartmentManagement.form.name}
+                onChange={(event) =>
+                  setMajorDepartmentManagement((current) => ({
+                    ...current,
+                    form: { ...current.form, name: event.target.value },
+                  }))
+                }
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="major-department-code">Code *</Label>
-              <Input id="major-department-code" placeholder="e.g., GS" disabled />
+              <Input
+                id="major-department-code"
+                placeholder="e.g., GS"
+                value={majorDepartmentManagement.form.shortName}
+                onChange={(event) =>
+                  setMajorDepartmentManagement((current) => ({
+                    ...current,
+                    form: { ...current.form, shortName: event.target.value },
+                  }))
+                }
+              />
             </div>
           </div>
 
@@ -846,13 +978,29 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 type="button"
                 variant="outline"
                 onClick={() =>
-                  setMajorDepartmentManagement((current) => ({ ...current, formOpen: false }))
+                  setMajorDepartmentManagement((current) => ({
+                    ...current,
+                    formOpen: false,
+                    form: emptyMajorDepartmentForm(),
+                  }))
                 }
+                disabled={saveMajorDepartmentMutation.isPending}
               >
                 Cancel
               </Button>
-              <Button type="button" disabled title="Major department saving is not connected yet.">
-                Save
+              <Button
+                type="button"
+                onClick={() => saveMajorDepartmentMutation.mutate()}
+                disabled={saveMajorDepartmentMutation.isPending}
+              >
+                {saveMajorDepartmentMutation.isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving
+                  </>
+                ) : (
+                  'Save'
+                )}
               </Button>
             </div>
           </DialogFooter>

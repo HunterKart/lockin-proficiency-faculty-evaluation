@@ -43,6 +43,11 @@ export type DepartmentPayload = {
   headUserId?: number | null
 }
 
+export type MajorDepartmentPayload = {
+  name: string
+  shortName: string
+}
+
 export type ProgramPayload = {
   name: string
   programCode: string
@@ -63,6 +68,33 @@ export async function createDepartment(
     payload,
   )
   return response.data
+}
+
+export async function createMajorDepartment(
+  payload: MajorDepartmentPayload,
+): Promise<MajorDepartmentOption> {
+  const response = await apiClient.post<MajorDepartmentOption>(
+    '/api/v1/university-admin/university-setup/major-departments',
+    payload,
+  )
+  return response.data
+}
+
+export async function updateMajorDepartment(
+  majorDepartmentId: number,
+  payload: MajorDepartmentPayload,
+): Promise<MajorDepartmentOption> {
+  const response = await apiClient.patch<MajorDepartmentOption>(
+    `/api/v1/university-admin/university-setup/major-departments/${majorDepartmentId}`,
+    payload,
+  )
+  return response.data
+}
+
+export async function deleteMajorDepartment(majorDepartmentId: number): Promise<void> {
+  await apiClient.delete(
+    `/api/v1/university-admin/university-setup/major-departments/${majorDepartmentId}`,
+  )
 }
 
 export async function updateDepartment(

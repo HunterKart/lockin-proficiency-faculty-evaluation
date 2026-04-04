@@ -29,6 +29,20 @@ class MajorDepartmentOption(CamelCaseModel):
     short_name: str | None = None
 
 
+class MajorDepartmentCreateRequest(CamelCaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    short_name: str = Field(..., min_length=1, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class MajorDepartmentUpdateRequest(CamelCaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    short_name: str = Field(..., min_length=1, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
 class HeadUserOption(CamelCaseModel):
     id: int
     full_name: str

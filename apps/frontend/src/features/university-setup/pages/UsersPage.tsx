@@ -85,6 +85,9 @@ function resolveApiErrorMessage(error: unknown, fallback: string): string {
   const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
   const message = payload?.error?.message
   if (typeof message === 'string' && message.trim().length > 0) return message.trim()
+  if (typeof error.message === 'string' && error.message.trim().length > 0) {
+    return `${fallback} ${error.message.trim()}`
+  }
   return fallback
 }
 
@@ -169,6 +172,9 @@ export default function UsersPage(): JSX.Element {
   const usersQuery = useQuery({
     queryKey: QUERY_KEY,
     queryFn: listUniversitySetupUsers,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
 
   const users = usersQuery.data?.users ?? []

@@ -7,11 +7,14 @@ import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 import {
   createDepartment,
+  createMajorDepartment,
   createProgram,
   deleteDepartment,
+  deleteMajorDepartment,
   deleteProgram,
   listDepartmentsPrograms,
   updateDepartment,
+  updateMajorDepartment,
   updateProgram,
 } from '@/api/university-admin/university-setup'
 
@@ -24,6 +27,9 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/api/university-admin/university-setup', () => ({
   listDepartmentsPrograms: vi.fn(),
+  createMajorDepartment: vi.fn(),
+  updateMajorDepartment: vi.fn(),
+  deleteMajorDepartment: vi.fn(),
   createDepartment: vi.fn(),
   updateDepartment: vi.fn(),
   deleteDepartment: vi.fn(),
@@ -69,6 +75,9 @@ describe('DepartmentsProgramsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(listDepartmentsPrograms).mockResolvedValue(structuredClone(MOCK_RESPONSE))
+    vi.mocked(createMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
+    vi.mocked(updateMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
+    vi.mocked(deleteMajorDepartment).mockResolvedValue()
     vi.mocked(createDepartment).mockResolvedValue(MOCK_RESPONSE.departments[0])
     vi.mocked(updateDepartment).mockResolvedValue(MOCK_RESPONSE.departments[0])
     vi.mocked(createProgram).mockResolvedValue(MOCK_RESPONSE.departments[0].programs[0])
@@ -244,5 +253,68 @@ describe('DepartmentsProgramsPage', () => {
     expect(
       await screen.findByText(/Unable to load departments and programs\./i),
     ).toBeInTheDocument()
+  })
+
+  it('creates a major department from the management dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Add Major Department/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /Add Major Department/i })
+    await user.type(within(dialog).getByLabelText(/Major Department Name/i), 'Graduate School')
+    await user.type(within(dialog).getByLabelText(/^Code \*$/i), 'GS')
+    await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
+
+    await waitFor(() =>
+      expect(createMajorDepartment).toHaveBeenCalledWith({
+        name: 'Graduate School',
+        shortName: 'GS',
+      }),
+    )
+  })
+
+  it('updates a major department from the management dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Edit major department College/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /Edit Major Department/i })
+    const nameInput = within(dialog).getByLabelText(/Major Department Name/i)
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Collegiate Division')
+
+    const codeInput = within(dialog).getByLabelText(/^Code \*$/i)
+    await user.clear(codeInput)
+    await user.type(codeInput, 'CD')
+
+    await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
+
+    await waitFor(() =>
+      expect(updateMajorDepartment).toHaveBeenCalledWith(1, {
+        name: 'Collegiate Division',
+        shortName: 'CD',
+      }),
+    )
+  })
+
+  it('deletes a major department from the management dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Delete major department College/i }))
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+
+    await waitFor(() => expect(deleteMajorDepartment).toHaveBeenCalledWith(1))
   })
 })

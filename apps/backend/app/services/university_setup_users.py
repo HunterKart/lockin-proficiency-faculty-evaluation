@@ -199,7 +199,7 @@ class UniversitySetupUsersService:
             select(Department)
             .where(
                 Department.university_id == university_id,
-                Department.parent_department_id.is_not(None),
+                Department.major_department_id.is_not(None),
             )
             .order_by(Department.name.asc())
         )
@@ -277,7 +277,7 @@ class UniversitySetupUsersService:
             select(Department).where(
                 Department.id == department_id,
                 Department.university_id == university_id,
-                Department.parent_department_id.is_not(None),
+                Department.major_department_id.is_not(None),
             )
         )
         department = result.scalar_one_or_none()
@@ -356,10 +356,8 @@ class UniversitySetupUsersService:
             for user_role in user.user_roles
             if user_role.role.name not in MANAGED_ROLE_NAMES
         ]
-        managed_role_present = any(user_role.role_id == new_role_id for user_role in user.user_roles)
         user.user_roles[:] = kept_roles
-        if not managed_role_present:
-            user.user_roles.append(UserRole(user_id=user.id, role_id=new_role_id))
+        user.user_roles.append(UserRole(user_id=user.id, role_id=new_role_id))
 
     def _serialize_user(self, user: User) -> UniversitySetupUserRead:
         role_name = self._resolve_managed_role_name(user)

@@ -167,6 +167,9 @@ async def test_create_update_and_delete_department_and_program(
     assert create_department.status_code == status.HTTP_201_CREATED, create_department.text
     created_department = create_department.json()
     assert created_department['majorDepartmentName'] == 'College'
+    await db_session.refresh(head_user)
+    assert head_user.department_id == created_department['id']
+    assert head_user.program_id is None
 
     create_program = await api_client.post(
         f'/api/v1/university-admin/university-setup/departments/{created_department["id"]}/programs',
@@ -186,6 +189,9 @@ async def test_create_update_and_delete_department_and_program(
     )
     assert update_department.status_code == status.HTTP_200_OK, update_department.text
     assert update_department.json()['name'] == 'College of Engineering and Architecture'
+    await db_session.refresh(head_user)
+    assert head_user.department_id == created_department['id']
+    assert head_user.program_id is None
 
     update_program = await api_client.patch(
         f'/api/v1/university-admin/university-setup/programs/{created_program["id"]}',
@@ -212,6 +218,64 @@ async def test_create_update_and_delete_department_and_program(
     )
     assert remaining_department is None
     assert remaining_program is None
+
+
+@pytest.mark.asyncio
+async def test_replacing_department_head_reassigns_new_head_and_clears_previous_assignment(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    previous_head = await _seed_department_head(
+        db_session,
+        university=admin_context.university,
+        roles=roles,
+        email='previous-head@example.edu',
+    )
+    next_head = await _seed_department_head(
+        db_session,
+        university=admin_context.university,
+        roles=roles,
+        email='next-head@example.edu',
+    )
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major.id,
+        name='College of Business',
+        short_name='COB',
+        head_user_id=previous_head.id,
+    )
+    db_session.add(department)
+    await db_session.flush()
+    previous_head.department_id = department.id
+    previous_head.program_id = None
+    await db_session.commit()
+
+    response = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/departments/{department.id}',
+        json={
+            'name': 'College of Business',
+            'shortName': 'COB',
+            'majorDepartmentId': major.id,
+            'headUserId': next_head.id,
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    await db_session.refresh(previous_head)
+    await db_session.refresh(next_head)
+    assert previous_head.department_id is None
+    assert previous_head.program_id is None
+    assert next_head.department_id == department.id
+    assert next_head.program_id is None
 
 
 @pytest.mark.asyncio
@@ -251,6 +315,57 @@ async def test_department_crud_rejects_cross_tenant_parent_or_head_user(
     body = response.json()
     assert body['error']['code'] == 'MAJOR_DEPARTMENT_INVALID'
     assert body['requestId']
+
+
+@pytest.mark.asyncio
+async def test_major_department_create_update_delete_and_in_use_guard(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    create_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/major-departments',
+        json={'name': 'Graduate School', 'shortName': 'GS'},
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED, create_response.text
+    created = create_response.json()
+    assert created['name'] == 'Graduate School'
+    assert created['shortName'] == 'GS'
+
+    update_response = await api_client.patch(
+        f"/api/v1/university-admin/university-setup/major-departments/{created['id']}",
+        json={'name': 'Graduate Studies', 'shortName': 'GSD'},
+    )
+    assert update_response.status_code == status.HTTP_200_OK, update_response.text
+    assert update_response.json()['name'] == 'Graduate Studies'
+
+    major_department = await db_session.get(MajorDepartment, created['id'])
+    assert major_department is not None
+    linked_department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major_department.id,
+        name='Graduate Programs Office',
+        short_name='GPO',
+    )
+    db_session.add(linked_department)
+    await db_session.commit()
+
+    in_use_response = await api_client.delete(
+        f"/api/v1/university-admin/university-setup/major-departments/{created['id']}"
+    )
+    assert in_use_response.status_code == status.HTTP_400_BAD_REQUEST, in_use_response.text
+    assert in_use_response.json()['error']['code'] == 'MAJOR_DEPARTMENT_IN_USE'
+
+    await db_session.delete(linked_department)
+    await db_session.commit()
+
+    delete_response = await api_client.delete(
+        f"/api/v1/university-admin/university-setup/major-departments/{created['id']}"
+    )
+    assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
+    assert await db_session.get(MajorDepartment, created['id']) is None
 
 
 @pytest.mark.asyncio

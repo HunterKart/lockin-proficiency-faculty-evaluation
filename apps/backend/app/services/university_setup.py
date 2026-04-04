@@ -19,13 +19,21 @@ from app.schemas.university_setup import (
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
     HeadUserOption,
+    MajorDepartmentCreateRequest,
     MajorDepartmentOption,
+    MajorDepartmentUpdateRequest,
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
 )
 
 PROGRAM_DUPLICATE_MESSAGE = 'This program code already exists for your university.'
+MAJOR_DEPARTMENT_NAME_DUPLICATE_MESSAGE = (
+    'This major department name already exists for your university.'
+)
+MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
+    'This major department code already exists for your university.'
+)
 
 
 @dataclass(slots=True)
@@ -129,6 +137,67 @@ class UniversitySetupService:
         )
         return await self._serialize_department(university_id=university_id, department=department)
 
+    async def create_major_department(
+        self,
+        *,
+        university_id: int,
+        payload: MajorDepartmentCreateRequest,
+    ) -> MajorDepartmentOption:
+        major_department = MajorDepartment(
+            university_id=university_id,
+            name=payload.name,
+            code=payload.short_name,
+        )
+        self._session.add(major_department)
+        await self._commit_with_conflict_handling(entity='major_department')
+        return MajorDepartmentOption(
+            id=major_department.id,
+            name=major_department.name,
+            short_name=major_department.code,
+        )
+
+    async def update_major_department(
+        self,
+        *,
+        university_id: int,
+        major_department_id: int,
+        payload: MajorDepartmentUpdateRequest,
+    ) -> MajorDepartmentOption:
+        major_department = await self._ensure_major_department(
+            university_id=university_id,
+            major_department_id=major_department_id,
+        )
+        major_department.name = payload.name
+        major_department.code = payload.short_name
+        await self._commit_with_conflict_handling(entity='major_department')
+        return MajorDepartmentOption(
+            id=major_department.id,
+            name=major_department.name,
+            short_name=major_department.code,
+        )
+
+    async def delete_major_department(self, *, university_id: int, major_department_id: int) -> None:
+        major_department = await self._ensure_major_department(
+            university_id=university_id,
+            major_department_id=major_department_id,
+        )
+        linked_department = await self._session.scalar(
+            select(Department.id)
+            .where(
+                Department.university_id == university_id,
+                Department.major_department_id == major_department.id,
+            )
+            .limit(1)
+        )
+        if linked_department is not None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='MAJOR_DEPARTMENT_IN_USE',
+                message='This major department is still linked to one or more departments.',
+            )
+        await self._session.delete(major_department)
+        await self._session.commit()
+
     async def create_department(
         self,
         *,
@@ -139,7 +208,7 @@ class UniversitySetupService:
             university_id=university_id,
             major_department_id=payload.major_department_id,
         )
-        await self._ensure_head_user(
+        head_user = await self._ensure_head_user(
             university_id=university_id,
             head_user_id=payload.head_user_id,
         )
@@ -152,6 +221,8 @@ class UniversitySetupService:
             head_user_id=payload.head_user_id,
         )
         self._session.add(department)
+        await self._session.flush()
+        self._sync_head_user_assignment(department=department, head_user=head_user)
         await self._commit_with_conflict_handling(entity='department')
         return await self.get_department(university_id=university_id, department_id=department.id)
 
@@ -170,7 +241,12 @@ class UniversitySetupService:
             university_id=university_id,
             major_department_id=payload.major_department_id,
         )
-        await self._ensure_head_user(
+        previous_head_user = (
+            await self._session.get(User, department.head_user_id)
+            if department.head_user_id is not None
+            else None
+        )
+        head_user = await self._ensure_head_user(
             university_id=university_id,
             head_user_id=payload.head_user_id,
         )
@@ -179,6 +255,12 @@ class UniversitySetupService:
         department.short_name = _normalize_optional(payload.short_name)
         department.major_department_id = major_department.id
         department.head_user_id = payload.head_user_id
+        self._clear_previous_head_user_assignment(
+            department=department,
+            previous_head_user=previous_head_user,
+            next_head_user=head_user,
+        )
+        self._sync_head_user_assignment(department=department, head_user=head_user)
         await self._commit_with_conflict_handling(entity='department')
         return await self.get_department(university_id=university_id, department_id=department.id)
 
@@ -292,9 +374,9 @@ class UniversitySetupService:
             )
         return major_department
 
-    async def _ensure_head_user(self, *, university_id: int, head_user_id: int | None) -> None:
+    async def _ensure_head_user(self, *, university_id: int, head_user_id: int | None) -> User | None:
         if head_user_id is None:
-            return
+            return None
 
         eligible_stmt: Select[tuple[int]] = (
             select(distinct(User.id))
@@ -314,6 +396,29 @@ class UniversitySetupService:
                 code='HEAD_USER_INVALID',
                 message='Select a valid department head.',
             )
+        return await self._session.get(User, eligible_user_id)
+
+    def _sync_head_user_assignment(self, *, department: Department, head_user: User | None) -> None:
+        if head_user is None:
+            return
+        head_user.department_id = department.id
+        head_user.program_id = None
+
+    def _clear_previous_head_user_assignment(
+        self,
+        *,
+        department: Department,
+        previous_head_user: User | None,
+        next_head_user: User | None,
+    ) -> None:
+        if previous_head_user is None:
+            return
+        if next_head_user is not None and previous_head_user.id == next_head_user.id:
+            return
+        if previous_head_user.department_id != department.id:
+            return
+        previous_head_user.department_id = None
+        previous_head_user.program_id = None
 
     async def _serialize_department(
         self, *, university_id: int, department: Department
@@ -377,6 +482,36 @@ class UniversitySetupService:
                     status_code=409,
                     code='PROGRAM_CONFLICT',
                     message=PROGRAM_DUPLICATE_MESSAGE,
+                ) from exc
+            if entity == 'major_department' and 'uq_major_departments_university_name' in message:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='MAJOR_DEPARTMENT_CONFLICT',
+                    message=MAJOR_DEPARTMENT_NAME_DUPLICATE_MESSAGE,
+                ) from exc
+            if entity == 'major_department' and 'uq_major_departments_university_code' in message:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='MAJOR_DEPARTMENT_CODE_CONFLICT',
+                    message=MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE,
+                ) from exc
+            if (
+                entity == 'major_department'
+                and 'major_departments.university_id, major_departments.name' in message
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='MAJOR_DEPARTMENT_CONFLICT',
+                    message=MAJOR_DEPARTMENT_NAME_DUPLICATE_MESSAGE,
+                ) from exc
+            if (
+                entity == 'major_department'
+                and 'major_departments.university_id, major_departments.code' in message
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='MAJOR_DEPARTMENT_CODE_CONFLICT',
+                    message=MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE,
                 ) from exc
             raise
 

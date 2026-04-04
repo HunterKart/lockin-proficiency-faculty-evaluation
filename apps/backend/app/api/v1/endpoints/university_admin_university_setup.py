@@ -14,6 +14,9 @@ from app.schemas.university_setup import (
     DepartmentRead,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
+    MajorDepartmentCreateRequest,
+    MajorDepartmentOption,
+    MajorDepartmentUpdateRequest,
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
@@ -70,6 +73,70 @@ async def list_departments_programs(
         return await service.list_departments_programs(university_id=user.university_id)
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
+
+
+@router.post(
+    '/major-departments',
+    response_model=MajorDepartmentOption,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_major_department(
+    request: Request,
+    user: SessionUser,
+    payload: MajorDepartmentCreateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> MajorDepartmentOption | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.create_major_department(university_id=user.university_id, payload=payload)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.patch('/major-departments/{major_department_id}', response_model=MajorDepartmentOption)
+async def update_major_department(
+    major_department_id: int,
+    request: Request,
+    user: SessionUser,
+    payload: MajorDepartmentUpdateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> MajorDepartmentOption | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.update_major_department(
+            university_id=user.university_id,
+            major_department_id=major_department_id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.delete('/major-departments/{major_department_id}', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_major_department(
+    major_department_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        await service.delete_major_department(
+            university_id=user.university_id,
+            major_department_id=major_department_id,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get('/departments/{department_id}', response_model=DepartmentRead)
