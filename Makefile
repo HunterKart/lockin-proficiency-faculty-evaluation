@@ -12,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-analysis-assets bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -23,6 +23,7 @@ setup: repo-sanity ## Install backend and frontend dependencies
 	# Keep pip-tools compatible with pip internals used by pip-compile.
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
 	$(BACKEND_PYTHON) -m piptools sync apps/backend/requirements-dev.txt
+	$(MAKE) bootstrap-analysis-assets
 	npm --prefix $(FRONTEND_DIR) ci
 
 env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
@@ -30,6 +31,9 @@ env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missin
 
 bootstrap-lfs: ## Initialize Git LFS and fetch staged model release assets
 	python3 scripts/bootstrap_git_lfs.py
+
+bootstrap-analysis-assets: ## Provision local KeyBERT/spaCy assets for analysis keyphrase runtime
+	cd apps/backend && .venv/bin/python scripts/bootstrap_analysis_keyphrase_assets.py
 
 bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python dev dependencies
 	@if [ -d apps/backend/.venv ]; then \
@@ -40,6 +44,7 @@ bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python de
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
 	cd apps/backend && .venv/bin/python -m pip install -r requirements-dev.txt
 	cd apps/backend && .venv/bin/python -m piptools sync requirements-dev.txt
+	$(MAKE) bootstrap-analysis-assets
 
 bootstrap-frontend: ## Install frontend dependencies from the committed lockfile
 	rm -rf $(FRONTEND_DIR)/node_modules

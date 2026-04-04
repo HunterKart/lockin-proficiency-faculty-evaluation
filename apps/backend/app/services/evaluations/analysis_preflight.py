@@ -21,6 +21,10 @@ from app.models.evaluations import (
     TemplateMode,
 )
 from app.models.evaluations_analysis import AnalysisScoreComposition
+from app.services.evaluations.analysis_keyphrases import (
+    AnalysisKeyphraseAssetError,
+    AnalysisKeyphraseService,
+)
 from app.services.evaluations.base import BaseEvaluationService
 
 logger = logging.getLogger(__name__)
@@ -128,6 +132,8 @@ class EvaluationAnalysisPreflightService(BaseEvaluationService):
             )
 
         self._ensure_model_release_is_staged()
+        if score_composition is not AnalysisScoreComposition.QUANTITATIVE_ONLY:
+            self._ensure_keyphrase_runtime_assets_are_available()
         batch_count = ceil(len(submission_ids) / self.settings.analysis_pipeline_batch_size)
         return AnalysisPreflightResult(
             form_config_type=period.template_mode,
@@ -320,6 +326,19 @@ class EvaluationAnalysisPreflightService(BaseEvaluationService):
                     'missing_files': missing_files,
                 },
             )
+
+    def _ensure_keyphrase_runtime_assets_are_available(self) -> None:
+        try:
+            AnalysisKeyphraseService.validate_runtime_assets(settings=self.settings)
+        except AnalysisKeyphraseAssetError as exc:
+            raise AnalysisPreflightError(
+                'The configured keyphrase runtime assets are not available locally.',
+                code='analysis_keyphrase_assets_unavailable',
+                meta={
+                    'keybert_model_name': self.settings.analysis_pipeline_keybert_model_name,
+                    'spacy_model_name': self.settings.analysis_pipeline_spacy_model_name,
+                },
+            ) from exc
 
 
 class AnalysisPreflightService(EvaluationAnalysisPreflightService):

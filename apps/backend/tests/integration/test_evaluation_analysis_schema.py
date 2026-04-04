@@ -146,6 +146,11 @@ def test_evaluation_analysis_migration_creates_expected_tables_and_constraints(t
         'sentiment_source' in sql and 'analysis_source IS NOT NULL' in sql
         for sql in keyphrase_constraint_sqls
     )
+    keyphrase_columns = {
+        column['name'] for column in inspector.get_columns('evaluation_analysis_keyphrases')
+    }
+    assert 'analysis_response_id' in keyphrase_columns
+    assert 'qualitative_response_id' not in keyphrase_columns
 
     run_constraint_sqls = _check_constraint_sqls(inspector, 'evaluation_analysis_runs')
     assert any('single_source_department_head' in sql for sql in run_constraint_sqls)

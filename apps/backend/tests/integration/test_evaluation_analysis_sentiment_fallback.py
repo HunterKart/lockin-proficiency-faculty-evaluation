@@ -19,6 +19,7 @@ from app.services.evaluations.analysis_sentiment import (
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.integration.analysis_keyphrase_fakes import patch_noop_keyphrase_service
 from tests.integration.test_evaluation_analysis_ingestion import (
     _analysis_test_settings,
     _assert_decimal,
@@ -143,6 +144,7 @@ async def test_gemini_fallback_updates_only_authoritative_fields_on_success(
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
 
     below_threshold_text = 'Student feedback that stays uncertain enough to require fallback.'
     high_confidence_text = 'Department feedback with clear praise and confidence throughout.'
@@ -270,6 +272,7 @@ async def test_gemini_failure_keeps_primary_as_authoritative_fallback(
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
 
     below_threshold_text = 'Student feedback that triggers fallback but returns malformed JSON.'
     high_confidence_text = 'Department feedback that remains clearly positive.'

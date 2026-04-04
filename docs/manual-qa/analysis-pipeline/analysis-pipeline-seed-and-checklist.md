@@ -1,6 +1,6 @@
 # Analysis Pipeline Seed And Checklist
 
-This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-6a`.
+This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-6b`.
 
 It extends the existing evaluator-execution QA seed family with an analysis-specific slice and a rerunnable verification script.
 
@@ -10,6 +10,8 @@ It extends the existing evaluator-execution QA seed family with an analysis-spec
 - The backend is pointed at the database you want to validate.
 - `analysis_pipeline_enabled=true` in the backend environment.
 - The staged sentiment-model release exists at `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.
+- Before local backend QA, run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` at least once so the configured keyphrase assets are provisioned automatically.
+- Before Docker-backed QA after dependency or Dockerfile changes, rebuild the backend and worker images with `make build` so the image contains the same keyphrase assets.
 
 ## Seed The QA Data
 
@@ -53,12 +55,15 @@ Expected successful behavior:
 - the runner fails early if migrations are not at Alembic head
 - the runner fails early if `analysis_pipeline_enabled` is off
 - the runner fails early if the staged sentiment release is missing or incomplete
+- for periods with qualitative work, the runner now fails early if the configured KeyBERT embedder or spaCy assets are unavailable locally or the Docker image is stale
 - on the first pass, each seeded period reports `lifecycle=ended` and `analysis=completed`
 - on the second pass, each seeded period reports `lifecycle=noop` and `analysis=noop`
 - each seeded period keeps exactly one persisted analysis run with terminal status `completed`
 - each seeded period now writes qualitative response rows in addition to the quantitative accumulators
+- after bootstrap or image build provisions the keyphrase assets, non-skipped qualitative rows also write separate keyphrase rows in `evaluation_analysis_keyphrases`
 - with `analysis_pipeline_gemini_enabled=false`, every seeded qualitative row remains `analysis_source = primary` with `low_confidence = false`
 - with `analysis_pipeline_gemini_enabled=true`, the shared seeded below-threshold row resolves to `analysis_source = gemini` on Gemini success or `analysis_source = primary_fallback` on Gemini/config failure; `low_confidence = true` is allowed only for `primary_fallback`
+- with `analysis_pipeline_gemini_enabled=true` and a valid Gemini API key, the separate seeded sanitized row now persists a Gemini-routed keyphrase row for `had uneven`
 - running the verification must not create new pending evaluator rows for the seeded student or department-head QA accounts
 - because the analysis QA slice reuses the same evaluator accounts, Evaluation History may contain extra submitted rows after seeding, but the pending queues must stay clean
 
@@ -137,8 +142,11 @@ Qualitative expectations:
 - the separate student historical-import row should persist with `skip_reason = below_minimum_length`
 - the separate student long-answer row should persist with `truncated = true`
 - the separate department-head sanitized row should persist as:
-  - `Great & steady guidance`
+  - `The class had uneven support and confusing lessons.`
   - `Second line`
+- with Gemini enabled and a valid API key, that sanitized row should also persist one analyzed keyphrase row with:
+  - `keyphrase_text = had uneven`
+  - `analysis_source = gemini`
 
 ## SQL Spot Checks
 
@@ -213,6 +221,74 @@ WHERE run_id IN (
 )
 ORDER BY run_id, evaluator_role, id;
 ```
+
+Check the keyphrase rows:
+
+```sql
+SELECT
+  qr.run_id,
+  qr.evaluator_role,
+  qr.raw_text,
+  qk.keyphrase_index,
+  qk.keyphrase_text,
+  qk.normalized_keyphrase,
+  qk.sentiment_source,
+  qk.sentiment_label,
+  qk.analysis_source,
+  qk.confidence_score,
+  qk.low_confidence
+FROM evaluation_analysis_keyphrases AS qk
+JOIN evaluation_analysis_responses AS qr
+  ON qr.id = qk.analysis_response_id
+WHERE qr.run_id IN (
+  SELECT id
+  FROM evaluation_analysis_runs
+  WHERE period_id IN (
+    SELECT id
+    FROM evaluation_periods
+    WHERE JSON_EXTRACT(summary_snapshot, '$.seed_key') = 'dev_manual_qa_analysis_pipeline_v1'
+  )
+)
+ORDER BY qr.run_id, qr.evaluator_role, qr.id, qk.keyphrase_index;
+```
+
+Expected keyphrase-row shape:
+
+- inherited single-word rows keep `sentiment_source = inherited`, `analysis_source = NULL`, `confidence_score = NULL`, and `low_confidence = 0`
+- analyzed multi-word rows keep `sentiment_source = analyzed`, `analysis_source IN ('primary', 'gemini', 'primary_fallback')`, and `confidence_score IS NOT NULL`
+- `normalized_keyphrase` always stores either the trusted spaCy lemma form or the lowercase surface-form fallback
+
+Current Gemini-enabled seeded observation:
+
+- the shared seeded answer-level low-confidence row resolved to `analysis_source = gemini`
+- the separate seeded sanitized row also persisted an analyzed keyphrase row with `keyphrase_text = had uneven` and `analysis_source = gemini`
+- the remaining extracted seeded keyphrase rows stayed on `primary` or inherited `NULL`
+
+Recorded Docker-backed outcomes from the rebuilt backend image:
+
+- seeded runs:
+  - Gemini disabled first pass: `shared period_id=2 run_id=1 lifecycle=ended analysis=completed status=completed`
+  - Gemini disabled first pass: `separate period_id=3 run_id=2 lifecycle=ended analysis=completed status=completed`
+  - Gemini disabled rerun: both periods stayed replay-safe with `lifecycle=noop analysis=noop`
+  - Gemini enabled first pass: `shared period_id=2 run_id=3 lifecycle=ended analysis=completed status=completed`
+  - Gemini enabled first pass: `separate period_id=3 run_id=4 lifecycle=ended analysis=completed status=completed`
+  - Gemini enabled rerun: both periods stayed replay-safe with `lifecycle=noop analysis=noop`
+- response-level counts:
+  - `period_id=2 analysis_source=gemini count_rows=1`
+  - `period_id=2 analysis_source=primary count_rows=1`
+  - `period_id=3 analysis_source=primary count_rows=3`
+- keyphrase-level counts:
+  - `period_id=2 analysis_source=NULL sentiment_source=inherited count_rows=1`
+  - `period_id=2 analysis_source=primary sentiment_source=analyzed count_rows=9`
+  - `period_id=3 analysis_source=NULL sentiment_source=inherited count_rows=1`
+  - `period_id=3 analysis_source=gemini sentiment_source=analyzed count_rows=1`
+  - `period_id=3 analysis_source=primary sentiment_source=analyzed count_rows=8`
+- exact persisted Gemini keyphrase row:
+  - `period_id=3`
+  - `raw_text = The class had uneven support and confusing lessons.\nSecond line`
+  - `keyphrase_text = had uneven`
+  - `analysis_source = gemini`
+  - `confidence_score = 0.8000`
 
 ## Rerun And Reset Guidance
 

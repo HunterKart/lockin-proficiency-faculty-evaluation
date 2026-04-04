@@ -56,7 +56,7 @@ Read the scoped guides as soon as the task shape is clear:
 
 ## Stable commands
 
-- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make repo-sanity`
+- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make bootstrap-analysis-assets`, `make repo-sanity`
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
 - Checks: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`

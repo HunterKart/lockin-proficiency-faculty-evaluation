@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
+import app.services.evaluations.analysis_preflight as analysis_preflight_service
 import pytest
 from app.core.config import settings
 from app.models.academic import Subject, SubjectOffering, SubjectType
@@ -38,10 +39,13 @@ from app.models.evaluations_analysis import (
     EvaluationUniversityResult,
 )
 from app.models.university import University
+from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseAssetError
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+
+from tests.integration.analysis_keyphrase_fakes import patch_noop_keyphrase_service
 
 pytestmark = pytest.mark.anyio('asyncio')
 
@@ -314,6 +318,7 @@ async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_re
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
 
     period = await _seed_analysis_period(
         db_session,
@@ -396,6 +401,7 @@ async def test_zero_response_period_finishes_with_terminal_success_and_no_batche
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
 
     period = await _seed_analysis_period(
         db_session,
@@ -456,6 +462,7 @@ async def test_preflight_failure_stores_actionable_error_summary_before_batch_cr
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
 
     period = await _seed_analysis_period(
         db_session,
@@ -498,6 +505,72 @@ async def test_preflight_failure_stores_actionable_error_summary_before_batch_cr
                     '/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/'
                     'apps/backend/models/sentiment/releases/missing-release-for-preflight'
                 )
+            },
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_preflight_failure_records_missing_keyphrase_assets_before_batch_creation(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings()
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+
+    def _raise_keyphrase_asset_error(cls, *, settings) -> None:
+        _ = settings
+        raise AnalysisKeyphraseAssetError('Keyphrase assets are unavailable.')
+
+    monkeypatch.setattr(
+        analysis_preflight_service.AnalysisKeyphraseService,
+        'validate_runtime_assets',
+        classmethod(_raise_keyphrase_asset_error),
+    )
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == period.id)
+    )
+    assert run is not None
+
+    analysis_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert analysis_result.action == 'failed'
+    assert analysis_result.run_id == run.id
+    assert analysis_result.status_after == 'failed'
+    assert analysis_result.no_responses is False
+    assert analysis_result.has_incomplete_results_warning is False
+
+    await db_session.refresh(run)
+    assert run.status is AnalysisRunStatus.FAILED
+    assert run.batch_count == 0
+    assert await db_session.scalar(select(func.count(EvaluationAnalysisBatch.id))) == 0
+    assert run.error_summary == [
+        {
+            'stage': 'preflight',
+            'code': 'analysis_keyphrase_assets_unavailable',
+            'message': 'The configured keyphrase runtime assets are not available locally.',
+            'meta': {
+                'keybert_model_name': 'sentence-transformers/paraphrase-xlm-r-multilingual-v1',
+                'spacy_model_name': 'en_core_web_sm',
             },
         }
     ]

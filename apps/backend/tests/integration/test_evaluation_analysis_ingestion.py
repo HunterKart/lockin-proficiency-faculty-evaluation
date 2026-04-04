@@ -49,6 +49,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from tests.integration.analysis_keyphrase_fakes import patch_noop_keyphrase_service
+
 pytestmark = pytest.mark.anyio('asyncio')
 
 DEFAULT_TERM_ID = 1
@@ -751,6 +753,7 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
     _patch_primary_sentiment_service(
         monkeypatch,
         {
@@ -963,6 +966,7 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
     _patch_primary_sentiment_service(
         monkeypatch,
         {
@@ -1168,6 +1172,7 @@ async def test_primary_only_qualitative_ingestion_persists_processed_and_skipped
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
     _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
 
     high_confidence_text = 'Student answer with clear praise for teaching clarity and support.'
     below_threshold_text = (

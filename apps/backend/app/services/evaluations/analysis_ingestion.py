@@ -21,15 +21,18 @@ from app.models.evaluations import (
 )
 from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
+    AnalysisKeyphraseSentimentSource,
     AnalysisSentimentLabel,
     AnalysisSkipReason,
     AnalysisSource,
     EvaluationAnalysisBatch,
+    EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
 )
+from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseService
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
 from app.services.evaluations.analysis_sentiment import (
     AuthoritativeSentimentResult,
@@ -72,6 +75,15 @@ class _RoleTemplateContext:
 
 class EvaluationAnalysisIngestionService(BaseEvaluationService):
     async def reset_quantitative_intermediates(self, *, run_id: int) -> None:
+        await self.session.execute(
+            delete(EvaluationAnalysisKeyphrase).where(
+                EvaluationAnalysisKeyphrase.qualitative_response_id.in_(
+                    select(EvaluationAnalysisQualitativeResponse.id).where(
+                        EvaluationAnalysisQualitativeResponse.run_id == run_id
+                    )
+                )
+            )
+        )
         await self.session.execute(
             delete(EvaluationAnalysisQualitativeResponse).where(
                 EvaluationAnalysisQualitativeResponse.run_id == run_id
@@ -149,6 +161,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         submissions: list[EvaluationSubmission],
     ) -> None:
         sentiment_service: AuthoritativeSentimentService | None = None
+        keyphrase_service: AnalysisKeyphraseService | None = None
 
         for submission in submissions:
             evaluator_role = self._normalize_evaluator_role(submission.evaluator_role)
@@ -200,6 +213,47 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                     },
                 )
                 self._apply_authoritative_sentiment(row=row, result=sentiment_result)
+
+                if keyphrase_service is None:
+                    keyphrase_service = AnalysisKeyphraseService.from_settings(
+                        settings=self.settings,
+                        sentiment_service=sentiment_service,
+                    )
+                for index, keyphrase_result in enumerate(
+                    keyphrase_service.analyze_answer(
+                        row.raw_text,
+                        parent_sentiment_label=row.sentiment_label.value,
+                        metadata={
+                            'run_id': run.id,
+                            'response_id': submission.id,
+                            'submission_item_id': item.id,
+                        },
+                    )
+                ):
+                    row.keyphrases.append(
+                        EvaluationAnalysisKeyphrase(
+                            keyphrase_index=index,
+                            keyphrase_text=keyphrase_result.keyphrase_text,
+                            normalized_keyphrase=keyphrase_result.normalized_keyphrase,
+                            sentiment_source=AnalysisKeyphraseSentimentSource(
+                                keyphrase_result.sentiment_source
+                            ),
+                            sentiment_label=AnalysisSentimentLabel(
+                                keyphrase_result.sentiment_label
+                            ),
+                            analysis_source=(
+                                AnalysisSource(keyphrase_result.analysis_source)
+                                if keyphrase_result.analysis_source is not None
+                                else None
+                            ),
+                            confidence_score=(
+                                self._quantize_probability(keyphrase_result.confidence_score)
+                                if keyphrase_result.confidence_score is not None
+                                else None
+                            ),
+                            low_confidence=keyphrase_result.low_confidence,
+                        )
+                    )
                 self.session.add(row)
 
         await self.session.flush()

@@ -65,7 +65,7 @@ Exact versions and dependency inventories live in:
 
 ## Quickstart (local dev)
 
-1. First-time clone setup (Git LFS init/fetch, env files + dependencies): `make bootstrap`
+1. First-time clone setup (Git LFS init/fetch, env files + dependencies + keyphrase assets): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
@@ -73,7 +73,7 @@ For VS Code-family editors on Linux/WSL, `make bootstrap` creates `apps/backend/
 
 The repository now stages the approved sentiment-model release payload under `apps/backend/models/sentiment/releases/` for later integration work. That payload is present for asset ownership and provenance only; this iteration does not enable backend inference or runtime loading yet.
 
-`make bootstrap` now checks for the `git-lfs` binary, initializes Git LFS, and fetches the staged model release automatically. It is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to a non-destructive `git lfs install --skip-repo` flow so setup can continue, then points contributors to `git lfs update --manual` or `git lfs update --force` only if they later want Git LFS to manage hooks in that clone.
+`make bootstrap` now checks for the `git-lfs` binary, initializes Git LFS, fetches the staged model release automatically, and provisions the local keyphrase runtime assets used by `IP-6b`. It is safe to rerun when you need to resync Git LFS assets, env files, local dependencies, or the cached keyphrase assets. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to a non-destructive `git lfs install --skip-repo` flow so setup can continue, then points contributors to `git lfs update --manual` or `git lfs update --force` only if they later want Git LFS to manage hooks in that clone.
 
 For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit users should follow the `.specify` scripts and templates for `/speckit.*` artifact generation.
 
@@ -85,6 +85,8 @@ For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guid
 4. Apply migrations inside Docker: `make migrate-dc`
 
 One-liner alternative (build + up + migrate): `make dc-start`
+
+The backend and worker Docker images now preload the configured keyphrase assets during `make build`, so fresh containers fail fast only when the image itself is stale and needs a rebuild.
 
 The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
 
@@ -101,9 +103,10 @@ Run `make help` for the full list.
 
 | Command                                                                                        | Purpose                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make bootstrap`                                                                               | First-time clone setup: check Git LFS availability, initialize/fetch the staged model release, create/sync env files (including missing-key backfill), create the backend virtualenv, sync backend deps, and install frontend deps from the committed lockfile. |
+| `make bootstrap`                                                                               | First-time clone setup: check Git LFS availability, initialize/fetch the staged model release, create/sync env files (including missing-key backfill), create the backend virtualenv, sync backend deps, provision the keyphrase runtime assets, and install frontend deps from the committed lockfile. |
+| `make bootstrap-analysis-assets`                                                               | Provision or refresh the backend keyphrase runtime assets (`sentence-transformers/paraphrase-xlm-r-multilingual-v1` and `en_core_web_sm`) in the local backend environment.                                             |
 | `make env-bootstrap`                                                                           | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
-| `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend.                                                                                                                                      |
+| `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, provision the backend keyphrase runtime assets, and run `npm ci` in the frontend.                                                                                      |
 | `make repo-sanity`                                                                             | Check tracked layout rules, validate the repo-owned VS Code backend terminal profile, and reject misplaced repo-local `.venv` paths; the only supported repo-local backend virtualenv is `apps/backend/.venv`.          |
 | `make workspace-doctor` / `make workspace-doctor-clean`                                        | Detect or remove stale ignored files left behind when switching between legacy `backend/frontend` branches and the `apps/` layout.                                                                                      |
 | `make secret-scan`                                                                             | Scan tracked files for likely real secrets before pushing env or config changes.                                                                                                                                        |

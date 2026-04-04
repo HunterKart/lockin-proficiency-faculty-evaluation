@@ -13,7 +13,12 @@ from app.db.seeds import (
     seed_evaluator_execution_qa,
 )
 from app.models.evaluations import EvaluationPeriod, IntendedEvaluator
-from app.models.evaluations_analysis import AnalysisRunStatus, EvaluationAnalysisRun
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    AnalysisSource,
+    EvaluationAnalysisKeyphrase,
+    EvaluationAnalysisRun,
+)
 from app.services.evaluations.analysis_manual_qa import (
     get_alembic_head_revision,
     run_analysis_pipeline_qa,
@@ -21,6 +26,8 @@ from app.services.evaluations.analysis_manual_qa import (
 from app.services.evaluations.execution import EvaluationExecutionService
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.integration.analysis_keyphrase_fakes import patch_generic_keyphrase_service
 
 pytestmark = pytest.mark.anyio('asyncio')
 
@@ -117,6 +124,7 @@ async def test_analysis_pipeline_qa_runner_ends_and_verifies_seeded_periods(
     patched_settings = _analysis_test_settings()
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    patch_generic_keyphrase_service(monkeypatch)
 
     summary = await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)
 
@@ -128,6 +136,7 @@ async def test_analysis_pipeline_qa_runner_ends_and_verifies_seeded_periods(
         period.status_after == AnalysisRunStatus.COMPLETED.value for period in summary.periods
     )
     assert await db_session.scalar(select(func.count(EvaluationAnalysisRun.id))) == 2
+    assert int(await db_session.scalar(select(func.count(EvaluationAnalysisKeyphrase.id))) or 0) > 0
 
 
 @pytest.mark.asyncio
@@ -141,8 +150,12 @@ async def test_analysis_pipeline_qa_runner_is_replay_safe_on_rerun(
     patched_settings = _analysis_test_settings()
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    patch_generic_keyphrase_service(monkeypatch)
 
     await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)
+    first_keyphrase_count = int(
+        await db_session.scalar(select(func.count(EvaluationAnalysisKeyphrase.id))) or 0
+    )
     rerun_summary = await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)
 
     assert all(period.lifecycle_action == 'noop' for period in rerun_summary.periods)
@@ -151,6 +164,9 @@ async def test_analysis_pipeline_qa_runner_is_replay_safe_on_rerun(
         period.status_after == AnalysisRunStatus.COMPLETED.value for period in rerun_summary.periods
     )
     assert await db_session.scalar(select(func.count(EvaluationAnalysisRun.id))) == 2
+    assert int(
+        await db_session.scalar(select(func.count(EvaluationAnalysisKeyphrase.id))) or 0
+    ) == (first_keyphrase_count)
 
 
 @pytest.mark.asyncio
@@ -165,6 +181,7 @@ async def test_analysis_pipeline_qa_runner_keeps_evaluator_pending_queues_clean(
     patched_settings = _analysis_test_settings()
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    patch_generic_keyphrase_service(monkeypatch)
 
     accounts_by_role = {account.role: account for account in evaluator_summary.accounts}
     execution_service = EvaluationExecutionService(session=db_session, settings=patched_settings)
@@ -196,3 +213,30 @@ async def test_analysis_pipeline_qa_runner_keeps_evaluator_pending_queues_clean(
     )
     assert len(student_pending_after.items) == 1
     assert len(department_head_pending_after.items) == 1
+
+
+@pytest.mark.asyncio
+async def test_analysis_pipeline_qa_runner_requires_seeded_keyphrase_gemini_row_when_enabled(
+    db_session: AsyncSession,
+    monkeypatch,
+) -> None:
+    await seed_analysis_pipeline_qa(db_session)
+    await _stamp_alembic_head(db_session)
+
+    patched_settings = _analysis_test_settings(
+        analysis_pipeline_gemini_enabled=True,
+        gemini_api_key='test-key',
+    )
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    patch_generic_keyphrase_service(monkeypatch, include_seeded_gemini_keyphrase=True)
+
+    summary = await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)
+
+    assert len(summary.periods) == 2
+    gemini_keyphrase_count = await db_session.scalar(
+        select(func.count(EvaluationAnalysisKeyphrase.id)).where(
+            EvaluationAnalysisKeyphrase.analysis_source == AnalysisSource.GEMINI
+        )
+    )
+    assert int(gemini_keyphrase_count or 0) >= 1

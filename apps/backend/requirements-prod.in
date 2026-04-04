@@ -47,6 +47,7 @@ transformers
 sentencepiece
 sentence-transformers
 keybert
+spacy
 torch
 numpy
 

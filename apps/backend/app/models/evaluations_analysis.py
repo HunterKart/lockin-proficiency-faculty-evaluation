@@ -434,7 +434,7 @@ class EvaluationAnalysisKeyphrase(Base):
     __tablename__ = 'evaluation_analysis_keyphrases'
     __table_args__ = (
         UniqueConstraint(
-            'qualitative_response_id',
+            'analysis_response_id',
             'keyphrase_index',
             name='uq_eval_analysis_keyphrases_resp_idx',
         ),
@@ -448,6 +448,7 @@ class EvaluationAnalysisKeyphrase(Base):
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     qualitative_response_id: Mapped[int] = mapped_column(
+        'analysis_response_id',
         ForeignKey('evaluation_analysis_responses.id', ondelete='CASCADE'),
         nullable=False,
     )

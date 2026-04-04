@@ -97,8 +97,12 @@ _SHARED_BELOW_THRESHOLD_TEXT: Final = 'Some lessons helped, some did not.'
 _SEPARATE_TRUNCATED_TEXT: Final = ' '.join(f'token{index}' for index in range(300))
 _SEPARATE_BELOW_MINIMUM_TEXT: Final = 'Needs more examples soon.'
 _SEPARATE_SANITIZED_TEXT: Final = (
-    '  <p>Great&nbsp;&amp;&nbsp;steady\x00\tguidance</p>\nSecond\tline  '
+    '  <p>The class had uneven support and confusing lessons.</p>\nSecond\tline  '
 )
+_SEPARATE_SANITIZED_EXPECTED_TEXT: Final = (
+    'The class had uneven support and confusing lessons.\nSecond line'
+)
+_SEPARATE_SANITIZED_EXPECTED_GEMINI_KEYPHRASE: Final = 'had uneven'
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +140,8 @@ class AnalysisQaPeriodExpectation:
     qualitative_response_count: int
     skipped_response_count: int
     truncated_response_count: int
+    expected_sanitized_response_text: str | None = None
+    expected_gemini_keyphrase_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1170,6 +1176,8 @@ def _build_separate_expectation(
         qualitative_response_count=3,
         skipped_response_count=1,
         truncated_response_count=1,
+        expected_sanitized_response_text=_SEPARATE_SANITIZED_EXPECTED_TEXT,
+        expected_gemini_keyphrase_text=_SEPARATE_SANITIZED_EXPECTED_GEMINI_KEYPHRASE,
     )
 
 

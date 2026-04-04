@@ -21,9 +21,11 @@ from app.db.seeds import (
     load_seeded_analysis_periods,
 )
 from app.models.evaluations_analysis import (
+    AnalysisKeyphraseSentimentSource,
     AnalysisRunStatus,
     AnalysisSkipReason,
     AnalysisSource,
+    EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
@@ -483,11 +485,151 @@ async def _verify_run_against_expectation(
         raise RuntimeError(
             f'Run {run_id} expected at least one below-threshold shared qualitative row.'
         )
-    if expectation.seed_variant == 'separate' and not any(
-        row.raw_text == 'Great & steady guidance\nSecond line' for row in qualitative_rows
+    if expectation.expected_sanitized_response_text is not None and not any(
+        row.raw_text == expectation.expected_sanitized_response_text for row in qualitative_rows
     ):
         raise RuntimeError(
             f'Run {run_id} expected one sanitized qualitative row in the separate-period seed.'
+        )
+
+    qualitative_rows_by_id = {row.id: row for row in qualitative_rows}
+    non_skipped_response_ids = {row.id for row in qualitative_rows if not row.skipped}
+    keyphrase_rows = (
+        (
+            await session.execute(
+                select(EvaluationAnalysisKeyphrase)
+                .join(
+                    EvaluationAnalysisQualitativeResponse,
+                    EvaluationAnalysisQualitativeResponse.id
+                    == EvaluationAnalysisKeyphrase.qualitative_response_id,
+                )
+                .where(EvaluationAnalysisQualitativeResponse.run_id == run_id)
+                .order_by(
+                    EvaluationAnalysisKeyphrase.qualitative_response_id,
+                    EvaluationAnalysisKeyphrase.keyphrase_index,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    keyphrases_by_response_id: dict[int, list[EvaluationAnalysisKeyphrase]] = {}
+    for keyphrase_row in keyphrase_rows:
+        keyphrases_by_response_id.setdefault(keyphrase_row.qualitative_response_id, []).append(
+            keyphrase_row
+        )
+
+    if unexpected_response_ids := set(keyphrases_by_response_id) - non_skipped_response_ids:
+        raise RuntimeError(
+            f'Run {run_id} has keyphrases attached to skipped or missing qualitative rows: '
+            f'{sorted(unexpected_response_ids)}.'
+        )
+    if missing_keyphrase_response_ids := non_skipped_response_ids - set(keyphrases_by_response_id):
+        raise RuntimeError(
+            f'Run {run_id} expected keyphrases for non-skipped qualitative rows: '
+            f'{sorted(missing_keyphrase_response_ids)}.'
+        )
+
+    expected_gemini_keyphrase_found = False
+    for response_id in sorted(non_skipped_response_ids):
+        parent_row = qualitative_rows_by_id[response_id]
+        response_keyphrases = keyphrases_by_response_id[response_id]
+        expected_indexes = list(range(len(response_keyphrases)))
+        actual_indexes = [row.keyphrase_index for row in response_keyphrases]
+        if actual_indexes != expected_indexes:
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {response_id} keyphrase indexes are not '
+                f'contiguous: {actual_indexes}.'
+            )
+
+        for keyphrase_row in response_keyphrases:
+            if not keyphrase_row.keyphrase_text.strip():
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} stored an empty keyphrase text.'
+                )
+            if not (keyphrase_row.normalized_keyphrase or '').strip():
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} stored an empty normalized '
+                    'keyphrase.'
+                )
+            if keyphrase_row.sentiment_label is None:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} keyphrase '
+                    f'{keyphrase_row.id} is missing its sentiment label.'
+                )
+
+            if keyphrase_row.sentiment_source is AnalysisKeyphraseSentimentSource.INHERITED:
+                if keyphrase_row.analysis_source is not None:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {response_id} inherited keyphrase '
+                        f'{keyphrase_row.id} unexpectedly set analysis_source.'
+                    )
+                if keyphrase_row.confidence_score is not None:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {response_id} inherited keyphrase '
+                        f'{keyphrase_row.id} unexpectedly set confidence_score.'
+                    )
+                if keyphrase_row.low_confidence:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {response_id} inherited keyphrase '
+                        f'{keyphrase_row.id} unexpectedly set low_confidence=true.'
+                    )
+                if keyphrase_row.sentiment_label != parent_row.sentiment_label:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {response_id} inherited keyphrase '
+                        f'{keyphrase_row.id} drifted from the parent authoritative label.'
+                    )
+                continue
+
+            if keyphrase_row.analysis_source is None:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} analyzed keyphrase '
+                    f'{keyphrase_row.id} is missing analysis_source.'
+                )
+            if keyphrase_row.confidence_score is None:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} analyzed keyphrase '
+                    f'{keyphrase_row.id} is missing confidence_score.'
+                )
+            if keyphrase_row.analysis_source is AnalysisSource.PRIMARY_FALLBACK:
+                if not keyphrase_row.low_confidence:
+                    raise RuntimeError(
+                        f'Run {run_id} qualitative row {response_id} primary_fallback keyphrase '
+                        f'{keyphrase_row.id} expected low_confidence=true.'
+                    )
+                continue
+            if (
+                not qa_settings.analysis_pipeline_gemini_enabled
+                and keyphrase_row.analysis_source is not AnalysisSource.PRIMARY
+            ):
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} keyphrase '
+                    f'{keyphrase_row.id} expected analysis_source=primary while Gemini is '
+                    f'disabled, found {keyphrase_row.analysis_source.value}.'
+                )
+            if keyphrase_row.low_confidence:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {response_id} keyphrase '
+                    f'{keyphrase_row.id} unexpectedly set low_confidence=true.'
+                )
+            if (
+                qa_settings.analysis_pipeline_gemini_enabled
+                and expectation.expected_sanitized_response_text is not None
+                and expectation.expected_gemini_keyphrase_text is not None
+                and parent_row.raw_text == expectation.expected_sanitized_response_text
+                and keyphrase_row.keyphrase_text == expectation.expected_gemini_keyphrase_text
+                and keyphrase_row.analysis_source is AnalysisSource.GEMINI
+            ):
+                expected_gemini_keyphrase_found = True
+
+    if (
+        qa_settings.analysis_pipeline_gemini_enabled
+        and expectation.expected_gemini_keyphrase_text is not None
+        and not expected_gemini_keyphrase_found
+    ):
+        raise RuntimeError(
+            f'Run {run_id} expected a persisted Gemini-routed keyphrase row for '
+            f'{expectation.expected_gemini_keyphrase_text!r}.'
         )
 
 

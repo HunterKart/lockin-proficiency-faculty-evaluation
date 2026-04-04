@@ -255,6 +255,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
      - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
+     - Provision the backend keyphrase runtime assets used by `IP-6b`.
      - Install frontend dependencies from the committed `package-lock.json` via `npm ci`.
 
 4. **Start the Docker dev stack (databases + backend + optional frontend)**
