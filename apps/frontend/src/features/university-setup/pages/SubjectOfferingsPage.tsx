@@ -1,16 +1,20 @@
-import type { JSX } from 'react'
+import type { JSX, KeyboardEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
+import { ChevronLeft, Download, FileSpreadsheet, Loader2, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { fetchAcademicModalities, fetchAcademicTerms } from '@/api/academic'
 import {
+  analyzeUniversitySetupSubjectOfferingsImport,
+  applyUniversitySetupSubjectOfferingsImport,
   createUniversitySetupSubjectOffering,
   deleteUniversitySetupSubjectOffering,
+  downloadSubjectOfferingsTemplate,
   listUniversitySetupSubjectOfferings,
+  type UniversitySetupSubjectOfferingsImportAnalyzeResponse,
   updateUniversitySetupSubjectOffering,
   type UniversitySetupSubjectOffering,
   type UniversitySetupSubjectOfferingsResponse,
@@ -41,6 +45,7 @@ import {
 } from '@/components/ui/table'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
+import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'subject-offerings']
 const ACADEMIC_TERMS_QUERY_KEY = ['academic', 'terms']
@@ -60,6 +65,8 @@ const SUBJECT_TYPE_OPTIONS = [
 ]
 
 type OfferingModalMode = 'add' | 'edit'
+type ImportStep = 'select' | 'analyze'
+type ImportDuplicateMode = 'replace' | 'skip'
 
 type OfferingFormState = {
   edpCode: string
@@ -72,6 +79,15 @@ type OfferingFormState = {
   subjectType: string
   facultyId: string
   schoolTermId: string
+}
+
+type ImportState = {
+  open: boolean
+  step: ImportStep
+  file: File | null
+  duplicateMode: ImportDuplicateMode
+  analysis: UniversitySetupSubjectOfferingsImportAnalyzeResponse | null
+  error: string | null
 }
 
 function emptyOfferingForm(): OfferingFormState {
@@ -104,6 +120,17 @@ function offeringFormFromRow(row: UniversitySetupSubjectOffering): OfferingFormS
   }
 }
 
+function emptyImportState(): ImportState {
+  return {
+    open: false,
+    step: 'select',
+    file: null,
+    duplicateMode: 'replace',
+    analysis: null,
+    error: null,
+  }
+}
+
 function resolveApiErrorMessage(error: unknown, fallback: string): string {
   if (!axios.isAxiosError(error)) return fallback
   const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
@@ -113,6 +140,10 @@ function resolveApiErrorMessage(error: unknown, fallback: string): string {
     return `${fallback} ${error.message.trim()}`
   }
   return fallback
+}
+
+function isAllowedImportFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.csv')
 }
 
 function toMinutes(time: string): number {
@@ -140,6 +171,10 @@ function formatTimeRange(start: string | null, end: string | null): string {
 function formatSchedule(row: UniversitySetupSubjectOffering): string {
   if (!row.days || !row.startTime || !row.endTime) return 'No schedule'
   return `${row.days} • ${formatTimeRange(row.startTime, row.endTime)}`
+}
+
+function formatDisplayedEdpCode(edpCode: string): string {
+  return edpCode.trim().padStart(8, '0')
 }
 
 function SelectField(props: {
@@ -221,6 +256,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<UniversitySetupSubjectOffering | null>(null)
   const [unlockEdpConfirmOpen, setUnlockEdpConfirmOpen] = useState(false)
+  const [importState, setImportState] = useState<ImportState>(emptyImportState)
+  const [importDragging, setImportDragging] = useState(false)
 
   const offeringsQuery = useQuery({
     queryKey: QUERY_KEY,
@@ -331,6 +368,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
     pageRows.map((row) => String(row.id)),
     { disabled: offeringsQuery.isLoading || offeringsQuery.isError },
   )
+  const importAnalysis = importState.analysis
+  const importHasBlockingErrors =
+    importAnalysis != null &&
+    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
 
   const requiredErrors = useMemo(() => {
     const errors: Partial<Record<keyof OfferingFormState | 'timeRange', string>> = {}
@@ -418,6 +459,75 @@ export default function SubjectOfferingsPage(): JSX.Element {
     },
   })
 
+  const analyzeImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.file == null) {
+        throw new Error('Choose a CSV file to analyze.')
+      }
+      if (!isAllowedImportFile(importState.file)) {
+        throw new Error('Upload a CSV file that matches the subject offerings import template.')
+      }
+      return analyzeUniversitySetupSubjectOfferingsImport(importState.file)
+    },
+    onSuccess: (analysis) => {
+      setImportState((current) => ({
+        ...current,
+        step: 'analyze',
+        analysis,
+        error: null,
+      }))
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
+      setImportState((current) => ({
+        ...current,
+        error: resolveApiErrorMessage(error, fallback),
+      }))
+    },
+  })
+
+  const applyImportMutation = useMutation({
+    mutationFn: async () => {
+      const analysis = importState.analysis
+      if (analysis == null) {
+        throw new Error('Analyze the CSV file before importing.')
+      }
+      return applyUniversitySetupSubjectOfferingsImport({
+        duplicateMode: importState.duplicateMode,
+        rows: analysis.rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          academicYearLabel: row.academicYearLabel,
+          semester: row.semester,
+          modality: row.modality,
+          edpCode: row.edpCode,
+          subjectCode: row.subjectCode,
+          facultySchoolId: row.facultySchoolId,
+          subjectType: row.subjectType,
+          days: row.days,
+          startTime: row.startTime,
+          endTime: row.endTime,
+          room: row.room,
+        })),
+      })
+    },
+    onSuccess: async (summary) => {
+      await refreshOfferings()
+      toast.success(
+        [
+          `${summary.offeringsCreated} offerings created`,
+          `${summary.offeringsUpdated} updated`,
+          `${summary.offeringsSkipped} skipped`,
+        ].join(' • '),
+      )
+      setImportState(emptyImportState())
+      setImportDragging(false)
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
+
   const openAddOffering = () => {
     setOfferingModalMode('add')
     setEditingOfferingId(null)
@@ -436,6 +546,43 @@ export default function SubjectOfferingsPage(): JSX.Element {
     setOfferingModalOpen(true)
   }
 
+  function selectImportFile(file: File | null): void {
+    setImportDragging(false)
+    if (file == null) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: null,
+      }))
+      return
+    }
+    if (!isAllowedImportFile(file)) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: 'Upload a CSV file that matches the subject offerings import template.',
+      }))
+      return
+    }
+    setImportState((current) => ({
+      ...current,
+      file,
+      analysis: null,
+      step: 'select',
+      error: null,
+    }))
+  }
+
+  function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    ;(document.getElementById('subject-offerings-import-file') as HTMLInputElement | null)?.click()
+  }
+
   return (
     <section aria-label="University setup subject offerings" className="space-y-6">
       <PageSectionIntro
@@ -444,7 +591,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
         description="Manage scheduled offerings, program assignments, and instructor readiness records for the current term."
         actions={
           <>
-            <Button variant="outline" disabled title="Import offerings is not yet implemented.">
+            <Button variant="outline" onClick={() => setImportState((current) => ({ ...current, open: true }))}>
               <Upload className="mr-2 size-4" />
               Import offerings
             </Button>
@@ -536,16 +683,16 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 <TableRow key={row.id}>
                   <TableCell>
                     <Checkbox
-                      aria-label={`Select offering ${row.edpCode}`}
+                      aria-label={`Select offering ${formatDisplayedEdpCode(row.edpCode)}`}
                       checked={bulkSelection.selectedIds.has(String(row.id))}
                       onChange={(e) =>
                         bulkSelection.toggleOne(String(row.id), e.currentTarget.checked)
                       }
-                    />
-                  </TableCell>
-                  <TableCell className="font-semibold text-foreground tabular-nums">
-                    {row.edpCode}
-                  </TableCell>
+                  />
+                </TableCell>
+                <TableCell className="font-semibold text-foreground tabular-nums">
+                    {formatDisplayedEdpCode(row.edpCode)}
+                </TableCell>
                   <TableCell className="font-medium text-foreground">{row.courseCode}</TableCell>
                   <TableCell className="font-medium text-foreground">{formatSchedule(row)}</TableCell>
                   <TableCell className="text-muted-foreground">{row.academicTermLabel}</TableCell>
@@ -556,7 +703,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8"
-                        aria-label={`Edit offering ${row.edpCode}`}
+                        aria-label={`Edit offering ${formatDisplayedEdpCode(row.edpCode)}`}
                         onClick={() => openEditOffering(row)}
                       >
                         <Pencil className="size-4" />
@@ -565,7 +712,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8"
-                        aria-label={`Delete offering ${row.edpCode}`}
+                        aria-label={`Delete offering ${formatDisplayedEdpCode(row.edpCode)}`}
                         onClick={() => {
                           setDeleteTarget(row)
                           setDeleteOpen(true)
@@ -599,6 +746,363 @@ export default function SubjectOfferingsPage(): JSX.Element {
           />
         </div>
       </div>
+
+      <Dialog
+        open={importState.open}
+        onOpenChange={(open) => {
+          if (!open) {
+            setImportState(emptyImportState())
+            setImportDragging(false)
+            return
+          }
+          setImportState((current) => ({ ...current, open }))
+        }}
+      >
+        <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-5xl">
+          <DialogHeader className="border-b px-6 py-5">
+            <DialogTitle>Import Subject Offerings</DialogTitle>
+            <DialogDescription>
+              Upload a CSV, review validation results, then import it into your live offering schedule.
+            </DialogDescription>
+          </DialogHeader>
+
+          {importState.step === 'select' ? (
+            <>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    <div className="mb-4 flex items-start gap-4">
+                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <FileSpreadsheet className="size-5" />
+                      </div>
+                      <div className="space-y-2 text-sm text-muted-foreground">
+                        <p className="font-medium text-foreground">CSV import format</p>
+                        <p>
+                          Use one row per subject offering. The template includes beginner-friendly
+                          examples you can replace with your own schedule data.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">What each column means</p>
+                        <p><span className="font-medium text-foreground">academic_year_label</span>: the school year label exactly as used in the system, like `2025-2026`.</p>
+                        <p><span className="font-medium text-foreground">semester</span>: the semester name exactly as used in the system, like `1st Semester`.</p>
+                        <p><span className="font-medium text-foreground">modality</span>: the class delivery mode, like `Face-to-Face`, `Hybrid`, or `Online`.</p>
+                        <p><span className="font-medium text-foreground">edp_code</span>: the unique offering code for that class section.</p>
+                        <p><span className="font-medium text-foreground">subject_code</span>: an existing subject code from the Subjects page.</p>
+                        <p><span className="font-medium text-foreground">faculty_school_id</span>: the School ID of an existing faculty user.</p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">Before you upload</p>
+                        <p>`subject_type` must be `Standard`, `Elective`, `Lab`, or `Other`.</p>
+                        <p>`days` should match your usual meeting pattern, like `MWF`, `MW`, or `TTh`.</p>
+                        <p>`start_time` and `end_time` must use 24-hour time like `08:00` or `13:30`.</p>
+                        <p>Subject codes, faculty School IDs, modalities, and academic terms must already exist in the system.</p>
+                        <p>Keep the header row exactly as it is in the template, and save the file as CSV before uploading.</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    {!importState.file ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Open CSV picker"
+                        onClick={() =>
+                          (document.getElementById('subject-offerings-import-file') as HTMLInputElement | null)?.click()
+                        }
+                        onKeyDown={handleImportDropzoneKeyDown}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          setImportDragging(true)
+                        }}
+                        onDragLeave={() => setImportDragging(false)}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          setImportDragging(false)
+                          const dropped = event.dataTransfer.files?.[0] ?? null
+                          selectImportFile(dropped)
+                        }}
+                        className={cn(
+                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                          importDragging
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                        )}
+                      >
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-sm text-muted-foreground">CSV files only (Max. 10MB)</p>
+                          </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importState.file.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Ready to analyze. You can replace the file before continuing.
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() => selectImportFile(null)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    <label htmlFor="subject-offerings-import-file" className="sr-only">
+                      CSV File
+                    </label>
+                    <Input
+                      id="subject-offerings-import-file"
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] ?? null
+                        selectImportFile(file)
+                      }}
+                    />
+
+                    {importState.error ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {importState.error}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                        <p className="text-xs text-muted-foreground">
+                          Download a beginner-friendly sample CSV with example subject offering rows.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadSubjectOfferingsTemplate}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => analyzeImportMutation.mutate()}
+                  disabled={importState.file == null || analyzeImportMutation.isPending}
+                >
+                  {analyzeImportMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Analyze File
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review detected rows, duplicates, warnings, and blocking issues before you apply the import.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.rowsDetected ?? 0}</p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.validRows ?? 0}</p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.warningCount ?? 0}</p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.errorCount ?? 0}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {importAnalysis?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importAnalysis.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Duplicate handling</p>
+                        <p className="text-sm text-muted-foreground">
+                          Existing offerings matched by EDP code will follow one global action.
+                        </p>
+                      </div>
+                      <div className="w-full lg:w-72">
+                        <SharedSelectField
+                          id="offering-import-duplicate-mode"
+                          label="Duplicate mode"
+                          value={importState.duplicateMode}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              duplicateMode: value as ImportDuplicateMode,
+                            }))
+                          }
+                          options={[
+                            { value: 'replace', label: 'Replace existing' },
+                            { value: 'skip', label: 'Skip duplicates' },
+                          ]}
+                          placeholder="Select duplicate mode"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                      {importAnalysis?.duplicateMatches.length ? (
+                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                          <p className="font-medium text-foreground">
+                            {importAnalysis.duplicateMatches.length} duplicate match
+                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                          </p>
+                          {importAnalysis.duplicateMatches.map((match) => (
+                            <p key={`${match.rowNumber}-${match.edpCode}`}>
+                              Row {match.rowNumber}: {formatDisplayedEdpCode(match.edpCode)} matches existing offering {match.existingCourseCode} ({match.existingAcademicTermLabel}).
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No duplicate EDP codes were found.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card shadow-sm">
+                    <div className="max-h-[38vh] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Row</TableHead>
+                            <TableHead>EDP Code</TableHead>
+                            <TableHead>Course</TableHead>
+                            <TableHead>Instructor</TableHead>
+                            <TableHead>Academic Term</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Notes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {importAnalysis?.rows.map((row) => (
+                            <TableRow key={`${row.rowNumber}-${row.edpCode}`}>
+                              <TableCell>{row.rowNumber}</TableCell>
+                              <TableCell className="font-semibold text-foreground tabular-nums">
+                                {formatDisplayedEdpCode(row.edpCode)}
+                              </TableCell>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium text-foreground">{row.courseCode ?? row.subjectCode}</p>
+                                  <p className="text-xs text-muted-foreground">{row.descriptiveTitle ?? 'No descriptive title'}</p>
+                                </div>
+                              </TableCell>
+                              <TableCell>{row.instructorName ?? row.facultySchoolId}</TableCell>
+                              <TableCell>{row.academicTermLabel ?? `${row.academicYearLabel} · ${row.semester}`}</TableCell>
+                              <TableCell>
+                                <span
+                                  className={cn(
+                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                                    row.status === 'error'
+                                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                      : row.status === 'warning'
+                                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                        : 'border-border bg-muted text-foreground',
+                                  )}
+                                >
+                                  {row.status}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground">
+                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      step: 'select',
+                    }))
+                  }
+                >
+                  <ChevronLeft className="mr-2 h-4 w-4" />
+                  Back
+                </Button>
+                <Button
+                  onClick={() => applyImportMutation.mutate()}
+                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                >
+                  {applyImportMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Import Rows
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={offeringModalOpen}
@@ -845,7 +1349,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-xl border border-border bg-muted/10 p-4 text-sm">
-            <p className="font-medium text-foreground">{deleteTarget?.edpCode ?? '—'}</p>
+            <p className="font-medium text-foreground">
+              {deleteTarget?.edpCode ? formatDisplayedEdpCode(deleteTarget.edpCode) : '—'}
+            </p>
             <p className="text-muted-foreground">
               {deleteTarget ? `${deleteTarget.courseCode} · ${deleteTarget.academicTermLabel}` : ''}
             </p>

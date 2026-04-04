@@ -101,6 +101,65 @@ class SubjectOfferingRead(CamelCaseModel):
     modality_label: str | None = None
 
 
+class SubjectOfferingsImportRowInput(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    academic_year_label: str = Field(..., min_length=1, max_length=32)
+    semester: str = Field(..., min_length=1, max_length=32)
+    modality: str = Field(..., min_length=1, max_length=64)
+    edp_code: str = Field(..., min_length=1, max_length=50)
+    subject_code: str = Field(..., min_length=1, max_length=50)
+    faculty_school_id: str = Field(..., min_length=1, max_length=100)
+    subject_type: str = Field(..., min_length=1, max_length=32)
+    days: str = Field(..., min_length=1, max_length=32)
+    start_time: str = Field(..., min_length=1, max_length=10)
+    end_time: str = Field(..., min_length=1, max_length=10)
+    room: str = Field(..., min_length=1, max_length=120)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class SubjectOfferingsImportRowPreview(SubjectOfferingsImportRowInput):
+    status: Literal['valid', 'warning', 'error']
+    messages: list[str] = Field(default_factory=list)
+    course_code: str | None = None
+    descriptive_title: str | None = None
+    instructor_name: str | None = None
+    academic_term_label: str | None = None
+
+
+class SubjectOfferingsImportDuplicateMatch(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    edp_code: str
+    existing_id: int = Field(..., ge=1)
+    existing_course_code: str
+    existing_academic_term_label: str
+
+
+class SubjectOfferingsImportAnalyzeResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    global_errors: list[str] = Field(default_factory=list)
+    rows: list[SubjectOfferingsImportRowPreview] = Field(default_factory=list)
+    duplicate_matches: list[SubjectOfferingsImportDuplicateMatch] = Field(default_factory=list)
+
+
+class SubjectOfferingsImportApplyRequest(CamelCaseModel):
+    duplicate_mode: Literal['replace', 'skip']
+    rows: list[SubjectOfferingsImportRowInput] = Field(default_factory=list)
+
+
+class SubjectOfferingsImportApplyResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    offerings_created: int = Field(..., ge=0)
+    offerings_updated: int = Field(..., ge=0)
+    offerings_skipped: int = Field(..., ge=0)
+
+
 class SubjectOfferingsResponse(CamelCaseModel):
     offerings: list[SubjectOfferingRead]
     subjects: list[SubjectOfferingSubjectOption]

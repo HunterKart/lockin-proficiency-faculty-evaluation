@@ -51,6 +51,12 @@ from app.schemas.university_setup import (
     SubjectsImportDuplicateMatch,
     SubjectsImportRowInput,
     SubjectsImportRowPreview,
+    SubjectOfferingsImportAnalyzeResponse,
+    SubjectOfferingsImportApplyRequest,
+    SubjectOfferingsImportApplyResponse,
+    SubjectOfferingsImportDuplicateMatch,
+    SubjectOfferingsImportRowInput,
+    SubjectOfferingsImportRowPreview,
     SubjectRead,
     SubjectsResponse,
     SubjectUpdateRequest,
@@ -73,6 +79,19 @@ DEPARTMENT_IMPORT_HEADERS = [
     'department_alias',
 ]
 SUBJECT_IMPORT_HEADERS = ['subject_code', 'subject_title']
+SUBJECT_OFFERING_IMPORT_HEADERS = [
+    'academic_year_label',
+    'semester',
+    'modality',
+    'edp_code',
+    'subject_code',
+    'faculty_school_id',
+    'subject_type',
+    'days',
+    'start_time',
+    'end_time',
+    'room',
+]
 
 
 @dataclass(slots=True)
@@ -112,6 +131,40 @@ class _SubjectsImportValidationResult:
     valid_rows: int
     warning_count: int
     error_count: int
+
+
+@dataclass(slots=True)
+class _SubjectOfferingsImportRow:
+    row_number: int
+    academic_year_label: str
+    semester: str
+    modality: str
+    edp_code: str
+    subject_code: str
+    faculty_school_id: str
+    subject_type: str
+    days: str
+    start_time: str
+    end_time: str
+    room: str
+
+
+@dataclass(slots=True)
+class _SubjectOfferingsImportValidationResult:
+    rows: list[SubjectOfferingsImportRowPreview]
+    duplicate_matches: list[SubjectOfferingsImportDuplicateMatch]
+    global_errors: list[str]
+    rows_detected: int
+    valid_rows: int
+    warning_count: int
+    error_count: int
+
+
+@dataclass(slots=True)
+class _ExistingSubjectOfferingImportSummary:
+    offering: SubjectOffering
+    course_code: str
+    academic_term_label: str
 
 
 @dataclass(slots=True)
@@ -571,6 +624,154 @@ class UniversitySetupService:
                 )
                 for user_id, first_name, last_name in faculty_result.all()
             ],
+        )
+
+    async def analyze_subject_offerings_import(
+        self,
+        *,
+        university_id: int | None,
+        file: UploadFile,
+    ) -> SubjectOfferingsImportAnalyzeResponse:
+        if university_id is None:
+            return SubjectOfferingsImportAnalyzeResponse(
+                rows_detected=0,
+                valid_rows=0,
+                warning_count=0,
+                error_count=1,
+                global_errors=['Your account is not linked to a university.'],
+            )
+
+        rows, global_errors = await _parse_subject_offerings_import_file(file)
+        validation = await self._validate_subject_offerings_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=global_errors,
+        )
+        return SubjectOfferingsImportAnalyzeResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=validation.error_count,
+            global_errors=validation.global_errors,
+            rows=validation.rows,
+            duplicate_matches=validation.duplicate_matches,
+        )
+
+    async def apply_subject_offerings_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: SubjectOfferingsImportApplyRequest,
+    ) -> SubjectOfferingsImportApplyResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        rows = [
+            _SubjectOfferingsImportRow(
+                row_number=item.row_number,
+                academic_year_label=item.academic_year_label,
+                semester=item.semester,
+                modality=item.modality,
+                edp_code=item.edp_code,
+                subject_code=item.subject_code,
+                faculty_school_id=item.faculty_school_id,
+                subject_type=item.subject_type,
+                days=item.days,
+                start_time=item.start_time,
+                end_time=item.end_time,
+                room=item.room,
+            )
+            for item in payload.rows
+        ]
+        validation = await self._validate_subject_offerings_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=[],
+        )
+        if validation.error_count > 0 or validation.global_errors:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_VALIDATION_FAILED',
+                message='Resolve all import errors before applying the file.',
+            )
+
+        subjects_by_code = await self._load_subjects_by_course_code(university_id=university_id)
+        faculty_by_school_id = await self._load_faculty_by_school_id(university_id=university_id)
+        term_by_label = await self._load_school_terms_by_label(university_id=university_id)
+        modality_by_name = await self._load_modalities_by_name()
+        existing_offerings = await self._load_subject_offerings_by_edp_code(university_id=university_id)
+
+        offerings_created = 0
+        offerings_updated = 0
+        offerings_skipped = 0
+
+        for row in rows:
+            edp_key = _normalized_key(row.edp_code)
+            if edp_key is None:
+                continue
+            subject = subjects_by_code[_normalized_key(row.subject_code)]
+            faculty = faculty_by_school_id[_normalized_key(row.faculty_school_id)]
+            school_term = term_by_label[
+                (_normalized_key(row.academic_year_label), _normalized_key(row.semester))
+            ]
+            modality = modality_by_name[_normalized_key(row.modality)]
+            subject_type = _parse_subject_type(row.subject_type)
+            start_time, end_time = _validate_time_range(row.start_time, row.end_time)
+            existing_offering = existing_offerings.get(edp_key)
+
+            if existing_offering is None:
+                offering = SubjectOffering(
+                    university_id=university_id,
+                    subject_id=subject.id,
+                    faculty_id=faculty.id,
+                    school_term_id=school_term.id,
+                    modality_id=modality.id,
+                    edp_code=row.edp_code,
+                    subject_type=subject_type,
+                    days=row.days,
+                    start_time=start_time,
+                    end_time=end_time,
+                    room=_normalize_optional(row.room),
+                )
+                self._session.add(offering)
+                await self._session.flush()
+                existing_offerings[edp_key] = _ExistingSubjectOfferingImportSummary(
+                    offering=offering,
+                    course_code=subject.subject_name_abbreviated,
+                    academic_term_label=f'{row.academic_year_label} · {row.semester}',
+                )
+                offerings_created += 1
+                continue
+
+            if payload.duplicate_mode == 'replace':
+                offering = existing_offering.offering
+                offering.subject_id = subject.id
+                offering.faculty_id = faculty.id
+                offering.school_term_id = school_term.id
+                offering.modality_id = modality.id
+                offering.edp_code = row.edp_code
+                offering.subject_type = subject_type
+                offering.days = row.days
+                offering.start_time = start_time
+                offering.end_time = end_time
+                offering.room = _normalize_optional(row.room)
+                offerings_updated += 1
+            else:
+                offerings_skipped += 1
+
+        await self._commit_with_conflict_handling(entity='subject_offering')
+        return SubjectOfferingsImportApplyResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=0,
+            offerings_created=offerings_created,
+            offerings_updated=offerings_updated,
+            offerings_skipped=offerings_skipped,
         )
 
     async def create_subject_offering(
@@ -1302,6 +1503,86 @@ class UniversitySetupService:
                 subjects[key] = subject
         return subjects
 
+    async def _load_faculty_by_school_id(self, *, university_id: int) -> dict[str, User]:
+        result = await self._session.execute(
+            select(User)
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                User.university_id == university_id,
+                User.is_active.is_(True),
+                Role.name == RoleName.FACULTY.value,
+            )
+        )
+        faculty_by_school_id: dict[str, User] = {}
+        for user in result.scalars().all():
+            key = _normalized_key(user.school_id)
+            if key is not None and key not in faculty_by_school_id:
+                faculty_by_school_id[key] = user
+        return faculty_by_school_id
+
+    async def _load_school_terms_by_label(
+        self, *, university_id: int
+    ) -> dict[tuple[str | None, str | None], SchoolTerm]:
+        result = await self._session.execute(
+            select(SchoolTerm, SchoolYear.year_start, SchoolYear.year_end)
+            .join(SchoolYear, SchoolTerm.school_year_id == SchoolYear.id)
+            .where(SchoolTerm.university_id == university_id)
+        )
+        terms_by_label: dict[tuple[str | None, str | None], SchoolTerm] = {}
+        for school_term, year_start, year_end in result.all():
+            academic_year_label = f'{year_start}-{year_end}'
+            semester_label = (
+                school_term.semester.value
+                if hasattr(school_term.semester, 'value')
+                else str(school_term.semester)
+            )
+            key = (_normalized_key(academic_year_label), _normalized_key(semester_label))
+            if key not in terms_by_label:
+                terms_by_label[key] = school_term
+        return terms_by_label
+
+    async def _load_modalities_by_name(self) -> dict[str, Modality]:
+        result = await self._session.execute(select(Modality))
+        modalities_by_name: dict[str, Modality] = {}
+        for modality in result.scalars().all():
+            label = modality.name.value if hasattr(modality.name, 'value') else str(modality.name)
+            key = _normalized_key(label)
+            if key is not None and key not in modalities_by_name:
+                modalities_by_name[key] = modality
+        return modalities_by_name
+
+    async def _load_subject_offerings_by_edp_code(
+        self, *, university_id: int
+    ) -> dict[str, _ExistingSubjectOfferingImportSummary]:
+        subject_alias = aliased(Subject)
+        school_term_alias = aliased(SchoolTerm)
+        school_year_alias = aliased(SchoolYear)
+        result = await self._session.execute(
+            select(
+                SubjectOffering,
+                subject_alias.subject_name_abbreviated,
+                school_term_alias.semester,
+                school_year_alias.year_start,
+                school_year_alias.year_end,
+            )
+            .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
+            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .where(SubjectOffering.university_id == university_id)
+        )
+        offerings_by_edp_code: dict[str, _ExistingSubjectOfferingImportSummary] = {}
+        for offering, course_code, semester, year_start, year_end in result.all():
+            key = _normalized_key(offering.edp_code)
+            if key is not None and key not in offerings_by_edp_code:
+                semester_label = semester.value if hasattr(semester, 'value') else str(semester)
+                offerings_by_edp_code[key] = _ExistingSubjectOfferingImportSummary(
+                    offering=offering,
+                    course_code=course_code,
+                    academic_term_label=f'{year_start}-{year_end} · {semester_label}',
+                )
+        return offerings_by_edp_code
+
     async def _validate_subjects_import_rows(
         self,
         *,
@@ -1371,6 +1652,173 @@ class UniversitySetupService:
             )
 
         return _SubjectsImportValidationResult(
+            rows=preview_rows,
+            duplicate_matches=duplicate_matches,
+            global_errors=list(global_errors),
+            rows_detected=len(rows),
+            valid_rows=valid_rows,
+            warning_count=warning_count,
+            error_count=error_count,
+        )
+
+    async def _validate_subject_offerings_import_rows(
+        self,
+        *,
+        university_id: int,
+        rows: list[_SubjectOfferingsImportRow],
+        global_errors: list[str],
+    ) -> _SubjectOfferingsImportValidationResult:
+        subjects_by_code = await self._load_subjects_by_course_code(university_id=university_id)
+        faculty_by_school_id = await self._load_faculty_by_school_id(university_id=university_id)
+        term_by_label = await self._load_school_terms_by_label(university_id=university_id)
+        modality_by_name = await self._load_modalities_by_name()
+        existing_offerings = await self._load_subject_offerings_by_edp_code(university_id=university_id)
+
+        seen_edp_codes: dict[str, int] = {}
+        preview_rows: list[SubjectOfferingsImportRowPreview] = []
+        duplicate_matches: list[SubjectOfferingsImportDuplicateMatch] = []
+        valid_rows = 0
+        warning_count = 0
+        error_count = len(global_errors)
+
+        for row in rows:
+            messages: list[str] = []
+            status: Literal['valid', 'warning', 'error'] = 'valid'
+            edp_key = _normalized_key(row.edp_code)
+            subject_key = _normalized_key(row.subject_code)
+            faculty_key = _normalized_key(row.faculty_school_id)
+            term_key = (_normalized_key(row.academic_year_label), _normalized_key(row.semester))
+            modality_key = _normalized_key(row.modality)
+
+            if edp_key is None:
+                messages.append('EDP code is required.')
+                status = 'error'
+            elif edp_key in seen_edp_codes:
+                messages.append(
+                    f'EDP code "{row.edp_code}" is duplicated in this file (first seen on row {seen_edp_codes[edp_key]}).'
+                )
+                status = 'error'
+            else:
+                seen_edp_codes[edp_key] = row.row_number
+
+            if _normalized_key(row.academic_year_label) is None:
+                messages.append('Academic year label is required.')
+                status = 'error'
+            if _normalized_key(row.semester) is None:
+                messages.append('Semester is required.')
+                status = 'error'
+            if _normalized_key(row.modality) is None:
+                messages.append('Modality is required.')
+                status = 'error'
+            if subject_key is None:
+                messages.append('Subject code is required.')
+                status = 'error'
+            if faculty_key is None:
+                messages.append('Faculty school ID is required.')
+                status = 'error'
+            if _normalized_key(row.subject_type) is None:
+                messages.append('Subject type is required.')
+                status = 'error'
+            if _normalized_key(row.days) is None:
+                messages.append('Days is required.')
+                status = 'error'
+            if _normalized_key(row.start_time) is None:
+                messages.append('Start time is required.')
+                status = 'error'
+            if _normalized_key(row.end_time) is None:
+                messages.append('End time is required.')
+                status = 'error'
+            if _normalized_key(row.room) is None:
+                messages.append('Room is required.')
+                status = 'error'
+
+            subject = subjects_by_code.get(subject_key) if subject_key is not None else None
+            if subject is None:
+                messages.append(f'Unknown subject code "{row.subject_code}".')
+                status = 'error'
+
+            faculty = faculty_by_school_id.get(faculty_key) if faculty_key is not None else None
+            if faculty is None:
+                messages.append(f'Unknown faculty school ID "{row.faculty_school_id}".')
+                status = 'error'
+
+            school_term = term_by_label.get(term_key)
+            if school_term is None:
+                messages.append(
+                    f'Unknown academic term "{row.academic_year_label} · {row.semester}".'
+                )
+                status = 'error'
+
+            modality = modality_by_name.get(modality_key) if modality_key is not None else None
+            if modality is None:
+                messages.append(f'Unknown modality "{row.modality}".')
+                status = 'error'
+
+            try:
+                _parse_subject_type(row.subject_type)
+            except UniversitySetupServiceError as exc:
+                messages.append(exc.message)
+                status = 'error'
+
+            try:
+                _validate_time_range(row.start_time, row.end_time)
+            except UniversitySetupServiceError as exc:
+                messages.append(exc.message)
+                status = 'error'
+
+            existing_offering = existing_offerings.get(edp_key) if edp_key is not None else None
+            if existing_offering is not None:
+                duplicate_matches.append(
+                    SubjectOfferingsImportDuplicateMatch(
+                        row_number=row.row_number,
+                        edp_code=row.edp_code,
+                        existing_id=int(existing_offering.offering.id),
+                        existing_course_code=existing_offering.course_code,
+                        existing_academic_term_label=existing_offering.academic_term_label,
+                    )
+                )
+                if status != 'error':
+                    messages.append(
+                        f'EDP code "{row.edp_code}" already exists in your university.'
+                    )
+                    status = 'warning'
+
+            if status == 'valid':
+                valid_rows += 1
+            elif status == 'warning':
+                valid_rows += 1
+                warning_count += 1
+            else:
+                error_count += 1
+
+            preview_rows.append(
+                SubjectOfferingsImportRowPreview(
+                    row_number=row.row_number,
+                    academic_year_label=row.academic_year_label,
+                    semester=row.semester,
+                    modality=row.modality,
+                    edp_code=row.edp_code,
+                    subject_code=row.subject_code,
+                    faculty_school_id=row.faculty_school_id,
+                    subject_type=row.subject_type,
+                    days=row.days,
+                    start_time=row.start_time,
+                    end_time=row.end_time,
+                    room=row.room,
+                    status=status,
+                    messages=messages,
+                    course_code=subject.subject_name_abbreviated if subject is not None else None,
+                    descriptive_title=subject.subject_full_name if subject is not None else None,
+                    instructor_name=_full_name(faculty.first_name, faculty.last_name) if faculty is not None else None,
+                    academic_term_label=(
+                        f'{row.academic_year_label} · {row.semester}'
+                        if school_term is not None
+                        else None
+                    ),
+                )
+            )
+
+        return _SubjectOfferingsImportValidationResult(
             rows=preview_rows,
             duplicate_matches=duplicate_matches,
             global_errors=list(global_errors),
@@ -1789,6 +2237,65 @@ async def _parse_subjects_import_file(file: UploadFile) -> tuple[list[_SubjectsI
                 row_number=row_number,
                 subject_code=normalized_row.get('subject_code', '').strip(),
                 subject_title=_normalize_optional(normalized_row.get('subject_title', '')),
+            )
+        )
+
+    return rows, global_errors
+
+
+async def _parse_subject_offerings_import_file(
+    file: UploadFile,
+) -> tuple[list[_SubjectOfferingsImportRow], list[str]]:
+    filename = (file.filename or '').strip()
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the subject offerings import template.']
+
+    raw = await file.read()
+    if not raw:
+        return [], ['The selected CSV file is empty.']
+
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != SUBJECT_OFFERING_IMPORT_HEADERS:
+        return [
+            [],
+            [
+                'The CSV headers must exactly match: '
+                + ', '.join(SUBJECT_OFFERING_IMPORT_HEADERS)
+                + '.'
+            ],
+        ]
+
+    rows: list[_SubjectOfferingsImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        rows.append(
+            _SubjectOfferingsImportRow(
+                row_number=row_number,
+                academic_year_label=normalized_row.get('academic_year_label', '').strip(),
+                semester=normalized_row.get('semester', '').strip(),
+                modality=normalized_row.get('modality', '').strip(),
+                edp_code=normalized_row.get('edp_code', '').strip(),
+                subject_code=normalized_row.get('subject_code', '').strip(),
+                faculty_school_id=normalized_row.get('faculty_school_id', '').strip(),
+                subject_type=normalized_row.get('subject_type', '').strip(),
+                days=normalized_row.get('days', '').strip(),
+                start_time=normalized_row.get('start_time', '').strip(),
+                end_time=normalized_row.get('end_time', '').strip(),
+                room=normalized_row.get('room', '').strip(),
             )
         )
 

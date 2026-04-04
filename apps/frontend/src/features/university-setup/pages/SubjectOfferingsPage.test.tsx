@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fetchAcademicModalities, fetchAcademicTerms } from '@/api/academic'
 import {
+  analyzeUniversitySetupSubjectOfferingsImport,
+  applyUniversitySetupSubjectOfferingsImport,
   createUniversitySetupSubjectOffering,
   deleteUniversitySetupSubjectOffering,
+  downloadSubjectOfferingsTemplate,
   listUniversitySetupSubjectOfferings,
   updateUniversitySetupSubjectOffering,
 } from '@/api/university-admin/subject-offerings'
@@ -22,10 +25,13 @@ vi.mock('sonner', () => ({
 }))
 
 vi.mock('@/api/university-admin/subject-offerings', () => ({
+  analyzeUniversitySetupSubjectOfferingsImport: vi.fn(),
+  applyUniversitySetupSubjectOfferingsImport: vi.fn(),
   listUniversitySetupSubjectOfferings: vi.fn(),
   createUniversitySetupSubjectOffering: vi.fn(),
   updateUniversitySetupSubjectOffering: vi.fn(),
   deleteUniversitySetupSubjectOffering: vi.fn(),
+  downloadSubjectOfferingsTemplate: vi.fn(),
 }))
 
 vi.mock('@/api/academic', () => ({
@@ -114,6 +120,73 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     )
     vi.mocked(fetchAcademicTerms).mockResolvedValue(structuredClone(MOCK_TERMS))
     vi.mocked(fetchAcademicModalities).mockResolvedValue(structuredClone(MOCK_MODALITIES))
+    vi.mocked(analyzeUniversitySetupSubjectOfferingsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          academicYearLabel: '2025-2026',
+          semester: '1st Semester',
+          modality: 'Face-to-Face',
+          edpCode: '00016',
+          subjectCode: 'CHEM101',
+          facultySchoolId: '20240021',
+          subjectType: 'Standard',
+          days: 'MWF',
+          startTime: '08:00',
+          endTime: '09:00',
+          room: 'RM-201',
+          status: 'valid',
+          messages: [],
+          courseCode: 'CHEM101',
+          descriptiveTitle: 'General Chemistry',
+          instructorName: 'Dr. Janette Tanquis',
+          academicTermLabel: '2025-2026 · 1st Semester',
+        },
+        {
+          rowNumber: 3,
+          academicYearLabel: '2025-2026',
+          semester: '1st Semester',
+          modality: 'Hybrid',
+          edpCode: '49626',
+          subjectCode: 'HRM35',
+          facultySchoolId: '20240031',
+          subjectType: 'Lab',
+          days: 'TTh',
+          startTime: '13:00',
+          endTime: '15:00',
+          room: 'HRM-LAB',
+          status: 'warning',
+          messages: ['EDP code "49626" already exists in your university.'],
+          courseCode: 'HRM35',
+          descriptiveTitle: 'Hospitality Management Operations',
+          instructorName: 'Prof. Maria Santos',
+          academicTermLabel: '2025-2026 · 1st Semester',
+        },
+      ],
+      duplicateMatches: [
+        {
+          rowNumber: 3,
+          edpCode: '49626',
+          existingId: 1,
+          existingCourseCode: 'CC-ACCTG21',
+          existingAcademicTermLabel: '2025-2026 · 1st Semester',
+        },
+      ],
+    })
+    vi.mocked(applyUniversitySetupSubjectOfferingsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      offeringsCreated: 1,
+      offeringsUpdated: 1,
+      offeringsSkipped: 0,
+    })
     vi.mocked(createUniversitySetupSubjectOffering).mockResolvedValue(
       MOCK_OFFERINGS_RESPONSE.offerings[0],
     )
@@ -121,9 +194,10 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
       MOCK_OFFERINGS_RESPONSE.offerings[1],
     )
     vi.mocked(deleteUniversitySetupSubjectOffering).mockResolvedValue()
+    vi.mocked(downloadSubjectOfferingsTemplate).mockImplementation(() => {})
   })
 
-  it('loads real offerings, preserves the current columns, and keeps import disabled', async () => {
+  it('loads real offerings, preserves the current columns, and keeps import visible', async () => {
     renderWithQueryClient(<SubjectOfferingsPage />)
 
     expect(await screen.findByText('49626')).toBeInTheDocument()
@@ -143,7 +217,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     ])
 
     expect(screen.queryByRole('columnheader', { name: /^Program$/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Import offerings/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Import offerings/i })).toBeEnabled()
     expect(screen.getByText('TTHSU • 2:30 PM – 3:30 PM')).toBeInTheDocument()
   })
 
@@ -256,5 +330,79 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     await user.click(screen.getByRole('button', { name: /^Delete$/i }))
 
     expect(deleteUniversitySetupSubjectOffering).toHaveBeenCalledWith(1)
+  })
+
+  it('downloads the subject offerings import template', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+    await screen.findByText('49626')
+
+    await user.click(screen.getByRole('button', { name: /Import offerings/i }))
+    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+
+    expect(downloadSubjectOfferingsTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('analyzes and applies a subject offerings import file', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+    await screen.findByText('49626')
+
+    await user.click(screen.getByRole('button', { name: /Import offerings/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
+
+    const fileInput = within(dialog).getByLabelText(/CSV File/i)
+    const file = new File(
+      [
+        'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,subject_type,days,start_time,end_time,room\n' +
+          '2025-2026,1st Semester,Face-to-Face,00016,CHEM101,20240021,Standard,MWF,08:00,09:00,RM-201\n' +
+          '2025-2026,1st Semester,Hybrid,49626,HRM35,20240031,Lab,TTh,13:00,15:00,HRM-LAB\n',
+      ],
+      'subject-offerings.csv',
+      { type: 'text/csv' },
+    )
+    await user.upload(fileInput, file)
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: /Import Rows/i }))
+
+    expect(applyUniversitySetupSubjectOfferingsImport).toHaveBeenCalledWith({
+      duplicateMode: 'replace',
+      rows: [
+        {
+          rowNumber: 2,
+          academicYearLabel: '2025-2026',
+          semester: '1st Semester',
+          modality: 'Face-to-Face',
+          edpCode: '00016',
+          subjectCode: 'CHEM101',
+          facultySchoolId: '20240021',
+          subjectType: 'Standard',
+          days: 'MWF',
+          startTime: '08:00',
+          endTime: '09:00',
+          room: 'RM-201',
+        },
+        {
+          rowNumber: 3,
+          academicYearLabel: '2025-2026',
+          semester: '1st Semester',
+          modality: 'Hybrid',
+          edpCode: '49626',
+          subjectCode: 'HRM35',
+          facultySchoolId: '20240031',
+          subjectType: 'Lab',
+          days: 'TTh',
+          startTime: '13:00',
+          endTime: '15:00',
+          room: 'HRM-LAB',
+        },
+      ],
+    })
   })
 })

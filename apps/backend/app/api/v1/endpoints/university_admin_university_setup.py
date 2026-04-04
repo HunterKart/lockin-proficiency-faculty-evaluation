@@ -31,6 +31,9 @@ from app.schemas.university_setup import (
     SubjectsImportAnalyzeResponse,
     SubjectsImportApplyRequest,
     SubjectsImportApplyResponse,
+    SubjectOfferingsImportAnalyzeResponse,
+    SubjectOfferingsImportApplyRequest,
+    SubjectOfferingsImportApplyResponse,
     SubjectRead,
     SubjectsResponse,
     SubjectUpdateRequest,
@@ -456,6 +459,46 @@ async def list_subject_offerings(
     service = UniversitySetupService(session)
     try:
         return await service.list_subject_offerings(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/subject-offerings/import/analyze', response_model=SubjectOfferingsImportAnalyzeResponse)
+async def analyze_subject_offerings_import(
+    request: Request,
+    user: SessionUser,
+    file: UploadFile = File(...),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectOfferingsImportAnalyzeResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.analyze_subject_offerings_import(
+            university_id=user.university_id,
+            file=file,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/subject-offerings/import/apply', response_model=SubjectOfferingsImportApplyResponse)
+async def apply_subject_offerings_import(
+    request: Request,
+    user: SessionUser,
+    payload: SubjectOfferingsImportApplyRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectOfferingsImportApplyResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.apply_subject_offerings_import(
+            university_id=user.university_id,
+            payload=payload,
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 
