@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
+from app.models.academic import Subject, SubjectOffering
 from app.models.department import Department
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
@@ -25,6 +26,10 @@ from app.schemas.university_setup import (
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
+    SubjectCreateRequest,
+    SubjectRead,
+    SubjectsResponse,
+    SubjectUpdateRequest,
 )
 
 PROGRAM_DUPLICATE_MESSAGE = 'This program code already exists for your university.'
@@ -34,6 +39,7 @@ MAJOR_DEPARTMENT_NAME_DUPLICATE_MESSAGE = (
 MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
     'This major department code already exists for your university.'
 )
+SUBJECT_DUPLICATE_MESSAGE = 'This course code already exists for your university.'
 
 
 @dataclass(slots=True)
@@ -129,6 +135,84 @@ class UniversitySetupService:
             ],
             head_users=sorted(grouped_users.values(), key=lambda item: item.full_name.lower()),
         )
+
+    async def list_subjects(self, *, university_id: int | None) -> SubjectsResponse:
+        if university_id is None:
+            return SubjectsResponse(subjects=[])
+        result = await self._session.execute(
+            select(Subject)
+            .where(Subject.university_id == university_id)
+            .order_by(
+                Subject.subject_name_abbreviated.asc(),
+                Subject.subject_full_name.asc(),
+                Subject.id.asc(),
+            )
+        )
+        return SubjectsResponse(
+            subjects=[
+                SubjectRead(
+                    id=int(subject.id),
+                    course_code=subject.subject_name_abbreviated,
+                    descriptive_title=subject.subject_full_name,
+                )
+                for subject in result.scalars().all()
+            ]
+        )
+
+    async def create_subject(
+        self,
+        *,
+        university_id: int,
+        payload: SubjectCreateRequest,
+    ) -> SubjectRead:
+        subject = Subject(
+            university_id=university_id,
+            subject_name_abbreviated=payload.course_code,
+            subject_full_name=_normalize_optional(payload.descriptive_title),
+        )
+        self._session.add(subject)
+        await self._commit_with_conflict_handling(entity='subject')
+        return SubjectRead(
+            id=int(subject.id),
+            course_code=subject.subject_name_abbreviated,
+            descriptive_title=subject.subject_full_name,
+        )
+
+    async def update_subject(
+        self,
+        *,
+        university_id: int,
+        subject_id: int,
+        payload: SubjectUpdateRequest,
+    ) -> SubjectRead:
+        subject = await self._load_subject(university_id=university_id, subject_id=subject_id)
+        subject.subject_name_abbreviated = payload.course_code
+        subject.subject_full_name = _normalize_optional(payload.descriptive_title)
+        await self._commit_with_conflict_handling(entity='subject')
+        return SubjectRead(
+            id=int(subject.id),
+            course_code=subject.subject_name_abbreviated,
+            descriptive_title=subject.subject_full_name,
+        )
+
+    async def delete_subject(self, *, university_id: int, subject_id: int) -> None:
+        subject = await self._load_subject(university_id=university_id, subject_id=subject_id)
+        linked_offering_id = await self._session.scalar(
+            select(SubjectOffering.id)
+            .where(
+                SubjectOffering.university_id == university_id,
+                SubjectOffering.subject_id == subject.id,
+            )
+            .limit(1)
+        )
+        if linked_offering_id is not None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SUBJECT_IN_USE',
+                message='This subject is still referenced by one or more subject offerings.',
+            )
+        await self._session.delete(subject)
+        await self._session.commit()
 
     async def get_department(self, *, university_id: int, department_id: int) -> DepartmentRead:
         department = await self._load_department(
@@ -362,6 +446,22 @@ class UniversitySetupService:
         )
         return program
 
+    async def _load_subject(self, *, university_id: int, subject_id: int) -> Subject:
+        result = await self._session.execute(
+            select(Subject).where(
+                Subject.id == subject_id,
+                Subject.university_id == university_id,
+            )
+        )
+        subject = result.scalars().one_or_none()
+        if subject is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='SUBJECT_NOT_FOUND',
+                message='Subject not found.',
+            )
+        return subject
+
     async def _ensure_major_department(
         self, *, university_id: int, major_department_id: int
     ) -> MajorDepartment:
@@ -512,6 +612,21 @@ class UniversitySetupService:
                     status_code=409,
                     code='MAJOR_DEPARTMENT_CODE_CONFLICT',
                     message=MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE,
+                ) from exc
+            if entity == 'subject' and 'uq_subjects_university_edp_code' in message:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='SUBJECT_CONFLICT',
+                    message=SUBJECT_DUPLICATE_MESSAGE,
+                ) from exc
+            if (
+                entity == 'subject'
+                and 'subjects.university_id, subjects.subject_name_abbreviated' in message
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='SUBJECT_CONFLICT',
+                    message=SUBJECT_DUPLICATE_MESSAGE,
                 ) from exc
             raise
 

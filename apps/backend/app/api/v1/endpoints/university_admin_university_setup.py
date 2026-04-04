@@ -20,6 +20,10 @@ from app.schemas.university_setup import (
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
+    SubjectCreateRequest,
+    SubjectRead,
+    SubjectsResponse,
+    SubjectUpdateRequest,
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
@@ -278,6 +282,79 @@ async def delete_program(
     service = UniversitySetupService(session)
     try:
         await service.delete_program(university_id=user.university_id, program_id=program_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get('/subjects', response_model=SubjectsResponse)
+async def list_subjects(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.list_subjects(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/subjects', response_model=SubjectRead, status_code=status.HTTP_201_CREATED)
+async def create_subject(
+    request: Request,
+    user: SessionUser,
+    payload: SubjectCreateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.create_subject(university_id=user.university_id, payload=payload)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.patch('/subjects/{subject_id}', response_model=SubjectRead)
+async def update_subject(
+    subject_id: int,
+    request: Request,
+    user: SessionUser,
+    payload: SubjectUpdateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectRead | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.update_subject(
+            university_id=user.university_id,
+            subject_id=subject_id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.delete('/subjects/{subject_id}', status_code=status.HTTP_204_NO_CONTENT)
+async def delete_subject(
+    subject_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        await service.delete_subject(university_id=user.university_id, subject_id=subject_id)
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

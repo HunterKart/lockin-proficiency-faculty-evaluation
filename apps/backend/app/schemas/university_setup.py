@@ -12,6 +12,16 @@ class ProgramRead(CamelCaseModel):
     program_code: str
 
 
+class SubjectRead(CamelCaseModel):
+    id: int
+    course_code: str
+    descriptive_title: str | None = None
+
+
+class SubjectsResponse(CamelCaseModel):
+    subjects: list[SubjectRead]
+
+
 class DepartmentRead(CamelCaseModel):
     id: int
     name: str
@@ -83,5 +93,19 @@ class ProgramCreateRequest(CamelCaseModel):
 class ProgramUpdateRequest(CamelCaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     program_code: str = Field(..., min_length=1, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class SubjectCreateRequest(CamelCaseModel):
+    course_code: str = Field(..., min_length=1, max_length=50)
+    descriptive_title: str | None = Field(default=None, max_length=255)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class SubjectUpdateRequest(CamelCaseModel):
+    course_code: str = Field(..., min_length=1, max_length=50)
+    descriptive_title: str | None = Field(default=None, max_length=255)
 
     model_config = ConfigDict(str_strip_whitespace=True)
