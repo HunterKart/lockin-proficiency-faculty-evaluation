@@ -1,15 +1,29 @@
-import type { JSX } from 'react'
+import type { JSX, KeyboardEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
+import {
+  ChevronLeft,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
+  analyzeUniversitySetupUsersImport,
+  applyUniversitySetupUsersImport,
   createUniversitySetupUser,
+  downloadUniversityUsersTemplate,
   listUniversitySetupUsers,
   softDeleteUniversitySetupUser,
+  type UniversitySetupUsersImportAnalyzeResponse,
   updateUniversitySetupUser,
   type UniversitySetupUser,
   type UniversitySetupUsersResponse,
@@ -42,9 +56,11 @@ import {
 } from '@/components/ui/table'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
+import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'users']
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const NO_DEPARTMENT_VALUE = '__no_department__'
 const NO_PROGRAM_VALUE = '__none__'
 
 type UserModalMode = 'add' | 'edit'
@@ -56,16 +72,30 @@ type UserFormState = {
   programId: string
   lastName: string
   firstName: string
+  middleName: string
+}
+
+type ImportStep = 'select' | 'analyze'
+type ImportDuplicateMode = 'replace' | 'skip'
+
+type ImportState = {
+  open: boolean
+  step: ImportStep
+  file: File | null
+  duplicateMode: ImportDuplicateMode
+  analysis: UniversitySetupUsersImportAnalyzeResponse | null
+  error: string | null
 }
 
 function emptyUserForm(): UserFormState {
   return {
     schoolId: '',
     role: 'student',
-    departmentId: '',
+    departmentId: NO_DEPARTMENT_VALUE,
     programId: NO_PROGRAM_VALUE,
     lastName: '',
     firstName: '',
+    middleName: '',
   }
 }
 
@@ -73,10 +103,22 @@ function userFormFromRow(user: UniversitySetupUser): UserFormState {
   return {
     schoolId: user.schoolId,
     role: user.role,
-    departmentId: user.departmentId != null ? String(user.departmentId) : '',
+    departmentId: user.departmentId != null ? String(user.departmentId) : NO_DEPARTMENT_VALUE,
     programId: user.programId != null ? String(user.programId) : NO_PROGRAM_VALUE,
     lastName: user.lastName,
     firstName: user.firstName,
+    middleName: user.middleName ?? '',
+  }
+}
+
+function emptyImportState(): ImportState {
+  return {
+    open: false,
+    step: 'select',
+    file: null,
+    duplicateMode: 'replace',
+    analysis: null,
+    error: null,
   }
 }
 
@@ -89,6 +131,10 @@ function resolveApiErrorMessage(error: unknown, fallback: string): string {
     return `${fallback} ${error.message.trim()}`
   }
   return fallback
+}
+
+function isAllowedImportFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.csv')
 }
 
 function roleLabel(role: string): string {
@@ -168,6 +214,8 @@ export default function UsersPage(): JSX.Element {
   const [showValidation, setShowValidation] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<UniversitySetupUser | null>(null)
+  const [importState, setImportState] = useState<ImportState>(emptyImportState)
+  const [importDragging, setImportDragging] = useState(false)
 
   const usersQuery = useQuery({
     queryKey: QUERY_KEY,
@@ -219,15 +267,21 @@ export default function UsersPage(): JSX.Element {
     label: role.label,
   }))
 
-  const departmentOptions: SelectFieldOption[] = departments.map((department) => ({
-    value: String(department.id),
-    label: department.name,
-  }))
+  const departmentOptions: SelectFieldOption[] = [
+    { value: NO_DEPARTMENT_VALUE, label: 'None' },
+    ...departments.map((department) => ({
+      value: String(department.id),
+      label: department.name,
+    })),
+  ]
 
-  const programOptions: SelectFieldOption[] = programsForDepartment.map((program) => ({
-    value: String(program.id),
-    label: `${program.name} (${program.programCode})`,
-  }))
+  const programOptions: SelectFieldOption[] = [
+    { value: NO_PROGRAM_VALUE, label: 'None' },
+    ...programsForDepartment.map((program) => ({
+      value: String(program.id),
+      label: `${program.name} (${program.programCode})`,
+    })),
+  ]
 
   const filteredUsers = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase()
@@ -259,13 +313,19 @@ export default function UsersPage(): JSX.Element {
     pageItems.map((user) => String(user.id)),
     { disabled: usersQuery.isLoading || usersQuery.isError },
   )
+  const importAnalysis = importState.analysis
+  const importHasBlockingErrors =
+    importAnalysis != null &&
+    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
 
   const requiresProgram = userForm.role === 'student'
   const requiredErrors = useMemo(() => {
     const errors: Partial<Record<keyof UserFormState, string>> = {}
-    if (!userForm.schoolId.trim()) errors.schoolId = 'University ID is required.'
+    if (!userForm.schoolId.trim()) errors.schoolId = 'School ID is required.'
     if (!userForm.role) errors.role = 'User role is required.'
-    if (!userForm.departmentId) errors.departmentId = 'Department is required.'
+    if (requiresProgram && userForm.departmentId === NO_DEPARTMENT_VALUE) {
+      errors.departmentId = 'Department is required for students.'
+    }
     if (requiresProgram && (!userForm.programId || userForm.programId === NO_PROGRAM_VALUE)) {
       errors.programId = 'Program is required for students.'
     }
@@ -279,13 +339,15 @@ export default function UsersPage(): JSX.Element {
       const payload = {
         schoolId: userForm.schoolId.trim(),
         role: userForm.role,
-        departmentId: Number(userForm.departmentId),
+        departmentId:
+          userForm.departmentId !== NO_DEPARTMENT_VALUE ? Number(userForm.departmentId) : null,
         programId:
           requiresProgram && userForm.programId !== NO_PROGRAM_VALUE
             ? Number(userForm.programId)
             : null,
         firstName: userForm.firstName.trim(),
         lastName: userForm.lastName.trim(),
+        middleName: userForm.middleName.trim() || null,
       }
       if (userModalMode === 'edit' && editingUserId != null) {
         return updateUniversitySetupUser(editingUserId, payload)
@@ -322,6 +384,73 @@ export default function UsersPage(): JSX.Element {
     },
   })
 
+  const analyzeImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.file == null) {
+        throw new Error('Choose a CSV file to analyze.')
+      }
+      if (!isAllowedImportFile(importState.file)) {
+        throw new Error('Upload a CSV file that matches the users import template.')
+      }
+      return analyzeUniversitySetupUsersImport(importState.file)
+    },
+    onSuccess: (analysis) => {
+      setImportState((current) => ({
+        ...current,
+        step: 'analyze',
+        analysis,
+        error: null,
+      }))
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
+      setImportState((current) => ({
+        ...current,
+        error: resolveApiErrorMessage(error, fallback),
+      }))
+    },
+  })
+
+  const applyImportMutation = useMutation({
+    mutationFn: async () => {
+      const analysis = importState.analysis
+      if (analysis == null) {
+        throw new Error('Analyze the CSV file before importing.')
+      }
+      return applyUniversitySetupUsersImport({
+        duplicateMode: importState.duplicateMode,
+        rows: analysis.rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          role: row.role,
+          schoolId: row.schoolId,
+          lastName: row.lastName,
+          firstName: row.firstName,
+          middleName: row.middleName,
+          departmentAlias: row.departmentAlias,
+          programCode: row.programCode,
+          assignAsDepartmentHead: row.assignAsDepartmentHead,
+        })),
+      })
+    },
+    onSuccess: async (summary) => {
+      await refreshUsers()
+      toast.success(
+        [
+          `${summary.usersCreated} users created`,
+          `${summary.usersUpdated} updated`,
+          `${summary.usersSkipped} skipped`,
+          `${summary.departmentHeadAssignmentsApplied} department-head assignments applied`,
+        ].join(' • '),
+      )
+      setImportState(emptyImportState())
+      setImportDragging(false)
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
+
   function openAddUser(): void {
     setUserModalMode('add')
     setEditingUserId(null)
@@ -343,7 +472,42 @@ export default function UsersPage(): JSX.Element {
     setDeleteOpen(true)
   }
 
-  const importDisabled = true
+  function selectImportFile(file: File | null): void {
+    setImportDragging(false)
+    if (file == null) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: null,
+      }))
+      return
+    }
+    if (!isAllowedImportFile(file)) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: 'Upload a CSV file that matches the users import template.',
+      }))
+      return
+    }
+    setImportState((current) => ({
+      ...current,
+      file,
+      analysis: null,
+      step: 'select',
+      error: null,
+    }))
+  }
+
+  function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    ;(document.getElementById('users-import-file') as HTMLInputElement | null)?.click()
+  }
 
   return (
     <section aria-label="University setup users management" className="space-y-6">
@@ -353,11 +517,7 @@ export default function UsersPage(): JSX.Element {
         description="Manage faculty, students, and department-head records backed by your university tenant data."
         actions={
           <>
-            <Button
-              variant="outline"
-              disabled={importDisabled}
-              title="Import is not connected yet."
-            >
+            <Button variant="outline" onClick={() => setImportState((current) => ({ ...current, open: true }))}>
               <Upload className="mr-2 size-4" />
               Import CSV
             </Button>
@@ -518,6 +678,408 @@ export default function UsersPage(): JSX.Element {
       )}
 
       <Dialog
+        open={importState.open}
+        onOpenChange={(open) => {
+          setImportState((current) => (open ? { ...current, open: true } : emptyImportState()))
+          setImportDragging(false)
+        }}
+      >
+        <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-4xl">
+          <DialogHeader>
+            <div className="border-b px-6 py-5">
+              <DialogTitle>Import Users</DialogTitle>
+              <DialogDescription className="mt-2">
+                Upload a CSV, review validation results, then import users into your university
+                account list.
+              </DialogDescription>
+            </div>
+          </DialogHeader>
+
+          {importState.step === 'select' ? (
+            <>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <FileSpreadsheet className="size-5" />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">CSV import format</p>
+                        <p className="text-sm text-muted-foreground">
+                          Use the template as your guide. Usernames are generated automatically,
+                          and new users start with a password that matches that generated username.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">What each column means</p>
+                        <p>
+                          <span className="font-medium text-foreground">role</span>: use
+                          `student`, `faculty`, or `department_head`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">school_id</span>: the
+                          School ID for the user.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">department_alias</span>:
+                          the existing department code from Departments & Programs, such as `COE`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">program_code</span>: only
+                          fill this in for student rows.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">Before you upload</p>
+                        <p>
+                          Keep the header row exactly as it appears in the template and save the
+                          file as CSV.
+                        </p>
+                        <p>
+                          Use `assign_as_department_head=true` only when that department head
+                          should become the official assigned head of the listed department.
+                        </p>
+                        <p>
+                          Faculty and department-head rows should leave `program_code` blank.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    {!importState.file ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Open CSV picker"
+                        onClick={() =>
+                          (document.getElementById('users-import-file') as HTMLInputElement | null)?.click()
+                        }
+                        onKeyDown={handleImportDropzoneKeyDown}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          setImportDragging(true)
+                        }}
+                        onDragLeave={() => setImportDragging(false)}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          setImportDragging(false)
+                          selectImportFile(event.dataTransfer.files?.[0] ?? null)
+                        }}
+                        className={cn(
+                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                          importDragging
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                        )}
+                      >
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
+                          </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importState.file.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Ready to analyze. You can replace the file before continuing.
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() => selectImportFile(null)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    <Label htmlFor="users-import-file" className="sr-only">
+                      Users import file
+                    </Label>
+                    <Input
+                      id="users-import-file"
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(event) => selectImportFile(event.target.files?.[0] ?? null)}
+                    />
+
+                    {importState.error ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {importState.error}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                        <p className="text-xs text-muted-foreground">
+                          Download a beginner-friendly sample CSV with example student, faculty,
+                          and department-head rows.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadUniversityUsersTemplate}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => analyzeImportMutation.mutate()}
+                  disabled={importState.file == null || analyzeImportMutation.isPending}
+                >
+                  {analyzeImportMutation.isPending ? (
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                  ) : null}
+                  Analyze File
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review detected rows, duplicates, warnings, and blocking issues before
+                          you apply the import.
+                        </p>
+                      </div>
+                      <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
+                        {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {importAnalysis?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importAnalysis.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Duplicate handling</p>
+                        <p className="text-sm text-muted-foreground">
+                          Existing users matched by School ID will follow one global action.
+                        </p>
+                      </div>
+                      <div className="w-full lg:w-72">
+                        <SelectField
+                          id="user-import-duplicate-mode"
+                          label="Duplicate mode"
+                          value={importState.duplicateMode}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              duplicateMode: value as ImportDuplicateMode,
+                            }))
+                          }
+                          options={[
+                            { value: 'replace', label: 'Replace existing' },
+                            { value: 'skip', label: 'Skip duplicates' },
+                          ]}
+                          placeholder="Select duplicate mode"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                      {importAnalysis?.duplicateMatches.length ? (
+                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                          <p className="font-medium text-foreground">
+                            {importAnalysis.duplicateMatches.length} duplicate match
+                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                          </p>
+                          {importAnalysis.duplicateMatches.map((match) => (
+                            <p key={`${match.rowNumber}-${match.schoolId}`}>
+                              Row {match.rowNumber}: {match.schoolId} matches existing user "
+                              {match.existingFullName}" ({match.existingUsername}).
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No duplicate School IDs were found.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card shadow-sm">
+                    <div className="max-h-[40vh] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Row</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead>School ID</TableHead>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Assignment</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Notes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {importAnalysis?.rows.map((row) => (
+                            <TableRow
+                              key={`${row.rowNumber}-${row.schoolId}`}
+                              className={row.assignAsDepartmentHead ? 'bg-orange-500/5' : undefined}
+                            >
+                              <TableCell>{row.rowNumber}</TableCell>
+                              <TableCell>
+                                <UserRoleBadge role={row.role} />
+                              </TableCell>
+                              <TableCell>{row.schoolId}</TableCell>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium text-foreground">
+                                    {row.lastName}, {row.firstName}
+                                    {row.middleName ? ` ${row.middleName}` : ''}
+                                  </p>
+                                  {row.assignAsDepartmentHead ? (
+                                    <p className="mt-1 text-xs font-medium text-orange-700 dark:text-orange-300">
+                                      Will also become the assigned department head
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-1 text-sm text-muted-foreground">
+                                  <p>{row.departmentName ?? row.departmentAlias}</p>
+                                  <p>{row.programName ?? row.programCode ?? 'No program'}</p>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <Badge
+                                  variant={
+                                    row.status === 'error'
+                                      ? 'destructive'
+                                      : row.status === 'warning'
+                                        ? 'secondary'
+                                        : 'outline'
+                                  }
+                                >
+                                  {row.status}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground">
+                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
+                              </TableCell>
+                            </TableRow>
+                          )) ?? null}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      step: 'select',
+                    }))
+                  }
+                >
+                  <ChevronLeft className="mr-2 size-4" />
+                  Back
+                </Button>
+                <Button
+                  onClick={() => applyImportMutation.mutate()}
+                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                >
+                  {applyImportMutation.isPending ? (
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                  ) : null}
+                  Import Rows
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={userModalOpen}
         onOpenChange={(next) => {
           if (!next) {
@@ -631,7 +1193,7 @@ export default function UsersPage(): JSX.Element {
                 id="program"
                 label={requiresProgram ? 'Program *' : 'Program'}
                 value={requiresProgram ? userForm.programId : NO_PROGRAM_VALUE}
-                disabled={!requiresProgram || !userForm.departmentId}
+                disabled={!requiresProgram || userForm.departmentId === NO_DEPARTMENT_VALUE}
                 onValueChange={(value) =>
                   setUserForm((current) => ({ ...current, programId: value }))
                 }

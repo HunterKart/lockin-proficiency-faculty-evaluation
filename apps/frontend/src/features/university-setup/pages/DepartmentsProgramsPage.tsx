@@ -200,7 +200,9 @@ function buildHeadUserOptions(headUsers: HeadUserOption[]): SelectFieldOption[] 
     { value: UNASSIGNED_HEAD_USER_VALUE, label: 'Unassigned' },
     ...headUsers.map((user) => ({
       value: String(user.id),
-      label: `${user.fullName} (${user.roleNames.join(', ')})`,
+      label: user.assignedDepartmentName
+        ? `${user.fullName} (${user.assignedDepartmentName})`
+        : user.fullName,
     })),
   ]
 }

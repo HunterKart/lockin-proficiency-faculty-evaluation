@@ -95,6 +95,7 @@ class HeadUserOption(CamelCaseModel):
     id: int
     full_name: str
     role_names: list[str]
+    assigned_department_name: str | None = None
 
 
 class DepartmentsProgramsResponse(CamelCaseModel):

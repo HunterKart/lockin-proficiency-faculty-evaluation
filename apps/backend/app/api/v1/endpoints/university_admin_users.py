@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
@@ -10,6 +10,9 @@ from app.db.session import get_session
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.university_setup_users import (
+    UniversitySetupUsersImportAnalyzeResponse,
+    UniversitySetupUsersImportApplyRequest,
+    UniversitySetupUsersImportApplyResponse,
     UniversitySetupUserCreateRequest,
     UniversitySetupUserRead,
     UniversitySetupUsersResponse,
@@ -67,6 +70,40 @@ async def list_users(
         return denied
     service = UniversitySetupUsersService(session)
     return await service.list_users(university_id=user.university_id)
+
+
+@router.post('/import/analyze', response_model=UniversitySetupUsersImportAnalyzeResponse)
+async def analyze_users_import(
+    request: Request,
+    user: SessionUser,
+    file: UploadFile = File(...),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> UniversitySetupUsersImportAnalyzeResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupUsersService(session)
+    try:
+        return await service.analyze_users_import(university_id=user.university_id, file=file)
+    except UniversitySetupUsersServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/import/apply', response_model=UniversitySetupUsersImportApplyResponse)
+async def apply_users_import(
+    request: Request,
+    user: SessionUser,
+    payload: UniversitySetupUsersImportApplyRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> UniversitySetupUsersImportApplyResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupUsersService(session)
+    try:
+        return await service.apply_users_import(university_id=user.university_id, payload=payload)
+    except UniversitySetupUsersServiceError as exc:
+        return _service_error_response(request, exc)
 
 
 @router.post('', response_model=UniversitySetupUserRead, status_code=status.HTTP_201_CREATED)

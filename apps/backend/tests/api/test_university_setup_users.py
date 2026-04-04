@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identifiers import derive_username_from_acronym_school_id
 from app.models.department import Department
+from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
@@ -28,14 +29,14 @@ async def _seed_department_and_program(
     program_name: str = 'BS Information Technology',
     program_code: str = 'BSIT',
 ) -> tuple[Department, Program]:
-    major = Department(university_id=university_id, name='College', short_name='COL')
+    major = MajorDepartment(university_id=university_id, name='College', code='COL')
     db_session.add(major)
     await db_session.flush()
     department = Department(
         university_id=university_id,
         name=department_name,
         short_name=department_code,
-        parent_department_id=major.id,
+        major_department_id=major.id,
     )
     db_session.add(department)
     await db_session.flush()
@@ -61,6 +62,7 @@ async def _seed_user(
     username: str,
     first_name: str = 'Nora',
     last_name: str = 'Ng',
+    middle_name: str | None = None,
 ) -> User:
     user = User(
         university_id=university_id,
@@ -69,6 +71,7 @@ async def _seed_user(
         school_id=school_id,
         first_name=first_name,
         last_name=last_name,
+        middle_name=middle_name,
         username=username,
         email=None,
         hashed_password=password_helper.hash('TempPass!2'),
@@ -176,6 +179,55 @@ async def test_create_user_derives_username_sets_initial_password_and_persists_r
 
 
 @pytest.mark.asyncio
+async def test_create_department_head_replaces_existing_department_head_assignment(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, _ = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    previous_head = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.DEPARTMENT_HEAD].id,
+        department_id=department.id,
+        program_id=None,
+        school_id='20240010',
+        username='evu-20240010',
+    )
+    department.head_user_id = previous_head.id
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users',
+        json={
+            'schoolId': '20240011',
+            'role': 'department_head',
+            'departmentId': department.id,
+            'programId': None,
+            'firstName': 'Elena',
+            'lastName': 'Navarro',
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    created_head = await db_session.scalar(select(User).where(User.id == response.json()['id']))
+    refreshed_previous_head = await db_session.scalar(select(User).where(User.id == previous_head.id))
+    refreshed_department = await db_session.scalar(select(Department).where(Department.id == department.id))
+    assert created_head is not None
+    assert refreshed_previous_head is not None
+    assert refreshed_department is not None
+    assert refreshed_department.head_user_id == created_head.id
+    assert created_head.department_id == department.id
+    assert created_head.program_id is None
+    assert refreshed_previous_head.department_id is None
+    assert refreshed_previous_head.program_id is None
+
+
+@pytest.mark.asyncio
 async def test_update_user_switches_role_and_clears_program_for_faculty(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -214,6 +266,66 @@ async def test_update_user_switches_role_and_clears_program_for_faculty(
     assert updated_user.program_id is None
     role_ids = await db_session.scalars(select(UserRole.role_id).where(UserRole.user_id == user.id))
     assert set(role_ids.all()) == {roles[RoleName.FACULTY].id}
+
+
+@pytest.mark.asyncio
+async def test_update_user_to_department_head_replaces_existing_department_head_assignment(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    previous_head = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.DEPARTMENT_HEAD].id,
+        department_id=department.id,
+        program_id=None,
+        school_id='20240020',
+        username='evu-20240020',
+    )
+    department.head_user_id = previous_head.id
+    await db_session.commit()
+    user = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.FACULTY].id,
+        department_id=department.id,
+        program_id=None,
+        school_id='20240021',
+        username='evu-20240021',
+    )
+
+    response = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/users/{user.id}',
+        json={
+            'schoolId': '20240021',
+            'role': 'department_head',
+            'departmentId': department.id,
+            'programId': None,
+            'firstName': 'Nora',
+            'lastName': 'Head',
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    updated_user = await db_session.scalar(select(User).where(User.id == user.id))
+    refreshed_previous_head = await db_session.scalar(select(User).where(User.id == previous_head.id))
+    refreshed_department = await db_session.scalar(select(Department).where(Department.id == department.id))
+    assert updated_user is not None
+    assert refreshed_previous_head is not None
+    assert refreshed_department is not None
+    assert refreshed_department.head_user_id == updated_user.id
+    assert updated_user.department_id == department.id
+    assert updated_user.program_id is None
+    assert refreshed_previous_head.department_id is None
+    assert refreshed_previous_head.program_id is None
+    role_ids = await db_session.scalars(select(UserRole.role_id).where(UserRole.user_id == user.id))
+    assert set(role_ids.all()) == {roles[RoleName.DEPARTMENT_HEAD].id}
 
 
 @pytest.mark.asyncio
@@ -332,3 +444,288 @@ async def test_duplicate_school_id_conflict_is_user_safe(
     assert response.status_code == status.HTTP_409_CONFLICT, response.text
     assert response.json()['error']['code'] == 'USER_CONFLICT'
     assert response.json()['requestId']
+
+
+@pytest.mark.asyncio
+async def test_analyze_users_import_returns_preview_and_duplicates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '23210792'),
+        first_name='Judy',
+        last_name='Cortes',
+    )
+
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n'
+        'department_head,2024999,Navarro,Elena,Lopez,CCS,,true\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['rowsDetected'] == 2
+    assert body['validRows'] == 2
+    assert body['warningCount'] == 1
+    assert body['errorCount'] == 0
+    assert body['rows'][0]['departmentName'] == 'College of Computer Science'
+    assert body['rows'][0]['programName'] == 'BS Information Technology'
+    assert body['rows'][1]['assignAsDepartmentHead'] is True
+    assert body['duplicateMatches'][0]['schoolId'] == '23210792'
+
+
+@pytest.mark.asyncio
+async def test_analyze_users_import_flags_invalid_department_and_program_rules(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_department_and_program(db_session, university_id=admin_context.university.id)
+
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,23210792,Delos Santos,Maria,Reyes,UNKNOWN,BSIT,false\n'
+        'faculty,20240021,Cruz,Antonio,Perez,CCS,BSIT,false\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['errorCount'] == 2
+    assert 'Unknown department alias "UNKNOWN".' in body['rows'][0]['messages']
+    assert 'Program code must be blank for faculty and department heads.' in body['rows'][1]['messages']
+
+
+@pytest.mark.asyncio
+async def test_apply_users_import_replaces_duplicates_and_assigns_department_head(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    previous_head = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.DEPARTMENT_HEAD].id,
+        department_id=department.id,
+        program_id=None,
+        school_id='20240001',
+        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '20240001'),
+        first_name='Old',
+        last_name='Head',
+    )
+    department.head_user_id = previous_head.id
+    await db_session.commit()
+
+    existing_user = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '23210792'),
+        first_name='Judy',
+        last_name='Cortes',
+    )
+
+    payload = {
+        'duplicateMode': 'replace',
+        'rows': [
+            {
+                'rowNumber': 2,
+                'role': 'student',
+                'schoolId': '23210792',
+                'lastName': 'Delos Santos',
+                'firstName': 'Maria',
+                'middleName': 'Reyes',
+                'departmentAlias': 'CCS',
+                'programCode': 'BSIT',
+                'assignAsDepartmentHead': False,
+            },
+            {
+                'rowNumber': 3,
+                'role': 'department_head',
+                'schoolId': '2024999',
+                'lastName': 'Navarro',
+                'firstName': 'Elena',
+                'middleName': 'Lopez',
+                'departmentAlias': 'CCS',
+                'programCode': None,
+                'assignAsDepartmentHead': True,
+            },
+        ],
+    }
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json=payload,
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['usersUpdated'] == 1
+    assert body['usersCreated'] == 1
+    assert body['departmentHeadAssignmentsApplied'] == 1
+
+    await db_session.refresh(existing_user)
+    assert existing_user.first_name == 'Maria'
+    assert existing_user.middle_name == 'Reyes'
+
+    created_head = await db_session.scalar(select(User).where(User.school_id == '2024999'))
+    assert created_head is not None
+    await db_session.refresh(department)
+    assert department.head_user_id == created_head.id
+    await db_session.refresh(previous_head)
+    assert previous_head.department_id is None
+    assert previous_head.program_id is None
+
+
+@pytest.mark.asyncio
+async def test_apply_users_import_assigns_department_head_even_without_explicit_flag(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, _ = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    previous_head = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.DEPARTMENT_HEAD].id,
+        department_id=department.id,
+        program_id=None,
+        school_id='20240100',
+        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '20240100'),
+        first_name='Old',
+        last_name='Head',
+    )
+    department.head_user_id = previous_head.id
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json={
+            'duplicateMode': 'replace',
+            'rows': [
+                {
+                    'rowNumber': 2,
+                    'role': 'department_head',
+                    'schoolId': '20240101',
+                    'lastName': 'Navarro',
+                    'firstName': 'Elena',
+                    'middleName': 'Lopez',
+                    'departmentAlias': 'CCS',
+                    'programCode': None,
+                    'assignAsDepartmentHead': False,
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    created_head = await db_session.scalar(select(User).where(User.school_id == '20240101'))
+    refreshed_previous_head = await db_session.scalar(select(User).where(User.id == previous_head.id))
+    refreshed_department = await db_session.scalar(select(Department).where(Department.id == department.id))
+    assert created_head is not None
+    assert refreshed_previous_head is not None
+    assert refreshed_department is not None
+    assert refreshed_department.head_user_id == created_head.id
+    assert created_head.department_id == department.id
+    assert created_head.program_id is None
+    assert refreshed_previous_head.department_id is None
+    assert refreshed_previous_head.program_id is None
+
+
+@pytest.mark.asyncio
+async def test_apply_users_import_skips_duplicates_and_imports_new_rows(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    existing_user = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '23210792'),
+        first_name='Judy',
+        last_name='Cortes',
+    )
+
+    payload = {
+        'duplicateMode': 'skip',
+        'rows': [
+            {
+                'rowNumber': 2,
+                'role': 'student',
+                'schoolId': '23210792',
+                'lastName': 'Delos Santos',
+                'firstName': 'Maria',
+                'middleName': 'Reyes',
+                'departmentAlias': 'CCS',
+                'programCode': 'BSIT',
+                'assignAsDepartmentHead': False,
+            },
+            {
+                'rowNumber': 3,
+                'role': 'faculty',
+                'schoolId': '20240031',
+                'lastName': 'Garcia',
+                'firstName': 'Nina',
+                'middleName': 'Santos',
+                'departmentAlias': 'CCS',
+                'programCode': None,
+                'assignAsDepartmentHead': False,
+            },
+        ],
+    }
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json=payload,
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['usersSkipped'] == 1
+    assert body['usersCreated'] == 1
+
+    await db_session.refresh(existing_user)
+    assert existing_user.first_name == 'Judy'
+    created_user = await db_session.scalar(select(User).where(User.school_id == '20240031'))
+    assert created_user is not None
+    assert created_user.middle_name == 'Santos'

@@ -162,10 +162,18 @@ class UniversitySetupService:
                 )
             )
 
+        assigned_department = aliased(Department)
         head_users_result = await self._session.execute(
-            select(User.id, User.first_name, User.last_name, Role.name)
+            select(
+                User.id,
+                User.first_name,
+                User.last_name,
+                Role.name,
+                assigned_department.name,
+            )
             .join(UserRole, UserRole.user_id == User.id)
             .join(Role, Role.id == UserRole.role_id)
+            .outerjoin(assigned_department, assigned_department.id == User.department_id)
             .where(
                 User.university_id == university_id,
                 User.is_active.is_(True),
@@ -174,13 +182,14 @@ class UniversitySetupService:
             .order_by(User.last_name.asc(), User.first_name.asc(), Role.name.asc())
         )
         grouped_users: dict[int, HeadUserOption] = {}
-        for user_id, first_name, last_name, role_name in head_users_result.all():
+        for user_id, first_name, last_name, role_name, assigned_department_name in head_users_result.all():
             existing = grouped_users.get(user_id)
             if existing is None:
                 existing = HeadUserOption(
                     id=user_id,
                     full_name=_full_name(first_name, last_name) or f'User {user_id}',
                     role_names=[],
+                    assigned_department_name=assigned_department_name,
                 )
                 grouped_users[user_id] = existing
             if role_name not in existing.role_names:

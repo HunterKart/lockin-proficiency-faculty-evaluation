@@ -28,6 +28,7 @@ export type HeadUserOption = {
   id: number
   fullName: string
   roleNames: string[]
+  assignedDepartmentName: string | null
 }
 
 export type DepartmentsProgramsResponse = {

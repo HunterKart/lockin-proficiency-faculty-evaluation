@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  analyzeUniversitySetupUsersImport,
+  applyUniversitySetupUsersImport,
   createUniversitySetupUser,
+  downloadUniversityUsersTemplate,
   listUniversitySetupUsers,
   softDeleteUniversitySetupUser,
   updateUniversitySetupUser,
@@ -20,6 +23,9 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/api/university-admin/users', () => ({
   listUniversitySetupUsers: vi.fn(),
+  analyzeUniversitySetupUsersImport: vi.fn(),
+  applyUniversitySetupUsersImport: vi.fn(),
+  downloadUniversityUsersTemplate: vi.fn(),
   createUniversitySetupUser: vi.fn(),
   updateUniversitySetupUser: vi.fn(),
   softDeleteUniversitySetupUser: vi.fn(),
@@ -33,6 +39,7 @@ const MOCK_RESPONSE = {
       username: 'evu-2024001',
       firstName: 'Helen',
       lastName: 'Bautista',
+      middleName: null,
       role: 'department_head',
       departmentId: 101,
       departmentName: 'College of Computer Science',
@@ -46,6 +53,7 @@ const MOCK_RESPONSE = {
       username: 'evu-2024002',
       firstName: 'Judy',
       lastName: 'Cortes',
+      middleName: null,
       role: 'student',
       departmentId: 101,
       departmentName: 'College of Computer Science',
@@ -76,17 +84,76 @@ describe('UsersPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(listUniversitySetupUsers).mockResolvedValue(structuredClone(MOCK_RESPONSE))
+    vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          role: 'student',
+          schoolId: '23210792',
+          lastName: 'Delos Santos',
+          firstName: 'Maria',
+          middleName: 'Reyes',
+          departmentAlias: 'CCS',
+          programCode: 'BSIT',
+          assignAsDepartmentHead: false,
+          status: 'warning',
+          messages: [],
+          departmentName: 'College of Computer Science',
+          programName: 'BS Information Technology',
+        },
+        {
+          rowNumber: 3,
+          role: 'department_head',
+          schoolId: '2024999',
+          lastName: 'Navarro',
+          firstName: 'Elena',
+          middleName: 'Lopez',
+          departmentAlias: 'CCS',
+          programCode: null,
+          assignAsDepartmentHead: true,
+          status: 'valid',
+          messages: [],
+          departmentName: 'College of Computer Science',
+          programName: null,
+        },
+      ],
+      duplicateMatches: [
+        {
+          rowNumber: 2,
+          schoolId: '23210792',
+          existingId: 2,
+          existingUsername: 'evu-2024002',
+          existingFullName: 'Judy Cortes',
+        },
+      ],
+    })
+    vi.mocked(applyUniversitySetupUsersImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      usersCreated: 1,
+      usersUpdated: 1,
+      usersSkipped: 0,
+      departmentHeadAssignmentsApplied: 1,
+    })
+    vi.mocked(downloadUniversityUsersTemplate).mockImplementation(() => {})
     vi.mocked(createUniversitySetupUser).mockResolvedValue(MOCK_RESPONSE.users[1])
     vi.mocked(updateUniversitySetupUser).mockResolvedValue(MOCK_RESPONSE.users[0])
     vi.mocked(softDeleteUniversitySetupUser).mockResolvedValue()
   })
 
-  it('loads real user rows and keeps import visible but disabled', async () => {
+  it('loads real user rows and keeps import visible', async () => {
     renderWithQueryClient(<UsersPage />)
 
     expect(await screen.findByText('Bautista')).toBeInTheDocument()
     expect(screen.getByText('BS Information Technology')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Import CSV/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Import CSV/i })).toBeEnabled()
   })
 
   it('does not expose Admin as an add-user role option', async () => {
@@ -115,7 +182,7 @@ describe('UsersPage', () => {
 
     await user.click(screen.getByRole('button', { name: /Add user/i }))
 
-    await user.type(screen.getByLabelText(/University ID/i), '2024555')
+    await user.type(screen.getByLabelText(/School ID/i), '2024555')
     await user.type(screen.getByLabelText(/Last Name/i), 'Rivera')
     await user.type(screen.getByLabelText(/First Name/i), 'Mia')
     await selectOptionByLabel(user, /User Role/i, /^Student$/i)
@@ -130,6 +197,7 @@ describe('UsersPage', () => {
       programId: 1001,
       firstName: 'Mia',
       lastName: 'Rivera',
+      middleName: null,
     })
   })
 
@@ -151,6 +219,7 @@ describe('UsersPage', () => {
       programId: null,
       firstName: 'Judy',
       lastName: 'Cortes',
+      middleName: null,
     })
   })
 
@@ -164,5 +233,73 @@ describe('UsersPage', () => {
     await user.click(screen.getByRole('button', { name: /^Delete$/i }))
 
     expect(softDeleteUniversitySetupUser).toHaveBeenCalledWith(1)
+  })
+
+  it('downloads the users import template', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+
+    await user.click(screen.getByRole('button', { name: /Import CSV/i }))
+    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+
+    expect(downloadUniversityUsersTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('analyzes and applies a users import file', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+
+    await user.click(screen.getByRole('button', { name: /Import CSV/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Users/i })
+    await user.upload(
+      within(dialog).getByLabelText(/Users import file/i),
+      new File(
+        [
+          'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n' +
+            'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n' +
+            'department_head,2024999,Navarro,Elena,Lopez,CCS,,true\n',
+        ],
+        'users.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+    expect(await screen.findByText(/duplicate match/i)).toBeInTheDocument()
+
+    await selectOptionByLabel(user, /Duplicate mode/i, /^Skip duplicates$/i)
+    await user.click(screen.getByRole('button', { name: /Import Rows/i }))
+
+    expect(applyUniversitySetupUsersImport).toHaveBeenCalledWith({
+      duplicateMode: 'skip',
+      rows: [
+        {
+          rowNumber: 2,
+          role: 'student',
+          schoolId: '23210792',
+          lastName: 'Delos Santos',
+          firstName: 'Maria',
+          middleName: 'Reyes',
+          departmentAlias: 'CCS',
+          programCode: 'BSIT',
+          assignAsDepartmentHead: false,
+        },
+        {
+          rowNumber: 3,
+          role: 'department_head',
+          schoolId: '2024999',
+          lastName: 'Navarro',
+          firstName: 'Elena',
+          middleName: 'Lopez',
+          departmentAlias: 'CCS',
+          programCode: null,
+          assignAsDepartmentHead: true,
+        },
+      ],
+    })
   })
 })
