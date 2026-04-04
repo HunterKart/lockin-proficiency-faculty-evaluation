@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, time
 
 from sqlalchemy import Select, distinct, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
-from app.models.academic import Subject, SubjectOffering
+from app.models.academic import Enrollment, Modality, SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
 from app.models.department import Department
+from app.models.evaluations import EvaluationSubmission, EvaluationTask, EvaluationTaskDraft
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import Role, RoleName
@@ -26,6 +28,12 @@ from app.schemas.university_setup import (
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
+    SubjectOfferingCreateRequest,
+    SubjectOfferingFacultyOption,
+    SubjectOfferingRead,
+    SubjectOfferingSubjectOption,
+    SubjectOfferingsResponse,
+    SubjectOfferingUpdateRequest,
     SubjectCreateRequest,
     SubjectRead,
     SubjectsResponse,
@@ -40,6 +48,7 @@ MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
     'This major department code already exists for your university.'
 )
 SUBJECT_DUPLICATE_MESSAGE = 'This course code already exists for your university.'
+SUBJECT_OFFERING_DUPLICATE_MESSAGE = 'This EDP code already exists for your university.'
 
 
 @dataclass(slots=True)
@@ -158,6 +167,241 @@ class UniversitySetupService:
                 for subject in result.scalars().all()
             ]
         )
+
+    async def list_subject_offerings(
+        self,
+        *,
+        university_id: int | None,
+    ) -> SubjectOfferingsResponse:
+        if university_id is None:
+            return SubjectOfferingsResponse(offerings=[], subjects=[], faculty=[])
+
+        subject_alias = aliased(Subject)
+        faculty_alias = aliased(User)
+        school_term_alias = aliased(SchoolTerm)
+        school_year_alias = aliased(SchoolYear)
+        modality_alias = aliased(Modality)
+
+        offerings_result = await self._session.execute(
+            select(
+                SubjectOffering,
+                subject_alias.subject_name_abbreviated,
+                subject_alias.subject_full_name,
+                faculty_alias.first_name,
+                faculty_alias.last_name,
+                school_term_alias.id,
+                school_term_alias.semester,
+                school_year_alias.year_start,
+                school_year_alias.year_end,
+                modality_alias.id,
+                modality_alias.name,
+            )
+            .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
+            .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
+            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
+            .where(SubjectOffering.university_id == university_id)
+            .order_by(
+                school_year_alias.year_start.desc(),
+                school_year_alias.year_end.desc(),
+                school_term_alias.id.desc(),
+                SubjectOffering.edp_code.asc(),
+            )
+        )
+
+        offerings = [
+            SubjectOfferingRead(
+                id=int(offering.id),
+                edp_code=offering.edp_code,
+                subject_id=int(offering.subject_id),
+                course_code=course_code,
+                descriptive_title=descriptive_title,
+                days=offering.days,
+                start_time=_format_time_value(offering.start_time),
+                end_time=_format_time_value(offering.end_time),
+                room=offering.room,
+                subject_type=offering.subject_type.value
+                if hasattr(offering.subject_type, 'value')
+                else str(offering.subject_type),
+                faculty_id=int(offering.faculty_id),
+                instructor_name=_full_name(first_name, last_name) or f'User {offering.faculty_id}',
+                school_term_id=int(term_id),
+                academic_term_label=f'{year_start}-{year_end} · {semester.value if hasattr(semester, "value") else semester}',
+                modality_id=int(modality_id) if modality_id is not None else None,
+                modality_label=modality_name.value if hasattr(modality_name, 'value') else modality_name,
+            )
+            for (
+                offering,
+                course_code,
+                descriptive_title,
+                first_name,
+                last_name,
+                term_id,
+                semester,
+                year_start,
+                year_end,
+                modality_id,
+                modality_name,
+            ) in offerings_result.all()
+        ]
+
+        subjects_result = await self._session.execute(
+            select(Subject)
+            .where(Subject.university_id == university_id)
+            .order_by(Subject.subject_name_abbreviated.asc(), Subject.subject_full_name.asc())
+        )
+        faculty_result = await self._session.execute(
+            select(User.id, User.first_name, User.last_name)
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                User.university_id == university_id,
+                User.is_active.is_(True),
+                Role.name == RoleName.FACULTY.value,
+            )
+            .order_by(User.last_name.asc(), User.first_name.asc())
+        )
+
+        return SubjectOfferingsResponse(
+            offerings=offerings,
+            subjects=[
+                SubjectOfferingSubjectOption(
+                    id=int(subject.id),
+                    course_code=subject.subject_name_abbreviated,
+                    descriptive_title=subject.subject_full_name,
+                )
+                for subject in subjects_result.scalars().all()
+            ],
+            faculty=[
+                SubjectOfferingFacultyOption(
+                    id=int(user_id),
+                    full_name=_full_name(first_name, last_name) or f'User {user_id}',
+                )
+                for user_id, first_name, last_name in faculty_result.all()
+            ],
+        )
+
+    async def create_subject_offering(
+        self,
+        *,
+        university_id: int,
+        payload: SubjectOfferingCreateRequest,
+    ) -> SubjectOfferingRead:
+        subject = await self._load_subject(university_id=university_id, subject_id=payload.subject_id)
+        faculty = await self._ensure_faculty_user(
+            university_id=university_id,
+            faculty_user_id=payload.faculty_id,
+        )
+        school_term = await self._ensure_school_term(
+            university_id=university_id,
+            school_term_id=payload.school_term_id,
+        )
+        modality = await self._ensure_modality(modality_id=payload.modality_id)
+        subject_type = _parse_subject_type(payload.subject_type)
+        start_time, end_time = _validate_time_range(payload.start_time, payload.end_time)
+
+        offering = SubjectOffering(
+            university_id=university_id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=school_term.id,
+            modality_id=modality.id,
+            edp_code=payload.edp_code,
+            subject_type=subject_type,
+            days=payload.days,
+            start_time=start_time,
+            end_time=end_time,
+            room=_normalize_optional(payload.room),
+        )
+        self._session.add(offering)
+        await self._commit_with_conflict_handling(entity='subject_offering')
+        return await self._serialize_subject_offering(offering=offering, school_term=school_term)
+
+    async def update_subject_offering(
+        self,
+        *,
+        university_id: int,
+        offering_id: int,
+        payload: SubjectOfferingUpdateRequest,
+    ) -> SubjectOfferingRead:
+        offering = await self._load_subject_offering(
+            university_id=university_id,
+            offering_id=offering_id,
+        )
+        await self._load_subject(university_id=university_id, subject_id=payload.subject_id)
+        faculty = await self._ensure_faculty_user(
+            university_id=university_id,
+            faculty_user_id=payload.faculty_id,
+        )
+        school_term = await self._ensure_school_term(
+            university_id=university_id,
+            school_term_id=payload.school_term_id,
+        )
+        modality = await self._ensure_modality(modality_id=payload.modality_id)
+        subject_type = _parse_subject_type(payload.subject_type)
+        start_time, end_time = _validate_time_range(payload.start_time, payload.end_time)
+
+        offering.edp_code = payload.edp_code
+        offering.subject_id = payload.subject_id
+        offering.faculty_id = faculty.id
+        offering.school_term_id = school_term.id
+        offering.modality_id = modality.id
+        offering.subject_type = subject_type
+        offering.days = payload.days
+        offering.start_time = start_time
+        offering.end_time = end_time
+        offering.room = _normalize_optional(payload.room)
+        await self._commit_with_conflict_handling(entity='subject_offering')
+        return await self._serialize_subject_offering(offering=offering, school_term=school_term)
+
+    async def delete_subject_offering(
+        self,
+        *,
+        university_id: int,
+        offering_id: int,
+    ) -> None:
+        offering = await self._load_subject_offering(
+            university_id=university_id,
+            offering_id=offering_id,
+        )
+        linked_enrollment = await self._session.scalar(
+            select(Enrollment.id)
+            .where(Enrollment.subject_offering_id == offering.id)
+            .limit(1)
+        )
+        if linked_enrollment is not None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SUBJECT_OFFERING_IN_USE',
+                message='This subject offering is already linked to active records.',
+            )
+        linked_eval_task = await self._session.scalar(
+            select(EvaluationTask.id)
+            .where(EvaluationTask.subject_offering_id == offering.id)
+            .limit(1)
+        )
+        linked_eval_submission = await self._session.scalar(
+            select(EvaluationSubmission.id)
+            .where(EvaluationSubmission.subject_offering_id == offering.id)
+            .limit(1)
+        )
+        linked_eval_draft = await self._session.scalar(
+            select(EvaluationTaskDraft.id)
+            .where(EvaluationTaskDraft.subject_offering_id == offering.id)
+            .limit(1)
+        )
+        if any(
+            linked_id is not None
+            for linked_id in (linked_eval_task, linked_eval_submission, linked_eval_draft)
+        ):
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SUBJECT_OFFERING_IN_USE',
+                message='This subject offering is already linked to active records.',
+            )
+        await self._session.delete(offering)
+        await self._session.commit()
 
     async def create_subject(
         self,
@@ -462,6 +706,27 @@ class UniversitySetupService:
             )
         return subject
 
+    async def _load_subject_offering(
+        self,
+        *,
+        university_id: int,
+        offering_id: int,
+    ) -> SubjectOffering:
+        result = await self._session.execute(
+            select(SubjectOffering).where(
+                SubjectOffering.id == offering_id,
+                SubjectOffering.university_id == university_id,
+            )
+        )
+        offering = result.scalars().one_or_none()
+        if offering is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='SUBJECT_OFFERING_NOT_FOUND',
+                message='Subject offering not found.',
+            )
+        return offering
+
     async def _ensure_major_department(
         self, *, university_id: int, major_department_id: int
     ) -> MajorDepartment:
@@ -497,6 +762,48 @@ class UniversitySetupService:
                 message='Select a valid department head.',
             )
         return await self._session.get(User, eligible_user_id)
+
+    async def _ensure_faculty_user(self, *, university_id: int, faculty_user_id: int) -> User:
+        eligible_user_id = await self._session.scalar(
+            select(distinct(User.id))
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                User.id == faculty_user_id,
+                User.university_id == university_id,
+                User.is_active.is_(True),
+                Role.name == RoleName.FACULTY.value,
+            )
+        )
+        if eligible_user_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='FACULTY_USER_INVALID',
+                message='Select a valid faculty member.',
+            )
+        faculty_user = await self._session.get(User, eligible_user_id)
+        assert faculty_user is not None
+        return faculty_user
+
+    async def _ensure_school_term(self, *, university_id: int, school_term_id: int) -> SchoolTerm:
+        school_term = await self._session.get(SchoolTerm, school_term_id)
+        if school_term is None or school_term.university_id != university_id:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SCHOOL_TERM_INVALID',
+                message='Select a valid academic term.',
+            )
+        return school_term
+
+    async def _ensure_modality(self, *, modality_id: int) -> Modality:
+        modality = await self._session.get(Modality, modality_id)
+        if modality is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='MODALITY_INVALID',
+                message='Select a valid modality.',
+            )
+        return modality
 
     def _sync_head_user_assignment(self, *, department: Department, head_user: User | None) -> None:
         if head_user is None:
@@ -565,6 +872,57 @@ class UniversitySetupService:
             ],
         )
 
+    async def _serialize_subject_offering(
+        self,
+        *,
+        offering: SubjectOffering,
+        school_term: SchoolTerm | None = None,
+    ) -> SubjectOfferingRead:
+        subject = await self._session.get(Subject, offering.subject_id)
+        faculty = await self._session.get(User, offering.faculty_id)
+        resolved_school_term = school_term or await self._session.get(SchoolTerm, offering.school_term_id)
+        modality = (
+            await self._session.get(Modality, offering.modality_id)
+            if offering.modality_id is not None
+            else None
+        )
+        if subject is None or faculty is None or resolved_school_term is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SUBJECT_OFFERING_INVALID',
+                message='Subject offering is linked to invalid references.',
+            )
+        school_year = await self._session.get(SchoolYear, resolved_school_term.school_year_id)
+        if school_year is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SUBJECT_OFFERING_INVALID',
+                message='Subject offering is linked to an invalid academic term.',
+            )
+        return SubjectOfferingRead(
+            id=int(offering.id),
+            edp_code=offering.edp_code,
+            subject_id=int(subject.id),
+            course_code=subject.subject_name_abbreviated,
+            descriptive_title=subject.subject_full_name,
+            days=offering.days,
+            start_time=_format_time_value(offering.start_time),
+            end_time=_format_time_value(offering.end_time),
+            room=offering.room,
+            subject_type=offering.subject_type.value
+            if hasattr(offering.subject_type, 'value')
+            else str(offering.subject_type),
+            faculty_id=int(faculty.id),
+            instructor_name=_full_name(faculty.first_name, faculty.last_name) or f'User {faculty.id}',
+            school_term_id=int(resolved_school_term.id),
+            academic_term_label=(
+                f'{school_year.year_start}-{school_year.year_end} · '
+                f'{resolved_school_term.semester.value if hasattr(resolved_school_term.semester, "value") else resolved_school_term.semester}'
+            ),
+            modality_id=int(modality.id) if modality is not None else None,
+            modality_label=modality.name.value if modality is not None and hasattr(modality.name, 'value') else str(modality.name) if modality is not None else None,
+        )
+
     async def _commit_with_conflict_handling(self, *, entity: str) -> None:
         try:
             await self._session.commit()
@@ -628,6 +986,21 @@ class UniversitySetupService:
                     code='SUBJECT_CONFLICT',
                     message=SUBJECT_DUPLICATE_MESSAGE,
                 ) from exc
+            if entity == 'subject_offering' and 'uq_subject_offerings_university_edp_code' in message:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='SUBJECT_OFFERING_CONFLICT',
+                    message=SUBJECT_OFFERING_DUPLICATE_MESSAGE,
+                ) from exc
+            if (
+                entity == 'subject_offering'
+                and 'subject_offerings.university_id, subject_offerings.edp_code' in message
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='SUBJECT_OFFERING_CONFLICT',
+                    message=SUBJECT_OFFERING_DUPLICATE_MESSAGE,
+                ) from exc
             raise
 
 
@@ -643,3 +1016,44 @@ def _full_name(first_name: str | None, last_name: str | None) -> str | None:
         part.strip() for part in (first_name, last_name) if isinstance(part, str) and part.strip()
     ]
     return ' '.join(parts) if parts else None
+
+
+def _format_time_value(value: time | None) -> str | None:
+    if value is None:
+        return None
+    return value.strftime('%H:%M')
+
+
+def _parse_time_value(value: str, *, field_name: str) -> time:
+    try:
+        return datetime.strptime(value.strip(), '%H:%M').time()
+    except ValueError as exc:
+        raise UniversitySetupServiceError(
+            status_code=400,
+            code='SUBJECT_OFFERING_TIME_INVALID',
+            message=f'Enter a valid {field_name}.',
+        ) from exc
+
+
+def _validate_time_range(start_value: str, end_value: str) -> tuple[time, time]:
+    start_time = _parse_time_value(start_value, field_name='start time')
+    end_time = _parse_time_value(end_value, field_name='end time')
+    if start_time >= end_time:
+        raise UniversitySetupServiceError(
+            status_code=400,
+            code='SUBJECT_OFFERING_TIME_RANGE_INVALID',
+            message='Start time must be earlier than end time.',
+        )
+    return start_time, end_time
+
+
+def _parse_subject_type(value: str) -> SubjectType:
+    normalized = value.strip().lower()
+    for member in SubjectType:
+        if member.value.lower() == normalized:
+            return member
+    raise UniversitySetupServiceError(
+        status_code=400,
+        code='SUBJECT_TYPE_INVALID',
+        message='Select a valid subject type.',
+    )

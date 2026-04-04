@@ -22,6 +22,42 @@ class SubjectsResponse(CamelCaseModel):
     subjects: list[SubjectRead]
 
 
+class SubjectOfferingSubjectOption(CamelCaseModel):
+    id: int
+    course_code: str
+    descriptive_title: str | None = None
+
+
+class SubjectOfferingFacultyOption(CamelCaseModel):
+    id: int
+    full_name: str
+
+
+class SubjectOfferingRead(CamelCaseModel):
+    id: int
+    edp_code: str
+    subject_id: int
+    course_code: str
+    descriptive_title: str | None = None
+    days: str | None = None
+    start_time: str | None = None
+    end_time: str | None = None
+    room: str | None = None
+    subject_type: str
+    faculty_id: int
+    instructor_name: str
+    school_term_id: int
+    academic_term_label: str
+    modality_id: int | None = None
+    modality_label: str | None = None
+
+
+class SubjectOfferingsResponse(CamelCaseModel):
+    offerings: list[SubjectOfferingRead]
+    subjects: list[SubjectOfferingSubjectOption]
+    faculty: list[SubjectOfferingFacultyOption]
+
+
 class DepartmentRead(CamelCaseModel):
     id: int
     name: str
@@ -107,5 +143,35 @@ class SubjectCreateRequest(CamelCaseModel):
 class SubjectUpdateRequest(CamelCaseModel):
     course_code: str = Field(..., min_length=1, max_length=50)
     descriptive_title: str | None = Field(default=None, max_length=255)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class SubjectOfferingCreateRequest(CamelCaseModel):
+    edp_code: str = Field(..., min_length=1, max_length=50)
+    subject_id: int = Field(..., ge=1)
+    faculty_id: int = Field(..., ge=1)
+    school_term_id: int = Field(..., ge=1)
+    modality_id: int = Field(..., ge=1)
+    subject_type: str = Field(..., min_length=1, max_length=32)
+    days: str = Field(..., min_length=1, max_length=32)
+    start_time: str = Field(..., min_length=1, max_length=10)
+    end_time: str = Field(..., min_length=1, max_length=10)
+    room: str = Field(..., min_length=1, max_length=120)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class SubjectOfferingUpdateRequest(CamelCaseModel):
+    edp_code: str = Field(..., min_length=1, max_length=50)
+    subject_id: int = Field(..., ge=1)
+    faculty_id: int = Field(..., ge=1)
+    school_term_id: int = Field(..., ge=1)
+    modality_id: int = Field(..., ge=1)
+    subject_type: str = Field(..., min_length=1, max_length=32)
+    days: str = Field(..., min_length=1, max_length=32)
+    start_time: str = Field(..., min_length=1, max_length=10)
+    end_time: str = Field(..., min_length=1, max_length=10)
+    room: str = Field(..., min_length=1, max_length=120)
 
     model_config = ConfigDict(str_strip_whitespace=True)
