@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.responses import error_response
@@ -11,6 +11,9 @@ from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.university_setup import (
     DepartmentCreateRequest,
+    DepartmentsProgramsImportAnalyzeResponse,
+    DepartmentsProgramsImportApplyRequest,
+    DepartmentsProgramsImportApplyResponse,
     DepartmentRead,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
@@ -79,6 +82,46 @@ async def list_departments_programs(
     service = UniversitySetupService(session)
     try:
         return await service.list_departments_programs(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/departments-programs/import/analyze', response_model=DepartmentsProgramsImportAnalyzeResponse)
+async def analyze_departments_programs_import(
+    request: Request,
+    user: SessionUser,
+    file: UploadFile = File(...),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> DepartmentsProgramsImportAnalyzeResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.analyze_departments_programs_import(
+            university_id=user.university_id,
+            file=file,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post('/departments-programs/import/apply', response_model=DepartmentsProgramsImportApplyResponse)
+async def apply_departments_programs_import(
+    request: Request,
+    user: SessionUser,
+    payload: DepartmentsProgramsImportApplyRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> DepartmentsProgramsImportApplyResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.apply_departments_programs_import(
+            university_id=user.university_id,
+            payload=payload,
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 

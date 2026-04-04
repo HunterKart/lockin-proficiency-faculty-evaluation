@@ -36,6 +36,57 @@ export type DepartmentsProgramsResponse = {
   headUsers: HeadUserOption[]
 }
 
+export type DepartmentsProgramsImportRow = {
+  rowNumber: number
+  rowType: 'department' | 'program'
+  entityCode: string
+  entityName: string
+  majorDepartmentAlias: string | null
+  departmentAlias: string | null
+}
+
+export type DepartmentsProgramsImportRowPreview = DepartmentsProgramsImportRow & {
+  status: 'valid' | 'warning' | 'error'
+  messages: string[]
+}
+
+export type DepartmentsProgramsImportDuplicateMatch = {
+  rowNumber: number
+  rowType: 'department' | 'program'
+  entityCode: string
+  entityName: string
+  existingId: number
+  existingName: string
+}
+
+export type DepartmentsProgramsImportAnalyzeResponse = {
+  rowsDetected: number
+  validRows: number
+  warningCount: number
+  errorCount: number
+  globalErrors: string[]
+  rows: DepartmentsProgramsImportRowPreview[]
+  duplicateMatches: DepartmentsProgramsImportDuplicateMatch[]
+}
+
+export type DepartmentsProgramsImportApplyPayload = {
+  duplicateMode: 'replace' | 'skip'
+  rows: DepartmentsProgramsImportRow[]
+}
+
+export type DepartmentsProgramsImportApplyResponse = {
+  rowsDetected: number
+  validRows: number
+  warningCount: number
+  errorCount: number
+  departmentsCreated: number
+  departmentsUpdated: number
+  departmentsSkipped: number
+  programsCreated: number
+  programsUpdated: number
+  programsSkipped: number
+}
+
 export type DepartmentPayload = {
   name: string
   shortName?: string | null
@@ -58,6 +109,50 @@ export async function listDepartmentsPrograms(): Promise<DepartmentsProgramsResp
     '/api/v1/university-admin/university-setup/departments-programs',
   )
   return response.data
+}
+
+export async function analyzeDepartmentsProgramsImport(
+  file: File,
+): Promise<DepartmentsProgramsImportAnalyzeResponse> {
+  const formData = new FormData()
+  formData.append('file', file)
+  const response = await apiClient.post<DepartmentsProgramsImportAnalyzeResponse>(
+    '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  )
+  return response.data
+}
+
+export async function applyDepartmentsProgramsImport(
+  payload: DepartmentsProgramsImportApplyPayload,
+): Promise<DepartmentsProgramsImportApplyResponse> {
+  const response = await apiClient.post<DepartmentsProgramsImportApplyResponse>(
+    '/api/v1/university-admin/university-setup/departments-programs/import/apply',
+    payload,
+  )
+  return response.data
+}
+
+export function downloadDepartmentsProgramsTemplate(): void {
+  const content = [
+    'row_type,entity_code,entity_name,major_department_alias,department_alias',
+    'department,COE,College of Engineering,COL,',
+    'program,BSCE,BS Civil Engineering,,COE',
+    'program,BSEE,BS Electrical Engineering,,COE',
+    'department,CHTM,College of Hospitality and Tourism Management,COL,',
+    'program,BSHM,BS Hospitality Management,,CHTM',
+    'program,BSTM,BS Tourism Management,,CHTM',
+  ].join('\n')
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8' })
+  const url = window.URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'departments_programs_template.csv'
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.URL.revokeObjectURL(url)
 }
 
 export async function createDepartment(

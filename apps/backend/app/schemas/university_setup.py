@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import ConfigDict, Field
 
 from app.schemas.common import CamelCaseModel
@@ -99,6 +101,59 @@ class DepartmentsProgramsResponse(CamelCaseModel):
     departments: list[DepartmentRead]
     major_departments: list[MajorDepartmentOption]
     head_users: list[HeadUserOption]
+
+
+class DepartmentsProgramsImportRowInput(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    row_type: Literal['department', 'program']
+    entity_code: str = Field(..., min_length=1, max_length=50)
+    entity_name: str = Field(..., min_length=1, max_length=255)
+    major_department_alias: str | None = Field(default=None, max_length=50)
+    department_alias: str | None = Field(default=None, max_length=50)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class DepartmentsProgramsImportRowPreview(DepartmentsProgramsImportRowInput):
+    status: Literal['valid', 'warning', 'error']
+    messages: list[str] = Field(default_factory=list)
+
+
+class DepartmentsProgramsImportDuplicateMatch(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    row_type: Literal['department', 'program']
+    entity_code: str
+    entity_name: str
+    existing_id: int = Field(..., ge=1)
+    existing_name: str
+
+
+class DepartmentsProgramsImportAnalyzeResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    global_errors: list[str] = Field(default_factory=list)
+    rows: list[DepartmentsProgramsImportRowPreview] = Field(default_factory=list)
+    duplicate_matches: list[DepartmentsProgramsImportDuplicateMatch] = Field(default_factory=list)
+
+
+class DepartmentsProgramsImportApplyRequest(CamelCaseModel):
+    duplicate_mode: Literal['replace', 'skip']
+    rows: list[DepartmentsProgramsImportRowInput] = Field(default_factory=list)
+
+
+class DepartmentsProgramsImportApplyResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    departments_created: int = Field(..., ge=0)
+    departments_updated: int = Field(..., ge=0)
+    departments_skipped: int = Field(..., ge=0)
+    programs_created: int = Field(..., ge=0)
+    programs_updated: int = Field(..., ge=0)
+    programs_skipped: int = Field(..., ge=0)
 
 
 class DepartmentCreateRequest(CamelCaseModel):

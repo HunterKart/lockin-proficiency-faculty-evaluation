@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
 from datetime import datetime, time
+from io import StringIO
+from typing import Literal
 
 from sqlalchemy import Select, distinct, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
+from fastapi import UploadFile
 
 from app.models.academic import Enrollment, Modality, SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
 from app.models.department import Department
@@ -18,6 +22,12 @@ from app.models.user import User
 from app.models.user_role import UserRole
 from app.schemas.university_setup import (
     DepartmentCreateRequest,
+    DepartmentsProgramsImportAnalyzeResponse,
+    DepartmentsProgramsImportApplyRequest,
+    DepartmentsProgramsImportApplyResponse,
+    DepartmentsProgramsImportDuplicateMatch,
+    DepartmentsProgramsImportRowInput,
+    DepartmentsProgramsImportRowPreview,
     DepartmentRead,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
@@ -49,6 +59,46 @@ MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
 )
 SUBJECT_DUPLICATE_MESSAGE = 'This course code already exists for your university.'
 SUBJECT_OFFERING_DUPLICATE_MESSAGE = 'This EDP code already exists for your university.'
+DEPARTMENT_IMPORT_HEADERS = [
+    'row_type',
+    'entity_code',
+    'entity_name',
+    'major_department_alias',
+    'department_alias',
+]
+
+
+@dataclass(slots=True)
+class _DepartmentsProgramsImportRow:
+    row_number: int
+    row_type: Literal['department', 'program']
+    entity_code: str
+    entity_name: str
+    major_department_alias: str | None
+    department_alias: str | None
+
+
+@dataclass(slots=True)
+class _DepartmentsProgramsValidationResult:
+    rows: list[DepartmentsProgramsImportRowPreview]
+    duplicate_matches: list[DepartmentsProgramsImportDuplicateMatch]
+    global_errors: list[str]
+    rows_detected: int
+    valid_rows: int
+    warning_count: int
+    error_count: int
+
+
+@dataclass(slots=True)
+class _DepartmentImportContext:
+    department: Department
+    action: Literal['created', 'updated', 'skipped', 'existing']
+
+
+@dataclass(slots=True)
+class _ProgramImportContext:
+    program: Program
+    action: Literal['created', 'updated', 'skipped']
 
 
 @dataclass(slots=True)
@@ -143,6 +193,213 @@ class UniversitySetupService:
                 for item in major_departments
             ],
             head_users=sorted(grouped_users.values(), key=lambda item: item.full_name.lower()),
+        )
+
+    async def analyze_departments_programs_import(
+        self,
+        *,
+        university_id: int | None,
+        file: UploadFile,
+    ) -> DepartmentsProgramsImportAnalyzeResponse:
+        if university_id is None:
+            return DepartmentsProgramsImportAnalyzeResponse(
+                rows_detected=0,
+                valid_rows=0,
+                warning_count=0,
+                error_count=1,
+                global_errors=['Your account is not linked to a university.'],
+            )
+
+        rows, global_errors = await _parse_departments_programs_import_file(file)
+        validation = await self._validate_departments_programs_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=global_errors,
+        )
+        return DepartmentsProgramsImportAnalyzeResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=validation.error_count,
+            global_errors=validation.global_errors,
+            rows=validation.rows,
+            duplicate_matches=validation.duplicate_matches,
+        )
+
+    async def apply_departments_programs_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: DepartmentsProgramsImportApplyRequest,
+    ) -> DepartmentsProgramsImportApplyResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        rows = [
+            _DepartmentsProgramsImportRow(
+                row_number=item.row_number,
+                row_type=item.row_type,
+                entity_code=item.entity_code,
+                entity_name=item.entity_name,
+                major_department_alias=_normalize_optional(item.major_department_alias),
+                department_alias=_normalize_optional(item.department_alias),
+            )
+            for item in payload.rows
+        ]
+        validation = await self._validate_departments_programs_import_rows(
+            university_id=university_id,
+            rows=rows,
+            global_errors=[],
+        )
+        if validation.error_count > 0 or validation.global_errors:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_VALIDATION_FAILED',
+                message='Resolve all import errors before applying the file.',
+            )
+
+        existing_major_departments = await self._load_major_departments_by_code(
+            university_id=university_id
+        )
+        existing_departments, ambiguous_department_aliases = (
+            await self._load_departments_by_short_name(university_id=university_id)
+        )
+        existing_programs = await self._load_programs_by_code(university_id=university_id)
+        if ambiguous_department_aliases:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_VALIDATION_FAILED',
+                message='Resolve duplicate existing department aliases before importing.',
+            )
+
+        department_rows = [row for row in rows if row.row_type == 'department']
+        program_rows = [row for row in rows if row.row_type == 'program']
+        department_context_by_alias: dict[str, _DepartmentImportContext] = {}
+
+        departments_created = 0
+        departments_updated = 0
+        departments_skipped = 0
+        programs_created = 0
+        programs_updated = 0
+        programs_skipped = 0
+
+        for row in department_rows:
+            alias = _normalized_key(row.entity_code)
+            if alias is None:
+                continue
+            major_department = existing_major_departments[_normalized_key(row.major_department_alias)]
+            existing_department = existing_departments.get(alias)
+            if existing_department is None:
+                department = Department(
+                    university_id=university_id,
+                    major_department_id=major_department.id,
+                    name=row.entity_name,
+                    short_name=row.entity_code,
+                    head_user_id=None,
+                )
+                self._session.add(department)
+                await self._session.flush()
+                departments_created += 1
+                department_context_by_alias[alias] = _DepartmentImportContext(
+                    department=department,
+                    action='created',
+                )
+                existing_departments[alias] = department
+                continue
+
+            if payload.duplicate_mode == 'replace':
+                existing_department.name = row.entity_name
+                existing_department.short_name = row.entity_code
+                existing_department.major_department_id = major_department.id
+                departments_updated += 1
+                department_context_by_alias[alias] = _DepartmentImportContext(
+                    department=existing_department,
+                    action='updated',
+                )
+            else:
+                departments_skipped += 1
+                department_context_by_alias[alias] = _DepartmentImportContext(
+                    department=existing_department,
+                    action='skipped',
+                )
+
+        for row in program_rows:
+            alias = _normalized_key(row.department_alias)
+            if alias is None:
+                continue
+            department_context = department_context_by_alias.get(alias)
+            if department_context is None:
+                existing_department = existing_departments.get(alias)
+                if existing_department is None:
+                    raise UniversitySetupServiceError(
+                        status_code=400,
+                        code='IMPORT_VALIDATION_FAILED',
+                        message='Resolve all import errors before applying the file.',
+                    )
+                department_context = _DepartmentImportContext(
+                    department=existing_department,
+                    action='existing',
+                )
+            existing_program = existing_programs.get(_normalized_key(row.entity_code))
+            if existing_program is None:
+                program = Program(
+                    university_id=university_id,
+                    department_id=department_context.department.id,
+                    name=row.entity_name,
+                    program_code=row.entity_code,
+                )
+                self._session.add(program)
+                await self._session.flush()
+                programs_created += 1
+                existing_programs[_normalized_key(row.entity_code)] = program
+                continue
+
+            if payload.duplicate_mode == 'replace':
+                existing_program.name = row.entity_name
+                existing_program.program_code = row.entity_code
+                existing_program.department_id = department_context.department.id
+                programs_updated += 1
+            else:
+                programs_skipped += 1
+
+        try:
+            await self._session.commit()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            message = str(getattr(exc, 'orig', exc)).lower()
+            if 'uq_programs_university_code' in message or (
+                'programs.university_id, programs.program_code' in message
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='PROGRAM_CONFLICT',
+                    message=PROGRAM_DUPLICATE_MESSAGE,
+                ) from exc
+            if 'uq_major_departments_university_code' in message or (
+                'major_departments.university_id, major_departments.code' in message
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='MAJOR_DEPARTMENT_CODE_CONFLICT',
+                    message=MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE,
+                ) from exc
+            raise
+
+        return DepartmentsProgramsImportApplyResponse(
+            rows_detected=validation.rows_detected,
+            valid_rows=validation.valid_rows,
+            warning_count=validation.warning_count,
+            error_count=0,
+            departments_created=departments_created,
+            departments_updated=departments_updated,
+            departments_skipped=departments_skipped,
+            programs_created=programs_created,
+            programs_updated=programs_updated,
+            programs_skipped=programs_skipped,
         )
 
     async def list_subjects(self, *, university_id: int | None) -> SubjectsResponse:
@@ -649,6 +906,196 @@ class UniversitySetupService:
         await self._session.delete(program)
         await self._session.commit()
 
+    async def _validate_departments_programs_import_rows(
+        self,
+        *,
+        university_id: int,
+        rows: list[_DepartmentsProgramsImportRow],
+        global_errors: list[str],
+    ) -> _DepartmentsProgramsValidationResult:
+        major_departments_by_code = await self._load_major_departments_by_code(
+            university_id=university_id
+        )
+        existing_departments_by_short_name, ambiguous_department_aliases = (
+            await self._load_departments_by_short_name(university_id=university_id)
+        )
+        existing_programs_by_code = await self._load_programs_by_code(university_id=university_id)
+
+        preview_rows: list[DepartmentsProgramsImportRowPreview] = []
+        duplicate_matches: list[DepartmentsProgramsImportDuplicateMatch] = []
+        seen_department_codes: set[str] = set()
+        seen_program_codes: set[str] = set()
+        file_department_aliases: set[str] = set()
+        warning_count = 0
+        error_count = len(global_errors)
+        valid_rows = 0
+
+        for row in rows:
+            messages: list[str] = []
+            status: Literal['valid', 'warning', 'error'] = 'valid'
+            normalized_code = _normalized_key(row.entity_code)
+
+            if row.row_type == 'department':
+                if normalized_code is None:
+                    messages.append('Department rows require an entity code.')
+                elif normalized_code in seen_department_codes:
+                    messages.append('Duplicate department code found in this file.')
+                else:
+                    seen_department_codes.add(normalized_code)
+
+                if not row.entity_name.strip():
+                    messages.append('Department rows require an entity name.')
+
+                major_alias = _normalized_key(row.major_department_alias)
+                if major_alias is None:
+                    messages.append('Department rows require a major department alias.')
+                elif major_alias not in major_departments_by_code:
+                    messages.append(
+                        f'Unknown major department alias "{row.major_department_alias}".'
+                    )
+                elif normalized_code is not None and normalized_code in ambiguous_department_aliases:
+                    messages.append(
+                        f'Multiple existing departments already use the alias "{row.entity_code}".'
+                    )
+
+                if messages:
+                    status = 'error'
+                elif normalized_code is not None:
+                    file_department_aliases.add(normalized_code)
+                    existing_department = existing_departments_by_short_name.get(normalized_code)
+                    if existing_department is not None:
+                        status = 'warning'
+                        duplicate_matches.append(
+                            DepartmentsProgramsImportDuplicateMatch(
+                                row_number=row.row_number,
+                                row_type='department',
+                                entity_code=row.entity_code,
+                                entity_name=row.entity_name,
+                                existing_id=existing_department.id,
+                                existing_name=existing_department.name,
+                            )
+                        )
+            else:
+                if normalized_code is None:
+                    messages.append('Program rows require an entity code.')
+                elif normalized_code in seen_program_codes:
+                    messages.append('Duplicate program code found in this file.')
+                else:
+                    seen_program_codes.add(normalized_code)
+
+                if not row.entity_name.strip():
+                    messages.append('Program rows require an entity name.')
+
+                department_alias = _normalized_key(row.department_alias)
+                if department_alias is None:
+                    messages.append('Program rows require a department alias.')
+                elif department_alias in ambiguous_department_aliases:
+                    messages.append(
+                        f'Multiple existing departments already use the alias "{row.department_alias}".'
+                    )
+                else:
+                    existing_department = existing_departments_by_short_name.get(department_alias)
+                    if department_alias not in file_department_aliases and existing_department is None:
+                        messages.append(
+                            f'Unknown department alias "{row.department_alias}".'
+                        )
+
+                if messages:
+                    status = 'error'
+                elif normalized_code is not None:
+                    existing_program = existing_programs_by_code.get(normalized_code)
+                    if existing_program is not None:
+                        status = 'warning'
+                        duplicate_matches.append(
+                            DepartmentsProgramsImportDuplicateMatch(
+                                row_number=row.row_number,
+                                row_type='program',
+                                entity_code=row.entity_code,
+                                entity_name=row.entity_name,
+                                existing_id=existing_program.id,
+                                existing_name=existing_program.name,
+                            )
+                        )
+
+            if status == 'warning':
+                warning_count += 1
+                valid_rows += 1
+            elif status == 'error':
+                error_count += 1
+            else:
+                valid_rows += 1
+
+            preview_rows.append(
+                DepartmentsProgramsImportRowPreview(
+                    row_number=row.row_number,
+                    row_type=row.row_type,
+                    entity_code=row.entity_code,
+                    entity_name=row.entity_name,
+                    major_department_alias=row.major_department_alias,
+                    department_alias=row.department_alias,
+                    status=status,
+                    messages=messages,
+                )
+            )
+
+        return _DepartmentsProgramsValidationResult(
+            rows=preview_rows,
+            duplicate_matches=duplicate_matches,
+            global_errors=global_errors,
+            rows_detected=len(rows),
+            valid_rows=valid_rows,
+            warning_count=warning_count,
+            error_count=error_count,
+        )
+
+    async def _load_major_departments_by_code(
+        self,
+        *,
+        university_id: int,
+    ) -> dict[str, MajorDepartment]:
+        result = await self._session.execute(
+            select(MajorDepartment).where(MajorDepartment.university_id == university_id)
+        )
+        return {
+            key: major_department
+            for major_department in result.scalars().all()
+            if (key := _normalized_key(major_department.code)) is not None
+        }
+
+    async def _load_departments_by_short_name(
+        self,
+        *,
+        university_id: int,
+    ) -> tuple[dict[str, Department], set[str]]:
+        result = await self._session.execute(
+            select(Department).where(Department.university_id == university_id)
+        )
+        departments_by_short_name: dict[str, Department] = {}
+        duplicates: set[str] = set()
+        for department in result.scalars().all():
+            key = _normalized_key(department.short_name)
+            if key is None:
+                continue
+            if key in departments_by_short_name:
+                duplicates.add(key)
+                continue
+            departments_by_short_name[key] = department
+        for key in duplicates:
+            departments_by_short_name.pop(key, None)
+        return departments_by_short_name, duplicates
+
+    async def _load_programs_by_code(
+        self,
+        *,
+        university_id: int,
+    ) -> dict[str, Program]:
+        result = await self._session.execute(select(Program).where(Program.university_id == university_id))
+        return {
+            key: program
+            for program in result.scalars().all()
+            if (key := _normalized_key(program.program_code)) is not None
+        }
+
     async def _load_department(self, *, university_id: int, department_id: int) -> Department:
         result = await self._session.execute(
             select(Department)
@@ -1009,6 +1456,72 @@ def _normalize_optional(value: str | None) -> str | None:
         return None
     stripped = value.strip()
     return stripped or None
+
+
+def _normalized_key(value: str | None) -> str | None:
+    normalized = _normalize_optional(value)
+    return normalized.casefold() if normalized is not None else None
+
+
+async def _parse_departments_programs_import_file(
+    file: UploadFile,
+) -> tuple[list[_DepartmentsProgramsImportRow], list[str]]:
+    filename = (file.filename or '').strip()
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the departments and programs template.']
+
+    raw = await file.read()
+    if not raw:
+        return [], ['The selected CSV file is empty.']
+
+    try:
+        text = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != DEPARTMENT_IMPORT_HEADERS:
+        return [
+            [],
+            [
+                'The CSV headers must exactly match: '
+                + ', '.join(DEPARTMENT_IMPORT_HEADERS)
+                + '.'
+            ],
+        ]
+
+    rows: list[_DepartmentsProgramsImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        row_type = normalized_row.get('row_type', '').strip().lower()
+        if row_type not in {'department', 'program'}:
+            global_errors.append(
+                f'Row {row_number}: row_type must be either "department" or "program".'
+            )
+            continue
+
+        rows.append(
+            _DepartmentsProgramsImportRow(
+                row_number=row_number,
+                row_type=row_type,
+                entity_code=normalized_row.get('entity_code', '').strip(),
+                entity_name=normalized_row.get('entity_name', '').strip(),
+                major_department_alias=_normalize_optional(
+                    normalized_row.get('major_department_alias', '')
+                ),
+                department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
+            )
+        )
+    return rows, global_errors
 
 
 def _full_name(first_name: str | None, last_name: str | None) -> str | None:

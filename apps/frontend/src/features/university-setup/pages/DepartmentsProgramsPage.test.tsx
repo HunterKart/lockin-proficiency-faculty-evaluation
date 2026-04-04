@@ -6,12 +6,15 @@ import DepartmentsProgramsPage from '@/features/university-setup/pages/Departmen
 import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 import {
+  analyzeDepartmentsProgramsImport,
+  applyDepartmentsProgramsImport,
   createDepartment,
   createMajorDepartment,
   createProgram,
   deleteDepartment,
   deleteMajorDepartment,
   deleteProgram,
+  downloadDepartmentsProgramsTemplate,
   listDepartmentsPrograms,
   updateDepartment,
   updateMajorDepartment,
@@ -27,6 +30,9 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/api/university-admin/university-setup', () => ({
   listDepartmentsPrograms: vi.fn(),
+  analyzeDepartmentsProgramsImport: vi.fn(),
+  applyDepartmentsProgramsImport: vi.fn(),
+  downloadDepartmentsProgramsTemplate: vi.fn(),
   createMajorDepartment: vi.fn(),
   updateMajorDepartment: vi.fn(),
   deleteMajorDepartment: vi.fn(),
@@ -75,6 +81,58 @@ describe('DepartmentsProgramsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(listDepartmentsPrograms).mockResolvedValue(structuredClone(MOCK_RESPONSE))
+    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'COE',
+          entityName: 'College of Engineering',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'warning',
+          messages: [],
+        },
+        {
+          rowNumber: 3,
+          rowType: 'program',
+          entityCode: 'BSCE',
+          entityName: 'BS Civil Engineering',
+          majorDepartmentAlias: null,
+          departmentAlias: 'COE',
+          status: 'valid',
+          messages: [],
+        },
+      ],
+      duplicateMatches: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'COE',
+          entityName: 'College of Engineering',
+          existingId: 100,
+          existingName: 'College of Computer Science',
+        },
+      ],
+    })
+    vi.mocked(applyDepartmentsProgramsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      departmentsCreated: 0,
+      departmentsUpdated: 1,
+      departmentsSkipped: 0,
+      programsCreated: 1,
+      programsUpdated: 0,
+      programsSkipped: 0,
+    })
+    vi.mocked(downloadDepartmentsProgramsTemplate).mockImplementation(() => {})
     vi.mocked(createMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
     vi.mocked(updateMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
     vi.mocked(deleteMajorDepartment).mockResolvedValue()
@@ -316,5 +374,118 @@ describe('DepartmentsProgramsPage', () => {
     await user.click(screen.getByRole('button', { name: /^Delete$/i }))
 
     await waitFor(() => expect(deleteMajorDepartment).toHaveBeenCalledWith(1))
+  })
+
+  it('downloads the import template from the import dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+
+    expect(downloadDepartmentsProgramsTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('analyzes and applies a departments/programs import file', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
+    const fileInput = within(dialog).getByLabelText(/CSV File/i)
+    await user.upload(
+      fileInput,
+      new File(
+        [
+          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
+            'department,COE,College of Engineering,COL,\n' +
+            'program,BSCE,BS Civil Engineering,,COE\n',
+        ],
+        'departments_programs.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    await waitFor(() => expect(analyzeDepartmentsProgramsImport).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/duplicate match detected/i)).toBeInTheDocument()
+
+    await selectOptionByLabel(user, /Duplicate mode/i, /^Skip duplicates$/i)
+    await user.click(screen.getByRole('button', { name: /Import Rows/i }))
+
+    await waitFor(() =>
+      expect(applyDepartmentsProgramsImport).toHaveBeenCalledWith({
+        duplicateMode: 'skip',
+        rows: [
+          {
+            rowNumber: 2,
+            rowType: 'department',
+            entityCode: 'COE',
+            entityName: 'College of Engineering',
+            majorDepartmentAlias: 'COL',
+            departmentAlias: null,
+          },
+          {
+            rowNumber: 3,
+            rowType: 'program',
+            entityCode: 'BSCE',
+            entityName: 'BS Civil Engineering',
+            majorDepartmentAlias: null,
+            departmentAlias: 'COE',
+          },
+        ],
+      }),
+    )
+  })
+
+  it('keeps final import disabled when analysis returns blocking errors', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValueOnce({
+      rowsDetected: 1,
+      validRows: 0,
+      warningCount: 0,
+      errorCount: 1,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'COE',
+          entityName: 'College of Engineering',
+          majorDepartmentAlias: 'UNKNOWN',
+          departmentAlias: null,
+          status: 'error',
+          messages: ['Unknown major department alias "UNKNOWN".'],
+        },
+      ],
+      duplicateMatches: [],
+    })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(
+        [
+          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
+            'department,COE,College of Engineering,UNKNOWN,\n',
+        ],
+        'departments_programs.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    const importButton = await screen.findByRole('button', { name: /Import Rows/i })
+    expect(importButton).toBeDisabled()
   })
 })
