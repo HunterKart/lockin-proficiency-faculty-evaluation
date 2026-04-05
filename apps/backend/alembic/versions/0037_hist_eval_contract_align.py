@@ -19,10 +19,18 @@ depends_on = None
 
 def upgrade() -> None:
     with op.batch_alter_table('historical_evaluation_records') as batch_op:
-        batch_op.alter_column('section_label', new_column_name='class_section_label')
+        batch_op.alter_column(
+            'section_label',
+            existing_type=sa.String(length=120),
+            new_column_name='class_section_label',
+        )
 
     with op.batch_alter_table('historical_evaluation_sections') as batch_op:
-        batch_op.alter_column('answers_text', new_column_name='rating_values_csv')
+        batch_op.alter_column(
+            'answers_text',
+            existing_type=sa.Text(),
+            new_column_name='rating_values_csv',
+        )
 
     op.create_table(
         'historical_evaluation_open_responses',
@@ -125,7 +133,15 @@ def downgrade() -> None:
     op.drop_table('historical_evaluation_open_responses')
 
     with op.batch_alter_table('historical_evaluation_sections') as batch_op:
-        batch_op.alter_column('rating_values_csv', new_column_name='answers_text')
+        batch_op.alter_column(
+            'rating_values_csv',
+            existing_type=sa.Text(),
+            new_column_name='answers_text',
+        )
 
     with op.batch_alter_table('historical_evaluation_records') as batch_op:
-        batch_op.alter_column('class_section_label', new_column_name='section_label')
+        batch_op.alter_column(
+            'class_section_label',
+            existing_type=sa.String(length=120),
+            new_column_name='section_label',
+        )
