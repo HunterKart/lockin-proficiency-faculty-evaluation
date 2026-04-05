@@ -138,8 +138,8 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
             <h1 className="text-2xl font-semibold text-foreground">This link has expired</h1>
             <p className="text-sm text-muted-foreground">
               The invitation for {invitationQuery.data.universityName} expired on{' '}
-              {formatAbsoluteTimestamp(invitationQuery.data.expiresAt)}. Contact your platform
-              admin to request a new verification email.
+              {formatAbsoluteTimestamp(invitationQuery.data.expiresAt)}. Contact your platform admin
+              to request a new verification email.
             </p>
           </div>
         ) : invitationQuery.data.state === 'used' ? (

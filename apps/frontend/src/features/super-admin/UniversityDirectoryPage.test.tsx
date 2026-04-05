@@ -232,7 +232,9 @@ describe('UniversityDirectoryPage', () => {
       email: 'nina.lopez@nsu.edu',
     })
     expect(await within(dialog).findByText('This email is already in use.')).toBeInTheDocument()
-    expect(within(dialog).queryByText('Unable to add the university admin.')).not.toBeInTheDocument()
+    expect(
+      within(dialog).queryByText('Unable to add the university admin.'),
+    ).not.toBeInTheDocument()
     expect(toastErrorMock).not.toHaveBeenCalledWith('Unable to add the university admin.')
   })
 })
