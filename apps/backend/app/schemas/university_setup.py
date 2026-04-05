@@ -118,13 +118,27 @@ class SubjectOfferingsImportRowInput(CamelCaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
-class SubjectOfferingsImportRowPreview(SubjectOfferingsImportRowInput):
+class SubjectOfferingsImportRowPreview(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    academic_year_label: str | None = Field(default=None, max_length=32)
+    semester: str | None = Field(default=None, max_length=32)
+    modality: str | None = Field(default=None, max_length=64)
+    edp_code: str | None = Field(default=None, max_length=50)
+    subject_code: str | None = Field(default=None, max_length=50)
+    faculty_school_id: str | None = Field(default=None, max_length=100)
+    subject_type: str | None = Field(default=None, max_length=32)
+    days: str | None = Field(default=None, max_length=32)
+    start_time: str | None = Field(default=None, max_length=10)
+    end_time: str | None = Field(default=None, max_length=10)
+    room: str | None = Field(default=None, max_length=120)
     status: Literal['valid', 'warning', 'error']
     messages: list[str] = Field(default_factory=list)
     course_code: str | None = None
     descriptive_title: str | None = None
     instructor_name: str | None = None
     academic_term_label: str | None = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
 
 class SubjectOfferingsImportDuplicateMatch(CamelCaseModel):
@@ -233,6 +247,114 @@ class EnrollmentImportApplyResponse(CamelCaseModel):
     error_count: int = Field(..., ge=0)
     enrollments_created: int = Field(..., ge=0)
     enrollments_skipped: int = Field(..., ge=0)
+
+
+class HistoricalEvaluationSectionInput(CamelCaseModel):
+    section_number: int = Field(..., ge=1, le=5)
+    answers_text: str = Field(..., min_length=1)
+    section_score: float | None = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class HistoricalEvaluationsImportMetadata(CamelCaseModel):
+    source_label: str = Field(..., min_length=1, max_length=255)
+    education_level: Literal['basic_ed', 'senior_high', 'college']
+    academic_year_label: str = Field(..., min_length=1, max_length=32)
+    semester_label: str = Field(..., min_length=1, max_length=32)
+    template_id: int = Field(..., ge=1)
+    template_version_number: int = Field(..., ge=1)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class HistoricalEvaluationsImportRowInput(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    student_school_id: str | None = Field(default=None, max_length=100)
+    student_last_name: str = Field(..., min_length=1, max_length=255)
+    student_first_name: str = Field(..., min_length=1, max_length=255)
+    subject_offering_edp_code: str | None = Field(default=None, max_length=50)
+    subject_title: str = Field(..., min_length=1, max_length=255)
+    subject_sub_type: str | None = Field(default=None, max_length=64)
+    faculty_school_id: str | None = Field(default=None, max_length=100)
+    faculty_last_name: str = Field(..., min_length=1, max_length=255)
+    faculty_first_name: str = Field(..., min_length=1, max_length=255)
+    major_department_label: str = Field(..., min_length=1, max_length=255)
+    department_label: str | None = Field(default=None, max_length=255)
+    program_label: str | None = Field(default=None, max_length=255)
+    section_label: str | None = Field(default=None, max_length=120)
+    active_term_label: str | None = Field(default=None, max_length=64)
+    registered_on: str = Field(..., min_length=1, max_length=64)
+    eval_comments: str | None = None
+    sections: list[HistoricalEvaluationSectionInput] = Field(default_factory=list, min_length=1)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class HistoricalEvaluationsImportRowPreview(HistoricalEvaluationsImportRowInput):
+    status: Literal['valid', 'warning', 'error']
+    messages: list[str] = Field(default_factory=list)
+    matched_student_id: int | None = Field(default=None, ge=1)
+    matched_faculty_id: int | None = Field(default=None, ge=1)
+    matched_subject_offering_id: int | None = Field(default=None, ge=1)
+
+
+class HistoricalEvaluationsImportDuplicateCandidate(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    matching_row_numbers: list[int] = Field(default_factory=list)
+    student_school_id: str | None = None
+    subject_offering_edp_code: str | None = None
+    registered_on: str
+
+
+class HistoricalEvaluationsImportAnalyzeResponse(CamelCaseModel):
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    global_errors: list[str] = Field(default_factory=list)
+    rows: list[HistoricalEvaluationsImportRowPreview] = Field(default_factory=list)
+    duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = Field(
+        default_factory=list
+    )
+
+
+class HistoricalEvaluationsImportApplyRequest(HistoricalEvaluationsImportMetadata):
+    rows: list[HistoricalEvaluationsImportRowInput] = Field(default_factory=list)
+
+
+class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
+    archive_id: int = Field(..., ge=1)
+    rows_detected: int = Field(..., ge=0)
+    valid_rows: int = Field(..., ge=0)
+    warning_count: int = Field(..., ge=0)
+    error_count: int = Field(..., ge=0)
+    records_created: int = Field(..., ge=0)
+    sections_created: int = Field(..., ge=0)
+
+
+class HistoricalEvaluationArchiveRead(CamelCaseModel):
+    id: int
+    source_kind: Literal['imported_file', 'auto_archived_submission']
+    source_label: str
+    education_level: Literal['basic_ed', 'senior_high', 'college']
+    academic_year_label: str
+    semester_label: str
+    template_id: int
+    template_version_id: int | None = None
+    template_version_number: int
+    template_name_snapshot: str
+    source_period_id: int | None = None
+    created_by_user_id: int | None = None
+    row_count: int
+    warning_count: int
+    error_count: int
+    created_at: str
+    download_available: bool = True
+
+
+class HistoricalEvaluationArchivesResponse(CamelCaseModel):
+    archives: list[HistoricalEvaluationArchiveRead] = Field(default_factory=list)
 
 
 class DepartmentRead(CamelCaseModel):

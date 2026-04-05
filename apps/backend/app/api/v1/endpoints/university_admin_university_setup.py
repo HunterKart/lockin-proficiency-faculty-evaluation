@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,34 +13,39 @@ from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.university_setup import (
     DepartmentCreateRequest,
+    DepartmentRead,
     DepartmentsProgramsImportAnalyzeResponse,
     DepartmentsProgramsImportApplyRequest,
     DepartmentsProgramsImportApplyResponse,
-    DepartmentRead,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
     EnrollmentImportAnalyzeResponse,
     EnrollmentImportApplyRequest,
     EnrollmentImportApplyResponse,
     EnrollmentImportBatchesResponse,
+    HistoricalEvaluationArchivesResponse,
+    HistoricalEvaluationsImportAnalyzeResponse,
+    HistoricalEvaluationsImportApplyRequest,
+    HistoricalEvaluationsImportApplyResponse,
+    HistoricalEvaluationsImportMetadata,
     MajorDepartmentCreateRequest,
     MajorDepartmentOption,
     MajorDepartmentUpdateRequest,
     ProgramCreateRequest,
     ProgramRead,
     ProgramUpdateRequest,
+    SubjectCreateRequest,
     SubjectOfferingCreateRequest,
     SubjectOfferingRead,
-    SubjectOfferingsResponse,
-    SubjectOfferingUpdateRequest,
-    SubjectCreateRequest,
-    SubjectsImportAnalyzeResponse,
-    SubjectsImportApplyRequest,
-    SubjectsImportApplyResponse,
     SubjectOfferingsImportAnalyzeResponse,
     SubjectOfferingsImportApplyRequest,
     SubjectOfferingsImportApplyResponse,
+    SubjectOfferingsResponse,
+    SubjectOfferingUpdateRequest,
     SubjectRead,
+    SubjectsImportAnalyzeResponse,
+    SubjectsImportApplyRequest,
+    SubjectsImportApplyResponse,
     SubjectsResponse,
     SubjectUpdateRequest,
 )
@@ -181,7 +186,114 @@ async def download_enrollment_import_batch(
     return response
 
 
-@router.post('/departments-programs/import/analyze', response_model=DepartmentsProgramsImportAnalyzeResponse)
+@router.get('/historical-evaluations/archives', response_model=HistoricalEvaluationArchivesResponse)
+async def list_historical_evaluation_archives(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> HistoricalEvaluationArchivesResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.list_historical_evaluation_archives(university_id=user.university_id)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post(
+    '/historical-evaluations/import/analyze',
+    response_model=HistoricalEvaluationsImportAnalyzeResponse,
+)
+async def analyze_historical_evaluations_import(
+    request: Request,
+    user: SessionUser,
+    source_label: Annotated[str, Form()],
+    education_level: Annotated[str, Form()],
+    academic_year_label: Annotated[str, Form()],
+    semester_label: Annotated[str, Form()],
+    template_id: Annotated[int, Form()],
+    template_version_number: Annotated[int, Form()],
+    file: Annotated[UploadFile, File(...)],
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> HistoricalEvaluationsImportAnalyzeResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        metadata = HistoricalEvaluationsImportMetadata(
+            source_label=source_label,
+            education_level=education_level,
+            academic_year_label=academic_year_label,
+            semester_label=semester_label,
+            template_id=template_id,
+            template_version_number=template_version_number,
+        )
+        return await service.analyze_historical_evaluations_import(
+            university_id=user.university_id,
+            metadata=metadata,
+            file=file,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post(
+    '/historical-evaluations/import/apply',
+    response_model=HistoricalEvaluationsImportApplyResponse,
+)
+async def apply_historical_evaluations_import(
+    request: Request,
+    user: SessionUser,
+    payload: HistoricalEvaluationsImportApplyRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> HistoricalEvaluationsImportApplyResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.apply_historical_evaluations_import(
+            university_id=user.university_id,
+            created_by_user_id=user.id,
+            payload=payload,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get('/historical-evaluations/archives/{archive_id}/download')
+async def download_historical_evaluation_archive(
+    archive_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        payload, filename = await service.export_historical_evaluation_archive_csv(
+            university_id=user.university_id,
+            archive_id=archive_id,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+    response = StreamingResponse(
+        io.BytesIO(payload),
+        media_type='text/csv; charset=utf-8',
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@router.post(
+    '/departments-programs/import/analyze', response_model=DepartmentsProgramsImportAnalyzeResponse
+)
 async def analyze_departments_programs_import(
     request: Request,
     user: SessionUser,
@@ -201,7 +313,9 @@ async def analyze_departments_programs_import(
         return _service_error_response(request, exc)
 
 
-@router.post('/departments-programs/import/apply', response_model=DepartmentsProgramsImportApplyResponse)
+@router.post(
+    '/departments-programs/import/apply', response_model=DepartmentsProgramsImportApplyResponse
+)
 async def apply_departments_programs_import(
     request: Request,
     user: SessionUser,
@@ -237,7 +351,9 @@ async def create_major_department(
         return denied
     service = UniversitySetupService(session)
     try:
-        return await service.create_major_department(university_id=user.university_id, payload=payload)
+        return await service.create_major_department(
+            university_id=user.university_id, payload=payload
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 
@@ -474,7 +590,9 @@ async def apply_subjects_import(
         return denied
     service = UniversitySetupService(session)
     try:
-        return await service.apply_subjects_import(university_id=user.university_id, payload=payload)
+        return await service.apply_subjects_import(
+            university_id=user.university_id, payload=payload
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 
@@ -552,7 +670,9 @@ async def list_subject_offerings(
         return _service_error_response(request, exc)
 
 
-@router.post('/subject-offerings/import/analyze', response_model=SubjectOfferingsImportAnalyzeResponse)
+@router.post(
+    '/subject-offerings/import/analyze', response_model=SubjectOfferingsImportAnalyzeResponse
+)
 async def analyze_subject_offerings_import(
     request: Request,
     user: SessionUser,
@@ -592,7 +712,9 @@ async def apply_subject_offerings_import(
         return _service_error_response(request, exc)
 
 
-@router.post('/subject-offerings', response_model=SubjectOfferingRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    '/subject-offerings', response_model=SubjectOfferingRead, status_code=status.HTTP_201_CREATED
+)
 async def create_subject_offering(
     request: Request,
     user: SessionUser,
@@ -604,7 +726,9 @@ async def create_subject_offering(
         return denied
     service = UniversitySetupService(session)
     try:
-        return await service.create_subject_offering(university_id=user.university_id, payload=payload)
+        return await service.create_subject_offering(
+            university_id=user.university_id, payload=payload
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 
@@ -643,7 +767,9 @@ async def delete_subject_offering(
         return denied
     service = UniversitySetupService(session)
     try:
-        await service.delete_subject_offering(university_id=user.university_id, offering_id=offering_id)
+        await service.delete_subject_offering(
+            university_id=user.university_id, offering_id=offering_id
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
