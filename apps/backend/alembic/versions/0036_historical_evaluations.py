@@ -34,10 +34,12 @@ def upgrade() -> None:
     source_kind_enum.create(bind, checkfirst=True)
     education_level_enum.create(bind, checkfirst=True)
 
+    # This head revision is repaired in place because it fails on clean MySQL
+    # upgrades before any follow-up migration could run.
     op.create_table(
         'historical_evaluation_archives',
         sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-        sa.Column('university_id', sa.BigInteger(), nullable=False),
+        sa.Column('university_id', sa.Integer(), nullable=False),
         sa.Column('source_kind', source_kind_enum, nullable=False),
         sa.Column('source_label', sa.String(length=255), nullable=False),
         sa.Column('education_level', education_level_enum, nullable=False),
@@ -48,7 +50,7 @@ def upgrade() -> None:
         sa.Column('template_version_number', sa.Integer(), nullable=False),
         sa.Column('template_name_snapshot', sa.String(length=255), nullable=False),
         sa.Column('source_period_id', sa.BigInteger(), nullable=True),
-        sa.Column('created_by_user_id', sa.BigInteger(), nullable=True),
+        sa.Column('created_by_user_id', sa.Integer(), nullable=True),
         sa.Column('row_count', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('warning_count', sa.Integer(), nullable=False, server_default='0'),
         sa.Column('error_count', sa.Integer(), nullable=False, server_default='0'),
@@ -59,7 +61,9 @@ def upgrade() -> None:
             server_default=sa.func.now(),
         ),
         sa.ForeignKeyConstraint(['created_by_user_id'], ['users.id'], ondelete='SET NULL'),
-        sa.ForeignKeyConstraint(['source_period_id'], ['evaluation_periods.id'], ondelete='SET NULL'),
+        sa.ForeignKeyConstraint(
+            ['source_period_id'], ['evaluation_periods.id'], ondelete='SET NULL'
+        ),
         sa.ForeignKeyConstraint(['template_id'], ['evaluation_templates.id'], ondelete='RESTRICT'),
         sa.ForeignKeyConstraint(
             ['template_version_id'],
@@ -116,8 +120,8 @@ def upgrade() -> None:
         sa.Column('registered_on', sa.DateTime(timezone=True), nullable=False),
         sa.Column('eval_comments', sa.Text(), nullable=True),
         sa.Column('raw_row_json', sa.JSON(), nullable=False),
-        sa.Column('student_user_id', sa.BigInteger(), nullable=True),
-        sa.Column('faculty_user_id', sa.BigInteger(), nullable=True),
+        sa.Column('student_user_id', sa.Integer(), nullable=True),
+        sa.Column('faculty_user_id', sa.Integer(), nullable=True),
         sa.Column('subject_id', sa.BigInteger(), nullable=True),
         sa.Column('subject_offering_id', sa.BigInteger(), nullable=True),
         sa.Column('source_submission_id', sa.BigInteger(), nullable=True),
@@ -203,8 +207,12 @@ def downgrade() -> None:
         'ix_hist_eval_records_subject_offering_id',
         table_name='historical_evaluation_records',
     )
-    op.drop_index('ix_hist_eval_records_faculty_user_id', table_name='historical_evaluation_records')
-    op.drop_index('ix_hist_eval_records_student_user_id', table_name='historical_evaluation_records')
+    op.drop_index(
+        'ix_hist_eval_records_faculty_user_id', table_name='historical_evaluation_records'
+    )
+    op.drop_index(
+        'ix_hist_eval_records_student_user_id', table_name='historical_evaluation_records'
+    )
     op.drop_index('ix_hist_eval_records_archive_id', table_name='historical_evaluation_records')
     op.drop_table('historical_evaluation_records')
 

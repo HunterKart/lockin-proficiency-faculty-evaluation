@@ -63,8 +63,9 @@ class HistoricalEvaluationArchive(Base):
         Index('ix_hist_eval_archives_source_period_id', 'source_period_id'),
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     university_id: Mapped[int] = mapped_column(
+        Integer,
         ForeignKey('universities.id', ondelete='CASCADE'),
         nullable=False,
         index=True,
@@ -89,10 +90,12 @@ class HistoricalEvaluationArchive(Base):
     academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
     semester_label: Mapped[str] = mapped_column(String(32), nullable=False)
     template_id: Mapped[int] = mapped_column(
+        SQLBigInt,
         ForeignKey('evaluation_templates.id', ondelete='RESTRICT'),
         nullable=False,
     )
     template_version_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
         ForeignKey('evaluation_template_versions.id', ondelete='SET NULL'),
         nullable=True,
         index=True,
@@ -100,10 +103,12 @@ class HistoricalEvaluationArchive(Base):
     template_version_number: Mapped[int] = mapped_column(Integer, nullable=False)
     template_name_snapshot: Mapped[str] = mapped_column(String(255), nullable=False)
     source_period_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
         ForeignKey('evaluation_periods.id', ondelete='SET NULL'),
         nullable=True,
     )
     created_by_user_id: Mapped[int | None] = mapped_column(
+        Integer,
         ForeignKey('users.id', ondelete='SET NULL'),
         nullable=True,
     )
@@ -135,8 +140,9 @@ class HistoricalEvaluationRecord(Base):
         Index('ix_hist_eval_records_source_submission_id', 'source_submission_id'),
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     archive_id: Mapped[int] = mapped_column(
+        SQLBigInt,
         ForeignKey('historical_evaluation_archives.id', ondelete='CASCADE'),
         nullable=False,
     )
@@ -159,22 +165,27 @@ class HistoricalEvaluationRecord(Base):
     eval_comments: Mapped[str | None] = mapped_column(Text, nullable=True)
     raw_row_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     student_user_id: Mapped[int | None] = mapped_column(
+        Integer,
         ForeignKey('users.id', ondelete='SET NULL'),
         nullable=True,
     )
     faculty_user_id: Mapped[int | None] = mapped_column(
+        Integer,
         ForeignKey('users.id', ondelete='SET NULL'),
         nullable=True,
     )
     subject_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
         ForeignKey('subjects.id', ondelete='SET NULL'),
         nullable=True,
     )
     subject_offering_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
         ForeignKey('subject_offerings.id', ondelete='SET NULL'),
         nullable=True,
     )
     source_submission_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
         ForeignKey('evaluation_submissions.id', ondelete='SET NULL'),
         nullable=True,
     )
@@ -200,8 +211,9 @@ class HistoricalEvaluationSection(Base):
         Index('ix_hist_eval_sections_record_id', 'record_id'),
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
     record_id: Mapped[int] = mapped_column(
+        SQLBigInt,
         ForeignKey('historical_evaluation_records.id', ondelete='CASCADE'),
         nullable=False,
     )
