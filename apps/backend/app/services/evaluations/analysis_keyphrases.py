@@ -54,6 +54,14 @@ class AnalysisKeyphraseAssetError(AnalysisKeyphraseError):
     """Raised when required local keyphrase assets are unavailable."""
 
 
+class AnalysisKeyphraseEmbedderAssetError(AnalysisKeyphraseAssetError):
+    """Raised when the configured embedding model is unavailable locally."""
+
+
+class AnalysisKeyphraseSpacyModelError(AnalysisKeyphraseAssetError):
+    """Raised when the configured spaCy model is unavailable locally."""
+
+
 def _build_sentence_transformer(*, model_name: str) -> Any:
     from sentence_transformers import SentenceTransformer
 
@@ -92,7 +100,7 @@ class AnalysisKeyphraseService:
             embedding_model = sentence_transformer_factory(model_name=model_name)
             extractor = keybert_factory(embedding_model=embedding_model)
         except Exception as exc:  # pragma: no cover - dependency/runtime surface varies
-            raise AnalysisKeyphraseAssetError(
+            raise AnalysisKeyphraseEmbedderAssetError(
                 'The configured KeyBERT embedder must already be available locally before '
                 'analysis-ml starts. Runtime downloads are not allowed.'
             ) from exc
@@ -100,7 +108,7 @@ class AnalysisKeyphraseService:
         try:
             nlp = spacy_loader(model_name=spacy_model_name)
         except Exception as exc:  # pragma: no cover - dependency/runtime surface varies
-            raise AnalysisKeyphraseAssetError(
+            raise AnalysisKeyphraseSpacyModelError(
                 'The configured spaCy model must already be available locally before '
                 'analysis-ml starts. Runtime downloads are not allowed.'
             ) from exc
@@ -265,7 +273,9 @@ class AnalysisKeyphraseService:
 
 __all__ = [
     'AnalysisKeyphraseAssetError',
+    'AnalysisKeyphraseEmbedderAssetError',
     'AnalysisKeyphraseError',
+    'AnalysisKeyphraseSpacyModelError',
     'AnalysisKeyphraseService',
     'KeyphraseAnalysisResult',
 ]

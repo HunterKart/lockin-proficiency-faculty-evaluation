@@ -42,7 +42,6 @@ bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python de
 		python -m venv apps/backend/.venv; \
 	fi
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
-	cd apps/backend && .venv/bin/python -m pip install -r requirements-dev.txt
 	cd apps/backend && .venv/bin/python -m piptools sync requirements-dev.txt
 	$(MAKE) bootstrap-analysis-assets
 

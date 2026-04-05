@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 from app.core.config import Settings
-from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseAssetError
+from app.services.evaluations.analysis_keyphrases import (
+    AnalysisKeyphraseEmbedderAssetError,
+    AnalysisKeyphraseSpacyModelError,
+)
 
 MODULE_PATH = (
     Path(__file__).resolve().parents[2] / 'scripts' / 'bootstrap_analysis_keyphrase_assets.py'
@@ -43,27 +46,23 @@ def test_ensure_analysis_keyphrase_assets_provisions_and_revalidates() -> None:
         nonlocal validation_calls
         validation_calls += 1
         if validation_calls == 1:
-            raise AnalysisKeyphraseAssetError('missing')
+            raise AnalysisKeyphraseEmbedderAssetError('missing')
 
     def _sentence_transformer_factory(*, model_name: str) -> object:
         recorded['models'].append(model_name)
         return object()
 
-    def _spacy_download(*, model_name: str) -> None:
-        recorded['spacy'].append(model_name)
-
     provisioned = bootstrap_analysis_keyphrase_assets.ensure_analysis_keyphrase_assets(
         Settings(_env_file=None),
         validate_assets=_validate_assets,
         sentence_transformer_factory=_sentence_transformer_factory,
-        spacy_download=_spacy_download,
     )
 
     assert provisioned is True
     assert validation_calls == 2
     assert recorded == {
         'models': ['sentence-transformers/paraphrase-xlm-r-multilingual-v1'],
-        'spacy': ['en_core_web_sm'],
+        'spacy': [],
     }
 
 
@@ -72,12 +71,23 @@ def test_ensure_analysis_keyphrase_assets_raises_when_post_bootstrap_validation_
 ):
     def _validate_assets(*, settings: Settings) -> None:
         _ = settings
-        raise AnalysisKeyphraseAssetError('still missing')
+        raise AnalysisKeyphraseEmbedderAssetError('still missing')
 
     with pytest.raises(RuntimeError, match='runtime validation still failed'):
         bootstrap_analysis_keyphrase_assets.ensure_analysis_keyphrase_assets(
             Settings(_env_file=None),
             validate_assets=_validate_assets,
             sentence_transformer_factory=lambda *, model_name: object(),
-            spacy_download=lambda *, model_name: None,
+        )
+
+
+def test_ensure_analysis_keyphrase_assets_raises_when_spacy_model_is_missing() -> None:
+    def _validate_assets(*, settings: Settings) -> None:
+        _ = settings
+        raise AnalysisKeyphraseSpacyModelError('missing spacy model')
+
+    with pytest.raises(RuntimeError, match='spaCy model is missing'):
+        bootstrap_analysis_keyphrase_assets.ensure_analysis_keyphrase_assets(
+            Settings(_env_file=None),
+            validate_assets=_validate_assets,
         )

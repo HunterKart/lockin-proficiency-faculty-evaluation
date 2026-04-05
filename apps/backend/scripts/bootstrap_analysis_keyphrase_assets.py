@@ -25,34 +25,31 @@ def cache_sentence_transformer(*, model_name: str) -> Any:
     return SentenceTransformer(model_name)
 
 
-def download_spacy_model(*, model_name: str) -> None:
-    from spacy.cli import download
-
-    download(model_name)
-
-
 def ensure_analysis_keyphrase_assets(
     settings,
     *,
     validate_assets: Callable[..., None] | None = None,
     sentence_transformer_factory: Callable[..., Any] | None = None,
-    spacy_download: Callable[..., None] | None = None,
 ) -> bool:
     from app.services.evaluations.analysis_keyphrases import (
-        AnalysisKeyphraseAssetError,
+        AnalysisKeyphraseEmbedderAssetError,
         AnalysisKeyphraseService,
+        AnalysisKeyphraseSpacyModelError,
     )
 
     validate_assets = validate_assets or AnalysisKeyphraseService.validate_runtime_assets
     sentence_transformer_factory = sentence_transformer_factory or cache_sentence_transformer
-    spacy_download = spacy_download or download_spacy_model
 
     try:
         validate_assets(settings=settings)
-    except AnalysisKeyphraseAssetError:
+    except AnalysisKeyphraseSpacyModelError as exc:
+        raise RuntimeError(
+            'The configured spaCy model is missing from the backend environment. '
+            'Reinstall backend dependencies or rebuild the backend image.'
+        ) from exc
+    except AnalysisKeyphraseEmbedderAssetError:
         model_name = str(settings.analysis_pipeline_keybert_model_name)
-        spacy_model_name = str(settings.analysis_pipeline_spacy_model_name)
-        print(f'Provisioning analysis keyphrase assets for {model_name} and {spacy_model_name}...')
+        print(f'Provisioning analysis keyphrase assets for {model_name}...')
         try:
             sentence_transformer_factory(model_name=model_name)
         except Exception as exc:  # pragma: no cover - dependency/runtime surface varies
@@ -60,14 +57,14 @@ def ensure_analysis_keyphrase_assets(
                 'Failed to cache the configured KeyBERT embedder during bootstrap.'
             ) from exc
         try:
-            spacy_download(model_name=spacy_model_name)
-        except Exception as exc:  # pragma: no cover - dependency/runtime surface varies
-            raise RuntimeError(
-                'Failed to install the configured spaCy model during bootstrap.'
-            ) from exc
-        try:
             validate_assets(settings=settings)
-        except AnalysisKeyphraseAssetError as exc:
+        except AnalysisKeyphraseSpacyModelError as exc:
+            raise RuntimeError(
+                'The configured spaCy model is missing from the backend environment after '
+                'KeyBERT cache bootstrap. Reinstall backend dependencies or rebuild the '
+                'backend image.'
+            ) from exc
+        except AnalysisKeyphraseEmbedderAssetError as exc:
             raise RuntimeError(
                 'Keyphrase asset bootstrap finished, but runtime validation still failed.'
             ) from exc

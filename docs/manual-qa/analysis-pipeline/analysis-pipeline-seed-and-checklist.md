@@ -10,7 +10,7 @@ It extends the existing evaluator-execution QA seed family with an analysis-spec
 - The backend is pointed at the database you want to validate.
 - `analysis_pipeline_enabled=true` in the backend environment.
 - The staged sentiment-model release exists at `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.
-- Before local backend QA, run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` at least once so the configured keyphrase assets are provisioned automatically.
+- Before local backend QA, run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` at least once so backend dependency sync installs the locked spaCy pipeline and bootstrap can cache the remaining keyphrase assets.
 - Before Docker-backed QA after dependency or Dockerfile changes, rebuild the backend and worker images with `make build` so the image contains the same keyphrase assets.
 
 ## Seed The QA Data
@@ -60,7 +60,7 @@ Expected successful behavior:
 - on the second pass, each seeded period reports `lifecycle=noop` and `analysis=noop`
 - each seeded period keeps exactly one persisted analysis run with terminal status `completed`
 - each seeded period now writes qualitative response rows in addition to the quantitative accumulators
-- after bootstrap or image build provisions the keyphrase assets, non-skipped qualitative rows also write separate keyphrase rows in `evaluation_analysis_keyphrases`
+- after backend dependency sync installs the locked spaCy pipeline and bootstrap or image build caches the remaining keyphrase assets, non-skipped qualitative rows also write separate keyphrase rows in `evaluation_analysis_keyphrases`
 - with `analysis_pipeline_gemini_enabled=false`, every seeded qualitative row remains `analysis_source = primary` with `low_confidence = false`
 - with `analysis_pipeline_gemini_enabled=true`, the shared seeded below-threshold row resolves to `analysis_source = gemini` on Gemini success or `analysis_source = primary_fallback` on Gemini/config failure; `low_confidence = true` is allowed only for `primary_fallback`
 - with `analysis_pipeline_gemini_enabled=true` and a valid Gemini API key, the separate seeded sanitized row now persists a Gemini-routed keyphrase row for `had uneven`

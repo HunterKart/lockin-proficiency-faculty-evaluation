@@ -8,9 +8,9 @@ Use this checklist when `IP-6b` lands.
 
 - `IP-6a` must already be complete.
 - Use a backend environment with `analysis_pipeline_enabled=true`.
-- Run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` before local QA so the configured KeyBERT embedder and spaCy assets are provisioned automatically.
+- Run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` before local QA so backend dependency sync installs the locked spaCy pipeline and bootstrap can cache the configured KeyBERT embedder.
 - Rebuild the Docker backend and worker images with `make build` before Docker-backed QA when the Dockerfile or backend dependencies changed.
-- Do not rely on first-request or first-batch downloads during manual QA; this phase requires bootstrap-time or image-build provisioning.
+- Do not rely on first-request or first-batch downloads during manual QA; this phase requires dependency-sync plus bootstrap-time or image-build provisioning.
 
 ## Automated Evidence Recorded
 
@@ -68,7 +68,7 @@ Expected result:
 
 Recorded outcome:
 
-- host-local asset verification passed after provisioning `spacy`, `en_core_web_sm`, and the approved KeyBERT embedder
+- host-local asset verification passed after backend dependency sync installed the locked `en_core_web_sm` package and bootstrap cached the approved KeyBERT embedder
 - rebuilt Docker images also preloaded the same assets through `python scripts/bootstrap_analysis_keyphrase_assets.py`
 - Docker-backed backend asset verification also passed with `keyphrase-assets-ready`
 
