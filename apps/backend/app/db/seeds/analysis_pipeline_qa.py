@@ -127,16 +127,29 @@ class AnalysisQaCriterionExpectation:
 
 
 @dataclass(frozen=True, slots=True)
+class AnalysisQaSubjectQuestionExpectation:
+    subject_id: int
+    template_question_id: int
+    quantitative_sum: str
+    response_count: int
+    question_average: str
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisQaPeriodExpectation:
     period_id: int
     seed_variant: str
     template_mode: TemplateMode
+    faculty_id: int
+    department_id: int | None
+    subject_ids: tuple[int, ...]
     faculty_display_name: str
     original_weights: dict[str, object]
     normalized_weights: dict[str, object]
     weight_normalization_applied: bool
     question_rows: tuple[AnalysisQaQuestionExpectation, ...]
     criterion_rows: tuple[AnalysisQaCriterionExpectation, ...]
+    subject_question_rows: tuple[AnalysisQaSubjectQuestionExpectation, ...]
     qualitative_response_count: int
     skipped_response_count: int
     truncated_response_count: int
@@ -318,6 +331,7 @@ async def build_analysis_period_expectation(
     period_id: int,
 ) -> AnalysisQaPeriodExpectation:
     period = await _load_analysis_period(session, period_id=period_id)
+    faculty_id, department_id, subject_ids = await _load_period_scope(session, period_id=period_id)
     faculty_display_name = await _load_period_faculty_display_name(session, period_id=period_id)
     snapshot = period.summary_snapshot or {}
     seed_variant = str(snapshot.get('seed_variant', ''))
@@ -325,8 +339,20 @@ async def build_analysis_period_expectation(
         raise RuntimeError(f'Unexpected analysis QA seed variant for period {period_id}.')
 
     if seed_variant == 'shared':
-        return _build_shared_expectation(period=period, faculty_display_name=faculty_display_name)
-    return _build_separate_expectation(period=period, faculty_display_name=faculty_display_name)
+        return _build_shared_expectation(
+            period=period,
+            faculty_id=faculty_id,
+            department_id=department_id,
+            subject_ids=subject_ids,
+            faculty_display_name=faculty_display_name,
+        )
+    return _build_separate_expectation(
+        period=period,
+        faculty_id=faculty_id,
+        department_id=department_id,
+        subject_ids=subject_ids,
+        faculty_display_name=faculty_display_name,
+    )
 
 
 async def load_seeded_analysis_periods(session: AsyncSession) -> list[EvaluationPeriod]:
@@ -948,9 +974,46 @@ async def _load_period_faculty_display_name(session: AsyncSession, *, period_id:
     return _display_name(faculty)
 
 
+async def _load_period_scope(
+    session: AsyncSession,
+    *,
+    period_id: int,
+) -> tuple[int, int | None, tuple[int, ...]]:
+    tasks = list(
+        (
+            await session.execute(
+                select(EvaluationTask)
+                .where(EvaluationTask.period_id == period_id)
+                .order_by(EvaluationTask.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    first_task = tasks[0] if tasks else None
+    if first_task is None:
+        raise RuntimeError(f'Analysis QA seed period {period_id} is missing evaluation tasks.')
+    faculty = await session.get(User, first_task.faculty_id)
+    subject_ids = tuple(
+        sorted({int(task.subject_id) for task in tasks if task.subject_id is not None})
+    )
+    return (
+        int(first_task.faculty_id),
+        (
+            int(faculty.department_id)
+            if faculty is not None and faculty.department_id is not None
+            else None
+        ),
+        subject_ids,
+    )
+
+
 def _build_shared_expectation(
     *,
     period: EvaluationPeriod,
+    faculty_id: int,
+    department_id: int | None,
+    subject_ids: tuple[int, ...],
     faculty_display_name: str,
 ) -> AnalysisQaPeriodExpectation:
     bindings = {binding.evaluator_role: binding for binding in period.assignments}
@@ -973,6 +1036,9 @@ def _build_shared_expectation(
         period_id=period.id,
         seed_variant='shared',
         template_mode=TemplateMode.SHARED,
+        faculty_id=faculty_id,
+        department_id=department_id,
+        subject_ids=subject_ids,
         faculty_display_name=faculty_display_name,
         original_weights={
             'student': {str(criterion_ids[0]): 30.0, str(criterion_ids[1]): 60.0},
@@ -1045,6 +1111,17 @@ def _build_shared_expectation(
                 1,
             ),
         ),
+        subject_question_rows=(
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[0], question_ids[0], '5.0000', 1, '5.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[0], question_ids[1], '3.0000', 1, '3.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[0], question_ids[2], '4.0000', 1, '4.0000'
+            ),
+        ),
         qualitative_response_count=2,
         skipped_response_count=0,
         truncated_response_count=0,
@@ -1054,6 +1131,9 @@ def _build_shared_expectation(
 def _build_separate_expectation(
     *,
     period: EvaluationPeriod,
+    faculty_id: int,
+    department_id: int | None,
+    subject_ids: tuple[int, ...],
     faculty_display_name: str,
 ) -> AnalysisQaPeriodExpectation:
     bindings = {binding.evaluator_role: binding for binding in period.assignments}
@@ -1084,6 +1164,9 @@ def _build_separate_expectation(
         period_id=period.id,
         seed_variant='separate',
         template_mode=TemplateMode.SEPARATE,
+        faculty_id=faculty_id,
+        department_id=department_id,
+        subject_ids=subject_ids,
         faculty_display_name=faculty_display_name,
         original_weights={
             'student': {
@@ -1173,6 +1256,26 @@ def _build_separate_expectation(
                 1,
             ),
         ),
+        subject_question_rows=(
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[0], student_question_ids[0], '4.0000', 1, '4.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[0], student_question_ids[1], '2.0000', 1, '2.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[0], student_question_ids[2], '3.0000', 1, '3.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[1], student_question_ids[0], '6.0000', 1, '6.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[1], student_question_ids[1], '4.0000', 1, '4.0000'
+            ),
+            AnalysisQaSubjectQuestionExpectation(
+                subject_ids[1], student_question_ids[2], '5.0000', 1, '5.0000'
+            ),
+        ),
         qualitative_response_count=3,
         skipped_response_count=1,
         truncated_response_count=1,
@@ -1186,6 +1289,7 @@ __all__ = [
     'AnalysisQaCriterionExpectation',
     'AnalysisQaPeriodExpectation',
     'AnalysisQaQuestionExpectation',
+    'AnalysisQaSubjectQuestionExpectation',
     'SeededAnalysisPipelineSummary',
     'build_analysis_period_expectation',
     'load_seeded_analysis_periods',

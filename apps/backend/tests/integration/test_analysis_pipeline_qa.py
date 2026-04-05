@@ -18,6 +18,7 @@ from app.models.evaluations_analysis import (
     AnalysisSource,
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisRun,
+    EvaluationFacultyResult,
 )
 from app.services.evaluations.analysis_manual_qa import (
     get_alembic_head_revision,
@@ -240,3 +241,27 @@ async def test_analysis_pipeline_qa_runner_requires_seeded_keyphrase_gemini_row_
         )
     )
     assert int(gemini_keyphrase_count or 0) >= 1
+
+
+@pytest.mark.asyncio
+async def test_analysis_pipeline_qa_runner_fails_when_ip7_materialized_results_are_corrupted(
+    db_session: AsyncSession,
+    monkeypatch,
+) -> None:
+    await seed_analysis_pipeline_qa(db_session)
+    await _stamp_alembic_head(db_session)
+
+    patched_settings = _analysis_test_settings()
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    patch_generic_keyphrase_service(monkeypatch)
+
+    await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)
+
+    faculty_result = await db_session.scalar(select(EvaluationFacultyResult))
+    assert faculty_result is not None
+    faculty_result.overall_score = 0
+    await db_session.commit()
+
+    with pytest.raises(RuntimeError, match='overall_score mismatch'):
+        await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)

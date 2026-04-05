@@ -38,6 +38,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
+    EvaluationAnalysisSubjectQuantitativeAccumulator,
 )
 from app.models.university import University
 from app.services.evaluations.analysis_sentiment import (
@@ -954,6 +955,31 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
     )
     assert qualitative_count is not None
 
+    subject_question_rows = (
+        (
+            await db_session.execute(
+                select(EvaluationAnalysisSubjectQuantitativeAccumulator)
+                .where(EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run.id)
+                .order_by(
+                    EvaluationAnalysisSubjectQuantitativeAccumulator.subject_id,
+                    EvaluationAnalysisSubjectQuantitativeAccumulator.template_question_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(subject_question_rows) == 3
+    for row, expected_sum in zip(
+        subject_question_rows,
+        ('5.0000', '3.0000', '4.0000'),
+        strict=True,
+    ):
+        assert row.evaluator_role is AnalysisEvaluatorRole.STUDENT
+        _assert_decimal(row.quantitative_sum, expected_sum)
+        assert row.response_count == 1
+        _assert_decimal(row.question_average, expected_sum)
+
 
 @pytest.mark.asyncio
 async def test_quantitative_ingestion_persists_exact_separate_template_intermediates(
@@ -1156,6 +1182,31 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
         .limit(1)
     )
     assert qualitative_count is not None
+
+    subject_question_rows = (
+        (
+            await db_session.execute(
+                select(EvaluationAnalysisSubjectQuantitativeAccumulator)
+                .where(EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run.id)
+                .order_by(
+                    EvaluationAnalysisSubjectQuantitativeAccumulator.subject_id,
+                    EvaluationAnalysisSubjectQuantitativeAccumulator.template_question_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(subject_question_rows) == 3
+    for row, expected_sum in zip(
+        subject_question_rows,
+        ('4.0000', '2.0000', '3.0000'),
+        strict=True,
+    ):
+        assert row.evaluator_role is AnalysisEvaluatorRole.STUDENT
+        _assert_decimal(row.quantitative_sum, expected_sum)
+        assert row.response_count == 1
+        _assert_decimal(row.question_average, expected_sum)
 
 
 @pytest.mark.asyncio

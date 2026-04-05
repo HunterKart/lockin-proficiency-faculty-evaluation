@@ -12,6 +12,7 @@ EXPECTED_ANALYSIS_TABLES = {
     'evaluation_analysis_runs',
     'evaluation_analysis_batches',
     'evaluation_analysis_quantitative_accumulators',
+    'evaluation_analysis_subject_quantitative_accumulators',
     'evaluation_analysis_quantitative_criterion_accumulators',
     'evaluation_analysis_responses',
     'evaluation_analysis_keyphrases',

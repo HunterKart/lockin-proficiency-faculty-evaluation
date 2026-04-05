@@ -31,6 +31,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
+    EvaluationAnalysisSubjectQuantitativeAccumulator,
 )
 from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseService
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
@@ -99,6 +100,11 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                 EvaluationAnalysisQuantitativeAccumulator.run_id == run_id
             )
         )
+        await self.session.execute(
+            delete(EvaluationAnalysisSubjectQuantitativeAccumulator).where(
+                EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run_id
+            )
+        )
 
     async def ingest_quantitative_batch(
         self,
@@ -114,6 +120,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         submissions = await self._load_submissions(submission_ids=submission_ids)
 
         question_keys: set[tuple[int, int, AnalysisEvaluatorRole]] = set()
+        subject_question_keys: set[tuple[int, int, int]] = set()
         for submission in submissions:
             evaluator_role = self._normalize_evaluator_role(submission.evaluator_role)
             context = role_contexts[evaluator_role]
@@ -140,12 +147,29 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                 question_keys.add(
                     (submission.faculty_id, item.template_question_id, evaluator_role)
                 )
+                if (
+                    evaluator_role is AnalysisEvaluatorRole.STUDENT
+                    and submission.subject_id is not None
+                ):
+                    subject_question_keys.add(
+                        (
+                            submission.faculty_id,
+                            submission.subject_id,
+                            item.template_question_id,
+                        )
+                    )
 
         await self._upsert_question_accumulators(
             run=run,
             submissions=submissions,
             role_contexts=role_contexts,
             question_keys=question_keys,
+        )
+        await self._upsert_subject_question_accumulators(
+            run=run,
+            submissions=submissions,
+            role_contexts=role_contexts,
+            subject_question_keys=subject_question_keys,
         )
         await self._refresh_criterion_accumulators(
             run=run,
@@ -518,6 +542,70 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
 
         await self.session.flush()
 
+    async def _upsert_subject_question_accumulators(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        submissions: list[EvaluationSubmission],
+        role_contexts: dict[AnalysisEvaluatorRole, _RoleTemplateContext],
+        subject_question_keys: set[tuple[int, int, int]],
+    ) -> None:
+        existing_rows = await self._load_existing_subject_question_rows(
+            run_id=run.id,
+            keys=subject_question_keys,
+        )
+        existing_by_key = {
+            (
+                row.faculty_id,
+                row.subject_id,
+                row.template_question_id,
+            ): row
+            for row in existing_rows
+        }
+
+        for submission in submissions:
+            evaluator_role = self._normalize_evaluator_role(submission.evaluator_role)
+            if evaluator_role is not AnalysisEvaluatorRole.STUDENT or submission.subject_id is None:
+                continue
+            context = role_contexts[evaluator_role]
+            for item in submission.items:
+                if item.response_type is not QuestionType.LIKERT:
+                    continue
+                if item.template_question_id is None or item.likert_value is None:
+                    continue
+                key = (
+                    submission.faculty_id,
+                    submission.subject_id,
+                    item.template_question_id,
+                )
+                row = existing_by_key.get(key)
+                if row is None:
+                    row = EvaluationAnalysisSubjectQuantitativeAccumulator(
+                        run_id=run.id,
+                        period_id=run.period_id,
+                        faculty_id=submission.faculty_id,
+                        subject_id=submission.subject_id,
+                        template_question_id=item.template_question_id,
+                        criterion_id=context.question_to_criterion[item.template_question_id],
+                        evaluator_role=evaluator_role,
+                        quantitative_sum=Decimal('0.0000'),
+                        response_count=0,
+                        question_average=Decimal('0.0000'),
+                    )
+                    self.session.add(row)
+                    existing_by_key[key] = row
+
+                row.quantitative_sum = self._quantize(
+                    self._to_decimal(row.quantitative_sum) + Decimal(item.likert_value)
+                )
+                row.response_count += 1
+                row.question_average = self._divide(
+                    numerator=self._to_decimal(row.quantitative_sum),
+                    denominator=row.response_count,
+                )
+
+        await self.session.flush()
+
     async def _load_existing_question_rows(
         self,
         *,
@@ -539,6 +627,41 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                             question_ids
                         ),
                         EvaluationAnalysisQuantitativeAccumulator.evaluator_role.in_(roles),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows)
+
+    async def _load_existing_subject_question_rows(
+        self,
+        *,
+        run_id: int,
+        keys: set[tuple[int, int, int]],
+    ) -> list[EvaluationAnalysisSubjectQuantitativeAccumulator]:
+        if not keys:
+            return []
+        faculty_ids = sorted({faculty_id for faculty_id, _, _ in keys})
+        subject_ids = sorted({subject_id for _, subject_id, _ in keys})
+        question_ids = sorted({question_id for _, _, question_id in keys})
+        rows = (
+            (
+                await self.session.execute(
+                    select(EvaluationAnalysisSubjectQuantitativeAccumulator).where(
+                        EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run_id,
+                        EvaluationAnalysisSubjectQuantitativeAccumulator.faculty_id.in_(
+                            faculty_ids
+                        ),
+                        EvaluationAnalysisSubjectQuantitativeAccumulator.subject_id.in_(
+                            subject_ids
+                        ),
+                        EvaluationAnalysisSubjectQuantitativeAccumulator.template_question_id.in_(
+                            question_ids
+                        ),
+                        EvaluationAnalysisSubjectQuantitativeAccumulator.evaluator_role
+                        == AnalysisEvaluatorRole.STUDENT,
                     )
                 )
             )

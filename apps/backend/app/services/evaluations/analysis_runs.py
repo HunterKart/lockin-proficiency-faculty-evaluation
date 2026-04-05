@@ -338,20 +338,50 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         self.mark_no_response_success(run)
         await self.session.commit()
 
-    def ensure_stub_batches(
+    async def ensure_stub_batches(
         self,
         *,
         run: EvaluationAnalysisRun,
         submission_ids: tuple[int, ...],
     ) -> list[EvaluationAnalysisBatch]:
+        expected_submission_ranges = [
+            submission_ids[start : start + self.settings.analysis_pipeline_batch_size]
+            for start in range(0, len(submission_ids), self.settings.analysis_pipeline_batch_size)
+        ]
         if run.batches:
-            return sorted(run.batches, key=lambda batch: batch.batch_index)
+            existing_batches = sorted(run.batches, key=lambda batch: batch.batch_index)
+            existing_by_index = {int(batch.batch_index): batch for batch in existing_batches}
+            batches: list[EvaluationAnalysisBatch] = []
+            for batch_index, batch_ids in enumerate(expected_submission_ranges):
+                batch = existing_by_index.get(batch_index)
+                if batch is None:
+                    batch = EvaluationAnalysisBatch(
+                        run_id=run.id,
+                        batch_index=batch_index,
+                        status=AnalysisBatchStatus.PENDING,
+                        response_id_start=batch_ids[0],
+                        response_id_end=batch_ids[-1],
+                    )
+                    self.session.add(batch)
+                else:
+                    batch.status = AnalysisBatchStatus.PENDING
+                    batch.response_id_start = batch_ids[0]
+                    batch.response_id_end = batch_ids[-1]
+                    batch.retry_count = 0
+                    batch.error_tier = None
+                    batch.error_summary = None
+                    batch.started_at = None
+                    batch.completed_at = None
+                batches.append(batch)
+            for batch in existing_batches[len(expected_submission_ranges) :]:
+                await self.session.delete(batch)
+            run.batch_count = len(expected_submission_ranges)
+            run.batches_completed = 0
+            run.batches_skipped = 0
+            return batches
 
         batches: list[EvaluationAnalysisBatch] = []
-        for batch_index, start in enumerate(
-            range(0, len(submission_ids), self.settings.analysis_pipeline_batch_size)
-        ):
-            batch_ids = submission_ids[start : start + self.settings.analysis_pipeline_batch_size]
+        for batch_index, batch_ids in enumerate(expected_submission_ranges):
             batches.append(
                 EvaluationAnalysisBatch(
                     run_id=run.id,
@@ -363,6 +393,8 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             )
         self.session.add_all(batches)
         run.batch_count = len(batches)
+        run.batches_completed = 0
+        run.batches_skipped = 0
         return batches
 
     async def mark_batch_in_progress(self, *, batch: EvaluationAnalysisBatch) -> None:

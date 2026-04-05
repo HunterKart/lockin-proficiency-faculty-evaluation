@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
@@ -24,6 +25,7 @@ from app.models.evaluations import (
 )
 from app.models.evaluations_analysis import (
     AnalysisRunStatus,
+    AnalysisScoreComposition,
     AnalysisSource,
     EvaluationAnalysisBatch,
     EvaluationAnalysisKeyphrase,
@@ -31,6 +33,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
+    EvaluationAnalysisSubjectQuantitativeAccumulator,
     EvaluationDepartmentResult,
     EvaluationFacultyQualitativeResult,
     EvaluationFacultyQuantitativeResult,
@@ -291,6 +294,7 @@ async def _count_analysis_result_rows(db_session: AsyncSession) -> dict[str, int
     models = {
         'batches': EvaluationAnalysisBatch,
         'quantitative_accumulators': EvaluationAnalysisQuantitativeAccumulator,
+        'subject_quantitative_accumulators': EvaluationAnalysisSubjectQuantitativeAccumulator,
         'quantitative_criterion_accumulators': EvaluationAnalysisQuantitativeCriterionAccumulator,
         'qualitative_responses': EvaluationAnalysisQualitativeResponse,
         'keyphrases': EvaluationAnalysisKeyphrase,
@@ -364,16 +368,18 @@ async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_re
     assert await _count_analysis_result_rows(db_session) == {
         'batches': 1,
         'quantitative_accumulators': 3,
+        'subject_quantitative_accumulators': 3,
         'quantitative_criterion_accumulators': 3,
         'qualitative_responses': 1,
         'keyphrases': 0,
-        'faculty_quantitative_results': 0,
-        'faculty_qualitative_results': 0,
-        'faculty_composite_results': 0,
-        'subject_results': 0,
+        'faculty_quantitative_results': 1,
+        'faculty_qualitative_results': 1,
+        'faculty_composite_results': 1,
+        'subject_results': 1,
         'department_results': 0,
-        'university_results': 0,
+        'university_results': 1,
     }
+    assert run.faculty_with_no_results == []
     qualitative_row = await db_session.scalar(
         select(EvaluationAnalysisQualitativeResponse).where(
             EvaluationAnalysisQualitativeResponse.run_id == run.id
@@ -433,10 +439,12 @@ async def test_zero_response_period_finishes_with_terminal_success_and_no_batche
     await db_session.refresh(run)
     assert run.status is AnalysisRunStatus.COMPLETED
     assert run.no_responses is True
+    assert run.faculty_with_no_results == []
     assert run.batch_count == 0
     assert await _count_analysis_result_rows(db_session) == {
         'batches': 0,
         'quantitative_accumulators': 0,
+        'subject_quantitative_accumulators': 0,
         'quantitative_criterion_accumulators': 0,
         'qualitative_responses': 0,
         'keyphrases': 0,
@@ -574,3 +582,113 @@ async def test_preflight_failure_records_missing_keyphrase_assets_before_batch_c
             },
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_failed_run_rerun_reuses_run_id_and_rematerializes_results_cleanly(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings()
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+    first_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert first_result.action == 'completed'
+    assert first_result.run_id is not None
+
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.id == first_result.run_id)
+    )
+    assert run is not None
+    original_run_id = run.id
+
+    faculty_row = await db_session.scalar(
+        select(EvaluationFacultyResult).where(EvaluationFacultyResult.run_id == run.id)
+    )
+    assert faculty_row is not None
+    faculty_row.overall_score = Decimal('0.1111')
+    run.faculty_with_no_results = [999]
+    run.status = AnalysisRunStatus.FAILED
+    db_session.add(
+        EvaluationFacultyResult(
+            run_id=run.id,
+            period_id=run.period_id,
+            faculty_id=999,
+            overall_score=Decimal('0.2222'),
+            score_composition=AnalysisScoreComposition.QUALITATIVE_ONLY,
+            partial_fallback=False,
+        )
+    )
+    db_session.add(
+        EvaluationSubjectResult(
+            run_id=run.id,
+            period_id=run.period_id,
+            faculty_id=999,
+            subject_id=999,
+            quantitative_score_normalized=Decimal('0.3333'),
+            overall_score=Decimal('0.3333'),
+            score_composition=AnalysisScoreComposition.QUANTITATIVE_ONLY,
+        )
+    )
+    await db_session.commit()
+
+    rerun_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert rerun_result.action == 'completed'
+    assert rerun_result.run_id == original_run_id
+    assert rerun_result.status_after == AnalysisRunStatus.COMPLETED.value
+
+    await db_session.refresh(run)
+    assert run.status is AnalysisRunStatus.COMPLETED
+    assert run.faculty_with_no_results == []
+
+    faculty_rows = (
+        (
+            await db_session.execute(
+                select(EvaluationFacultyResult)
+                .where(EvaluationFacultyResult.run_id == run.id)
+                .order_by(EvaluationFacultyResult.faculty_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(faculty_rows) == 1
+    assert faculty_rows[0].faculty_id != 999
+    assert Decimal(str(faculty_rows[0].overall_score)) != Decimal('0.1111')
+
+    subject_rows = (
+        (
+            await db_session.execute(
+                select(EvaluationSubjectResult)
+                .where(EvaluationSubjectResult.run_id == run.id)
+                .order_by(EvaluationSubjectResult.faculty_id, EvaluationSubjectResult.subject_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(subject_rows) == 1
+    assert subject_rows[0].faculty_id != 999

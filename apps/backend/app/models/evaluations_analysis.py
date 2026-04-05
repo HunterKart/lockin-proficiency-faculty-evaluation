@@ -265,6 +265,63 @@ class EvaluationAnalysisQuantitativeAccumulator(Base):
     )
 
 
+class EvaluationAnalysisSubjectQuantitativeAccumulator(Base):
+    __tablename__ = 'evaluation_analysis_subject_quantitative_accumulators'
+    __table_args__ = (
+        UniqueConstraint(
+            'run_id',
+            'faculty_id',
+            'subject_id',
+            'template_question_id',
+            name='uq_eval_analysis_subject_accums_scope',
+        ),
+        Index(
+            'ix_eval_analysis_subject_accums_period_faculty_subject',
+            'period_id',
+            'faculty_id',
+            'subject_id',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    run_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    period_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    subject_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    template_question_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('template_questions.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    criterion_id: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    evaluator_role: Mapped[AnalysisEvaluatorRole] = mapped_column(
+        SAEnum(
+            AnalysisEvaluatorRole,
+            name='evaluation_analysis_subject_evaluator_role',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    quantitative_sum: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    response_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+    question_average: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class EvaluationAnalysisQuantitativeCriterionAccumulator(Base):
     __tablename__ = 'evaluation_analysis_quantitative_criterion_accumulators'
     __table_args__ = (
@@ -761,6 +818,7 @@ __all__ = [
     'EvaluationAnalysisQualitativeResponse',
     'EvaluationAnalysisQuantitativeCriterionAccumulator',
     'EvaluationAnalysisQuantitativeAccumulator',
+    'EvaluationAnalysisSubjectQuantitativeAccumulator',
     'EvaluationAnalysisRun',
     'EvaluationDepartmentResult',
     'EvaluationFacultyQualitativeResult',

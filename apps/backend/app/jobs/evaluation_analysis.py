@@ -11,10 +11,16 @@ from app.core.config import settings
 from app.core.timezone import ensure_timezone, now
 from app.db.session import async_session_factory
 from app.models.evaluations_analysis import AnalysisRunStatus
+from app.services.evaluations.analysis_aggregation import (
+    EvaluationAnalysisAggregationService,
+)
 from app.services.evaluations.analysis_ingestion import EvaluationAnalysisIngestionService
 from app.services.evaluations.analysis_preflight import (
     AnalysisPreflightError,
     EvaluationAnalysisPreflightService,
+)
+from app.services.evaluations.analysis_results import (
+    EvaluationAnalysisResultsService,
 )
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.queue.core import QueueJobError, enqueue_delayed_job
@@ -123,8 +129,13 @@ async def run_evaluation_analysis_job(
     _ = reference_time
 
     run_service = EvaluationAnalysisRunService(session=session, settings=settings)
+    aggregation_service = EvaluationAnalysisAggregationService(session=session, settings=settings)
     ingestion_service = EvaluationAnalysisIngestionService(session=session, settings=settings)
     preflight_service = EvaluationAnalysisPreflightService(session=session, settings=settings)
+    result_service = EvaluationAnalysisResultsService(
+        session=session,
+        settings=settings,
+    )
     run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
     if run is None:
         await session.rollback()
@@ -155,11 +166,13 @@ async def run_evaluation_analysis_job(
     try:
         preflight = await preflight_service.run_for_period(period_id=period_id)
         run_service.apply_preflight_result(run=run, preflight=preflight)
+        await result_service.reset_materialized_results(run_id=run.id)
+        await ingestion_service.reset_quantitative_intermediates(run_id=run.id)
         if preflight.no_responses:
+            run.faculty_with_no_results = []
             run_service.mark_no_response_success(run)
         else:
-            await ingestion_service.reset_quantitative_intermediates(run_id=run.id)
-            batches = run_service.ensure_stub_batches(
+            batches = await run_service.ensure_stub_batches(
                 run=run, submission_ids=preflight.submission_ids
             )
             batch_submission_ids = _partition_submission_ids(
@@ -174,6 +187,12 @@ async def run_evaluation_analysis_job(
                     submission_ids=submission_ids,
                 )
                 run_service.mark_batch_completed(run=run, batch=batch)
+            aggregates = await aggregation_service.aggregate_run(run=run)
+            await result_service.materialize_results(
+                run_id=run.id,
+                period_id=run.period_id,
+                aggregation=aggregates,
+            )
             run_service.finalize_run(run=run)
 
         await session.commit()
@@ -188,6 +207,18 @@ async def run_evaluation_analysis_job(
             has_incomplete_results_warning=detail.has_incomplete_results_warning,
         )
     except AnalysisPreflightError as exc:
+        await session.rollback()
+        run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
+        if run is None:
+            return EvaluationAnalysisJobResult(
+                period_id=period_id,
+                run_id=None,
+                action='failed',
+                status_before=status_before,
+                status_after=None,
+                no_responses=False,
+                has_incomplete_results_warning=False,
+            )
         run_service.mark_failed(run, errors=[exc.to_error_summary()])
         await session.commit()
         return EvaluationAnalysisJobResult(
@@ -200,6 +231,18 @@ async def run_evaluation_analysis_job(
             has_incomplete_results_warning=False,
         )
     except Exception as exc:
+        await session.rollback()
+        run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
+        if run is None:
+            return EvaluationAnalysisJobResult(
+                period_id=period_id,
+                run_id=None,
+                action='failed',
+                status_before=status_before,
+                status_after=None,
+                no_responses=False,
+                has_incomplete_results_warning=False,
+            )
         run_service.mark_failed(
             run,
             errors=[
