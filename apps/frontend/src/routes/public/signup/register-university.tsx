@@ -1126,8 +1126,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
             Submit your university for review
           </h1>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-            Share your campus details and supporting documents. Our Super Admin team reviews every
-            submission and will follow up within two to three business days.
+            Share your campus details and supporting documents. Our Platform Admin team reviews
+            every submission and will follow up within two to three business days.
           </p>
           {statusError ? (
             <p

@@ -139,8 +139,8 @@ export default function UniversityActivationRoute(): JSX.Element {
               <h1 className="text-2xl font-semibold text-foreground">This link has expired</h1>
               <p className="text-sm text-muted-foreground">
                 The activation link for {activationQuery.data.universityName} expired on{' '}
-                {formatAbsoluteTimestamp(activationQuery.data.expiresAt)}. Contact the super admin
-                who approved your registration to request a new verification email.
+                {formatAbsoluteTimestamp(activationQuery.data.expiresAt)}. Contact the platform
+                admin who approved your registration to request a new verification email.
               </p>
             </div>
           </div>

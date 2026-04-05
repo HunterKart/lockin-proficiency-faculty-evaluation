@@ -29,6 +29,10 @@ describe(
 
       await waitForWizardReady()
 
+      expect(
+        screen.getByText(/Our Platform Admin team reviews every submission/i),
+      ).toBeInTheDocument()
+
       const noticeText = /Your entries are not saved/i
       expect(await screen.findByText(noticeText)).toBeInTheDocument()
 

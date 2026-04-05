@@ -30,7 +30,7 @@ const ROLE_LABELS: Record<RoleName, string> = {
   faculty: 'Faculty',
   department_head: 'Department Head',
   university_admin: 'University Admin',
-  super_admin: 'Super Admin',
+  super_admin: 'Platform Admin',
 }
 
 export default function ManageProfile(): JSX.Element {

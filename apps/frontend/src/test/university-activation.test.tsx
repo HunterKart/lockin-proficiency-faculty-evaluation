@@ -62,6 +62,29 @@ describe('UniversityActivationRoute', () => {
     vi.clearAllMocks()
   })
 
+  it('shows expired links as read-only and directs the user to contact the platform admin', async () => {
+    getUniversityActivationStatusMock.mockResolvedValue({
+      state: 'expired',
+      requestId: 9,
+      status: 'approved',
+      universityName: 'Northfield State University',
+      registrantName: 'Marco Santos',
+      expiresAt: '2026-04-05T12:00:00+08:00',
+    })
+
+    renderWithQueryClient(<UniversityActivationRoute />)
+
+    expect(await screen.findByText(/This link has expired/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Contact the platform admin who approved your registration to request a new verification email/i,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Request a new verification email/i }),
+    ).not.toBeInTheDocument()
+  })
+
   it('prevents submit when the password is missing a symbol and shows inline guidance', async () => {
     const user = userEvent.setup()
     getUniversityActivationStatusMock.mockResolvedValue({

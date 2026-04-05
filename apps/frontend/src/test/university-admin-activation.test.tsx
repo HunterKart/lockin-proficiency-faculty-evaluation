@@ -63,7 +63,7 @@ describe('UniversityAdminActivationRoute', () => {
     vi.clearAllMocks()
   })
 
-  it('shows expired invitations as read-only and directs the user to contact a super admin', async () => {
+  it('shows expired invitations as read-only and directs the user to contact a platform admin', async () => {
     getUniversityAdminInvitationStatusMock.mockResolvedValue({
       state: 'expired',
       universityId: 9,
@@ -77,7 +77,7 @@ describe('UniversityAdminActivationRoute', () => {
 
     expect(await screen.findByText(/This link has expired/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Contact your super admin to request a new verification email/i),
+      screen.getByText(/Contact your platform admin to request a new verification email/i),
     ).toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /Request a new verification email/i }),

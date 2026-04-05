@@ -125,7 +125,7 @@ function installHandlers(state: {
   )
 }
 
-describe('Super Admin registration requests workbench', () => {
+describe('Platform Admin registration requests workbench', () => {
   it('defaults to pending review and opens the request detail', async () => {
     installHandlers({
       records: [
@@ -208,7 +208,7 @@ describe('Super Admin registration requests workbench', () => {
           decision: {
             outcome: 'approved',
             code: 'moa_confirmed',
-            note: 'MOA confirmed by Super Admin.',
+            note: 'MOA confirmed by Platform Admin.',
             decidedBy: { id: 98, fullName: 'Alex Admin' },
             decidedAt: '2026-04-03T10:20:00+08:00',
           },
@@ -250,7 +250,7 @@ describe('Super Admin registration requests workbench', () => {
           decision: {
             outcome: 'approved',
             code: 'moa_confirmed',
-            note: 'MOA confirmed by Super Admin.',
+            note: 'MOA confirmed by Platform Admin.',
             decidedBy: { id: 12, fullName: 'Morgan Review' },
             decidedAt: '2026-04-03T10:30:00+08:00',
           },
