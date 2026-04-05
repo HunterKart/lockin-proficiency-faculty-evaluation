@@ -15,6 +15,12 @@ import { Label } from '@/components/ui/label'
 import { clearAuthSessionCache } from '@/lib/auth-cache'
 import { logger } from '@/lib/logger'
 import { publicPaths } from '@/routes/paths'
+import {
+  getActivationFieldErrors,
+  getActivationPasswordRequirements,
+  isActivationFormSubmittable,
+  mapActivationApiError,
+} from './activation-form'
 
 function extractTokenFromPath(pathname: string): string {
   const segments = pathname.split('/').filter(Boolean)
@@ -47,6 +53,14 @@ export default function UniversityActivationRoute(): JSX.Element {
     pin: '',
     pinConfirmation: '',
   })
+  const [apiFieldErrors, setApiFieldErrors] = useState<
+    Partial<Record<keyof typeof formState, string>>
+  >({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const localFieldErrors = getActivationFieldErrors(formState)
+  const fieldErrors = { ...localFieldErrors, ...apiFieldErrors }
+  const passwordRequirements = getActivationPasswordRequirements(formState.password)
+  const canSubmit = isActivationFormSubmittable(formState)
 
   const activationQuery = useQuery({
     queryKey: ['public', 'university-activation', token],
@@ -69,7 +83,12 @@ export default function UniversityActivationRoute(): JSX.Element {
       } as { to: string; search: { view: 'home' }; replace: true })
     },
     onError: (error) => {
-      toast.error('Unable to complete university activation.')
+      const mapped = mapActivationApiError(error)
+      setApiFieldErrors(mapped.fieldErrors)
+      setFormError(mapped.formError)
+      if (mapped.formError) {
+        toast.error(mapped.formError)
+      }
       logger.error('public.university_activation.complete_failed', error)
     },
   })
@@ -80,11 +99,14 @@ export default function UniversityActivationRoute(): JSX.Element {
         field === 'pin' || field === 'pinConfirmation'
           ? event.target.value.replace(/\D/g, '').slice(0, 6)
           : event.target.value
+      setApiFieldErrors((current) => ({ ...current, [field]: undefined }))
+      setFormError(null)
       setFormState((current) => ({ ...current, [field]: nextValue }))
     }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!canSubmit) return
     try {
       await completeMutation.mutateAsync()
     } catch {
@@ -159,20 +181,45 @@ export default function UniversityActivationRoute(): JSX.Element {
                 <Input
                   id="activation-password"
                   type="password"
+                  sensitive
                   value={formState.password}
                   onChange={handleInputChange('password')}
                   autoComplete="new-password"
+                  maxLength={25}
                 />
+                <ul className="mt-2 space-y-1 text-sm" aria-live="polite">
+                  {passwordRequirements.map((requirement) => (
+                    <li
+                      key={requirement.id}
+                      data-testid={`password-requirement-${requirement.id}`}
+                      className={requirement.met ? 'text-primary' : 'text-muted-foreground'}
+                    >
+                      {requirement.met ? '[x]' : '[ ]'} {requirement.label}
+                    </li>
+                  ))}
+                </ul>
+                {fieldErrors.password ? (
+                  <p className="auth-error-in text-sm text-destructive" role="alert">
+                    {fieldErrors.password}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="activation-password-confirmation">Confirm password</Label>
                 <Input
                   id="activation-password-confirmation"
                   type="password"
+                  sensitive
                   value={formState.passwordConfirmation}
                   onChange={handleInputChange('passwordConfirmation')}
                   autoComplete="new-password"
+                  maxLength={25}
                 />
+                {fieldErrors.passwordConfirmation ? (
+                  <p className="auth-error-in text-sm text-destructive" role="alert">
+                    {fieldErrors.passwordConfirmation}
+                  </p>
+                ) : null}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -180,25 +227,42 @@ export default function UniversityActivationRoute(): JSX.Element {
                   <Input
                     id="activation-pin"
                     inputMode="numeric"
+                    sensitive
                     value={formState.pin}
                     onChange={handleInputChange('pin')}
                     autoComplete="off"
                   />
+                  {fieldErrors.pin ? (
+                    <p className="auth-error-in text-sm text-destructive" role="alert">
+                      {fieldErrors.pin}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="activation-pin-confirmation">Confirm PIN</Label>
                   <Input
                     id="activation-pin-confirmation"
                     inputMode="numeric"
+                    sensitive
                     value={formState.pinConfirmation}
                     onChange={handleInputChange('pinConfirmation')}
                     autoComplete="off"
                   />
+                  {fieldErrors.pinConfirmation ? (
+                    <p className="auth-error-in text-sm text-destructive" role="alert">
+                      {fieldErrors.pinConfirmation}
+                    </p>
+                  ) : null}
                 </div>
               </div>
+              {formError ? (
+                <p className="auth-error-in text-sm text-destructive" role="alert">
+                  {formError}
+                </p>
+              ) : null}
               <Button
                 type="submit"
-                disabled={completeMutation.isPending}
+                disabled={completeMutation.isPending || !canSubmit}
                 className="w-full sm:w-auto"
               >
                 {completeMutation.isPending ? (

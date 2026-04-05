@@ -1,0 +1,123 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const navigateMock = vi.fn()
+const invalidateMock = vi.fn()
+const clearCacheMock = vi.fn()
+
+const { completeUniversityActivationMock, getUniversityActivationStatusMock } = vi.hoisted(() => ({
+  completeUniversityActivationMock: vi.fn(),
+  getUniversityActivationStatusMock: vi.fn(),
+}))
+
+vi.mock('@tanstack/react-router', async () => {
+  const actual =
+    await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router')
+  return {
+    ...actual,
+    useNavigate: () => navigateMock,
+    useRouterState: ({
+      select,
+    }: {
+      select?: (state: { location: { pathname: string } }) => unknown
+    }) =>
+      select
+        ? select({ location: { pathname: '/signup/university-activation/token-123' } })
+        : { location: { pathname: '/signup/university-activation/token-123' } },
+    useRouter: () => ({ invalidate: invalidateMock, clearCache: clearCacheMock }),
+  }
+})
+
+vi.mock('@/api/public', async () => {
+  const actual = await vi.importActual<typeof import('@/api/public')>('@/api/public')
+  return {
+    ...actual,
+    completeUniversityActivation: completeUniversityActivationMock,
+    getUniversityActivationStatus: getUniversityActivationStatusMock,
+  }
+})
+
+vi.mock('@/components/layout/AuthShell', () => ({
+  AuthShell: ({ children }: { children: unknown }) => <div>{children}</div>,
+}))
+
+import UniversityActivationRoute from '@/routes/public/signup/university-activation'
+import { renderWithQueryClient } from '@/test/utils'
+
+function buildPasswordInvalidError(message: string) {
+  return Object.assign(new Error(message), {
+    isAxiosError: true,
+    response: {
+      data: {
+        error: { code: 'PASSWORD_INVALID', message, meta: null },
+        requestId: 'test-request-id',
+      },
+    },
+  })
+}
+
+describe('UniversityActivationRoute', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('prevents submit when the password is missing a symbol and shows inline guidance', async () => {
+    const user = userEvent.setup()
+    getUniversityActivationStatusMock.mockResolvedValue({
+      state: 'valid',
+      requestId: 9,
+      status: 'approved',
+      universityName: 'Northfield State University',
+      registrantName: 'Marco Santos',
+      expiresAt: '2026-04-05T12:00:00+08:00',
+    })
+
+    renderWithQueryClient(<UniversityActivationRoute />)
+
+    await screen.findByText(/Activate your university account/i)
+
+    await user.type(screen.getByLabelText(/^Password$/i), 'StrongPass19')
+    await user.type(screen.getByLabelText(/Confirm password/i), 'StrongPass19')
+    await user.type(screen.getByLabelText(/^6-digit PIN$/i), '482915')
+    await user.type(screen.getByLabelText(/Confirm PIN/i), '482915')
+
+    expect(screen.getByTestId('password-requirement-symbol')).toHaveTextContent(
+      '[ ] At least one symbol',
+    )
+    expect(screen.getByRole('button', { name: /Complete account setup/i })).toBeDisabled()
+    expect(completeUniversityActivationMock).not.toHaveBeenCalled()
+  })
+
+  it('surfaces backend password validation inline when completion fails', async () => {
+    const user = userEvent.setup()
+    getUniversityActivationStatusMock.mockResolvedValue({
+      state: 'valid',
+      requestId: 9,
+      status: 'approved',
+      universityName: 'Northfield State University',
+      registrantName: 'Marco Santos',
+      expiresAt: '2026-04-05T12:00:00+08:00',
+    })
+    completeUniversityActivationMock.mockRejectedValueOnce(
+      buildPasswordInvalidError('Password must contain at least one symbol.'),
+    )
+
+    renderWithQueryClient(<UniversityActivationRoute />)
+
+    await screen.findByText(/Activate your university account/i)
+
+    await user.type(screen.getByLabelText(/^Password$/i), 'StrongPass!9')
+    await user.type(screen.getByLabelText(/Confirm password/i), 'StrongPass!9')
+    await user.type(screen.getByLabelText(/^6-digit PIN$/i), '482915')
+    await user.type(screen.getByLabelText(/Confirm PIN/i), '482915')
+    await user.click(screen.getByRole('button', { name: /Complete account setup/i }))
+
+    await waitFor(() => {
+      expect(completeUniversityActivationMock).toHaveBeenCalledTimes(1)
+    })
+    await waitFor(() => {
+      expect(screen.getAllByText(/Password must contain at least one symbol\./i).length).toBe(1)
+    })
+  })
+})

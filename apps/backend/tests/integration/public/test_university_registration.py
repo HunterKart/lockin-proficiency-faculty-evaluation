@@ -100,6 +100,38 @@ async def _approve_request(db_session: AsyncSession, request_id: int) -> Verific
     return token
 
 
+async def _get_active_activation_token(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    *,
+    request_id: int,
+    expired_token_id: str,
+) -> VerificationToken:
+    resend = await api_client.post(
+        f'/api/v1/public/university-registration/activation/{expired_token_id}/resend'
+    )
+    assert resend.status_code == status.HTTP_200_OK
+
+    activation_tokens = (
+        (
+            await db_session.execute(
+                select(VerificationToken).where(
+                    VerificationToken.intent == VerificationIntent.UNIVERSITY_ACTIVATION
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return next(
+        candidate
+        for candidate in activation_tokens
+        if candidate.id != expired_token_id
+        and candidate.metadata_json['registration_request_id'] == request_id
+        and candidate.used_at is None
+    )
+
+
 @pytest.mark.asyncio
 async def test_registration_success_sets_cookie(
     api_client: AsyncClient,
@@ -243,23 +275,12 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     assert verify.status_code == status.HTTP_200_OK
     assert verify.json()['state'] == 'expired'
 
-    resend = await api_client.post(
-        f'/api/v1/public/university-registration/activation/{token.id}/resend'
+    active_token = await _get_active_activation_token(
+        api_client,
+        db_session,
+        request_id=request_id,
+        expired_token_id=token.id,
     )
-    assert resend.status_code == status.HTTP_200_OK
-
-    activation_tokens = (
-        (
-            await db_session.execute(
-                select(VerificationToken).where(
-                    VerificationToken.intent == VerificationIntent.UNIVERSITY_ACTIVATION
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    active_token = next(candidate for candidate in activation_tokens if candidate.id != token.id)
     assert active_token.used_at is None
 
     complete = await api_client.post(
@@ -304,6 +325,87 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     verified_pin, _ = PASSWORD_HELPER.verify_and_update('482915', user.pin_hash or '')
     assert verified_password is True
     assert verified_pin is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('payload', 'expected_code', 'expected_message'),
+    [
+        (
+            {
+                'password': 'StrongPass19',
+                'passwordConfirmation': 'StrongPass19',
+                'pin': '482915',
+                'pinConfirmation': '482915',
+            },
+            'PASSWORD_INVALID',
+            'Password must contain at least one symbol.',
+        ),
+        (
+            {
+                'password': 'StrongPass!9',
+                'passwordConfirmation': 'StrongPass!9',
+                'pin': '48291',
+                'pinConfirmation': '48291',
+            },
+            'PIN_INVALID',
+            'PIN must be exactly 6 digits.',
+        ),
+        (
+            {
+                'password': 'StrongPass!9',
+                'passwordConfirmation': 'Different!9',
+                'pin': '482915',
+                'pinConfirmation': '482915',
+            },
+            'PASSWORD_CONFIRMATION_MISMATCH',
+            'Password confirmation does not match.',
+        ),
+        (
+            {
+                'password': 'StrongPass!9',
+                'passwordConfirmation': 'StrongPass!9',
+                'pin': '482915',
+                'pinConfirmation': '111111',
+            },
+            'PIN_CONFIRMATION_MISMATCH',
+            'PIN confirmation does not match.',
+        ),
+    ],
+)
+async def test_activation_complete_returns_validation_errors(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
+    roles,
+    payload: dict[str, str],
+    expected_code: str,
+    expected_message: str,
+) -> None:
+    _ = roles
+    suffix = uuid4().hex
+    submission = await api_client.post(
+        '/api/v1/public/university-registration', data=registration_payload_factory(suffix)
+    )
+    request_id = submission.json()['requestId']
+    expired_token = await _approve_request(db_session, request_id)
+    active_token = await _get_active_activation_token(
+        api_client,
+        db_session,
+        request_id=request_id,
+        expired_token_id=expired_token.id,
+    )
+
+    response = await api_client.post(
+        f'/api/v1/public/university-registration/activation/{active_token.id}/complete',
+        json=payload,
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == expected_code
+    assert body['error']['message'] == expected_message
+    assert body['requestId']
 
 
 @pytest.mark.asyncio
