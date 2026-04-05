@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from app.core.timezone import now
 from app.models.university import (
     RegistrationRequestStatus,
     University,
@@ -89,7 +91,7 @@ async def _approve_request(db_session: AsyncSession, request_id: int) -> Verific
         university_id=None,
         intent=VerificationIntent.UNIVERSITY_ACTIVATION,
         jti=str(uuid4()),
-        expires_at=record.created_at,
+        expires_at=now() - timedelta(hours=9),
         metadata_json={'registration_request_id': request_id},
     )
     db_session.add(token)

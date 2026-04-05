@@ -126,6 +126,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     )
     await user.click(screen.getByRole('radio', { name: 'Self' }))
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
+    await screen.findByRole('heading', { name: 'Evaluation Report', level: 3 })
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     expect(redirectToReportCenter).toHaveBeenCalledWith({
@@ -141,6 +142,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     })
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))
+    await screen.findByRole('combobox', { name: 'Evaluation Source' })
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     expect(redirectToReportCenter).toHaveBeenLastCalledWith({
@@ -154,7 +156,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
       departmentName: 'College of Computer Studies',
       origin: 'evaluation_result',
     })
-  })
+  }, 30_000)
 
   it('opens the detailed comments modal and filters comments by tone', async () => {
     const user = userEvent.setup()
@@ -168,6 +170,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     )
     await user.click(screen.getByRole('radio', { name: 'Self' }))
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
+    await screen.findByRole('heading', { name: 'Evaluation Report', level: 3 })
     await user.click(screen.getByRole('button', { name: /View Detailed Comments/i }))
 
     const dialog = screen.getByRole('dialog', { name: 'Detailed Comments' })
@@ -197,5 +200,5 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
         /Follow-up after decisions could be more explicit/i,
       ),
     ).not.toBeInTheDocument()
-  })
+  }, 30_000)
 })

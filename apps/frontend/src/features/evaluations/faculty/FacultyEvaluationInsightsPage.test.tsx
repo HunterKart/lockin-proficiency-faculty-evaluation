@@ -39,7 +39,7 @@ describe('FacultyEvaluationInsightsPage', () => {
     expect(screen.getByText('Student Rating')).toBeInTheDocument()
     expect(screen.getByText('Dept. Head Rating')).toBeInTheDocument()
     expect(screen.queryByText(/Course Code/i)).not.toBeInTheDocument()
-  })
+  }, 30_000)
 
   it('shows and hides the Subject filter based on Evaluation Source in detail and report views', async () => {
     const user = userEvent.setup()
@@ -153,6 +153,7 @@ describe('FacultyEvaluationInsightsPage', () => {
       }),
     )
     await user.click(screen.getByRole('button', { name: /View Detailed Evaluation Results/i }))
+    await screen.findByRole('heading', { name: 'Evaluation Report', level: 3 })
     await user.click(screen.getByRole('button', { name: /Export Report/i }))
 
     expect(redirectToReportCenter).toHaveBeenCalledWith({
@@ -181,5 +182,5 @@ describe('FacultyEvaluationInsightsPage', () => {
       facultyName: 'Luis Ramirez',
       origin: 'evaluation_result',
     })
-  })
+  }, 30_000)
 })

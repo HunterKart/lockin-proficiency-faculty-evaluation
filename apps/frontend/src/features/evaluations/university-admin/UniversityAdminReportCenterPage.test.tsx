@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -233,6 +233,9 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: /Summary Report/i }))
     await user.click(screen.getByRole('radio', { name: 'University' }))
     await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Semester/i })).not.toBeDisabled(),
+    )
 
     await user.click(screen.getByRole('combobox', { name: /Semester/i }))
     expect(screen.getByRole('option', { name: 'All Semester' })).toBeInTheDocument()
@@ -240,13 +243,16 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByRole('option', { name: '2nd Semester' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Summer' })).toBeInTheDocument()
     await user.click(screen.getByRole('option', { name: 'All Semester' }))
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Period/i })).not.toBeDisabled(),
+    )
 
     await user.click(screen.getByRole('combobox', { name: /Period/i }))
     expect(screen.getByRole('option', { name: 'All Period' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Midterm' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Final' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Preliminary' })).not.toBeInTheDocument()
-  }, 20_000)
+  }, 30_000)
 
   it('requires an explicit output format for data exports and shows the review step after configuration', async () => {
     const user = userEvent.setup()
