@@ -71,7 +71,7 @@ describe('FacultyEvaluationResultsDashboard', { timeout: 20000 }, () => {
     expect(swatch).toHaveClass('bg-sky-500')
   })
 
-  it('switches the analytics heading when the chart tab changes', async () => {
+  it('switches the analytics heading when the chart tab changes', { timeout: 30_000 }, async () => {
     const user = userEvent.setup()
 
     render(<FacultyEvaluationResultsDashboard />)

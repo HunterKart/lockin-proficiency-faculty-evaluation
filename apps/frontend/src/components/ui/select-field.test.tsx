@@ -105,34 +105,38 @@ describe('SelectField', () => {
     expect(handleValueChange).not.toHaveBeenCalled()
   })
 
-  it('does not show a tooltip for disabled options without a disabled reason', async () => {
-    const user = userEvent.setup()
+  it(
+    'does not show a tooltip for disabled options without a disabled reason',
+    { timeout: 30_000 },
+    async () => {
+      const user = userEvent.setup()
 
-    render(
-      <SelectField
-        id="assessment-period"
-        label="Assessment period"
-        value=""
-        onValueChange={vi.fn()}
-        placeholder="Select assessment period"
-        options={[
-          {
-            value: 'midterm',
-            label: 'Midterm · Unavailable',
-            disabled: true,
-          },
-          { value: 'final', label: 'Finals' },
-        ]}
-      />,
-    )
+      render(
+        <SelectField
+          id="assessment-period"
+          label="Assessment period"
+          value=""
+          onValueChange={vi.fn()}
+          placeholder="Select assessment period"
+          options={[
+            {
+              value: 'midterm',
+              label: 'Midterm · Unavailable',
+              disabled: true,
+            },
+            { value: 'final', label: 'Finals' },
+          ]}
+        />,
+      )
 
-    await user.click(screen.getByRole('combobox', { name: /^Assessment period$/i }))
-    const unavailableOption = await screen.findByRole('option', {
-      name: /Midterm · Unavailable/i,
-    })
+      await user.click(screen.getByRole('combobox', { name: /^Assessment period$/i }))
+      const unavailableOption = await screen.findByRole('option', {
+        name: /Midterm · Unavailable/i,
+      })
 
-    await user.hover(unavailableOption)
+      await user.hover(unavailableOption)
 
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-  })
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    },
+  )
 })

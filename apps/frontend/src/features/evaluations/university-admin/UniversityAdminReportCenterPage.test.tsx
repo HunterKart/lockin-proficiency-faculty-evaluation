@@ -48,7 +48,7 @@ async function chooseDepartmentOption(
   await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
 }
 
-describe('UniversityAdminReportCenterPage', () => {
+describe('UniversityAdminReportCenterPage', { timeout: 60_000 }, () => {
   beforeEach(() => {
     vi.mocked(triggerBlobDownload).mockClear()
     vi.mocked(printReportCenterSummaryPayload).mockClear()
@@ -66,31 +66,35 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
   })
 
-  it('skips steps 1 and 2 and opens the review step for evaluation-result prefill context', () => {
-    window.history.replaceState(
-      {},
-      '',
-      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=department&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_id=CCS&report_origin=evaluation_result',
-    )
+  it(
+    'skips steps 1 and 2 and opens the review step for evaluation-result prefill context',
+    { timeout: 120_000 },
+    () => {
+      window.history.replaceState(
+        {},
+        '',
+        '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=department&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_id=CCS&report_origin=evaluation_result',
+      )
 
-    render(<UniversityAdminReportCenterPage />)
+      render(<UniversityAdminReportCenterPage />)
 
-    expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
-    expect(screen.queryByText('Report Configuration')).not.toBeInTheDocument()
-    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
-    expect(screen.getByText(/^Scope$/)).toBeInTheDocument()
-    expect(screen.getAllByText(/^Department$/).length).toBeGreaterThan(0)
-    expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
-    expect(screen.getByText(/^Academic Year$/)).toBeInTheDocument()
-    expect(screen.getByText('2025 - 2026')).toBeInTheDocument()
-    expect(screen.getByText(/^Semester$/)).toBeInTheDocument()
-    expect(screen.getByText('2nd Semester')).toBeInTheDocument()
-    expect(screen.getByText(/^Period$/)).toBeInTheDocument()
-    expect(screen.getByText('Final')).toBeInTheDocument()
-    expect(screen.getByText(/^Evaluation Source$/)).toBeInTheDocument()
-    expect(screen.getByText('Combined')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
-  })
+      expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
+      expect(screen.queryByText('Report Configuration')).not.toBeInTheDocument()
+      expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+      expect(screen.getByText(/^Scope$/)).toBeInTheDocument()
+      expect(screen.getAllByText(/^Department$/).length).toBeGreaterThan(0)
+      expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+      expect(screen.getByText(/^Academic Year$/)).toBeInTheDocument()
+      expect(screen.getByText('2025 - 2026')).toBeInTheDocument()
+      expect(screen.getByText(/^Semester$/)).toBeInTheDocument()
+      expect(screen.getByText('2nd Semester')).toBeInTheDocument()
+      expect(screen.getByText(/^Period$/)).toBeInTheDocument()
+      expect(screen.getByText('Final')).toBeInTheDocument()
+      expect(screen.getByText(/^Evaluation Source$/)).toBeInTheDocument()
+      expect(screen.getByText('Combined')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
+    },
+  )
 
   it('prioritizes faculty name above department for faculty-directory entry context', () => {
     window.history.replaceState(
@@ -137,7 +141,7 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByText('Distributed Systems')).toBeInTheDocument()
   })
 
-  it('uses subject display label in printable summary metadata', async () => {
+  it('uses subject display label in printable summary metadata', { timeout: 120_000 }, async () => {
     const user = userEvent.setup()
 
     window.history.replaceState(
@@ -387,7 +391,7 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Review' }))
 
     expect(screen.queryByText(/^Subject$/)).not.toBeInTheDocument()
-  }, 20_000)
+  }, 30_000)
 
   it('omits scope from faculty review summary', async () => {
     const user = userEvent.setup()

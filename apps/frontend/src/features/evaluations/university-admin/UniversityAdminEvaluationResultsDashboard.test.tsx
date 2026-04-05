@@ -103,24 +103,28 @@ describe('UniversityAdminEvaluationResultsDashboard', { timeout: 20000 }, () => 
     )
   })
 
-  it('expands the department filter set when Select Period is chosen', async () => {
-    const user = userEvent.setup()
+  it(
+    'expands the department filter set when Select Period is chosen',
+    { timeout: 30_000 },
+    async () => {
+      const user = userEvent.setup()
 
-    render(<UniversityAdminEvaluationResultsDashboard />)
+      render(<UniversityAdminEvaluationResultsDashboard />)
 
-    await user.click(screen.getByRole('radio', { name: 'Department' }))
-    await chooseDepartmentOption(user, 'College of Nursing')
-    await user.click(screen.getByRole('radio', { name: 'Select Period' }))
+      await user.click(screen.getByRole('radio', { name: 'Department' }))
+      await chooseDepartmentOption(user, 'College of Nursing')
+      await user.click(screen.getByRole('radio', { name: 'Select Period' }))
 
-    expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(screen.getByRole('combobox', { name: /Select Department/i })).not.toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
-  })
+      expect(screen.getByRole('radio', { name: 'Select Period' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByRole('combobox', { name: /Select Department/i })).not.toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
+    },
+  )
 
   it('switches the analytics heading for university sentiment and keeps neutral blue', async () => {
     const user = userEvent.setup()

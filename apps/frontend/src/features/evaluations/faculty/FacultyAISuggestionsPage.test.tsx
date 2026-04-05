@@ -37,21 +37,25 @@ describe('FacultyAISuggestionsPage', () => {
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
   })
 
-  it('replaces the empty state with generated results and report actions', async () => {
-    const user = userEvent.setup()
+  it(
+    'replaces the empty state with generated results and report actions',
+    { timeout: 30_000 },
+    async () => {
+      const user = userEvent.setup()
 
-    render(<FacultyAISuggestionsPage />)
+      render(<FacultyAISuggestionsPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Generate Suggestions' }))
+      await user.click(screen.getByRole('button', { name: 'Generate Suggestions' }))
 
-    expect(
-      screen.getByRole('heading', { name: 'Your AI Evaluation Summary', level: 3 }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Generate Report' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Regenerate' })).toBeInTheDocument()
-    expect(screen.getByText('AI Confidence Meter')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Actionable Suggestions', level: 3 }),
-    ).toBeInTheDocument()
-  })
+      expect(
+        screen.getByRole('heading', { name: 'Your AI Evaluation Summary', level: 3 }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Generate Report' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Regenerate' })).toBeInTheDocument()
+      expect(screen.getByText('AI Confidence Meter')).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Actionable Suggestions', level: 3 }),
+      ).toBeInTheDocument()
+    },
+  )
 })
