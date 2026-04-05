@@ -78,6 +78,9 @@ describe('Role menu routing & unauthorized view redirects', () => {
       http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
         HttpResponse.json({}, { status: 200 }),
       ),
+      http.get('*/api/v1/university-admin/university-setup/enrollments/import-batches', () =>
+        HttpResponse.json({ batches: [] }, { status: 200 }),
+      ),
     )
 
     const router = renderWithRouter('/student/dashboard?view=home')
@@ -250,6 +253,11 @@ describe('Role menu routing & unauthorized view redirects', () => {
     )
 
     await screen.findByRole('heading', { name: /Enrollments/i }, { timeout: 5000 })
-    await screen.findByRole('button', { name: /Import Enrollments/i }, { timeout: 5000 })
+    const importButtons = await screen.findAllByRole(
+      'button',
+      { name: /Import Enrollments/i },
+      { timeout: 5000 },
+    )
+    expect(importButtons.length).toBeGreaterThan(0)
   })
 })

@@ -3,7 +3,17 @@ import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Download, FileSpreadsheet, Loader2, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
+import {
+  ChevronLeft,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import { fetchAcademicModalities, fetchAcademicTerms } from '@/api/academic'
@@ -34,7 +44,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { SelectField as SharedSelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import {
+  SelectField as SharedSelectField,
+  type SelectFieldOption,
+} from '@/components/ui/select-field'
 import {
   Table,
   TableBody,
@@ -282,11 +295,14 @@ export default function SubjectOfferingsPage(): JSX.Element {
   })
 
   const offeringsResponse = offeringsQuery.data
-  const offerings = offeringsResponse?.offerings ?? []
-  const subjects = offeringsResponse?.subjects ?? []
-  const faculty = offeringsResponse?.faculty ?? []
-  const terms = termsQuery.data ?? []
-  const modalities = modalitiesQuery.data ?? []
+  const offerings = useMemo(
+    () => offeringsResponse?.offerings ?? [],
+    [offeringsResponse?.offerings],
+  )
+  const subjects = useMemo(() => offeringsResponse?.subjects ?? [], [offeringsResponse?.subjects])
+  const faculty = useMemo(() => offeringsResponse?.faculty ?? [], [offeringsResponse?.faculty])
+  const terms = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
+  const modalities = useMemo(() => modalitiesQuery.data ?? [], [modalitiesQuery.data])
 
   const refreshOfferings = async (): Promise<UniversitySetupSubjectOfferingsResponse> => {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
@@ -301,14 +317,20 @@ export default function SubjectOfferingsPage(): JSX.Element {
     const values = Array.from(new Set(offerings.map((item) => item.courseCode))).sort((a, b) =>
       a.localeCompare(b),
     )
-    return [{ value: 'all', label: 'All Course' }, ...values.map((value) => ({ value, label: value }))]
+    return [
+      { value: 'all', label: 'All Course' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
   }, [offerings])
 
   const teacherFilterOptions = useMemo(() => {
     const values = Array.from(new Set(offerings.map((item) => item.instructorName))).sort((a, b) =>
       a.localeCompare(b),
     )
-    return [{ value: 'all', label: 'All Teachers' }, ...values.map((value) => ({ value, label: value }))]
+    return [
+      { value: 'all', label: 'All Teachers' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
   }, [offerings])
 
   const subjectOptions: SelectFieldOption[] = useMemo(
@@ -591,7 +613,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
         description="Manage scheduled offerings, program assignments, and instructor readiness records for the current term."
         actions={
           <>
-            <Button variant="outline" onClick={() => setImportState((current) => ({ ...current, open: true }))}>
+            <Button
+              variant="outline"
+              onClick={() => setImportState((current) => ({ ...current, open: true }))}
+            >
               <Upload className="mr-2 size-4" />
               Import offerings
             </Button>
@@ -688,13 +713,15 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       onChange={(e) =>
                         bulkSelection.toggleOne(String(row.id), e.currentTarget.checked)
                       }
-                  />
-                </TableCell>
-                <TableCell className="font-semibold text-foreground tabular-nums">
+                    />
+                  </TableCell>
+                  <TableCell className="font-semibold text-foreground tabular-nums">
                     {formatDisplayedEdpCode(row.edpCode)}
-                </TableCell>
+                  </TableCell>
                   <TableCell className="font-medium text-foreground">{row.courseCode}</TableCell>
-                  <TableCell className="font-medium text-foreground">{formatSchedule(row)}</TableCell>
+                  <TableCell className="font-medium text-foreground">
+                    {formatSchedule(row)}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">{row.academicTermLabel}</TableCell>
                   <TableCell className="text-muted-foreground">{row.instructorName}</TableCell>
                   <TableCell className="text-right">
@@ -762,7 +789,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle>Import Subject Offerings</DialogTitle>
             <DialogDescription>
-              Upload a CSV, review validation results, then import it into your live offering schedule.
+              Upload a CSV, review validation results, then import it into your live offering
+              schedule.
             </DialogDescription>
           </DialogHeader>
 
@@ -787,20 +815,49 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     <div className="grid gap-4 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
                       <div className="space-y-2">
                         <p className="font-medium text-foreground">What each column means</p>
-                        <p><span className="font-medium text-foreground">academic_year_label</span>: the school year label exactly as used in the system, like `2025-2026`.</p>
-                        <p><span className="font-medium text-foreground">semester</span>: the semester name exactly as used in the system, like `1st Semester`.</p>
-                        <p><span className="font-medium text-foreground">modality</span>: the class delivery mode, like `Face-to-Face`, `Hybrid`, or `Online`.</p>
-                        <p><span className="font-medium text-foreground">edp_code</span>: the unique offering code for that class section.</p>
-                        <p><span className="font-medium text-foreground">subject_code</span>: an existing subject code from the Subjects page.</p>
-                        <p><span className="font-medium text-foreground">faculty_school_id</span>: the School ID of an existing faculty user.</p>
+                        <p>
+                          <span className="font-medium text-foreground">academic_year_label</span>:
+                          the school year label exactly as used in the system, like `2025-2026`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">semester</span>: the
+                          semester name exactly as used in the system, like `1st Semester`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">modality</span>: the class
+                          delivery mode, like `Face-to-Face`, `Hybrid`, or `Online`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">edp_code</span>: the unique
+                          offering code for that class section.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">subject_code</span>: an
+                          existing subject code from the Subjects page.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">faculty_school_id</span>:
+                          the School ID of an existing faculty user.
+                        </p>
                       </div>
                       <div className="space-y-2">
                         <p className="font-medium text-foreground">Before you upload</p>
                         <p>`subject_type` must be `Standard`, `Elective`, `Lab`, or `Other`.</p>
-                        <p>`days` should match your usual meeting pattern, like `MWF`, `MW`, or `TTh`.</p>
-                        <p>`start_time` and `end_time` must use 24-hour time like `08:00` or `13:30`.</p>
-                        <p>Subject codes, faculty School IDs, modalities, and academic terms must already exist in the system.</p>
-                        <p>Keep the header row exactly as it is in the template, and save the file as CSV before uploading.</p>
+                        <p>
+                          `days` should match your usual meeting pattern, like `MWF`, `MW`, or
+                          `TTh`.
+                        </p>
+                        <p>
+                          `start_time` and `end_time` must use 24-hour time like `08:00` or `13:30`.
+                        </p>
+                        <p>
+                          Subject codes, faculty School IDs, modalities, and academic terms must
+                          already exist in the system.
+                        </p>
+                        <p>
+                          Keep the header row exactly as it is in the template, and save the file as
+                          CSV before uploading.
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -812,7 +869,11 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         tabIndex={0}
                         aria-label="Open CSV picker"
                         onClick={() =>
-                          (document.getElementById('subject-offerings-import-file') as HTMLInputElement | null)?.click()
+                          (
+                            document.getElementById(
+                              'subject-offerings-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
                         }
                         onKeyDown={handleImportDropzoneKeyDown}
                         onDragOver={(event) => {
@@ -841,7 +902,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                             <p className="text-sm font-semibold text-foreground">
                               Click to upload or drag and drop
                             </p>
-                            <p className="text-sm text-muted-foreground">CSV files only (Max. 10MB)</p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
                           </div>
                           <Button type="button" variant="outline">
                             Browse File
@@ -906,7 +969,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       <div>
                         <p className="text-sm font-semibold text-foreground">Need a template?</p>
                         <p className="text-xs text-muted-foreground">
-                          Download a beginner-friendly sample CSV with example subject offering rows.
+                          Download a beginner-friendly sample CSV with example subject offering
+                          rows.
                         </p>
                       </div>
                     </div>
@@ -931,7 +995,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   onClick={() => analyzeImportMutation.mutate()}
                   disabled={importState.file == null || analyzeImportMutation.isPending}
                 >
-                  {analyzeImportMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {analyzeImportMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : null}
                   Analyze File
                 </Button>
               </DialogFooter>
@@ -945,26 +1011,35 @@ export default function SubjectOfferingsPage(): JSX.Element {
                       <div>
                         <p className="font-medium text-foreground">Validation summary</p>
                         <p className="text-sm text-muted-foreground">
-                          Review detected rows, duplicates, warnings, and blocking issues before you apply the import.
+                          Review detected rows, duplicates, warnings, and blocking issues before you
+                          apply the import.
                         </p>
                       </div>
                     </div>
                     <div className="mt-5 grid gap-3 sm:grid-cols-4">
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.rowsDetected ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.validRows ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.warningCount ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.errorCount ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1013,7 +1088,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                           </p>
                           {importAnalysis.duplicateMatches.map((match) => (
                             <p key={`${match.rowNumber}-${match.edpCode}`}>
-                              Row {match.rowNumber}: {formatDisplayedEdpCode(match.edpCode)} matches existing offering {match.existingCourseCode} ({match.existingAcademicTermLabel}).
+                              Row {match.rowNumber}: {formatDisplayedEdpCode(match.edpCode)} matches
+                              existing offering {match.existingCourseCode} (
+                              {match.existingAcademicTermLabel}).
                             </p>
                           ))}
                         </div>
@@ -1046,12 +1123,19 @@ export default function SubjectOfferingsPage(): JSX.Element {
                               </TableCell>
                               <TableCell>
                                 <div>
-                                  <p className="font-medium text-foreground">{row.courseCode ?? row.subjectCode}</p>
-                                  <p className="text-xs text-muted-foreground">{row.descriptiveTitle ?? 'No descriptive title'}</p>
+                                  <p className="font-medium text-foreground">
+                                    {row.courseCode ?? row.subjectCode}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {row.descriptiveTitle ?? 'No descriptive title'}
+                                  </p>
                                 </div>
                               </TableCell>
                               <TableCell>{row.instructorName ?? row.facultySchoolId}</TableCell>
-                              <TableCell>{row.academicTermLabel ?? `${row.academicYearLabel} · ${row.semester}`}</TableCell>
+                              <TableCell>
+                                {row.academicTermLabel ??
+                                  `${row.academicYearLabel} · ${row.semester}`}
+                              </TableCell>
                               <TableCell>
                                 <span
                                   className={cn(
@@ -1095,7 +1179,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                   onClick={() => applyImportMutation.mutate()}
                   disabled={importHasBlockingErrors || applyImportMutation.isPending}
                 >
-                  {applyImportMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {applyImportMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : null}
                   Import Rows
                 </Button>
               </DialogFooter>
@@ -1137,7 +1223,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 value={offeringForm.edpCode}
                 onChange={(e) => setOfferingForm((prev) => ({ ...prev, edpCode: e.target.value }))}
                 placeholder="e.g., 49626"
-                disabled={saveMutation.isPending || (offeringModalMode === 'edit' && !edpCodeUnlocked)}
+                disabled={
+                  saveMutation.isPending || (offeringModalMode === 'edit' && !edpCodeUnlocked)
+                }
               />
               {showValidation && requiredErrors.edpCode ? (
                 <p className="text-xs text-destructive">{requiredErrors.edpCode}</p>

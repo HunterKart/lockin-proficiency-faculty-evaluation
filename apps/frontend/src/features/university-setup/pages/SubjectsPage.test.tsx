@@ -133,10 +133,7 @@ describe('SubjectsPage', () => {
     expect(within(dialog).queryByLabelText(/^Department/i)).not.toBeInTheDocument()
 
     await user.type(within(dialog).getByLabelText(/Course Code/i), 'MATH 100')
-    await user.type(
-      within(dialog).getByLabelText(/Descriptive Title/i),
-      'College Mathematics',
-    )
+    await user.type(within(dialog).getByLabelText(/Descriptive Title/i), 'College Mathematics')
     await user.click(within(dialog).getByRole('button', { name: /^Add Subject$/i }))
 
     expect(createUniversitySetupSubject).toHaveBeenCalledWith({

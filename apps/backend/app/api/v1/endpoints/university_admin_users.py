@@ -10,11 +10,11 @@ from app.db.session import get_session
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.university_setup_users import (
+    UniversitySetupUserCreateRequest,
+    UniversitySetupUserRead,
     UniversitySetupUsersImportAnalyzeResponse,
     UniversitySetupUsersImportApplyRequest,
     UniversitySetupUsersImportApplyResponse,
-    UniversitySetupUserCreateRequest,
-    UniversitySetupUserRead,
     UniversitySetupUsersResponse,
     UniversitySetupUserUpdateRequest,
 )

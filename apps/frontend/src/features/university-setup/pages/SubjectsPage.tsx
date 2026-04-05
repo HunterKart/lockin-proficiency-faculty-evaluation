@@ -3,7 +3,17 @@ import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Download, FileSpreadsheet, Loader2, Pencil, Plus, Search, Trash2, Upload } from 'lucide-react'
+import {
+  ChevronLeft,
+  Download,
+  FileSpreadsheet,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
@@ -157,7 +167,7 @@ export default function SubjectsPage(): JSX.Element {
     refetchOnReconnect: true,
   })
 
-  const subjects = subjectsQuery.data?.subjects ?? []
+  const subjects = useMemo(() => subjectsQuery.data?.subjects ?? [], [subjectsQuery.data?.subjects])
 
   const refreshSubjects = async (): Promise<UniversitySetupSubjectsResponse> => {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
@@ -378,7 +388,10 @@ export default function SubjectsPage(): JSX.Element {
         description="Maintain the subject catalog that feeds offerings, setup imports, and later evaluation assignment records."
         actions={
           <>
-            <Button variant="outline" onClick={() => setImportState((current) => ({ ...current, open: true }))}>
+            <Button
+              variant="outline"
+              onClick={() => setImportState((current) => ({ ...current, open: true }))}
+            >
               <Upload className="mr-2 size-4" />
               Import subject
             </Button>
@@ -451,7 +464,9 @@ export default function SubjectsPage(): JSX.Element {
                       }
                     />
                   </TableCell>
-                  <TableCell className="font-medium text-foreground">{subject.courseCode}</TableCell>
+                  <TableCell className="font-medium text-foreground">
+                    {subject.courseCode}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">
                     {subject.descriptiveTitle ?? 'No descriptive title'}
                   </TableCell>
@@ -520,7 +535,8 @@ export default function SubjectsPage(): JSX.Element {
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle>Import Subjects</DialogTitle>
             <DialogDescription>
-              Upload a CSV, review validation results, then import it into your live subject catalog.
+              Upload a CSV, review validation results, then import it into your live subject
+              catalog.
             </DialogDescription>
           </DialogHeader>
 
@@ -573,7 +589,11 @@ export default function SubjectsPage(): JSX.Element {
                         tabIndex={0}
                         aria-label="Open CSV picker"
                         onClick={() =>
-                          (document.getElementById('subjects-import-file') as HTMLInputElement | null)?.click()
+                          (
+                            document.getElementById(
+                              'subjects-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
                         }
                         onKeyDown={handleImportDropzoneKeyDown}
                         onDragOver={(event) => {
@@ -602,7 +622,9 @@ export default function SubjectsPage(): JSX.Element {
                             <p className="text-sm font-semibold text-foreground">
                               Click to upload or drag and drop
                             </p>
-                            <p className="text-sm text-muted-foreground">CSV files only (Max. 10MB)</p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
                           </div>
                           <Button type="button" variant="outline">
                             Browse File

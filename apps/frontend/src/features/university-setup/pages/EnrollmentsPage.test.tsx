@@ -120,11 +120,12 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     renderPage()
 
     const namedHeaders = await screen.findAllByRole('columnheader')
-    expect(
-      namedHeaders
-        .map((header) => header.textContent?.trim() ?? '')
-        .filter(Boolean),
-    ).toEqual(['Academic Year', 'Semester', 'Date Uploaded', 'Actions'])
+    expect(namedHeaders.map((header) => header.textContent?.trim() ?? '').filter(Boolean)).toEqual([
+      'Academic Year',
+      'Semester',
+      'Date Uploaded',
+      'Actions',
+    ])
     expect(screen.getByRole('button', { name: /Import Enrollments/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Add Enrollment/i })).not.toBeInTheDocument()
     expect(
@@ -170,9 +171,13 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     const fileInput = dialog.ownerDocument.getElementById(
       'enrollments-import-file',
     ) as HTMLInputElement
-    const file = new File(['student_school_id,edp_code\n23210792,16\n23210814,452\n'], 'enrollments.csv', {
-      type: 'text/csv',
-    })
+    const file = new File(
+      ['student_school_id,edp_code\n23210792,16\n23210814,452\n'],
+      'enrollments.csv',
+      {
+        type: 'text/csv',
+      },
+    )
 
     await user.upload(fileInput, file)
     await user.click(within(dialog).getByRole('button', { name: /^Analyze File$/i }))

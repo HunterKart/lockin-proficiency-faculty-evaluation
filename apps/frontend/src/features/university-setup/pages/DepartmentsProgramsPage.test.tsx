@@ -186,12 +186,7 @@ describe('DepartmentsProgramsPage', () => {
 
     const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
     await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i, dialog)
-    await selectOptionByLabel(
-      user,
-      /Department Head/i,
-      /^Dahlia Head \(department_head\)$/i,
-      dialog,
-    )
+    await selectOptionByLabel(user, /Department Head/i, /^Dahlia Head$/i, dialog)
     await user.type(within(dialog).getByLabelText(/Department Name/i), 'College of Engineering')
     await user.type(within(dialog).getByLabelText(/^Code$/i), 'COE')
     await user.click(within(dialog).getByRole('button', { name: /^Create$/i }))

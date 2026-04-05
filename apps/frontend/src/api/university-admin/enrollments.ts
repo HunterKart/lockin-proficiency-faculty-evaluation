@@ -23,15 +23,14 @@ export type UniversitySetupEnrollmentImportRow = {
   edpCode: string
 }
 
-export type UniversitySetupEnrollmentImportRowPreview =
-  UniversitySetupEnrollmentImportRow & {
-    status: 'valid' | 'warning' | 'error'
-    messages: string[]
-    studentName: string | null
-    courseCode: string | null
-    descriptiveTitle: string | null
-    academicTermLabel: string | null
-  }
+export type UniversitySetupEnrollmentImportRowPreview = UniversitySetupEnrollmentImportRow & {
+  status: 'valid' | 'warning' | 'error'
+  messages: string[]
+  studentName: string | null
+  courseCode: string | null
+  descriptiveTitle: string | null
+  academicTermLabel: string | null
+}
 
 export type UniversitySetupEnrollmentImportDuplicateMatch = {
   rowNumber: number

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import pytest
+from app.models.academic import (
+    Modality,
+    ModalityName,
+    SchoolTerm,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.models.academic import Modality, ModalityName, SchoolTerm, Subject, SubjectOffering, SubjectType
 
 from .conftest import AdminContext, login_admin
 
@@ -78,16 +84,17 @@ async def test_create_update_and_delete_subject(
     assert created['descriptiveTitle'] == 'Communication Arts'
 
     update_response = await api_client.patch(
-        f"/api/v1/university-admin/university-setup/subjects/{created['id']}",
+        f'/api/v1/university-admin/university-setup/subjects/{created["id"]}',
         json={'courseCode': 'ENGL 101', 'descriptiveTitle': 'Advanced Communication Arts'},
     )
     assert update_response.status_code == status.HTTP_200_OK, update_response.text
     assert update_response.json()['courseCode'] == 'ENGL 101'
 
     delete_response = await api_client.delete(
-        f"/api/v1/university-admin/university-setup/subjects/{created['id']}"
+        f'/api/v1/university-admin/university-setup/subjects/{created["id"]}'
     )
     assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
+    db_session.expire_all()
     assert await db_session.get(Subject, created['id']) is None
 
 
@@ -185,9 +192,7 @@ async def test_analyze_subjects_import_returns_preview_and_duplicates(
     await db_session.commit()
 
     csv_payload = (
-        'subject_code,subject_title\n'
-        'CHEM101,General Chemistry\n'
-        'ENGL 100,Communication Arts\n'
+        'subject_code,subject_title\nCHEM101,General Chemistry\nENGL 100,Communication Arts\n'
     )
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/subjects/import/analyze',
@@ -223,7 +228,9 @@ async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes
         files={
             'file': (
                 'subjects.csv',
-                'subject_code,subject_title\nCHEM101,General Chemistry\nCHEM101,Advanced Chemistry\n',
+                'subject_code,subject_title\n'
+                'CHEM101,General Chemistry\n'
+                'CHEM101,Advanced Chemistry\n',
                 'text/csv',
             )
         },
@@ -267,15 +274,17 @@ async def test_apply_subjects_import_replaces_duplicates(
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
+    university_id = admin_context.university.id
+    db_session.expire_all()
     updated = await db_session.scalar(
         select(Subject).where(
-            Subject.university_id == admin_context.university.id,
+            Subject.university_id == university_id,
             Subject.subject_name_abbreviated == 'ENGL 100',
         )
     )
     created = await db_session.scalar(
         select(Subject).where(
-            Subject.university_id == admin_context.university.id,
+            Subject.university_id == university_id,
             Subject.subject_name_abbreviated == 'CHEM101',
         )
     )

@@ -40,7 +40,10 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
-import { SelectField as SharedSelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import {
+  SelectField as SharedSelectField,
+  type SelectFieldOption,
+} from '@/components/ui/select-field'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
@@ -213,7 +216,7 @@ export default function EnrollmentsPage(): JSX.Element {
     refetchOnReconnect: true,
   })
 
-  const batches = batchesQuery.data?.batches ?? []
+  const batches = useMemo(() => batchesQuery.data?.batches ?? [], [batchesQuery.data?.batches])
 
   const refreshBatches = async (): Promise<UniversitySetupEnrollmentImportBatchesResponse> => {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
@@ -228,14 +231,20 @@ export default function EnrollmentsPage(): JSX.Element {
     const values = Array.from(new Set(batches.map((batch) => batch.academicYear))).sort((a, b) =>
       b.localeCompare(a),
     )
-    return [{ value: 'all', label: 'All academic years' }, ...values.map((value) => ({ value, label: value }))]
+    return [
+      { value: 'all', label: 'All academic years' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
   }, [batches])
 
   const semesterOptions: SelectFieldOption[] = useMemo(() => {
     const values = Array.from(new Set(batches.map((batch) => batch.semester))).sort((a, b) =>
       a.localeCompare(b),
     )
-    return [{ value: 'all', label: 'All semesters' }, ...values.map((value) => ({ value, label: value }))]
+    return [
+      { value: 'all', label: 'All semesters' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
   }, [batches])
 
   const filteredBatches = useMemo(() => {
@@ -258,9 +267,12 @@ export default function EnrollmentsPage(): JSX.Element {
   const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize))
   const safePage = Math.min(page, totalPages)
   const pageRows = filteredBatches.slice((safePage - 1) * pageSize, safePage * pageSize)
-  const bulkSelection = usePageBulkSelection(pageRows.map((batch) => String(batch.id)), {
-    disabled: batchesQuery.isLoading || batchesQuery.isError,
-  })
+  const bulkSelection = usePageBulkSelection(
+    pageRows.map((batch) => String(batch.id)),
+    {
+      disabled: batchesQuery.isLoading || batchesQuery.isError,
+    },
+  )
 
   const importAnalysis = importState.analysis
   const importHasBlockingErrors =
@@ -525,7 +537,9 @@ export default function EnrollmentsPage(): JSX.Element {
               pageRows.map((row) => (
                 <TableRow
                   key={row.id}
-                  data-state={bulkSelection.selectedIds.has(String(row.id)) ? 'selected' : undefined}
+                  data-state={
+                    bulkSelection.selectedIds.has(String(row.id)) ? 'selected' : undefined
+                  }
                 >
                   <TableCell>
                     <Checkbox
@@ -676,10 +690,19 @@ export default function EnrollmentsPage(): JSX.Element {
                       </div>
                       <div className="space-y-2">
                         <p className="font-medium text-foreground">Before you upload</p>
-                        <p>If one student is enrolled in 3 offerings, that student should appear on 3 separate rows.</p>
+                        <p>
+                          If one student is enrolled in 3 offerings, that student should appear on 3
+                          separate rows.
+                        </p>
                         <p>Both the student and the EDP code must already exist in the system.</p>
-                        <p>Academic year and semester are filled in automatically from the matched offering.</p>
-                        <p>Keep the first header row exactly as it is in the template and save the file as CSV before uploading.</p>
+                        <p>
+                          Academic year and semester are filled in automatically from the matched
+                          offering.
+                        </p>
+                        <p>
+                          Keep the first header row exactly as it is in the template and save the
+                          file as CSV before uploading.
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -721,7 +744,11 @@ export default function EnrollmentsPage(): JSX.Element {
                         tabIndex={0}
                         aria-label="Upload enrollment file"
                         onClick={() =>
-                          (document.getElementById('enrollments-import-file') as HTMLInputElement | null)?.click()
+                          (
+                            document.getElementById(
+                              'enrollments-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
                         }
                         onKeyDown={handleDropzoneKeyDown}
                         onDragOver={(event) => {
@@ -745,7 +772,9 @@ export default function EnrollmentsPage(): JSX.Element {
                             <p className="text-sm font-semibold text-foreground">
                               Click to upload or drag and drop
                             </p>
-                            <p className="text-sm text-muted-foreground">CSV files only (Max. 10MB)</p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
                           </div>
                           <Button type="button" variant="outline">
                             Browse File
@@ -817,7 +846,12 @@ export default function EnrollmentsPage(): JSX.Element {
                         </p>
                       </div>
                     </div>
-                    <Button type="button" variant="ghost" className="text-primary" onClick={downloadEnrollmentImportTemplate}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadEnrollmentImportTemplate}
+                    >
                       Download Template
                       <Download className="ml-2 size-4" />
                     </Button>
@@ -860,7 +894,8 @@ export default function EnrollmentsPage(): JSX.Element {
                       <div>
                         <p className="font-medium text-foreground">Validation summary</p>
                         <p className="text-sm text-muted-foreground">
-                          Review duplicate rows, missing records, and import readiness before applying the file.
+                          Review duplicate rows, missing records, and import readiness before
+                          applying the file.
                         </p>
                       </div>
                       <span
@@ -884,19 +919,27 @@ export default function EnrollmentsPage(): JSX.Element {
                     <div className="mt-5 grid gap-3 sm:grid-cols-4">
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.rowsDetected ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.validRows ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.warningCount ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">{importAnalysis?.errorCount ?? 0}</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -945,7 +988,8 @@ export default function EnrollmentsPage(): JSX.Element {
                           </p>
                           {importAnalysis.duplicateMatches.map((match) => (
                             <p key={`${match.rowNumber}-${match.studentSchoolId}-${match.edpCode}`}>
-                              Row {match.rowNumber}: {match.studentSchoolId} is already enrolled in offering {match.edpCode}
+                              Row {match.rowNumber}: {match.studentSchoolId} is already enrolled in
+                              offering {match.edpCode}
                               {match.existingCourseCode ? ` (${match.existingCourseCode})` : ''}.
                             </p>
                           ))}
@@ -972,13 +1016,19 @@ export default function EnrollmentsPage(): JSX.Element {
                         </TableHeader>
                         <TableBody>
                           {importAnalysis?.rows.map((row) => (
-                            <TableRow key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}>
+                            <TableRow
+                              key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}
+                            >
                               <TableCell>{row.rowNumber}</TableCell>
                               <TableCell>
                                 <div>
-                                  <p className="font-medium text-foreground">{row.studentName ?? row.studentSchoolId}</p>
+                                  <p className="font-medium text-foreground">
+                                    {row.studentName ?? row.studentSchoolId}
+                                  </p>
                                   {row.studentName ? (
-                                    <p className="text-xs text-muted-foreground">{row.studentSchoolId}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {row.studentSchoolId}
+                                    </p>
                                   ) : null}
                                 </div>
                               </TableCell>
@@ -987,8 +1037,12 @@ export default function EnrollmentsPage(): JSX.Element {
                               </TableCell>
                               <TableCell>
                                 <div>
-                                  <p className="font-medium text-foreground">{row.courseCode ?? 'Unknown offering'}</p>
-                                  <p className="text-xs text-muted-foreground">{row.descriptiveTitle ?? 'No descriptive title'}</p>
+                                  <p className="font-medium text-foreground">
+                                    {row.courseCode ?? 'Unknown offering'}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {row.descriptiveTitle ?? 'No descriptive title'}
+                                  </p>
                                 </div>
                               </TableCell>
                               <TableCell>{row.academicTermLabel ?? 'Not found'}</TableCell>
@@ -1031,7 +1085,10 @@ export default function EnrollmentsPage(): JSX.Element {
                   <ChevronLeft className="mr-2 size-4" />
                   Back
                 </Button>
-                <Button onClick={() => applyImportMutation.mutate()} disabled={importHasBlockingErrors || applyImportMutation.isPending}>
+                <Button
+                  onClick={() => applyImportMutation.mutate()}
+                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                >
                   Import Enrollments
                 </Button>
               </DialogFooter>
@@ -1039,7 +1096,6 @@ export default function EnrollmentsPage(): JSX.Element {
           )}
         </DialogContent>
       </Dialog>
-
     </section>
   )
 }

@@ -168,5 +168,7 @@ export async function updateUniversitySetupSubjectOffering(
 }
 
 export async function deleteUniversitySetupSubjectOffering(offeringId: number): Promise<void> {
-  await apiClient.delete(`/api/v1/university-admin/university-setup/subject-offerings/${offeringId}`)
+  await apiClient.delete(
+    `/api/v1/university-admin/university-setup/subject-offerings/${offeringId}`,
+  )
 }

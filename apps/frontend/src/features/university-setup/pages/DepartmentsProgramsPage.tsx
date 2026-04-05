@@ -1010,177 +1010,178 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                  <div className="flex items-start gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                      <FileSpreadsheet className="size-5" />
-                    </div>
-                    <div className="space-y-2">
-                      <p className="font-medium text-foreground">CSV import format</p>
-                      <p className="text-sm text-muted-foreground">
-                        Use one row per department or program. The template already includes sample
-                        rows you can copy and replace with your own department and program names.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
-                    <div className="space-y-2">
-                      <p className="font-medium text-foreground">What each column means</p>
-                      <p>
-                        <span className="font-medium text-foreground">row_type</span>: use
-                        `department` for a department row or `program` for a program row.
-                      </p>
-                      <p>
-                        <span className="font-medium text-foreground">entity_code</span>: the short
-                        code for that department or program, like `COE` or `BSCE`.
-                      </p>
-                      <p>
-                        <span className="font-medium text-foreground">entity_name</span>: the full
-                        name that should appear in the system.
-                      </p>
-                    </div>
-                    <div className="space-y-2">
-                      <p className="font-medium text-foreground">Before you upload</p>
-                      <p>
-                        For department rows, fill in `major_department_alias` with an existing
-                        major department code, like `COL`.
-                      </p>
-                      <p>
-                        For program rows, leave `major_department_alias` blank and put the
-                        department code in `department_alias`, like `COE`.
-                      </p>
-                      <p>
-                        Keep the header row exactly as it is in the template, and save the file as
-                        CSV before uploading.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                  {!importState.file ? (
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      aria-label="Upload departments and programs import file"
-                      onClick={() =>
-                        (
-                          document.getElementById(
-                            'departments-programs-import-file',
-                          ) as HTMLInputElement | null
-                        )?.click()
-                      }
-                      onKeyDown={handleImportDropzoneKeyDown}
-                      onDragOver={(event) => {
-                        event.preventDefault()
-                        setImportDragging(true)
-                      }}
-                      onDragLeave={() => setImportDragging(false)}
-                      onDrop={(event) => {
-                        event.preventDefault()
-                        setImportDragging(false)
-                        const dropped = event.dataTransfer.files?.[0] ?? null
-                        selectImportFile(dropped)
-                      }}
-                      className={cn(
-                        'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
-                        importDragging
-                          ? 'border-primary bg-primary/5'
-                          : 'border-border bg-muted/10 hover:border-muted-foreground/40',
-                      )}
-                    >
-                      <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
-                        <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
-                          <Upload className="size-5" />
-                        </div>
-                        <div className="space-y-1">
-                          <p className="text-sm font-semibold text-foreground">
-                            Click to upload or drag and drop
-                          </p>
-                          <p className="text-sm text-muted-foreground">
-                            CSV files only (Max. 10MB)
-                          </p>
-                        </div>
-                        <Button type="button" variant="outline">
-                          Browse File
-                        </Button>
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <FileSpreadsheet className="size-5" />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">CSV import format</p>
+                        <p className="text-sm text-muted-foreground">
+                          Use one row per department or program. The template already includes
+                          sample rows you can copy and replace with your own department and program
+                          names.
+                        </p>
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                            <FileSpreadsheet className="size-5" />
+                    <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">What each column means</p>
+                        <p>
+                          <span className="font-medium text-foreground">row_type</span>: use
+                          `department` for a department row or `program` for a program row.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">entity_code</span>: the
+                          short code for that department or program, like `COE` or `BSCE`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">entity_name</span>: the full
+                          name that should appear in the system.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">Before you upload</p>
+                        <p>
+                          For department rows, fill in `major_department_alias` with an existing
+                          major department code, like `COL`.
+                        </p>
+                        <p>
+                          For program rows, leave `major_department_alias` blank and put the
+                          department code in `department_alias`, like `COE`.
+                        </p>
+                        <p>
+                          Keep the header row exactly as it is in the template, and save the file as
+                          CSV before uploading.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    {!importState.file ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Upload departments and programs import file"
+                        onClick={() =>
+                          (
+                            document.getElementById(
+                              'departments-programs-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
+                        }
+                        onKeyDown={handleImportDropzoneKeyDown}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          setImportDragging(true)
+                        }}
+                        onDragLeave={() => setImportDragging(false)}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          setImportDragging(false)
+                          const dropped = event.dataTransfer.files?.[0] ?? null
+                          selectImportFile(dropped)
+                        }}
+                        className={cn(
+                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                          importDragging
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                        )}
+                      >
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
                           </div>
-                          <div>
+                          <div className="space-y-1">
                             <p className="text-sm font-semibold text-foreground">
-                              {importState.file.name}
+                              Click to upload or drag and drop
                             </p>
-                            <p className="text-xs text-muted-foreground">
-                              Ready to analyze. You can replace the file before continuing.
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
                             </p>
                           </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
                         </div>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-9 w-9"
-                          aria-label="Remove file"
-                          onClick={() => {
-                            selectImportFile(null)
-                          }}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importState.file.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Ready to analyze. You can replace the file before continuing.
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() => {
+                              selectImportFile(null)
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    <Label htmlFor="departments-programs-import-file" className="sr-only">
+                      CSV File
+                    </Label>
+                    <Input
+                      id="departments-programs-import-file"
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] ?? null
+                        selectImportFile(file)
+                      }}
+                    />
+
+                    {importState.error ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {importState.error}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                        <p className="text-xs text-muted-foreground">
+                          Download a beginner-friendly sample CSV with example department and
+                          program rows.
+                        </p>
                       </div>
                     </div>
-                  )}
-
-                  <Label htmlFor="departments-programs-import-file" className="sr-only">
-                    CSV File
-                  </Label>
-                  <Input
-                    id="departments-programs-import-file"
-                    type="file"
-                    accept=".csv,text/csv"
-                    className="hidden"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] ?? null
-                      selectImportFile(file)
-                    }}
-                  />
-
-                  {importState.error ? (
-                    <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                      {importState.error}
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Download className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                      <p className="text-xs text-muted-foreground">
-                        Download a beginner-friendly sample CSV with example department and program
-                        rows.
-                      </p>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadDepartmentsProgramsTemplate}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="text-primary"
-                    onClick={downloadDepartmentsProgramsTemplate}
-                  >
-                    Download Template
-                    <Download className="ml-2 size-4" />
-                  </Button>
-                </div>
                 </div>
               </div>
 
@@ -1203,268 +1204,275 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                <div className="rounded-xl border border-border bg-muted/10 p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="font-medium text-foreground">Validation summary</p>
-                      <p className="text-sm text-muted-foreground">
-                        Review detected rows, duplicates, warnings, and blocking issues before you
-                        apply the import.
-                      </p>
-                    </div>
-                    <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
-                      {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
-                    </Badge>
-                  </div>
-
-                  <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                    <div className="rounded-lg border border-border bg-background px-4 py-3">
-                      <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">
-                        {importAnalysis?.rowsDetected ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-background px-4 py-3">
-                      <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">
-                        {importAnalysis?.validRows ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-background px-4 py-3">
-                      <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">
-                        {importAnalysis?.warningCount ?? 0}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-border bg-background px-4 py-3">
-                      <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                      <p className="mt-1 text-lg font-semibold text-foreground">
-                        {importAnalysis?.errorCount ?? 0}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {importAnalysis?.globalErrors.length ? (
-                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                    {importAnalysis.globalErrors.map((message) => (
-                      <p key={message}>{message}</p>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                      <p className="font-medium text-foreground">Duplicate handling</p>
-                      <p className="text-sm text-muted-foreground">
-                        Existing departments or programs matched by code will follow one global
-                        action.
-                      </p>
-                    </div>
-                    <div className="w-full lg:w-72">
-                      <SelectField
-                        id="import-duplicate-mode"
-                        label="Duplicate mode"
-                        value={importState.duplicateMode}
-                        onValueChange={(value) =>
-                          setImportState((current) => ({
-                            ...current,
-                            duplicateMode: value as ImportDuplicateMode,
-                          }))
-                        }
-                        options={[
-                          { value: 'replace', label: 'Replace existing' },
-                          { value: 'skip', label: 'Skip duplicates' },
-                        ]}
-                        placeholder="Select duplicate mode"
-                      />
-                    </div>
-                  </div>
-                  <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                    {importAnalysis?.duplicateMatches.length ? (
-                      <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
-                        <p className="font-medium text-foreground">
-                          {importAnalysis.duplicateMatches.length} duplicate match
-                          {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review detected rows, duplicates, warnings, and blocking issues before you
+                          apply the import.
                         </p>
-                        {importAnalysis.duplicateMatches.map((match) => (
-                          <p key={`${match.rowType}-${match.rowNumber}-${match.entityCode}`}>
-                            Row {match.rowNumber}: {match.entityCode} matches existing{' '}
-                            {match.rowType === 'department' ? 'department' : 'program'} "
-                            {match.existingName}".
-                          </p>
-                        ))}
                       </div>
-                    ) : (
-                      <p>No duplicate department or program codes were found.</p>
-                    )}
+                      <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
+                        {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                <div className="rounded-xl border border-border bg-card shadow-sm">
-                  <div className="max-h-[38vh] overflow-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-12" />
-                        <TableHead>Row</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Code</TableHead>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Notes</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {importRowsGroupedForDisplay.map((entry) => {
-                        if (entry.kind === 'program') {
-                          const row = entry.row
-                          const parentDepartmentName =
-                            row.departmentAlias != null
-                              ? importDepartmentNameByAlias.get(row.departmentAlias.trim().toLowerCase()) ??
-                                row.departmentAlias
-                              : null
-                          return (
-                            <TableRow key={entry.key} className="bg-muted/20">
-                              <TableCell />
-                              <TableCell>{row.rowNumber}</TableCell>
-                              <TableCell>
-                                <Badge variant="outline">Program</Badge>
-                              </TableCell>
-                              <TableCell>{row.entityCode}</TableCell>
-                              <TableCell>
-                                <div className="pl-6">
-                                  <p className="font-medium text-foreground">{row.entityName}</p>
-                                  <p className="mt-1 text-xs text-muted-foreground">
-                                    Under {parentDepartmentName}
-                                  </p>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <Badge
-                                  variant={
-                                    row.status === 'error'
-                                      ? 'destructive'
-                                      : row.status === 'warning'
-                                        ? 'secondary'
-                                        : 'outline'
-                                  }
-                                >
-                                  {row.status}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
-                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
-                              </TableCell>
-                            </TableRow>
-                          )
-                        }
+                  {importAnalysis?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importAnalysis.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
 
-                        const expanded = expandedImportDepartmentCodes.includes(entry.key)
-                        return (
-                          <Fragment key={entry.key}>
-                            <TableRow>
-                              <TableCell>
-                                {entry.programs.length > 0 ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label={`${expanded ? 'Collapse' : 'Expand'} ${entry.row.entityName}`}
-                                    onClick={() => toggleImportDepartment(entry.key)}
-                                  >
-                                    {expanded ? (
-                                      <ChevronDown className="h-4 w-4" />
-                                    ) : (
-                                      <ChevronRight className="h-4 w-4" />
-                                    )}
-                                  </Button>
-                                ) : null}
-                              </TableCell>
-                              <TableCell>{entry.row.rowNumber}</TableCell>
-                              <TableCell>
-                                <Badge variant="secondary">Department</Badge>
-                              </TableCell>
-                              <TableCell>{entry.row.entityCode}</TableCell>
-                              <TableCell>
-                                <div>
-                                  <p className="font-medium text-foreground">{entry.row.entityName}</p>
-                                  <p className="mt-1 text-xs text-muted-foreground">
-                                    {entry.programs.length} linked program
-                                    {entry.programs.length === 1 ? '' : 's'}
-                                  </p>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <Badge
-                                  variant={
-                                    entry.row.status === 'error'
-                                      ? 'destructive'
-                                      : entry.row.status === 'warning'
-                                        ? 'secondary'
-                                        : 'outline'
-                                  }
-                                >
-                                  {entry.row.status}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
-                                {entry.row.messages.length
-                                  ? entry.row.messages.join(' ')
-                                  : 'Ready to import.'}
-                              </TableCell>
-                            </TableRow>
-                            {expanded
-                              ? entry.programs.map((row) => (
-                                  <TableRow
-                                    key={`${row.rowType}-${row.rowNumber}-${row.entityCode}`}
-                                    className="bg-muted/20"
-                                  >
-                                    <TableCell />
-                                    <TableCell>{row.rowNumber}</TableCell>
-                                    <TableCell>
-                                      <Badge variant="outline">Program</Badge>
-                                    </TableCell>
-                                    <TableCell>{row.entityCode}</TableCell>
-                                    <TableCell>
-                                      <div className="pl-6">
-                                        <p className="font-medium text-foreground">
-                                          {row.entityName}
-                                        </p>
-                                        <p className="mt-1 text-xs text-muted-foreground">
-                                          Under {entry.row.entityName}
-                                        </p>
-                                      </div>
-                                    </TableCell>
-                                    <TableCell>
-                                      <Badge
-                                        variant={
-                                          row.status === 'error'
-                                            ? 'destructive'
-                                            : row.status === 'warning'
-                                              ? 'secondary'
-                                              : 'outline'
-                                        }
+                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Duplicate handling</p>
+                        <p className="text-sm text-muted-foreground">
+                          Existing departments or programs matched by code will follow one global
+                          action.
+                        </p>
+                      </div>
+                      <div className="w-full lg:w-72">
+                        <SelectField
+                          id="import-duplicate-mode"
+                          label="Duplicate mode"
+                          value={importState.duplicateMode}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              duplicateMode: value as ImportDuplicateMode,
+                            }))
+                          }
+                          options={[
+                            { value: 'replace', label: 'Replace existing' },
+                            { value: 'skip', label: 'Skip duplicates' },
+                          ]}
+                          placeholder="Select duplicate mode"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                      {importAnalysis?.duplicateMatches.length ? (
+                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                          <p className="font-medium text-foreground">
+                            {importAnalysis.duplicateMatches.length} duplicate match
+                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                          </p>
+                          {importAnalysis.duplicateMatches.map((match) => (
+                            <p key={`${match.rowType}-${match.rowNumber}-${match.entityCode}`}>
+                              Row {match.rowNumber}: {match.entityCode} matches existing{' '}
+                              {match.rowType === 'department' ? 'department' : 'program'} "
+                              {match.existingName}".
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No duplicate department or program codes were found.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card shadow-sm">
+                    <div className="max-h-[38vh] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="w-12" />
+                            <TableHead>Row</TableHead>
+                            <TableHead>Type</TableHead>
+                            <TableHead>Code</TableHead>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Notes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {importRowsGroupedForDisplay.map((entry) => {
+                            if (entry.kind === 'program') {
+                              const row = entry.row
+                              const parentDepartmentName =
+                                row.departmentAlias != null
+                                  ? (importDepartmentNameByAlias.get(
+                                      row.departmentAlias.trim().toLowerCase(),
+                                    ) ?? row.departmentAlias)
+                                  : null
+                              return (
+                                <TableRow key={entry.key} className="bg-muted/20">
+                                  <TableCell />
+                                  <TableCell>{row.rowNumber}</TableCell>
+                                  <TableCell>
+                                    <Badge variant="outline">Program</Badge>
+                                  </TableCell>
+                                  <TableCell>{row.entityCode}</TableCell>
+                                  <TableCell>
+                                    <div className="pl-6">
+                                      <p className="font-medium text-foreground">
+                                        {row.entityName}
+                                      </p>
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        Under {parentDepartmentName}
+                                      </p>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge
+                                      variant={
+                                        row.status === 'error'
+                                          ? 'destructive'
+                                          : row.status === 'warning'
+                                            ? 'secondary'
+                                            : 'outline'
+                                      }
+                                    >
+                                      {row.status}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">
+                                    {row.messages.length
+                                      ? row.messages.join(' ')
+                                      : 'Ready to import.'}
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            }
+
+                            const expanded = expandedImportDepartmentCodes.includes(entry.key)
+                            return (
+                              <Fragment key={entry.key}>
+                                <TableRow>
+                                  <TableCell>
+                                    {entry.programs.length > 0 ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${entry.row.entityName}`}
+                                        onClick={() => toggleImportDepartment(entry.key)}
                                       >
-                                        {row.status}
-                                      </Badge>
-                                    </TableCell>
-                                    <TableCell className="text-sm text-muted-foreground">
-                                      {row.messages.length
-                                        ? row.messages.join(' ')
-                                        : 'Ready to import.'}
-                                    </TableCell>
-                                  </TableRow>
-                                ))
-                              : null}
-                          </Fragment>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
+                                        {expanded ? (
+                                          <ChevronDown className="h-4 w-4" />
+                                        ) : (
+                                          <ChevronRight className="h-4 w-4" />
+                                        )}
+                                      </Button>
+                                    ) : null}
+                                  </TableCell>
+                                  <TableCell>{entry.row.rowNumber}</TableCell>
+                                  <TableCell>
+                                    <Badge variant="secondary">Department</Badge>
+                                  </TableCell>
+                                  <TableCell>{entry.row.entityCode}</TableCell>
+                                  <TableCell>
+                                    <div>
+                                      <p className="font-medium text-foreground">
+                                        {entry.row.entityName}
+                                      </p>
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        {entry.programs.length} linked program
+                                        {entry.programs.length === 1 ? '' : 's'}
+                                      </p>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge
+                                      variant={
+                                        entry.row.status === 'error'
+                                          ? 'destructive'
+                                          : entry.row.status === 'warning'
+                                            ? 'secondary'
+                                            : 'outline'
+                                      }
+                                    >
+                                      {entry.row.status}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">
+                                    {entry.row.messages.length
+                                      ? entry.row.messages.join(' ')
+                                      : 'Ready to import.'}
+                                  </TableCell>
+                                </TableRow>
+                                {expanded
+                                  ? entry.programs.map((row) => (
+                                      <TableRow
+                                        key={`${row.rowType}-${row.rowNumber}-${row.entityCode}`}
+                                        className="bg-muted/20"
+                                      >
+                                        <TableCell />
+                                        <TableCell>{row.rowNumber}</TableCell>
+                                        <TableCell>
+                                          <Badge variant="outline">Program</Badge>
+                                        </TableCell>
+                                        <TableCell>{row.entityCode}</TableCell>
+                                        <TableCell>
+                                          <div className="pl-6">
+                                            <p className="font-medium text-foreground">
+                                              {row.entityName}
+                                            </p>
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                              Under {entry.row.entityName}
+                                            </p>
+                                          </div>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Badge
+                                            variant={
+                                              row.status === 'error'
+                                                ? 'destructive'
+                                                : row.status === 'warning'
+                                                  ? 'secondary'
+                                                  : 'outline'
+                                            }
+                                          >
+                                            {row.status}
+                                          </Badge>
+                                        </TableCell>
+                                        <TableCell className="text-sm text-muted-foreground">
+                                          {row.messages.length
+                                            ? row.messages.join(' ')
+                                            : 'Ready to import.'}
+                                        </TableCell>
+                                      </TableRow>
+                                    ))
+                                  : null}
+                              </Fragment>
+                            )
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
                   </div>
-                </div>
                 </div>
               </div>
 
@@ -1530,10 +1538,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     className="h-12 pl-11"
                   />
                 </div>
-                <Button
-                  type="button"
-                  onClick={openCreateMajorDepartmentDialog}
-                >
+                <Button type="button" onClick={openCreateMajorDepartmentDialog}>
                   <Plus className="mr-2 h-4 w-4" />
                   Add Major Department
                 </Button>

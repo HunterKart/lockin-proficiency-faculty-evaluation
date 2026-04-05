@@ -1,12 +1,6 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import status
-from fastapi_users.password import PasswordHelper
-from httpx import AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.core.identifiers import derive_username_from_acronym_school_id
 from app.models.department import Department
 from app.models.major_department import MajorDepartment
@@ -14,6 +8,11 @@ from app.models.program import Program
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from fastapi import status
+from fastapi_users.password import PasswordHelper
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin
 
@@ -171,7 +170,10 @@ async def test_create_user_derives_username_sets_initial_password_and_persists_r
 
     created_user = await db_session.scalar(select(User).where(User.id == body['id']))
     assert created_user is not None
-    assert password_helper.verify_and_update(expected_username, created_user.hashed_password)[0] is True
+    assert (
+        password_helper.verify_and_update(expected_username, created_user.hashed_password)[0]
+        is True
+    )
     created_role_ids = await db_session.scalars(
         select(UserRole.role_id).where(UserRole.user_id == body['id'])
     )
@@ -200,6 +202,8 @@ async def test_create_department_head_replaces_existing_department_head_assignme
     )
     department.head_user_id = previous_head.id
     await db_session.commit()
+    department_id = department.id
+    previous_head_id = previous_head.id
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/users',
@@ -214,9 +218,14 @@ async def test_create_department_head_replaces_existing_department_head_assignme
     )
 
     assert response.status_code == status.HTTP_201_CREATED, response.text
+    db_session.expire_all()
     created_head = await db_session.scalar(select(User).where(User.id == response.json()['id']))
-    refreshed_previous_head = await db_session.scalar(select(User).where(User.id == previous_head.id))
-    refreshed_department = await db_session.scalar(select(Department).where(Department.id == department.id))
+    refreshed_previous_head = await db_session.scalar(
+        select(User).where(User.id == previous_head_id)
+    )
+    refreshed_department = await db_session.scalar(
+        select(Department).where(Department.id == department_id)
+    )
     assert created_head is not None
     assert refreshed_previous_head is not None
     assert refreshed_department is not None
@@ -247,9 +256,11 @@ async def test_update_user_switches_role_and_clears_program_for_faculty(
         school_id='2024999',
         username='evu-2024999',
     )
+    faculty_role_id = roles[RoleName.FACULTY].id
+    user_id = user.id
 
     response = await api_client.patch(
-        f'/api/v1/university-admin/university-setup/users/{user.id}',
+        f'/api/v1/university-admin/university-setup/users/{user_id}',
         json={
             'schoolId': '2024999',
             'role': 'faculty',
@@ -261,11 +272,12 @@ async def test_update_user_switches_role_and_clears_program_for_faculty(
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
-    updated_user = await db_session.scalar(select(User).where(User.id == user.id))
+    db_session.expire_all()
+    updated_user = await db_session.scalar(select(User).where(User.id == user_id))
     assert updated_user is not None
     assert updated_user.program_id is None
-    role_ids = await db_session.scalars(select(UserRole.role_id).where(UserRole.user_id == user.id))
-    assert set(role_ids.all()) == {roles[RoleName.FACULTY].id}
+    role_ids = await db_session.scalars(select(UserRole.role_id).where(UserRole.user_id == user_id))
+    assert set(role_ids.all()) == {faculty_role_id}
 
 
 @pytest.mark.asyncio
@@ -290,6 +302,8 @@ async def test_update_user_to_department_head_replaces_existing_department_head_
     )
     department.head_user_id = previous_head.id
     await db_session.commit()
+    department_id = department.id
+    previous_head_id = previous_head.id
     user = await _seed_user(
         db_session,
         university_id=admin_context.university.id,
@@ -299,9 +313,11 @@ async def test_update_user_to_department_head_replaces_existing_department_head_
         school_id='20240021',
         username='evu-20240021',
     )
+    department_head_role_id = roles[RoleName.DEPARTMENT_HEAD].id
+    user_id = user.id
 
     response = await api_client.patch(
-        f'/api/v1/university-admin/university-setup/users/{user.id}',
+        f'/api/v1/university-admin/university-setup/users/{user_id}',
         json={
             'schoolId': '20240021',
             'role': 'department_head',
@@ -313,9 +329,14 @@ async def test_update_user_to_department_head_replaces_existing_department_head_
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
-    updated_user = await db_session.scalar(select(User).where(User.id == user.id))
-    refreshed_previous_head = await db_session.scalar(select(User).where(User.id == previous_head.id))
-    refreshed_department = await db_session.scalar(select(Department).where(Department.id == department.id))
+    db_session.expire_all()
+    updated_user = await db_session.scalar(select(User).where(User.id == user_id))
+    refreshed_previous_head = await db_session.scalar(
+        select(User).where(User.id == previous_head_id)
+    )
+    refreshed_department = await db_session.scalar(
+        select(Department).where(Department.id == department_id)
+    )
     assert updated_user is not None
     assert refreshed_previous_head is not None
     assert refreshed_department is not None
@@ -324,8 +345,8 @@ async def test_update_user_to_department_head_replaces_existing_department_head_
     assert updated_user.program_id is None
     assert refreshed_previous_head.department_id is None
     assert refreshed_previous_head.program_id is None
-    role_ids = await db_session.scalars(select(UserRole.role_id).where(UserRole.user_id == user.id))
-    assert set(role_ids.all()) == {roles[RoleName.DEPARTMENT_HEAD].id}
+    role_ids = await db_session.scalars(select(UserRole.role_id).where(UserRole.user_id == user_id))
+    assert set(role_ids.all()) == {department_head_role_id}
 
 
 @pytest.mark.asyncio
@@ -395,11 +416,13 @@ async def test_soft_delete_sets_status_inactive_and_excludes_user_from_default_l
         school_id='2024888',
         username='evu-2024888',
     )
+    user_id = user.id
 
-    response = await api_client.delete(f'/api/v1/university-admin/university-setup/users/{user.id}')
+    response = await api_client.delete(f'/api/v1/university-admin/university-setup/users/{user_id}')
 
     assert response.status_code == status.HTTP_204_NO_CONTENT, response.text
-    deleted_user = await db_session.scalar(select(User).where(User.id == user.id))
+    db_session.expire_all()
+    deleted_user = await db_session.scalar(select(User).where(User.id == user_id))
     assert deleted_user is not None
     assert deleted_user.status == UserStatus.INACTIVE
 
@@ -426,7 +449,9 @@ async def test_duplicate_school_id_conflict_is_user_safe(
         department_id=department.id,
         program_id=program.id,
         school_id='2024777',
-        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '2024777'),
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '2024777'
+        ),
     )
 
     response = await api_client.post(
@@ -464,7 +489,9 @@ async def test_analyze_users_import_returns_preview_and_duplicates(
         department_id=department.id,
         program_id=program.id,
         school_id='23210792',
-        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '23210792'),
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
         first_name='Judy',
         last_name='Cortes',
     )
@@ -514,7 +541,10 @@ async def test_analyze_users_import_flags_invalid_department_and_program_rules(
     body = response.json()
     assert body['errorCount'] == 2
     assert 'Unknown department alias "UNKNOWN".' in body['rows'][0]['messages']
-    assert 'Program code must be blank for faculty and department heads.' in body['rows'][1]['messages']
+    assert (
+        'Program code must be blank for faculty and department heads.'
+        in body['rows'][1]['messages']
+    )
 
 
 @pytest.mark.asyncio
@@ -535,7 +565,9 @@ async def test_apply_users_import_replaces_duplicates_and_assigns_department_hea
         department_id=department.id,
         program_id=None,
         school_id='20240001',
-        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '20240001'),
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '20240001'
+        ),
         first_name='Old',
         last_name='Head',
     )
@@ -549,7 +581,9 @@ async def test_apply_users_import_replaces_duplicates_and_assigns_department_hea
         department_id=department.id,
         program_id=program.id,
         school_id='23210792',
-        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '23210792'),
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
         first_name='Judy',
         last_name='Cortes',
     )
@@ -623,12 +657,16 @@ async def test_apply_users_import_assigns_department_head_even_without_explicit_
         department_id=department.id,
         program_id=None,
         school_id='20240100',
-        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '20240100'),
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '20240100'
+        ),
         first_name='Old',
         last_name='Head',
     )
     department.head_user_id = previous_head.id
     await db_session.commit()
+    department_id = department.id
+    previous_head_id = previous_head.id
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/users/import/apply',
@@ -651,9 +689,14 @@ async def test_apply_users_import_assigns_department_head_even_without_explicit_
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
+    db_session.expire_all()
     created_head = await db_session.scalar(select(User).where(User.school_id == '20240101'))
-    refreshed_previous_head = await db_session.scalar(select(User).where(User.id == previous_head.id))
-    refreshed_department = await db_session.scalar(select(Department).where(Department.id == department.id))
+    refreshed_previous_head = await db_session.scalar(
+        select(User).where(User.id == previous_head_id)
+    )
+    refreshed_department = await db_session.scalar(
+        select(Department).where(Department.id == department_id)
+    )
     assert created_head is not None
     assert refreshed_previous_head is not None
     assert refreshed_department is not None
@@ -682,7 +725,9 @@ async def test_apply_users_import_skips_duplicates_and_imports_new_rows(
         department_id=department.id,
         program_id=program.id,
         school_id='23210792',
-        username=derive_username_from_acronym_school_id(admin_context.university.acronym, '23210792'),
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
         first_name='Judy',
         last_name='Cortes',
     )

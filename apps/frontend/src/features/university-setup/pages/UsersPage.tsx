@@ -225,11 +225,11 @@ export default function UsersPage(): JSX.Element {
     refetchOnReconnect: true,
   })
 
-  const users = usersQuery.data?.users ?? []
+  const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data?.users])
   const meta = usersQuery.data?.meta
-  const roles = meta?.roles ?? []
-  const departments = meta?.departments ?? []
-  const programs = meta?.programs ?? []
+  const roles = useMemo(() => meta?.roles ?? [], [meta?.roles])
+  const departments = useMemo(() => meta?.departments ?? [], [meta?.departments])
+  const programs = useMemo(() => meta?.programs ?? [], [meta?.programs])
 
   const refreshUsers = async (): Promise<UniversitySetupUsersResponse> => {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
@@ -363,7 +363,8 @@ export default function UsersPage(): JSX.Element {
       setUserForm(emptyUserForm())
     },
     onError: (error) => {
-      const fallback = userModalMode === 'edit' ? 'Unable to update user.' : 'Unable to create user.'
+      const fallback =
+        userModalMode === 'edit' ? 'Unable to update user.' : 'Unable to create user.'
       toast.error(resolveApiErrorMessage(error, fallback))
     },
   })
@@ -517,7 +518,10 @@ export default function UsersPage(): JSX.Element {
         description="Manage faculty, students, and department-head records backed by your university tenant data."
         actions={
           <>
-            <Button variant="outline" onClick={() => setImportState((current) => ({ ...current, open: true }))}>
+            <Button
+              variant="outline"
+              onClick={() => setImportState((current) => ({ ...current, open: true }))}
+            >
               <Upload className="mr-2 size-4" />
               Import CSV
             </Button>
@@ -628,7 +632,9 @@ export default function UsersPage(): JSX.Element {
                     <TableCell className="text-muted-foreground">
                       {user.departmentName ?? '-'}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{user.programName ?? '-'}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {user.programName ?? '-'}
+                    </TableCell>
                     <TableCell className="text-right">
                       <div className="inline-flex items-center gap-1">
                         <Button
@@ -707,8 +713,8 @@ export default function UsersPage(): JSX.Element {
                       <div className="space-y-2">
                         <p className="font-medium text-foreground">CSV import format</p>
                         <p className="text-sm text-muted-foreground">
-                          Use the template as your guide. Usernames are generated automatically,
-                          and new users start with a password that matches that generated username.
+                          Use the template as your guide. Usernames are generated automatically, and
+                          new users start with a password that matches that generated username.
                         </p>
                       </div>
                     </div>
@@ -716,16 +722,16 @@ export default function UsersPage(): JSX.Element {
                       <div className="space-y-2">
                         <p className="font-medium text-foreground">What each column means</p>
                         <p>
-                          <span className="font-medium text-foreground">role</span>: use
-                          `student`, `faculty`, or `department_head`.
+                          <span className="font-medium text-foreground">role</span>: use `student`,
+                          `faculty`, or `department_head`.
                         </p>
                         <p>
-                          <span className="font-medium text-foreground">school_id</span>: the
-                          School ID for the user.
+                          <span className="font-medium text-foreground">school_id</span>: the School
+                          ID for the user.
                         </p>
                         <p>
-                          <span className="font-medium text-foreground">department_alias</span>:
-                          the existing department code from Departments & Programs, such as `COE`.
+                          <span className="font-medium text-foreground">department_alias</span>: the
+                          existing department code from Departments & Programs, such as `COE`.
                         </p>
                         <p>
                           <span className="font-medium text-foreground">program_code</span>: only
@@ -739,12 +745,10 @@ export default function UsersPage(): JSX.Element {
                           file as CSV.
                         </p>
                         <p>
-                          Use `assign_as_department_head=true` only when that department head
-                          should become the official assigned head of the listed department.
+                          Use `assign_as_department_head=true` only when that department head should
+                          become the official assigned head of the listed department.
                         </p>
-                        <p>
-                          Faculty and department-head rows should leave `program_code` blank.
-                        </p>
+                        <p>Faculty and department-head rows should leave `program_code` blank.</p>
                       </div>
                     </div>
                   </div>
@@ -756,7 +760,9 @@ export default function UsersPage(): JSX.Element {
                         tabIndex={0}
                         aria-label="Open CSV picker"
                         onClick={() =>
-                          (document.getElementById('users-import-file') as HTMLInputElement | null)?.click()
+                          (
+                            document.getElementById('users-import-file') as HTMLInputElement | null
+                          )?.click()
                         }
                         onKeyDown={handleImportDropzoneKeyDown}
                         onDragOver={(event) => {
@@ -848,8 +854,8 @@ export default function UsersPage(): JSX.Element {
                       <div>
                         <p className="text-sm font-semibold text-foreground">Need a template?</p>
                         <p className="text-xs text-muted-foreground">
-                          Download a beginner-friendly sample CSV with example student, faculty,
-                          and department-head rows.
+                          Download a beginner-friendly sample CSV with example student, faculty, and
+                          department-head rows.
                         </p>
                       </div>
                     </div>
@@ -890,8 +896,8 @@ export default function UsersPage(): JSX.Element {
                       <div>
                         <p className="font-medium text-foreground">Validation summary</p>
                         <p className="text-sm text-muted-foreground">
-                          Review detected rows, duplicates, warnings, and blocking issues before
-                          you apply the import.
+                          Review detected rows, duplicates, warnings, and blocking issues before you
+                          apply the import.
                         </p>
                       </div>
                       <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>

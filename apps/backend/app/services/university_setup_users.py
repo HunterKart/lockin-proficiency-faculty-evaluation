@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -27,15 +27,14 @@ from app.schemas.university_setup_users import (
     UniversitySetupDepartmentOption,
     UniversitySetupProgramOption,
     UniversitySetupRoleOption,
+    UniversitySetupUserCreateRequest,
+    UniversitySetupUserMetaResponse,
+    UniversitySetupUserRead,
     UniversitySetupUsersImportAnalyzeResponse,
     UniversitySetupUsersImportApplyRequest,
     UniversitySetupUsersImportApplyResponse,
     UniversitySetupUsersImportDuplicateMatch,
-    UniversitySetupUsersImportRowInput,
     UniversitySetupUsersImportRowPreview,
-    UniversitySetupUserCreateRequest,
-    UniversitySetupUserMetaResponse,
-    UniversitySetupUserRead,
     UniversitySetupUsersResponse,
     UniversitySetupUserUpdateRequest,
 )
@@ -52,7 +51,9 @@ ROLE_LABELS = {
     RoleName.DEPARTMENT_HEAD.value: 'Dept Head',
 }
 USER_CONFLICT_MESSAGE = 'A user with the same University ID already exists for your university.'
-USERNAME_CONFLICT_MESSAGE = 'A user with the same derived username already exists for your university.'
+USERNAME_CONFLICT_MESSAGE = (
+    'A user with the same derived username already exists for your university.'
+)
 USER_IMPORT_HEADERS = [
     'role',
     'school_id',
@@ -107,7 +108,9 @@ class UniversitySetupUsersService:
                 meta=UniversitySetupUserMetaResponse(roles=[], departments=[], programs=[]),
             )
 
-        users_result = await self._session.execute(self._user_entities_query(university_id=university_id))
+        users_result = await self._session.execute(
+            self._user_entities_query(university_id=university_id)
+        )
         users = [
             self._serialize_user(user)
             for user in users_result.scalars().unique().all()
@@ -246,7 +249,7 @@ class UniversitySetupUsersService:
                     token_version=1,
                 )
                 self._session.add(user)
-                await self._session.flush()
+                await self._flush_with_conflict_handling()
                 self._session.add(UserRole(user_id=user.id, role_id=role.id))
                 users_created += 1
             else:
@@ -311,6 +314,10 @@ class UniversitySetupUsersService:
             program_id=payload.program_id,
             role_name=role.name,
         )
+        await self._ensure_school_id_available(
+            university_id=university_id,
+            school_id=normalized_school_id,
+        )
         username = await self._derive_username(
             university_id=university_id,
             school_id=normalized_school_id,
@@ -334,7 +341,7 @@ class UniversitySetupUsersService:
             token_version=1,
         )
         self._session.add(user)
-        await self._session.flush()
+        await self._flush_with_conflict_handling()
         self._session.add(UserRole(user_id=user.id, role_id=role.id))
         if role.name == RoleName.DEPARTMENT_HEAD.value and department is not None:
             await self._assign_department_head_user(
@@ -367,6 +374,11 @@ class UniversitySetupUsersService:
             department_id=department.id if department is not None else None,
             program_id=payload.program_id,
             role_name=role.name,
+        )
+        await self._ensure_school_id_available(
+            university_id=university_id,
+            school_id=normalized_school_id,
+            ignore_user_id=user_id,
         )
         username = await self._derive_username(
             university_id=university_id,
@@ -548,6 +560,27 @@ class UniversitySetupUsersService:
                 users_by_school_id[key] = user
         return users_by_school_id
 
+    async def _ensure_school_id_available(
+        self,
+        *,
+        university_id: int,
+        school_id: str,
+        ignore_user_id: int | None = None,
+    ) -> None:
+        query = select(User.id).where(
+            User.university_id == university_id,
+            User.school_id == school_id,
+        )
+        if ignore_user_id is not None:
+            query = query.where(User.id != ignore_user_id)
+        existing_user_id = await self._session.scalar(query.limit(1))
+        if existing_user_id is not None:
+            raise UniversitySetupUsersServiceError(
+                status_code=409,
+                code='USER_CONFLICT',
+                message=USER_CONFLICT_MESSAGE,
+            )
+
     async def _load_managed_role(self, role_name: str) -> Role:
         normalized = (role_name or '').strip().lower()
         if normalized not in MANAGED_ROLE_NAMES:
@@ -662,7 +695,11 @@ class UniversitySetupUsersService:
         if key is None:
             return None
         program = programs_by_code.get(key)
-        if program is None or program.university_id != university_id or program.department_id != department_id:
+        if (
+            program is None
+            or program.university_id != university_id
+            or program.department_id != department_id
+        ):
             raise UniversitySetupUsersServiceError(
                 status_code=400,
                 code='PROGRAM_INVALID',
@@ -764,9 +801,7 @@ class UniversitySetupUsersService:
             else:
                 department = departments_by_alias.get(department_alias_key)
                 if department is None:
-                    messages.append(
-                        f'Unknown department alias "{row.department_alias}".'
-                    )
+                    messages.append(f'Unknown department alias "{row.department_alias}".')
                 else:
                     department_name = department.name
 
@@ -777,9 +812,7 @@ class UniversitySetupUsersService:
                 elif department is not None:
                     program = programs_by_code.get(_normalized_key(row.program_code))
                     if program is None or program.department_id != department.id:
-                        messages.append(
-                            'Program code must belong to the selected department.'
-                        )
+                        messages.append('Program code must belong to the selected department.')
                     else:
                         program_name = program.name
             elif _normalized_key(row.program_code) is not None:
@@ -962,21 +995,36 @@ class UniversitySetupUsersService:
         try:
             await self._session.commit()
         except IntegrityError as exc:
-            await self._session.rollback()
-            message = str(exc.orig or exc)
-            if 'uq_users_university_school_id' in message:
-                raise UniversitySetupUsersServiceError(
-                    status_code=409,
-                    code='USER_CONFLICT',
-                    message=USER_CONFLICT_MESSAGE,
-                ) from exc
-            if 'uq_users_university_username' in message:
-                raise UniversitySetupUsersServiceError(
-                    status_code=409,
-                    code='USERNAME_CONFLICT',
-                    message=USERNAME_CONFLICT_MESSAGE,
-                ) from exc
-            raise
+            await self._rollback_and_raise_conflict_error(exc)
+
+    async def _flush_with_conflict_handling(self) -> None:
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            await self._rollback_and_raise_conflict_error(exc)
+
+    async def _rollback_and_raise_conflict_error(self, exc: IntegrityError) -> None:
+        await self._session.rollback()
+        message = str(exc.orig or exc)
+        if (
+            'uq_users_university_school_id' in message
+            or 'users.university_id, users.school_id' in message
+        ):
+            raise UniversitySetupUsersServiceError(
+                status_code=409,
+                code='USER_CONFLICT',
+                message=USER_CONFLICT_MESSAGE,
+            ) from exc
+        if (
+            'uq_users_university_username' in message
+            or 'users.university_id, users.username' in message
+        ):
+            raise UniversitySetupUsersServiceError(
+                status_code=409,
+                code='USERNAME_CONFLICT',
+                message=USERNAME_CONFLICT_MESSAGE,
+            ) from exc
+        raise exc
 
 
 def _normalize_optional(value: str | None) -> str | None:
@@ -991,7 +1039,9 @@ def _normalized_key(value: str | None) -> str | None:
     return normalized.casefold() if normalized is not None else None
 
 
-def _full_name(first_name: str | None, middle_name: str | None, last_name: str | None) -> str | None:
+def _full_name(
+    first_name: str | None, middle_name: str | None, last_name: str | None
+) -> str | None:
     parts = [
         part.strip()
         for part in (first_name, middle_name, last_name)
@@ -1028,9 +1078,7 @@ async def _parse_users_import_file(
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
     if fieldnames != USER_IMPORT_HEADERS:
-        return [], [
-            'The CSV headers must exactly match: ' + ', '.join(USER_IMPORT_HEADERS) + '.'
-        ]
+        return [], ['The CSV headers must exactly match: ' + ', '.join(USER_IMPORT_HEADERS) + '.']
 
     rows: list[_UsersImportRow] = []
     global_errors: list[str] = []

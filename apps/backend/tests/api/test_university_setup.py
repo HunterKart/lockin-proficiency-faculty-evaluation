@@ -584,7 +584,7 @@ async def test_major_department_create_update_delete_and_in_use_guard(
     assert created['shortName'] == 'GS'
 
     update_response = await api_client.patch(
-        f"/api/v1/university-admin/university-setup/major-departments/{created['id']}",
+        f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}',
         json={'name': 'Graduate Studies', 'shortName': 'GSD'},
     )
     assert update_response.status_code == status.HTTP_200_OK, update_response.text
@@ -602,7 +602,7 @@ async def test_major_department_create_update_delete_and_in_use_guard(
     await db_session.commit()
 
     in_use_response = await api_client.delete(
-        f"/api/v1/university-admin/university-setup/major-departments/{created['id']}"
+        f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}'
     )
     assert in_use_response.status_code == status.HTTP_400_BAD_REQUEST, in_use_response.text
     assert in_use_response.json()['error']['code'] == 'MAJOR_DEPARTMENT_IN_USE'
@@ -611,9 +611,10 @@ async def test_major_department_create_update_delete_and_in_use_guard(
     await db_session.commit()
 
     delete_response = await api_client.delete(
-        f"/api/v1/university-admin/university-setup/major-departments/{created['id']}"
+        f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}'
     )
     assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
+    db_session.expire_all()
     assert await db_session.get(MajorDepartment, created['id']) is None
 
 

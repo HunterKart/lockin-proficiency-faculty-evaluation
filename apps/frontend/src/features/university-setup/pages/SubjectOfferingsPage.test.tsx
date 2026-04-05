@@ -200,7 +200,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
   it('loads real offerings, preserves the current columns, and keeps import visible', async () => {
     renderWithQueryClient(<SubjectOfferingsPage />)
 
-    expect(await screen.findByText('49626')).toBeInTheDocument()
+    expect(await screen.findByText('00049626')).toBeInTheDocument()
 
     const namedHeaders = screen
       .getAllByRole('columnheader')
@@ -225,7 +225,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
-    await screen.findByText('49626')
+    await screen.findByText('00049626')
 
     await user.type(screen.getByRole('textbox', { name: /Search subject offerings/i }), 'ooprog')
     expect(await screen.findByText('IT-OOPROG21')).toBeInTheDocument()
@@ -247,7 +247,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
-    await screen.findByText('49626')
+    await screen.findByText('00049626')
 
     await user.click(screen.getByRole('button', { name: /Add offering/i }))
     const dialog = await screen.findByRole('dialog', { name: /Add Offering Details/i })
@@ -289,9 +289,9 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
-    await screen.findByText('49626')
+    await screen.findByText('00049626')
 
-    await user.click(screen.getByRole('button', { name: /Edit offering 49626/i }))
+    await user.click(screen.getByRole('button', { name: /Edit offering 00049626/i }))
     const dialog = await screen.findByRole('dialog', { name: /Edit Offering Details/i })
 
     expect(within(dialog).getByLabelText(/^EDP Code$/i)).toBeDisabled()
@@ -324,9 +324,9 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
-    await screen.findByText('49626')
+    await screen.findByText('00049626')
 
-    await user.click(screen.getByRole('button', { name: /Delete offering 49626/i }))
+    await user.click(screen.getByRole('button', { name: /Delete offering 00049626/i }))
     await user.click(screen.getByRole('button', { name: /^Delete$/i }))
 
     expect(deleteUniversitySetupSubjectOffering).toHaveBeenCalledWith(1)
@@ -336,7 +336,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
-    await screen.findByText('49626')
+    await screen.findByText('00049626')
 
     await user.click(screen.getByRole('button', { name: /Import offerings/i }))
     await user.click(screen.getByRole('button', { name: /Download Template/i }))
@@ -348,7 +348,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
-    await screen.findByText('49626')
+    await screen.findByText('00049626')
 
     await user.click(screen.getByRole('button', { name: /Import offerings/i }))
     const dialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })

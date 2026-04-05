@@ -1,15 +1,22 @@
 from __future__ import annotations
 
 import pytest
+from app.models.academic import (
+    Enrollment,
+    Modality,
+    ModalityName,
+    SchoolTerm,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
+from app.models.role import RoleName
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.models.academic import Enrollment, Modality, ModalityName, SchoolTerm, Subject, SubjectOffering, SubjectType
-from app.models.role import RoleName
-from app.models.user import User, UserStatus
-from app.models.user_role import UserRole
 
 from .conftest import AdminContext, _seed_tenant_school_years, login_admin
 
@@ -195,7 +202,7 @@ async def test_create_update_and_delete_subject_offering(
     assert created['modalityId'] == modality_id
 
     update_response = await api_client.patch(
-        f"/api/v1/university-admin/university-setup/subject-offerings/{created['id']}",
+        f'/api/v1/university-admin/university-setup/subject-offerings/{created["id"]}',
         json={
             'edpCode': '49627',
             'subjectId': next_subject.id,
@@ -215,9 +222,10 @@ async def test_create_update_and_delete_subject_offering(
     assert update_response.json()['subjectType'] == 'Lab'
 
     delete_response = await api_client.delete(
-        f"/api/v1/university-admin/university-setup/subject-offerings/{created['id']}"
+        f'/api/v1/university-admin/university-setup/subject-offerings/{created["id"]}'
     )
     assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
+    db_session.expire_all()
     assert await db_session.get(SubjectOffering, created['id']) is None
 
 
@@ -305,7 +313,9 @@ async def test_subject_offering_conflicts_and_cross_tenant_references_are_reject
             'room': 'Room 210',
         },
     )
-    assert cross_tenant_response.status_code == status.HTTP_404_NOT_FOUND, cross_tenant_response.text
+    assert cross_tenant_response.status_code == status.HTTP_404_NOT_FOUND, (
+        cross_tenant_response.text
+    )
 
 
 @pytest.mark.asyncio
@@ -419,8 +429,10 @@ async def test_analyze_subject_offerings_import_returns_preview_and_duplicates(
     await db_session.commit()
 
     csv_payload = (
-        'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,subject_type,days,start_time,end_time,room\n'
-        '2025-2026,1st Semester,Face-to-Face,00016,CHEM101,20240021,Standard,MWF,08:00,09:00,RM-201\n'
+        'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+        'subject_type,days,start_time,end_time,room\n'
+        '2025-2026,1st Semester,Face-to-Face,00016,CHEM101,20240021,Standard,'
+        'MWF,08:00,09:00,RM-201\n'
         '2025-2026,1st Semester,Hybrid,00452,CHEM101,20240021,Lab,TTh,13:00,15:00,LAB-1\n'
     )
     response = await api_client.post(
@@ -528,9 +540,12 @@ async def test_apply_subject_offerings_import_replaces_duplicates(
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
-    refreshed = await db_session.get(SubjectOffering, existing.id)
+    existing_id = existing.id
+    expected_subject_id = next_subject.id
+    db_session.expire_all()
+    refreshed = await db_session.get(SubjectOffering, existing_id)
     assert refreshed is not None
-    assert refreshed.subject_id == next_subject.id
+    assert refreshed.subject_id == expected_subject_id
     assert refreshed.modality_id == hybrid_modality_id
     assert refreshed.subject_type == SubjectType.LAB
 

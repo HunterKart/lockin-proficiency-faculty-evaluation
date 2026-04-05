@@ -1,11 +1,6 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import status
-from httpx import AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
 from app.models.academic import (
     Enrollment,
     Modality,
@@ -19,6 +14,10 @@ from app.models.academic import (
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from fastapi import status
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin
 
@@ -136,9 +135,9 @@ async def test_analyze_enrollment_import_returns_preview_and_duplicates(
     await db_session.flush()
     db_session.add(
         Enrollment(
-          university_id=admin_context.university.id,
-          student_id=student.id,
-          subject_offering_id=offering.id,
+            university_id=admin_context.university.id,
+            student_id=student.id,
+            subject_offering_id=offering.id,
         )
     )
     await db_session.commit()
@@ -396,8 +395,8 @@ async def test_download_enrollment_import_batch_exports_expected_csv(
     assert response.status_code == status.HTTP_200_OK, response.text
     assert response.headers['content-type'].startswith('text/csv')
     assert 'attachment; filename=' in response.headers['content-disposition']
-    assert (
-        response.text
-        == 'academic_year,semester,student_school_id,subject_offering_edp_code,subject_code,subject_title\n'
+    assert response.text == (
+        'academic_year,semester,student_school_id,subject_offering_edp_code,subject_code,'
+        'subject_title\n'
         '2024-2025,1st Semester,2025101,49626,CC-DASTRUC21,Data Structures\n'
     )
