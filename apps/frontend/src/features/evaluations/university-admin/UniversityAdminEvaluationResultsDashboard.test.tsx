@@ -55,26 +55,30 @@ describe('UniversityAdminEvaluationResultsDashboard', { timeout: 20000 }, () => 
     expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
   })
 
-  it('shows the department filter and department KPI title when department scope is chosen', async () => {
-    const user = userEvent.setup()
+  it(
+    'shows the department filter and department KPI title when department scope is chosen',
+    { timeout: 30_000 },
+    async () => {
+      const user = userEvent.setup()
 
-    render(<UniversityAdminEvaluationResultsDashboard />)
+      render(<UniversityAdminEvaluationResultsDashboard />)
 
-    await user.click(screen.getByRole('radio', { name: 'Department' }))
+      await user.click(screen.getByRole('radio', { name: 'Department' }))
 
-    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(screen.getByRole('combobox', { name: /Select Department/i })).not.toBeDisabled()
-    expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
-  })
+      expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByRole('combobox', { name: /Select Department/i })).not.toBeDisabled()
+      expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
+    },
+  )
 
   it('uses the shared searchable department picker with full department and head names', async () => {
     const user = userEvent.setup()

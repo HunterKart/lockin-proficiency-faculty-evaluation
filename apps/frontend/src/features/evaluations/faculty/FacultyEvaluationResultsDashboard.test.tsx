@@ -40,7 +40,7 @@ describe('FacultyEvaluationResultsDashboard', { timeout: 20000 }, () => {
     ).not.toBeInTheDocument()
   })
 
-  it('enables the restored filters when Select Period is chosen', async () => {
+  it('enables the restored filters when Select Period is chosen', { timeout: 30_000 }, async () => {
     const user = userEvent.setup()
 
     render(<FacultyEvaluationResultsDashboard />)

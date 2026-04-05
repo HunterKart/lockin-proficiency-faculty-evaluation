@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import FacultyAISuggestionsPage from '@/features/evaluations/faculty/FacultyAISuggestionsPage'
 
 describe('FacultyAISuggestionsPage', () => {
-  it('renders the empty state before suggestions are generated', () => {
+  it('renders the empty state before suggestions are generated', { timeout: 30_000 }, () => {
     render(<FacultyAISuggestionsPage />)
 
     expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()

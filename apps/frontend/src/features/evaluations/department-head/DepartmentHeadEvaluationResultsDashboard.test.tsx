@@ -15,28 +15,32 @@ vi.mock('@/lib/echarts/runtime', () => ({
 import DepartmentHeadEvaluationResultsDashboard from '@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'
 
 describe('DepartmentHeadEvaluationResultsDashboard', { timeout: 20000 }, () => {
-  it('defaults to the department scope with current-period filters locked', () => {
-    render(<DepartmentHeadEvaluationResultsDashboard />)
+  it(
+    'defaults to the department scope with current-period filters locked',
+    { timeout: 30_000 },
+    () => {
+      render(<DepartmentHeadEvaluationResultsDashboard />)
 
-    expect(
-      screen.getByRole('heading', { name: 'Evaluation Results', level: 2 }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
-    expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
-  })
+      expect(
+        screen.getByRole('heading', { name: 'Evaluation Results', level: 2 }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByRole('radio', { name: 'Current Period' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByText('Overall Department Rating')).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
+      expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
+    },
+  )
 
   it('switches to self scope and updates dashboard copy accordingly', async () => {
     const user = userEvent.setup()

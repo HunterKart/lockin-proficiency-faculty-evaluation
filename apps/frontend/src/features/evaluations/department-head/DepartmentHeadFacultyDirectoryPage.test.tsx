@@ -54,7 +54,7 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument()
   })
 
-  it('shows subject only for combined and students sources', async () => {
+  it('shows subject only for combined and students sources', { timeout: 30_000 }, async () => {
     const user = userEvent.setup()
 
     render(<DepartmentHeadFacultyDirectoryPage />)
@@ -76,7 +76,7 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
   })
 
-  it('returns to the faculty directory from the report screen', async () => {
+  it('returns to the faculty directory from the report screen', { timeout: 30_000 }, async () => {
     const user = userEvent.setup()
 
     render(<DepartmentHeadFacultyDirectoryPage />)

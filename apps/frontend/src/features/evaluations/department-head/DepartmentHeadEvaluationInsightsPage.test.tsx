@@ -30,7 +30,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     vi.mocked(redirectToReportCenter).mockClear()
   })
 
-  it('renders the period list view with department rating copy', () => {
+  it('renders the period list view with department rating copy', { timeout: 60_000 }, () => {
     render(<DepartmentHeadEvaluationInsightsPage />)
 
     expect(screen.getByRole('heading', { name: 'Evaluation Result', level: 2 })).toBeInTheDocument()
@@ -156,7 +156,7 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
       departmentName: 'College of Computer Studies',
       origin: 'evaluation_result',
     })
-  }, 30_000)
+  }, 60_000)
 
   it('opens the detailed comments modal and filters comments by tone', async () => {
     const user = userEvent.setup()

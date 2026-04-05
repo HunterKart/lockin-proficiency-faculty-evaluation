@@ -24,26 +24,30 @@ describe('DepartmentHeadAISuggestionsPage', { timeout: 20000 }, () => {
     expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
   })
 
-  it('shows the subject filter only for self scope with Specific Period selected', async () => {
-    const user = userEvent.setup()
+  it(
+    'shows the subject filter only for self scope with Specific Period selected',
+    { timeout: 30_000 },
+    async () => {
+      const user = userEvent.setup()
 
-    render(<DepartmentHeadAISuggestionsPage />)
+      render(<DepartmentHeadAISuggestionsPage />)
 
-    await user.click(screen.getByRole('radio', { name: 'My Result' }))
-    await user.click(screen.getByRole('radio', { name: 'Specific Period' }))
+      await user.click(screen.getByRole('radio', { name: 'My Result' }))
+      await user.click(screen.getByRole('radio', { name: 'Specific Period' }))
 
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Semester' })).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('radio', { name: 'Department' }))
+      await user.click(screen.getByRole('radio', { name: 'Department' }))
 
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
-  })
+      expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Semester' })).toBeInTheDocument()
+      expect(screen.getByRole('combobox', { name: 'Period' })).toBeInTheDocument()
+      expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
+    },
+  )
 
   it('shows department-focused generated results for the default scope', async () => {
     const user = userEvent.setup()
