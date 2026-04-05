@@ -250,9 +250,16 @@ class EnrollmentImportApplyResponse(CamelCaseModel):
 
 
 class HistoricalEvaluationSectionInput(CamelCaseModel):
-    section_number: int = Field(..., ge=1, le=5)
-    answers_text: str = Field(..., min_length=1)
+    section_number: int = Field(..., ge=1)
+    rating_values_csv: str = Field(..., min_length=1)
     section_score: float | None = None
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+
+class HistoricalEvaluationOpenResponseInput(CamelCaseModel):
+    response_order: int = Field(..., ge=1)
+    response_text: str | None = None
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -282,11 +289,11 @@ class HistoricalEvaluationsImportRowInput(CamelCaseModel):
     major_department_label: str = Field(..., min_length=1, max_length=255)
     department_label: str | None = Field(default=None, max_length=255)
     program_label: str | None = Field(default=None, max_length=255)
-    section_label: str | None = Field(default=None, max_length=120)
+    class_section_label: str | None = Field(default=None, max_length=120)
     active_term_label: str | None = Field(default=None, max_length=64)
     registered_on: str = Field(..., min_length=1, max_length=64)
-    eval_comments: str | None = None
     sections: list[HistoricalEvaluationSectionInput] = Field(default_factory=list, min_length=1)
+    open_responses: list[HistoricalEvaluationOpenResponseInput] = Field(default_factory=list)
 
     model_config = ConfigDict(str_strip_whitespace=True)
 

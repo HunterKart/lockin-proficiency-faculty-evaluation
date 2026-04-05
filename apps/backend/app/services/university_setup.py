@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time
 from io import BytesIO, StringIO
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import UploadFile
 from openpyxl import load_workbook
@@ -33,10 +33,12 @@ from app.models.evaluations import (
     EvaluationTemplate,
     EvaluationTemplateVersion,
     IntendedEvaluator,
+    QuestionType,
 )
 from app.models.historical_evaluations import (
     HistoricalEvaluationArchive,
     HistoricalEvaluationEducationLevel,
+    HistoricalEvaluationOpenResponse,
     HistoricalEvaluationRecord,
     HistoricalEvaluationSection,
     HistoricalEvaluationSourceKind,
@@ -66,6 +68,7 @@ from app.schemas.university_setup import (
     HeadUserOption,
     HistoricalEvaluationArchiveRead,
     HistoricalEvaluationArchivesResponse,
+    HistoricalEvaluationOpenResponseInput,
     HistoricalEvaluationSectionInput,
     HistoricalEvaluationsImportAnalyzeResponse,
     HistoricalEvaluationsImportApplyRequest,
@@ -137,24 +140,45 @@ HISTORICAL_EDUCATION_LEVEL_LABELS = {
     HistoricalEvaluationEducationLevel.SENIOR_HIGH: 'Senior High',
     HistoricalEvaluationEducationLevel.COLLEGE: 'College',
 }
-HISTORICAL_IMPORT_CANONICAL_HEADERS = {
+HISTORICAL_IMPORT_BASE_TEMPLATE_HEADERS = [
     'student_school_id',
     'student_last_name',
     'student_first_name',
-    'major_department_label',
+    'major_department',
+    'department',
+    'program',
+    'class_section',
     'subject_offering_edp_code',
     'subject_title',
+    'subject_sub_type',
+    'faculty_school_id',
     'faculty_last_name',
     'faculty_first_name',
+    'active_term',
     'registered_on',
-    'eval_comments',
-    'faculty_school_id',
+]
+HISTORICAL_EXPORT_BASE_HEADERS = [
+    'academic_year',
+    'semester',
+    'education_level',
+    'major_department',
+    'department',
+    'program',
+    'class_section',
+    'evaluation_form_template_name',
+    'evaluation_form_template_version',
+    'student_school_id',
+    'student_last_name',
+    'student_first_name',
+    'subject_offering_edp_code',
+    'subject_title',
     'subject_sub_type',
-    'active_term_label',
-    'department_label',
-    'program_label',
-    'section_label',
-}
+    'faculty_school_id',
+    'faculty_last_name',
+    'faculty_first_name',
+    'active_term',
+    'registered_on',
+]
 HISTORICAL_IMPORT_HEADER_ALIASES = {
     'student_school_id': 'student_school_id',
     'stud_id': 'student_school_id',
@@ -168,8 +192,10 @@ HISTORICAL_IMPORT_HEADER_ALIASES = {
     'department_label': 'department_label',
     'program': 'program_label',
     'program_label': 'program_label',
-    'section': 'section_label',
-    'section_label': 'section_label',
+    'section': 'class_section_label',
+    'section_label': 'class_section_label',
+    'class_section': 'class_section_label',
+    'class_section_label': 'class_section_label',
     'subject_offering_edp_code': 'subject_offering_edp_code',
     'edp_code': 'subject_offering_edp_code',
     'subject_title': 'subject_title',
@@ -177,6 +203,7 @@ HISTORICAL_IMPORT_HEADER_ALIASES = {
     'subject_sub_type': 'subject_sub_type',
     'sub_type': 'subject_sub_type',
     'faculty_school_id': 'faculty_school_id',
+    'instructor': 'faculty_school_id',
     'faculty_last_name': 'faculty_last_name',
     'faculty_lname': 'faculty_last_name',
     'faculty_first_name': 'faculty_first_name',
@@ -184,27 +211,8 @@ HISTORICAL_IMPORT_HEADER_ALIASES = {
     'active_term': 'active_term_label',
     'active_term_label': 'active_term_label',
     'registered_on': 'registered_on',
-    'eval_comments': 'eval_comments',
-    'section_1_answers': 'section_1_answers',
-    'section_1': 'section_1_answers',
-    'sec_1_score': 'section_1_score',
-    'section_1_score': 'section_1_score',
-    'section_2_answers': 'section_2_answers',
-    'section_2': 'section_2_answers',
-    'sec_2_score': 'section_2_score',
-    'section_2_score': 'section_2_score',
-    'section_3_answers': 'section_3_answers',
-    'section_3': 'section_3_answers',
-    'sec_3_score': 'section_3_score',
-    'section_3_score': 'section_3_score',
-    'section_4_answers': 'section_4_answers',
-    'section_4': 'section_4_answers',
-    'sec_4_score': 'section_4_score',
-    'section_4_score': 'section_4_score',
-    'section_5_answers': 'section_5_answers',
-    'section_5': 'section_5_answers',
-    'sec_5_score': 'section_5_score',
-    'section_5_score': 'section_5_score',
+    'eval_comments': 'open_response_1',
+    'open_response_1': 'open_response_1',
 }
 HISTORICAL_IMPORT_REQUIRED_HEADERS = (
     'student_school_id',
@@ -217,7 +225,11 @@ HISTORICAL_IMPORT_REQUIRED_HEADERS = (
     'faculty_first_name',
     'registered_on',
 )
-HISTORICAL_SECTION_NUMBERS = (1, 2, 3, 4, 5)
+HISTORICAL_LIKERT_SCALE_LIMITS = {
+    '4_point': (1, 4),
+    '5_point': (1, 5),
+    '7_point': (1, 7),
+}
 
 
 @dataclass(slots=True)
@@ -322,14 +334,44 @@ class _HistoricalEvaluationImportMetadata:
     semester_label: str
     template_id: int
     template_version_number: int
+    template_context: _HistoricalEvaluationTemplateContext
+
+
+@dataclass(slots=True)
+class _HistoricalEvaluationTemplateCriterionContext:
+    section_number: int
+    criterion_id: int
+    criterion_title: str
+    question_count: int
+
+
+@dataclass(slots=True)
+class _HistoricalEvaluationTemplateOpenQuestionContext:
+    response_order: int
+    template_question_id: int
+    prompt: str
+    is_required: bool
+
+
+@dataclass(slots=True)
+class _HistoricalEvaluationTemplateContext:
+    likert_scale: str
+    criteria: list[_HistoricalEvaluationTemplateCriterionContext]
+    open_questions: list[_HistoricalEvaluationTemplateOpenQuestionContext]
 
 
 @dataclass(slots=True)
 class _HistoricalEvaluationSectionRow:
     section_number: int
-    answers_text: str
+    rating_values_csv: str
     section_score_raw: str | None
     section_score: float | None
+
+
+@dataclass(slots=True)
+class _HistoricalEvaluationOpenResponseRow:
+    response_order: int
+    response_text: str | None
 
 
 @dataclass(slots=True)
@@ -347,12 +389,12 @@ class _HistoricalEvaluationImportRow:
     major_department_label: str
     department_label: str | None
     program_label: str | None
-    section_label: str | None
+    class_section_label: str | None
     active_term_label: str | None
     registered_on_raw: str
     registered_on: datetime | None
-    eval_comments: str | None
     sections: list[_HistoricalEvaluationSectionRow]
+    open_responses: list[_HistoricalEvaluationOpenResponseRow]
 
 
 @dataclass(slots=True)
@@ -1025,6 +1067,34 @@ class UniversitySetupService:
             ]
         )
 
+    async def download_historical_evaluations_import_template(
+        self,
+        *,
+        university_id: int | None,
+        template_id: int,
+        template_version_number: int,
+    ) -> tuple[bytes, str]:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        template, _, template_context = await self._load_historical_template_context(
+            university_id=university_id,
+            template_id=template_id,
+            template_version_number=template_version_number,
+        )
+
+        output = StringIO()
+        writer = csv.writer(output, lineterminator='\n')
+        writer.writerow(_historical_import_template_headers(template_context))
+
+        slug = re.sub(r'[^a-z0-9]+', '-', template.name.lower()).strip('-') or 'template'
+        filename = f'historical-evaluations-import-template-{slug}-v{template_version_number}.csv'
+        return output.getvalue().encode('utf-8'), filename
+
     async def analyze_historical_evaluations_import(
         self,
         *,
@@ -1092,27 +1162,28 @@ class UniversitySetupService:
         rows = [
             _HistoricalEvaluationImportRow(
                 row_number=item.row_number,
-                student_school_id=_normalize_optional(item.student_school_id),
+                student_school_id=_normalize_historical_optional(item.student_school_id),
                 student_last_name=item.student_last_name,
                 student_first_name=item.student_first_name,
-                subject_offering_edp_code=_normalize_optional(item.subject_offering_edp_code),
+                subject_offering_edp_code=_normalize_historical_optional(
+                    item.subject_offering_edp_code
+                ),
                 subject_title=item.subject_title,
-                subject_sub_type=_normalize_optional(item.subject_sub_type),
-                faculty_school_id=_normalize_optional(item.faculty_school_id),
+                subject_sub_type=_normalize_historical_optional(item.subject_sub_type),
+                faculty_school_id=_normalize_historical_optional(item.faculty_school_id),
                 faculty_last_name=item.faculty_last_name,
                 faculty_first_name=item.faculty_first_name,
                 major_department_label=item.major_department_label,
-                department_label=_normalize_optional(item.department_label),
-                program_label=_normalize_optional(item.program_label),
-                section_label=_normalize_optional(item.section_label),
-                active_term_label=_normalize_optional(item.active_term_label),
+                department_label=_normalize_historical_optional(item.department_label),
+                program_label=_normalize_historical_optional(item.program_label),
+                class_section_label=_normalize_historical_optional(item.class_section_label),
+                active_term_label=_normalize_historical_optional(item.active_term_label),
                 registered_on_raw=item.registered_on,
                 registered_on=_parse_historical_registered_on(item.registered_on),
-                eval_comments=_normalize_optional(item.eval_comments),
                 sections=[
                     _HistoricalEvaluationSectionRow(
                         section_number=section.section_number,
-                        answers_text=section.answers_text,
+                        rating_values_csv=section.rating_values_csv,
                         section_score_raw=(
                             str(section.section_score)
                             if section.section_score is not None
@@ -1121,6 +1192,13 @@ class UniversitySetupService:
                         section_score=section.section_score,
                     )
                     for section in item.sections
+                ],
+                open_responses=[
+                    _HistoricalEvaluationOpenResponseRow(
+                        response_order=response.response_order,
+                        response_text=_normalize_historical_optional(response.response_text),
+                    )
+                    for response in item.open_responses
                 ],
             )
             for item in payload.rows
@@ -1183,10 +1261,9 @@ class UniversitySetupService:
                 major_department_label=row.major_department_label,
                 department_label=row.department_label,
                 program_label=row.program_label,
-                section_label=row.section_label,
+                class_section_label=row.class_section_label,
                 active_term_label=row.active_term_label,
                 registered_on=row.registered_on,
-                eval_comments=row.eval_comments,
                 raw_row_json=_historical_row_to_raw_json(row),
                 student_user_id=preview.matched_student_id,
                 faculty_user_id=preview.matched_faculty_id,
@@ -1209,11 +1286,32 @@ class UniversitySetupService:
                     HistoricalEvaluationSection(
                         record_id=record.id,
                         section_number=section.section_number,
-                        answers_text=section.answers_text,
+                        rating_values_csv=section.rating_values_csv,
                         section_score=section.section_score,
                     )
                 )
                 sections_created += 1
+
+            open_questions_by_order = {
+                question.response_order: question
+                for question in metadata.template_context.open_questions
+            }
+            for response in row.open_responses:
+                normalized_response = _normalize_historical_optional(response.response_text)
+                if normalized_response is None:
+                    continue
+                question = open_questions_by_order.get(response.response_order)
+                self._session.add(
+                    HistoricalEvaluationOpenResponse(
+                        record_id=record.id,
+                        response_order=response.response_order,
+                        response_text=normalized_response,
+                        question_prompt_snapshot=question.prompt if question is not None else None,
+                        template_question_id=(
+                            question.template_question_id if question is not None else None
+                        ),
+                    )
+                )
 
         await self._session.commit()
 
@@ -1245,7 +1343,17 @@ class UniversitySetupService:
             .options(
                 selectinload(HistoricalEvaluationArchive.records).selectinload(
                     HistoricalEvaluationRecord.sections
-                )
+                ),
+                selectinload(HistoricalEvaluationArchive.records).selectinload(
+                    HistoricalEvaluationRecord.open_responses
+                ),
+                selectinload(HistoricalEvaluationArchive.template).selectinload(
+                    EvaluationTemplate.criteria
+                ),
+                selectinload(HistoricalEvaluationArchive.template).selectinload(
+                    EvaluationTemplate.questions
+                ),
+                selectinload(HistoricalEvaluationArchive.template_version),
             )
             .where(
                 HistoricalEvaluationArchive.id == archive_id,
@@ -1261,47 +1369,25 @@ class UniversitySetupService:
 
         output = StringIO()
         writer = csv.writer(output, lineterminator='\n')
-        writer.writerow(
-            [
-                'academic_year',
-                'semester',
-                'major_department',
-                'evaluation_form_template_name',
-                'evaluation_form_template_version',
-                'student_school_id',
-                'student_last_name',
-                'student_first_name',
-                'subject_offering_edp_code',
-                'subject_title',
-                'subject_sub_type',
-                'faculty_school_id',
-                'faculty_last_name',
-                'faculty_first_name',
-                'active_term',
-                'registered_on',
-                'section_1_answers',
-                'section_1_score',
-                'section_2_answers',
-                'section_2_score',
-                'section_3_answers',
-                'section_3_score',
-                'section_4_answers',
-                'section_4_score',
-                'section_5_answers',
-                'section_5_score',
-                'eval_comments',
-            ]
-        )
+        template_context = await self._load_historical_archive_template_context(archive)
+        writer.writerow(_historical_export_headers(template_context))
         for record in sorted(
             archive.records,
             key=lambda item: ((item.source_row_number or 0), int(item.id)),
         ):
             sections_by_number = {section.section_number: section for section in record.sections}
+            open_responses_by_order = {
+                response.response_order: response for response in record.open_responses
+            }
             writer.writerow(
                 [
                     archive.academic_year_label,
                     archive.semester_label,
+                    HISTORICAL_EDUCATION_LEVEL_LABELS[archive.education_level],
                     record.major_department_label or '',
+                    record.department_label or '',
+                    record.program_label or '',
+                    record.class_section_label or '',
                     archive.template_name_snapshot,
                     archive.template_version_number,
                     record.student_school_id or '',
@@ -1317,9 +1403,11 @@ class UniversitySetupService:
                     _format_historical_registered_on(record.registered_on),
                     *[
                         value
-                        for section_number in HISTORICAL_SECTION_NUMBERS
+                        for section_number in [
+                            section.section_number for section in template_context.criteria
+                        ]
                         for value in (
-                            sections_by_number.get(section_number).answers_text
+                            sections_by_number.get(section_number).rating_values_csv
                             if section_number in sections_by_number
                             else '',
                             _format_optional_score(
@@ -1329,7 +1417,12 @@ class UniversitySetupService:
                             ),
                         )
                     ],
-                    record.eval_comments or '',
+                    *[
+                        open_responses_by_order.get(question.response_order).response_text
+                        if question.response_order in open_responses_by_order
+                        else ''
+                        for question in template_context.open_questions
+                    ],
                 ]
             )
 
@@ -2514,10 +2607,44 @@ class UniversitySetupService:
         _HistoricalEvaluationImportMetadata, EvaluationTemplate, EvaluationTemplateVersion | None
     ]:
         education_level = HistoricalEvaluationEducationLevel(metadata.education_level)
+        template, template_version, template_context = await self._load_historical_template_context(
+            university_id=university_id,
+            template_id=metadata.template_id,
+            template_version_number=metadata.template_version_number,
+        )
+
+        return (
+            _HistoricalEvaluationImportMetadata(
+                source_label=metadata.source_label,
+                education_level=education_level,
+                academic_year_label=metadata.academic_year_label,
+                semester_label=metadata.semester_label,
+                template_id=metadata.template_id,
+                template_version_number=metadata.template_version_number,
+                template_context=template_context,
+            ),
+            template,
+            template_version,
+        )
+
+    async def _load_historical_template_context(
+        self,
+        *,
+        university_id: int,
+        template_id: int,
+        template_version_number: int,
+    ) -> tuple[
+        EvaluationTemplate, EvaluationTemplateVersion | None, _HistoricalEvaluationTemplateContext
+    ]:
         template = await self._session.scalar(
-            select(EvaluationTemplate).where(
-                EvaluationTemplate.id == metadata.template_id,
+            select(EvaluationTemplate)
+            .where(
+                EvaluationTemplate.id == template_id,
                 EvaluationTemplate.university_id == university_id,
+            )
+            .options(
+                selectinload(EvaluationTemplate.criteria),
+                selectinload(EvaluationTemplate.questions),
             )
         )
         if template is None:
@@ -2538,30 +2665,50 @@ class UniversitySetupService:
         template_version = await self._session.scalar(
             select(EvaluationTemplateVersion).where(
                 EvaluationTemplateVersion.template_id == template.id,
-                EvaluationTemplateVersion.version_number == metadata.template_version_number,
+                EvaluationTemplateVersion.version_number == template_version_number,
             )
         )
-        if template_version is None and int(template.version) != int(
-            metadata.template_version_number
-        ):
+        if template_version is None and int(template.version) != int(template_version_number):
             raise UniversitySetupServiceError(
                 status_code=400,
                 code='HISTORICAL_TEMPLATE_VERSION_INVALID',
                 message='Select a valid template version before importing historical evaluations.',
             )
 
-        return (
-            _HistoricalEvaluationImportMetadata(
-                source_label=metadata.source_label,
-                education_level=education_level,
-                academic_year_label=metadata.academic_year_label,
-                semester_label=metadata.semester_label,
-                template_id=metadata.template_id,
-                template_version_number=metadata.template_version_number,
-            ),
-            template,
-            template_version,
+        template_context = (
+            _build_historical_template_context_from_payload(template_version.payload)
+            if template_version is not None
+            else None
         )
+        if template_context is None:
+            if template_version is not None and int(template.version) != int(
+                template_version_number
+            ):
+                raise UniversitySetupServiceError(
+                    status_code=400,
+                    code='HISTORICAL_TEMPLATE_STRUCTURE_INVALID',
+                    message=(
+                        'The selected template version does not contain the structure required '
+                        'for historical import validation.'
+                    ),
+                )
+            template_context = _build_historical_template_context_from_template(template)
+
+        return template, template_version, template_context
+
+    async def _load_historical_archive_template_context(
+        self,
+        archive: HistoricalEvaluationArchive,
+    ) -> _HistoricalEvaluationTemplateContext:
+        if archive.template_version is not None:
+            context = _build_historical_template_context_from_payload(
+                archive.template_version.payload
+            )
+            if context is not None:
+                return context
+        if archive.template is not None:
+            return _build_historical_template_context_from_template(archive.template)
+        return _build_historical_template_context_from_records(archive.records)
 
     async def _validate_historical_evaluation_import_rows(
         self,
@@ -2571,13 +2718,21 @@ class UniversitySetupService:
         rows: list[_HistoricalEvaluationImportRow],
         global_errors: list[str],
     ) -> _HistoricalEvaluationImportValidationResult:
-        _ = metadata
         students_by_school_id = await self._load_students_by_school_id(university_id=university_id)
         faculty_by_school_id = await self._load_faculty_by_school_id(university_id=university_id)
         faculty_by_full_name = await self._load_faculty_by_full_name(university_id=university_id)
         offerings_by_edp_code = await self._load_subject_offerings_by_edp_code(
             university_id=university_id
         )
+        template_context = metadata.template_context
+        expected_section_numbers = [section.section_number for section in template_context.criteria]
+        expected_sections_by_number = {
+            section.section_number: section for section in template_context.criteria
+        }
+        expected_open_response_orders = [
+            question.response_order for question in template_context.open_questions
+        ]
+        likert_min, likert_max = _historical_likert_bounds(template_context.likert_scale)
 
         seen_keys: dict[tuple[str, str, str], list[int]] = {}
         preview_rows: list[HistoricalEvaluationsImportRowPreview] = []
@@ -2620,9 +2775,29 @@ class UniversitySetupService:
             if not row.sections:
                 messages.append('At least one section with answers or score is required.')
                 status = 'error'
+
+            provided_section_numbers = [section.section_number for section in row.sections]
+            if provided_section_numbers != expected_section_numbers:
+                messages.append(
+                    'The selected evaluation form template expects '
+                    f'{len(expected_section_numbers)} scored sections '
+                    f'({_format_historical_section_expectations(template_context.criteria)}), '
+                    f'but this row provides {len(provided_section_numbers)} '
+                    f'({_format_section_number_list(provided_section_numbers)}).'
+                )
+                status = 'error'
+
             for section in row.sections:
-                has_answers = _normalized_key(section.answers_text) is not None
-                has_score = _normalize_optional(section.section_score_raw) is not None
+                has_answers = _normalized_key(section.rating_values_csv) is not None
+                has_score = _normalize_historical_optional(section.section_score_raw) is not None
+                template_section = expected_sections_by_number.get(section.section_number)
+                if template_section is None:
+                    messages.append(
+                        f'Section {section.section_number} does not exist in the selected '
+                        'evaluation form template.'
+                    )
+                    status = 'error'
+                    continue
                 if has_answers and section.section_score is None:
                     messages.append(
                         f'Section {section.section_number} score must be a valid number '
@@ -2635,6 +2810,50 @@ class UniversitySetupService:
                         'when a section score is provided.'
                     )
                     status = 'error'
+                    continue
+                if not has_answers:
+                    continue
+
+                rating_values = _parse_historical_rating_values(section.rating_values_csv)
+                if rating_values is None:
+                    messages.append(
+                        f'Section {section.section_number} rating values must be a comma-separated '
+                        'list of whole numbers.'
+                    )
+                    status = 'error'
+                    continue
+                if len(rating_values) != template_section.question_count:
+                    messages.append(
+                        f'Section {section.section_number} ({template_section.criterion_title}) '
+                        f'expects {template_section.question_count} rating values based on the '
+                        f'selected evaluation form template, but received {len(rating_values)}.'
+                    )
+                    status = 'error'
+                for index, rating_value in enumerate(rating_values, start=1):
+                    if not (likert_min <= rating_value <= likert_max):
+                        messages.append(
+                            f'Section {section.section_number} rating #{index} must be between '
+                            f'{likert_min} and {likert_max} for the selected evaluation form '
+                            'template.'
+                        )
+                        status = 'error'
+
+            provided_open_response_orders = [
+                response.response_order for response in row.open_responses
+            ]
+            if provided_open_response_orders != expected_open_response_orders:
+                if expected_open_response_orders:
+                    messages.append(
+                        'The selected evaluation form template expects '
+                        f'{len(expected_open_response_orders)} open-ended response column(s), '
+                        f'but this row provides {len(provided_open_response_orders)}.'
+                    )
+                elif provided_open_response_orders:
+                    messages.append(
+                        'The selected evaluation form template does not define open-ended '
+                        'questions, but this row includes open-ended response columns.'
+                    )
+                status = 'error'
 
             student_key = _normalized_key(row.student_school_id)
             edp_key = _normalized_key(row.subject_offering_edp_code)
@@ -2732,17 +2951,23 @@ class UniversitySetupService:
                     major_department_label=row.major_department_label,
                     department_label=row.department_label,
                     program_label=row.program_label,
-                    section_label=row.section_label,
+                    class_section_label=row.class_section_label,
                     active_term_label=row.active_term_label,
                     registered_on=row.registered_on_raw,
-                    eval_comments=row.eval_comments,
                     sections=[
                         HistoricalEvaluationSectionInput(
                             section_number=section.section_number,
-                            answers_text=section.answers_text,
+                            rating_values_csv=section.rating_values_csv,
                             section_score=section.section_score,
                         )
                         for section in row.sections
+                    ],
+                    open_responses=[
+                        HistoricalEvaluationOpenResponseInput(
+                            response_order=response.response_order,
+                            response_text=response.response_text,
+                        )
+                        for response in row.open_responses
                     ],
                     status=status,
                     messages=messages,
@@ -3466,6 +3691,316 @@ def _normalized_key(value: str | None) -> str | None:
     return normalized.casefold() if normalized is not None else None
 
 
+def _normalize_historical_optional(value: str | None) -> str | None:
+    normalized = _normalize_optional(value)
+    if normalized is None:
+        return None
+    if normalized.casefold() == 'null':
+        return None
+    return normalized
+
+
+def _discover_historical_section_numbers(headers: set[str]) -> tuple[int, ...]:
+    discovered: set[int] = set()
+    for header in headers:
+        match = re.fullmatch(r'section_(\d+)_(values|score)', header)
+        if match is None:
+            continue
+        discovered.add(int(match.group(1)))
+    return tuple(sorted(discovered))
+
+
+def _discover_historical_open_response_orders(headers: set[str]) -> tuple[int, ...]:
+    discovered: set[int] = set()
+    for header in headers:
+        match = re.fullmatch(r'open_response_(\d+)', header)
+        if match is None:
+            continue
+        discovered.add(int(match.group(1)))
+    return tuple(sorted(discovered))
+
+
+def _parse_historical_rating_values(value: str) -> list[int] | None:
+    normalized = _normalize_historical_optional(value)
+    if normalized is None:
+        return []
+
+    parsed: list[int] = []
+    for part in normalized.split(','):
+        token = part.strip()
+        if not token:
+            return None
+        try:
+            parsed.append(int(token))
+        except ValueError:
+            return None
+    return parsed
+
+
+def _historical_likert_bounds(likert_scale: str) -> tuple[int, int]:
+    bounds = HISTORICAL_LIKERT_SCALE_LIMITS.get(likert_scale)
+    if bounds is None:
+        raise UniversitySetupServiceError(
+            status_code=400,
+            code='HISTORICAL_TEMPLATE_STRUCTURE_INVALID',
+            message='The selected evaluation template uses an unsupported Likert scale.',
+        )
+    return bounds
+
+
+def _format_section_number_list(numbers: list[int]) -> str:
+    if not numbers:
+        return 'none'
+    return ', '.join(f'Section {number}' for number in numbers)
+
+
+def _format_historical_section_expectations(
+    criteria: list[_HistoricalEvaluationTemplateCriterionContext],
+) -> str:
+    return _format_section_number_list([criterion.section_number for criterion in criteria])
+
+
+def _historical_import_template_headers(
+    template_context: _HistoricalEvaluationTemplateContext,
+) -> list[str]:
+    return [
+        *HISTORICAL_IMPORT_BASE_TEMPLATE_HEADERS,
+        *[
+            header
+            for criterion in template_context.criteria
+            for header in (
+                f'section_{criterion.section_number}_values',
+                f'section_{criterion.section_number}_score',
+            )
+        ],
+        *[
+            f'open_response_{question.response_order}'
+            for question in template_context.open_questions
+        ],
+    ]
+
+
+def _historical_export_headers(template_context: _HistoricalEvaluationTemplateContext) -> list[str]:
+    return [
+        *HISTORICAL_EXPORT_BASE_HEADERS,
+        *[
+            header
+            for criterion in template_context.criteria
+            for header in (
+                f'section_{criterion.section_number}_values',
+                f'section_{criterion.section_number}_score',
+            )
+        ],
+        *[
+            f'open_response_{question.response_order}'
+            for question in template_context.open_questions
+        ],
+    ]
+
+
+def _build_historical_template_context_from_payload(
+    payload: Any,
+) -> _HistoricalEvaluationTemplateContext | None:
+    if not isinstance(payload, dict):
+        return None
+
+    likert_scale = payload.get('likert_scale')
+    criteria_payload = payload.get('criteria')
+    questions_payload = payload.get('questions')
+    if (
+        not isinstance(likert_scale, str)
+        or not isinstance(criteria_payload, list)
+        or not isinstance(questions_payload, list)
+    ):
+        return None
+
+    criteria_rows: list[tuple[int, int, str]] = []
+    for item in criteria_payload:
+        if not isinstance(item, dict):
+            return None
+        criterion_id = item.get('id')
+        order_index = item.get('order_index')
+        title = item.get('title')
+        if not isinstance(criterion_id, int) or not isinstance(order_index, int):
+            return None
+        if not isinstance(title, str) or not title.strip():
+            return None
+        criteria_rows.append((criterion_id, order_index, title.strip()))
+
+    if not criteria_rows:
+        return None
+
+    likert_counts: dict[int, int] = defaultdict(int)
+    open_question_rows: list[tuple[int, int, str, bool]] = []
+    for item in questions_payload:
+        if not isinstance(item, dict):
+            return None
+        question_id = item.get('id')
+        order_index = item.get('order_index')
+        question_type = item.get('type')
+        criterion_id = item.get('criterion_id')
+        if not isinstance(question_id, int) or not isinstance(order_index, int):
+            return None
+        if question_type == QuestionType.LIKERT.value:
+            if not isinstance(criterion_id, int):
+                return None
+            likert_counts[criterion_id] += 1
+            continue
+        if question_type == QuestionType.OPEN_ENDED.value:
+            if criterion_id is not None:
+                return None
+            prompt = item.get('prompt')
+            open_question_rows.append(
+                (
+                    order_index,
+                    question_id,
+                    prompt.strip() if isinstance(prompt, str) else '',
+                    bool(item.get('is_required')),
+                )
+            )
+
+    criteria = sorted(criteria_rows, key=lambda item: item[1])
+    if any(likert_counts.get(criterion_id, 0) <= 0 for criterion_id, _, _ in criteria):
+        return None
+
+    return _build_historical_template_context(
+        likert_scale=likert_scale,
+        criteria=[
+            (criterion_id, title, likert_counts[criterion_id])
+            for criterion_id, _, title in criteria
+        ],
+        open_questions=sorted(open_question_rows, key=lambda item: item[0]),
+    )
+
+
+def _build_historical_template_context_from_template(
+    template: EvaluationTemplate,
+) -> _HistoricalEvaluationTemplateContext:
+    criteria = sorted(template.criteria, key=lambda item: item.order_index)
+    questions = sorted(template.questions, key=lambda item: item.order_index)
+    likert_counts: dict[int, int] = defaultdict(int)
+    open_question_rows: list[tuple[int, int, str, bool]] = []
+    for question in questions:
+        if question.type is QuestionType.LIKERT:
+            if question.criterion_id is None:
+                raise UniversitySetupServiceError(
+                    status_code=400,
+                    code='HISTORICAL_TEMPLATE_STRUCTURE_INVALID',
+                    message=(
+                        'The selected evaluation template has Likert questions without a criterion '
+                        'group and cannot be used for historical imports.'
+                    ),
+                )
+            likert_counts[int(question.criterion_id)] += 1
+            continue
+        if question.criterion_id is not None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='HISTORICAL_TEMPLATE_STRUCTURE_INVALID',
+                message=(
+                    'The selected evaluation template has open-ended questions attached to a '
+                    'criterion and cannot be used for historical imports.'
+                ),
+            )
+        open_question_rows.append(
+            (
+                int(question.order_index),
+                int(question.id),
+                question.prompt,
+                bool(question.is_required),
+            )
+        )
+
+    if not criteria or any(likert_counts.get(int(criterion.id), 0) <= 0 for criterion in criteria):
+        raise UniversitySetupServiceError(
+            status_code=400,
+            code='HISTORICAL_TEMPLATE_STRUCTURE_INVALID',
+            message=(
+                'The selected evaluation template must have scored criterion groups before it can '
+                'be used for historical imports.'
+            ),
+        )
+
+    return _build_historical_template_context(
+        likert_scale=template.likert_scale.value,
+        criteria=[
+            (int(criterion.id), criterion.title, likert_counts[int(criterion.id)])
+            for criterion in criteria
+        ],
+        open_questions=sorted(open_question_rows, key=lambda item: item[0]),
+    )
+
+
+def _build_historical_template_context(
+    *,
+    likert_scale: str,
+    criteria: list[tuple[int, str, int]],
+    open_questions: list[tuple[int, int, str, bool]],
+) -> _HistoricalEvaluationTemplateContext:
+    _historical_likert_bounds(likert_scale)
+    return _HistoricalEvaluationTemplateContext(
+        likert_scale=likert_scale,
+        criteria=[
+            _HistoricalEvaluationTemplateCriterionContext(
+                section_number=index,
+                criterion_id=criterion_id,
+                criterion_title=criterion_title,
+                question_count=question_count,
+            )
+            for index, (criterion_id, criterion_title, question_count) in enumerate(
+                criteria, start=1
+            )
+        ],
+        open_questions=[
+            _HistoricalEvaluationTemplateOpenQuestionContext(
+                response_order=index,
+                template_question_id=question_id,
+                prompt=prompt,
+                is_required=is_required,
+            )
+            for index, (_, question_id, prompt, is_required) in enumerate(open_questions, start=1)
+        ],
+    )
+
+
+def _build_historical_template_context_from_records(
+    records: list[HistoricalEvaluationRecord],
+) -> _HistoricalEvaluationTemplateContext:
+    section_numbers = sorted(
+        {int(section.section_number) for record in records for section in record.sections}
+    )
+    open_response_orders = sorted(
+        {int(response.response_order) for record in records for response in record.open_responses}
+    )
+    prompt_by_order: dict[int, str] = {}
+    for record in records:
+        for response in record.open_responses:
+            if response.question_prompt_snapshot and response.response_order not in prompt_by_order:
+                prompt_by_order[int(response.response_order)] = response.question_prompt_snapshot
+
+    return _HistoricalEvaluationTemplateContext(
+        likert_scale='5_point',
+        criteria=[
+            _HistoricalEvaluationTemplateCriterionContext(
+                section_number=section_number,
+                criterion_id=section_number,
+                criterion_title=f'Section {section_number}',
+                question_count=0,
+            )
+            for section_number in section_numbers
+        ],
+        open_questions=[
+            _HistoricalEvaluationTemplateOpenQuestionContext(
+                response_order=response_order,
+                template_question_id=0,
+                prompt=prompt_by_order.get(response_order, ''),
+                is_required=False,
+            )
+            for response_order in open_response_orders
+        ],
+    )
+
+
 async def _parse_departments_programs_import_file(
     file: UploadFile,
 ) -> tuple[list[_DepartmentsProgramsImportRow], list[str]]:
@@ -3731,14 +4266,12 @@ def _parse_historical_evaluation_tabular_rows(
             + '.'
         ]
 
-    has_section_pair = any(
-        f'section_{section_number}_answers' in seen_headers
-        or f'section_{section_number}_score' in seen_headers
-        for section_number in HISTORICAL_SECTION_NUMBERS
-    )
+    section_numbers = _discover_historical_section_numbers(seen_headers)
+    has_section_pair = bool(section_numbers)
     if not has_section_pair:
         return [], ['The file must include at least one section answers/score pair.']
 
+    open_response_orders = _discover_historical_open_response_orders(seen_headers)
     rows: list[_HistoricalEvaluationImportRow] = []
     for row_number, raw_row in enumerate(raw_rows, start=2):
         values = list(raw_row)
@@ -3746,9 +4279,16 @@ def _parse_historical_evaluation_tabular_rows(
             canonical: _coerce_historical_cell(values[index] if index < len(values) else None)
             for index, canonical in canonical_headers.items()
         }
-        if not any(_normalize_optional(value) for value in canonical_row.values()):
+        if not any(_normalize_historical_optional(value) for value in canonical_row.values()):
             continue
-        rows.append(_build_historical_import_row(row_number=row_number, raw_row=canonical_row))
+        rows.append(
+            _build_historical_import_row(
+                row_number=row_number,
+                raw_row=canonical_row,
+                section_numbers=section_numbers,
+                open_response_orders=open_response_orders,
+            )
+        )
 
     return rows, []
 
@@ -3757,43 +4297,57 @@ def _build_historical_import_row(
     *,
     row_number: int,
     raw_row: dict[str, str],
+    section_numbers: tuple[int, ...],
+    open_response_orders: tuple[int, ...],
 ) -> _HistoricalEvaluationImportRow:
     sections: list[_HistoricalEvaluationSectionRow] = []
-    for section_number in HISTORICAL_SECTION_NUMBERS:
-        answers_text = raw_row.get(f'section_{section_number}_answers', '')
-        score_raw = _normalize_optional(raw_row.get(f'section_{section_number}_score'))
-        if _normalized_key(answers_text) is None and score_raw is None:
+    for section_number in section_numbers:
+        rating_values_csv = raw_row.get(f'section_{section_number}_values', '')
+        score_raw = _normalize_historical_optional(raw_row.get(f'section_{section_number}_score'))
+        if _normalized_key(rating_values_csv) is None and score_raw is None:
             continue
         sections.append(
             _HistoricalEvaluationSectionRow(
                 section_number=section_number,
-                answers_text=answers_text.strip(),
+                rating_values_csv=rating_values_csv.strip(),
                 section_score_raw=score_raw,
                 section_score=_parse_optional_score(score_raw),
             )
         )
 
-    registered_on_raw = _normalize_optional(raw_row.get('registered_on')) or ''
+    open_responses = [
+        _HistoricalEvaluationOpenResponseRow(
+            response_order=response_order,
+            response_text=_normalize_historical_optional(
+                raw_row.get(f'open_response_{response_order}')
+            ),
+        )
+        for response_order in open_response_orders
+    ]
+
+    registered_on_raw = _normalize_historical_optional(raw_row.get('registered_on')) or ''
     return _HistoricalEvaluationImportRow(
         row_number=row_number,
-        student_school_id=_normalize_optional(raw_row.get('student_school_id')),
+        student_school_id=_normalize_historical_optional(raw_row.get('student_school_id')),
         student_last_name=raw_row.get('student_last_name', '').strip(),
         student_first_name=raw_row.get('student_first_name', '').strip(),
-        subject_offering_edp_code=_normalize_optional(raw_row.get('subject_offering_edp_code')),
+        subject_offering_edp_code=_normalize_historical_optional(
+            raw_row.get('subject_offering_edp_code')
+        ),
         subject_title=raw_row.get('subject_title', '').strip(),
-        subject_sub_type=_normalize_optional(raw_row.get('subject_sub_type')),
-        faculty_school_id=_normalize_optional(raw_row.get('faculty_school_id')),
+        subject_sub_type=_normalize_historical_optional(raw_row.get('subject_sub_type')),
+        faculty_school_id=_normalize_historical_optional(raw_row.get('faculty_school_id')),
         faculty_last_name=raw_row.get('faculty_last_name', '').strip(),
         faculty_first_name=raw_row.get('faculty_first_name', '').strip(),
         major_department_label=raw_row.get('major_department_label', '').strip(),
-        department_label=_normalize_optional(raw_row.get('department_label')),
-        program_label=_normalize_optional(raw_row.get('program_label')),
-        section_label=_normalize_optional(raw_row.get('section_label')),
-        active_term_label=_normalize_optional(raw_row.get('active_term_label')),
+        department_label=_normalize_historical_optional(raw_row.get('department_label')),
+        program_label=_normalize_historical_optional(raw_row.get('program_label')),
+        class_section_label=_normalize_historical_optional(raw_row.get('class_section_label')),
+        active_term_label=_normalize_historical_optional(raw_row.get('active_term_label')),
         registered_on_raw=registered_on_raw,
         registered_on=_parse_historical_registered_on(registered_on_raw),
-        eval_comments=_normalize_optional(raw_row.get('eval_comments')),
         sections=sections,
+        open_responses=open_responses,
     )
 
 
@@ -3814,7 +4368,27 @@ def _normalize_historical_import_header(value: str) -> str | None:
     normalized = re.sub(r'[^a-z0-9]+', '_', value.strip().lower()).strip('_')
     if not normalized:
         return None
-    return HISTORICAL_IMPORT_HEADER_ALIASES.get(normalized)
+    aliased = HISTORICAL_IMPORT_HEADER_ALIASES.get(normalized)
+    if aliased is not None:
+        return aliased
+
+    section_match = re.fullmatch(r'section_(\d+)', normalized)
+    if section_match:
+        return f'section_{section_match.group(1)}_values'
+
+    section_values_match = re.fullmatch(r'section_(\d+)_(answers|values)', normalized)
+    if section_values_match:
+        return f'section_{section_values_match.group(1)}_values'
+
+    section_score_match = re.fullmatch(r'(?:sec|section)_(\d+)_score', normalized)
+    if section_score_match:
+        return f'section_{section_score_match.group(1)}_score'
+
+    open_response_match = re.fullmatch(r'open_response_(\d+)', normalized)
+    if open_response_match:
+        return f'open_response_{open_response_match.group(1)}'
+
+    return None
 
 
 def _coerce_historical_cell(value: object) -> str:
@@ -3832,7 +4406,7 @@ def _coerce_historical_cell(value: object) -> str:
 
 
 def _parse_optional_score(value: str | None) -> float | None:
-    normalized = _normalize_optional(value)
+    normalized = _normalize_historical_optional(value)
     if normalized is None:
         return None
     try:
@@ -3842,15 +4416,19 @@ def _parse_optional_score(value: str | None) -> float | None:
 
 
 def _parse_historical_registered_on(value: str | None) -> datetime | None:
-    normalized = _normalize_optional(value)
+    normalized = _normalize_historical_optional(value)
     if normalized is None:
         return None
     candidates = (
         '%m/%d/%Y %H:%M',
         '%m/%d/%Y %H:%M:%S',
+        '%m/%d/%Y %H:%M:%S.%f',
         '%Y-%m-%d %H:%M:%S',
+        '%Y-%m-%d %H:%M:%S.%f',
         '%Y-%m-%dT%H:%M:%S',
+        '%Y-%m-%dT%H:%M:%S.%f',
         '%Y-%m-%dT%H:%M:%S%z',
+        '%Y-%m-%dT%H:%M:%S.%f%z',
     )
     for fmt in candidates:
         try:
@@ -3894,17 +4472,23 @@ def _historical_row_to_raw_json(row: _HistoricalEvaluationImportRow) -> dict[str
         'major_department_label': row.major_department_label,
         'department_label': row.department_label,
         'program_label': row.program_label,
-        'section_label': row.section_label,
+        'class_section_label': row.class_section_label,
         'active_term_label': row.active_term_label,
         'registered_on': row.registered_on_raw,
-        'eval_comments': row.eval_comments,
         'sections': [
             {
                 'section_number': section.section_number,
-                'answers_text': section.answers_text,
+                'rating_values_csv': section.rating_values_csv,
                 'section_score': section.section_score,
             }
             for section in row.sections
+        ],
+        'open_responses': [
+            {
+                'response_order': response.response_order,
+                'response_text': response.response_text,
+            }
+            for response in row.open_responses
         ],
     }
 

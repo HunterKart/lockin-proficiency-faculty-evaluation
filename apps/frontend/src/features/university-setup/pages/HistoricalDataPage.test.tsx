@@ -1,8 +1,17 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TemplateStatus, TemplateSummary } from '@/api/evaluations/templates'
+import {
+  analyzeHistoricalEvaluationsImport,
+  applyHistoricalEvaluationsImport,
+  downloadHistoricalEvaluationArchive,
+  downloadHistoricalEvaluationsImportTemplate,
+  listHistoricalEvaluationArchives,
+} from '@/api/university-admin/historical-evaluations'
+import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const navigateMock = vi.fn()
 const routerStateMock = {
@@ -37,9 +46,26 @@ vi.mock('@/hooks/useEvaluationTemplates', () => ({
   useAssignmentSchedulingTemplates: () => schedulingTemplatesQueryState,
 }))
 
-import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
+vi.mock('@/api/university-admin/historical-evaluations', () => ({
+  listHistoricalEvaluationArchives: vi.fn(),
+  analyzeHistoricalEvaluationsImport: vi.fn(),
+  applyHistoricalEvaluationsImport: vi.fn(),
+  downloadHistoricalEvaluationArchive: vi.fn(),
+  downloadHistoricalEvaluationsImportTemplate: vi.fn(),
+}))
 
-const IMPORT_FLOW_TIMEOUT_MS = 50_000
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+const listArchivesMock = vi.mocked(listHistoricalEvaluationArchives)
+const analyzeImportMock = vi.mocked(analyzeHistoricalEvaluationsImport)
+const applyImportMock = vi.mocked(applyHistoricalEvaluationsImport)
+const downloadArchiveMock = vi.mocked(downloadHistoricalEvaluationArchive)
+const downloadTemplateMock = vi.mocked(downloadHistoricalEvaluationsImportTemplate)
 
 function buildTemplateSummary(
   id: number,
@@ -66,6 +92,21 @@ function buildTemplateSummary(
   }
 }
 
+async function advanceToUploadStep(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+  const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
+  await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
+  await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
+  await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+  await selectOptionByLabel(
+    user,
+    /Evaluation Form Template/i,
+    /Student Faculty Evaluation · Active · v3/i,
+    dialog,
+  )
+  await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
+}
+
 describe('HistoricalDataPage', () => {
   beforeEach(() => {
     navigateMock.mockReset()
@@ -73,205 +114,166 @@ describe('HistoricalDataPage', () => {
     routerStateMock.location.search = {
       view: 'university_setup_historical_data',
     }
+
     schedulingTemplatesQueryState.isLoading = false
     schedulingTemplatesQueryState.isError = false
     schedulingTemplatesQueryState.data = [
       buildTemplateSummary(101, 'Student Faculty Evaluation', 'active', 3),
       buildTemplateSummary(102, 'Legacy Faculty Evaluation', 'archived', 2),
       buildTemplateSummary(103, 'Department Head Evaluation', 'active', 1, 'department_head'),
-      buildTemplateSummary(104, 'Shared Evaluation Form', 'assigned', 4, 'shared'),
     ]
+
+    listArchivesMock.mockResolvedValue({
+      archives: [
+        {
+          id: 88,
+          sourceKind: 'imported_file',
+          sourceLabel: 'College.xlsx',
+          educationLevel: 'college',
+          academicYearLabel: '2024-2025',
+          semesterLabel: '1st Semester',
+          templateId: 101,
+          templateVersionId: 303,
+          templateVersionNumber: 3,
+          templateNameSnapshot: 'Student Faculty Evaluation',
+          sourcePeriodId: null,
+          createdByUserId: 12,
+          rowCount: 25,
+          warningCount: 1,
+          errorCount: 0,
+          createdAt: '2026-04-05T08:00:00.000Z',
+          downloadAvailable: true,
+        },
+      ],
+    })
+    analyzeImportMock.mockResolvedValue({
+      rowsDetected: 1,
+      validRows: 1,
+      warningCount: 0,
+      errorCount: 0,
+      globalErrors: [],
+      duplicateCandidates: [],
+      rows: [
+        {
+          rowNumber: 2,
+          studentSchoolId: '8399206',
+          studentLastName: 'OCAÑA',
+          studentFirstName: 'MARY JOYCE',
+          subjectOfferingEdpCode: '39016',
+          subjectTitle: 'BRN CHEM 101',
+          subjectSubType: null,
+          facultySchoolId: '200324',
+          facultyLastName: 'ARANZADO',
+          facultyFirstName: 'MARIA LEE',
+          majorDepartmentLabel: 'College',
+          departmentLabel: 'College of Nursing',
+          programLabel: 'BSN',
+          classSectionLabel: 'BSN-1A',
+          activeTermLabel: '2024-2025 1st sem',
+          registeredOn: '8/12/2024 16:40',
+          sections: [{ sectionNumber: 1, ratingValuesCsv: '3,3,3,3,3,3,3,3', sectionScore: 4 }],
+          openResponses: [{ responseOrder: 1, responseText: 'Respectful teacher' }],
+          status: 'valid',
+          messages: [],
+          matchedStudentId: 11,
+          matchedFacultyId: 12,
+          matchedSubjectOfferingId: 13,
+        },
+      ],
+    })
+    applyImportMock.mockResolvedValue({
+      archiveId: 91,
+      rowsDetected: 1,
+      validRows: 1,
+      warningCount: 0,
+      errorCount: 0,
+      recordsCreated: 1,
+      sectionsCreated: 1,
+    })
+    downloadArchiveMock.mockResolvedValue(undefined)
+    downloadTemplateMock.mockResolvedValue(undefined)
   })
 
-  it(
-    'uses academic year, semester, and evaluation form dropdowns in the import dialog',
-    { timeout: IMPORT_FLOW_TIMEOUT_MS },
-    async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 'never' })
+  it('loads historical archives from the backend and downloads an archive', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-      render(<HistoricalDataPage />)
+    renderWithQueryClient(<HistoricalDataPage />)
 
-      await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
+    expect(await screen.findByText(/2024-2025/i)).toBeVisible()
+    expect(screen.getByText(/College\.xlsx/i)).toBeVisible()
 
-      const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
-      expect(within(dialog).getByText(/^Fill Up$/i)).toBeInTheDocument()
-      const academicYearField = within(dialog).getByRole('combobox', { name: /Academic Year/i })
-      const semesterField = within(dialog).getByRole('combobox', { name: /Semester/i })
-      const templateField = within(dialog).getByRole('combobox', {
-        name: /Evaluation Form Template/i,
-      })
+    await user.click(
+      screen.getByRole('button', {
+        name: /Download archive for 2024-2025 1st Semester/i,
+      }),
+    )
 
-      expect(within(dialog).queryByLabelText(/^Start year$/i)).not.toBeInTheDocument()
-      expect(within(dialog).queryByLabelText(/^End year$/i)).not.toBeInTheDocument()
-      expect(within(dialog).queryByRole('button', { name: /^1st SEM$/i })).not.toBeInTheDocument()
+    expect(downloadArchiveMock).toHaveBeenCalledWith(88)
+  })
 
-      await user.click(academicYearField)
-      let listbox = await screen.findByRole('listbox')
-      expect(within(listbox).getByRole('option', { name: /^2026-2027$/i })).toBeInTheDocument()
-      expect(within(listbox).getByRole('option', { name: /^2022-2023$/i })).toBeInTheDocument()
-      await user.click(within(listbox).getByRole('option', { name: /^2026-2027$/i }))
+  it('uses academic year, semester, and student template dropdowns in the import dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-      await user.click(semesterField)
-      listbox = await screen.findByRole('listbox')
-      expect(within(listbox).getByRole('option', { name: /^1st Semester$/i })).toBeInTheDocument()
-      expect(within(listbox).getByRole('option', { name: /^2nd Semester$/i })).toBeInTheDocument()
-      expect(within(listbox).getByRole('option', { name: /^Summer$/i })).toBeInTheDocument()
-      await user.click(within(listbox).getByRole('option', { name: /^1st Semester$/i }))
+    renderWithQueryClient(<HistoricalDataPage />)
 
-      await user.click(templateField)
-      listbox = await screen.findByRole('listbox')
-      expect(
-        within(listbox).getByRole('option', {
-          name: /Student Faculty Evaluation · Active · v3/i,
-        }),
-      ).toBeInTheDocument()
-      expect(
-        within(listbox).getByRole('option', {
-          name: /Legacy Faculty Evaluation · Archived · v2/i,
-        }),
-      ).toBeInTheDocument()
-      expect(
-        within(listbox).queryByRole('option', {
-          name: /Department Head Evaluation · Active · v1/i,
-        }),
-      ).not.toBeInTheDocument()
-      expect(
-        within(listbox).queryByRole('option', {
-          name: /Shared Evaluation Form · Assigned · v4/i,
-        }),
-      ).not.toBeInTheDocument()
-      expect(
-        within(dialog).getByText(
-          /Historical evaluations currently support student evaluation forms only\./i,
-        ),
-      ).toBeVisible()
-    },
-  )
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
 
-  it(
-    'provides back buttons on the upload and analyze steps',
-    { timeout: IMPORT_FLOW_TIMEOUT_MS },
-    async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
+    expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
 
-      render(<HistoricalDataPage />)
+    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
+    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+    await selectOptionByLabel(
+      user,
+      /Evaluation Form Template/i,
+      /Legacy Faculty Evaluation · Archived · v2/i,
+      dialog,
+    )
 
-      await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
-
-      const metaDialog = screen.getByRole('dialog', {
-        name: /Import Historical Evaluations/i,
-      })
-
-      await user.click(within(metaDialog).getByRole('radio', { name: /^Basic Ed$/i }))
-      await user.click(within(metaDialog).getByRole('combobox', { name: /Academic Year/i }))
-      let listbox = await screen.findByRole('listbox')
-      await user.click(within(listbox).getByRole('option', { name: /^2021-2022$/i }))
-      await user.click(within(metaDialog).getByRole('combobox', { name: /Semester/i }))
-
-      listbox = await screen.findByRole('listbox')
-      await user.click(within(listbox).getByRole('option', { name: /^1st Semester$/i }))
-      await user.click(
-        within(metaDialog).getByRole('combobox', { name: /Evaluation Form Template/i }),
-      )
-      listbox = await screen.findByRole('listbox')
-      await user.click(
-        within(listbox).getByRole('option', {
-          name: /Student Faculty Evaluation · Active · v3/i,
-        }),
-      )
-      await user.click(within(metaDialog).getByRole('button', { name: /^Continue$/i }))
-
-      const uploadDialog = screen.getByRole('dialog', {
-        name: /Import Historical Evaluations/i,
-      })
-      expect(within(uploadDialog).getByText(/^Upload File$/i)).toBeInTheDocument()
-      expect(within(uploadDialog).getByRole('button', { name: /^Back$/i })).toBeInTheDocument()
-
-      await user.click(within(uploadDialog).getByRole('button', { name: /^Back$/i }))
-
-      const metaDialogAgain = screen.getByRole('dialog', {
-        name: /Import Historical Evaluations/i,
-      })
-      expect(metaDialogAgain).toBeInTheDocument()
-      expect(within(metaDialogAgain).getByText(/^Fill Up$/i)).toBeInTheDocument()
-      await user.click(within(metaDialogAgain).getByRole('button', { name: /^Continue$/i }))
-
-      const uploadDialogAgain = screen.getByRole('dialog', {
-        name: /Import Historical Evaluations/i,
-      })
-      const fileInput = uploadDialog.ownerDocument.getElementById(
-        'historical-import-file',
-      ) as HTMLInputElement
-      const file = new File(
-        ['academic_year,semester,type\n2021-2022,1st Semester,Basic Ed\n'],
-        'historical_data_template.csv',
-        {
-          type: 'text/csv',
-        },
-      )
-
-      await user.upload(fileInput, file)
-      await user.click(within(uploadDialogAgain).getByRole('button', { name: /^Analyze File$/i }))
-
-      const analyzeDialog = screen.getByRole('dialog', {
-        name: /Import Historical Evaluations/i,
-      })
-      expect(within(analyzeDialog).getByText(/^Analyze File$/i)).toBeInTheDocument()
-      expect(analyzeDialog).toHaveClass('lg:max-w-5xl')
-      expect(analyzeDialog).toHaveClass('max-h-[calc(100vh-1.5rem)]')
-      expect(screen.getByTestId('historical-import-modal-body')).toHaveClass('overflow-y-auto')
-      expect(within(analyzeDialog).getByText(/Validation summary/i)).toBeInTheDocument()
-      expect(within(analyzeDialog).getByText(/Import details/i)).toBeInTheDocument()
-      expect(within(analyzeDialog).getByRole('button', { name: /^Back$/i })).toBeInTheDocument()
-
-      await user.click(within(analyzeDialog).getByRole('button', { name: /^Back$/i }))
-
-      expect(
-        screen.getByRole('dialog', { name: /Import Historical Evaluations/i }),
-      ).toBeInTheDocument()
-      expect(screen.getByText(/^Upload File$/i)).toBeInTheDocument()
-    },
-  )
+    expect(
+      within(dialog).getByText(
+        /Historical evaluations currently support student evaluation forms only\./i,
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('option', {
+        name: /Department Head Evaluation · Active · v1/i,
+      }),
+    ).not.toBeInTheDocument()
+  })
 
   it('requires an evaluation form template before continuing', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<HistoricalDataPage />)
+    renderWithQueryClient(<HistoricalDataPage />)
 
-    await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
     await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
-    await user.click(within(dialog).getByRole('combobox', { name: /Academic Year/i }))
-    let listbox = await screen.findByRole('listbox')
-    await user.click(within(listbox).getByRole('option', { name: /^2021-2022$/i }))
-    await user.click(within(dialog).getByRole('combobox', { name: /Semester/i }))
-    listbox = await screen.findByRole('listbox')
-    await user.click(within(listbox).getByRole('option', { name: /^1st Semester$/i }))
-
+    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
+    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
     await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 
     expect(within(dialog).getByText(/Evaluation form template is required\./i)).toBeVisible()
-    expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
   })
 
-  it('opens the evaluation form recovery chooser when no templates are available and routes to import', async () => {
+  it('opens the evaluation form recovery chooser when no student templates are available', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     schedulingTemplatesQueryState.data = []
 
-    render(<HistoricalDataPage />)
+    renderWithQueryClient(<HistoricalDataPage />)
 
-    await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
     expect(
       within(dialog).getByText(
-        /a student evaluation form template is required before you can import historical evaluations/i,
+        /A student evaluation form template is required before you can import historical evaluations\./i,
       ),
     ).toBeVisible()
 
     await user.click(within(dialog).getByRole('button', { name: /Open Evaluation Form/i }))
-
     const chooser = await screen.findByRole('dialog', { name: /Open Evaluation Form/i })
     await user.click(within(chooser).getByRole('button', { name: /Import Form/i }))
 
@@ -284,130 +286,88 @@ describe('HistoricalDataPage', () => {
     })
   })
 
-  it('shows the student-template recovery notice when only non-student templates exist', async () => {
+  it('downloads the backend-generated template for the selected evaluation form', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
-    schedulingTemplatesQueryState.data = [
-      buildTemplateSummary(201, 'Department Head Evaluation', 'active', 1, 'department_head'),
-      buildTemplateSummary(202, 'Shared Evaluation Form', 'assigned', 2, 'shared'),
-    ]
 
-    render(<HistoricalDataPage />)
+    renderWithQueryClient(<HistoricalDataPage />)
+    await advanceToUploadStep(user)
 
-    await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
+    await user.click(within(dialog).getByRole('button', { name: /Download Template/i }))
 
-    expect(
-      within(dialog).getByText(
-        /a student evaluation form template is required before you can import historical evaluations/i,
-      ),
-    ).toBeVisible()
-    expect(
-      within(dialog).getByText(
-        /does not have a student evaluation form template available for historical imports yet/i,
-      ),
-    ).toBeVisible()
-  })
-
-  it('routes the evaluation form recovery chooser to manual template creation', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
-    schedulingTemplatesQueryState.data = []
-
-    render(<HistoricalDataPage />)
-
-    await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
-    await user.click(screen.getByRole('button', { name: /Open Evaluation Form/i }))
-
-    const chooser = await screen.findByRole('dialog', { name: /Open Evaluation Form/i })
-    await user.click(within(chooser).getByRole('button', { name: /Create Template/i }))
-
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/university-admin/dashboard',
-      search: {
-        view: 'evaluation_form',
-        templateMode: 'create',
-      },
+    expect(downloadTemplateMock).toHaveBeenCalledWith({
+      templateId: 101,
+      templateVersionNumber: 3,
     })
   })
 
-  it(
-    'shows the mapped evaluation form in the success summary and archive table after import',
-    { timeout: IMPORT_FLOW_TIMEOUT_MS },
-    async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 'never' })
-
-      render(<HistoricalDataPage />)
-
-      await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
-      const metaDialog = screen.getByRole('dialog', {
-        name: /Import Historical Evaluations/i,
-      })
-
-      await user.click(within(metaDialog).getByRole('radio', { name: /^Basic Ed$/i }))
-      await user.click(within(metaDialog).getByRole('combobox', { name: /Academic Year/i }))
-      let listbox = await screen.findByRole('listbox')
-      await user.click(within(listbox).getByRole('option', { name: /^2021-2022$/i }))
-      await user.click(within(metaDialog).getByRole('combobox', { name: /Semester/i }))
-      listbox = await screen.findByRole('listbox')
-      await user.click(within(listbox).getByRole('option', { name: /^1st Semester$/i }))
-      await user.click(
-        within(metaDialog).getByRole('combobox', { name: /Evaluation Form Template/i }),
-      )
-      listbox = await screen.findByRole('listbox')
-      await user.click(
-        within(listbox).getByRole('option', {
-          name: /Legacy Faculty Evaluation · Archived · v2/i,
-        }),
-      )
-      await user.click(within(metaDialog).getByRole('button', { name: /^Continue$/i }))
-
-      const fileInput = screen
-        .getByRole('dialog', { name: /Import Historical Evaluations/i })
-        .ownerDocument.getElementById('historical-import-file') as HTMLInputElement
-
-      await user.upload(
-        fileInput,
-        new File(
-          ['academic_year,semester,type\n2021-2022,1st Semester,Basic Ed\n'],
-          'historical_evaluations.csv',
-          { type: 'text/csv' },
-        ),
-      )
-      await user.click(screen.getByRole('button', { name: /^Analyze File$/i }))
-      await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
-
-      const successDialog = await screen.findByRole('dialog', {
-        name: /File Successfully Imported/i,
-      })
-      expect(
-        within(successDialog).getByText(/Legacy Faculty Evaluation · Archived · v2/i),
-      ).toBeVisible()
-
-      await user.click(
-        within(successDialog).getByRole('button', { name: /Go to Historical Evaluations/i }),
-      )
-
-      expect(screen.getByRole('table')).toHaveTextContent(
-        /Legacy Faculty Evaluation · Archived · v2/i,
-      )
-      expect(screen.getByRole('table')).toHaveTextContent(/2021-2022/i)
-      expect(screen.getByRole('table')).toHaveTextContent(/Basic Ed/i)
-    },
-  )
-
-  it('links academic year helper to manage school years modal in evaluation assignment', async () => {
+  it('analyzes and applies the import using the normalized historical payload', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<HistoricalDataPage />)
+    renderWithQueryClient(<HistoricalDataPage />)
+    await advanceToUploadStep(user)
 
-    await user.click(screen.getByRole('button', { name: /Import historical evaluations/i }))
-    await user.click(screen.getByRole('button', { name: /Manage school years/i }))
+    const fileInput = screen
+      .getByRole('dialog', { name: /Import Historical Evaluations/i })
+      .ownerDocument.getElementById('historical-import-file') as HTMLInputElement
 
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/university-admin/dashboard',
-      search: {
-        view: 'evaluation_assignment',
-        manageSchoolYears: 'open',
+    await user.upload(
+      fileInput,
+      new File(['header\nvalue\n'], 'BasicEd.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /^Analyze File$/i }))
+
+    expect(await screen.findByText(/Validation summary/i)).toBeVisible()
+    expect(analyzeImportMock).toHaveBeenCalledWith(
+      {
+        sourceLabel: 'BasicEd.xlsx',
+        educationLevel: 'basic_ed',
+        academicYearLabel: '2026-2027',
+        semesterLabel: '1st Semester',
+        templateId: 101,
+        templateVersionNumber: 3,
       },
+      expect.objectContaining({ name: 'BasicEd.xlsx' }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+
+    expect(applyImportMock).toHaveBeenCalledWith({
+      sourceLabel: 'BasicEd.xlsx',
+      educationLevel: 'basic_ed',
+      academicYearLabel: '2026-2027',
+      semesterLabel: '1st Semester',
+      templateId: 101,
+      templateVersionNumber: 3,
+      rows: [
+        {
+          rowNumber: 2,
+          studentSchoolId: '8399206',
+          studentLastName: 'OCAÑA',
+          studentFirstName: 'MARY JOYCE',
+          subjectOfferingEdpCode: '39016',
+          subjectTitle: 'BRN CHEM 101',
+          subjectSubType: null,
+          facultySchoolId: '200324',
+          facultyLastName: 'ARANZADO',
+          facultyFirstName: 'MARIA LEE',
+          majorDepartmentLabel: 'College',
+          departmentLabel: 'College of Nursing',
+          programLabel: 'BSN',
+          classSectionLabel: 'BSN-1A',
+          activeTermLabel: '2024-2025 1st sem',
+          registeredOn: '8/12/2024 16:40',
+          sections: [{ sectionNumber: 1, ratingValuesCsv: '3,3,3,3,3,3,3,3', sectionScore: 4 }],
+          openResponses: [{ responseOrder: 1, responseText: 'Respectful teacher' }],
+        },
+      ],
     })
+
+    expect(await screen.findByText(/Historical evaluations archived/i)).toBeVisible()
+    expect(
+      screen.getByText(/The selected file was normalized into a historical archive\./i),
+    ).toBeVisible()
   })
 })

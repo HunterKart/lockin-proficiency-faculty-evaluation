@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         EvaluationSubmission,
         EvaluationTemplate,
         EvaluationTemplateVersion,
+        TemplateQuestion,
     )
     from app.models.university import University
     from app.models.user import User
@@ -159,10 +160,9 @@ class HistoricalEvaluationRecord(Base):
     major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     program_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    section_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    class_section_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     active_term_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     registered_on: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    eval_comments: Mapped[str | None] = mapped_column(Text, nullable=True)
     raw_row_json: Mapped[dict] = mapped_column(JSON, nullable=False)
     student_user_id: Mapped[int | None] = mapped_column(
         Integer,
@@ -195,6 +195,11 @@ class HistoricalEvaluationRecord(Base):
         back_populates='record',
         cascade='all, delete-orphan',
     )
+    open_responses: Mapped[list[HistoricalEvaluationOpenResponse]] = relationship(
+        back_populates='record',
+        cascade='all, delete-orphan',
+        order_by='HistoricalEvaluationOpenResponse.response_order',
+    )
     student_user: Mapped[User | None] = relationship(foreign_keys=[student_user_id])
     faculty_user: Mapped[User | None] = relationship(foreign_keys=[faculty_user_id])
     source_submission: Mapped[EvaluationSubmission | None] = relationship()
@@ -218,15 +223,50 @@ class HistoricalEvaluationSection(Base):
         nullable=False,
     )
     section_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    answers_text: Mapped[str] = mapped_column(Text, nullable=False)
+    rating_values_csv: Mapped[str] = mapped_column(Text, nullable=False)
     section_score: Mapped[float | None] = mapped_column(Numeric(12, 9), nullable=True)
 
     record: Mapped[HistoricalEvaluationRecord] = relationship(back_populates='sections')
 
 
+class HistoricalEvaluationOpenResponse(Base):
+    __tablename__ = 'historical_evaluation_open_responses'
+    __table_args__ = (
+        UniqueConstraint(
+            'record_id',
+            'response_order',
+            name='uq_hist_eval_open_responses_record_order',
+        ),
+        Index('ix_hist_eval_open_responses_record_id', 'record_id'),
+        Index(
+            'ix_hist_eval_open_responses_template_question_id',
+            'template_question_id',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    record_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('historical_evaluation_records.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    response_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_text: Mapped[str] = mapped_column(Text, nullable=False)
+    question_prompt_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    template_question_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        ForeignKey('template_questions.id', ondelete='SET NULL'),
+        nullable=True,
+    )
+
+    record: Mapped[HistoricalEvaluationRecord] = relationship(back_populates='open_responses')
+    template_question: Mapped[TemplateQuestion | None] = relationship()
+
+
 __all__ = [
     'HistoricalEvaluationArchive',
     'HistoricalEvaluationEducationLevel',
+    'HistoricalEvaluationOpenResponse',
     'HistoricalEvaluationRecord',
     'HistoricalEvaluationSection',
     'HistoricalEvaluationSourceKind',

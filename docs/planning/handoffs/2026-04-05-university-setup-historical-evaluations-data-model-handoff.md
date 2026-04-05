@@ -4,6 +4,21 @@ Date: 2026-04-05
 Status: Approved storage foundation for implementation on `university-setup`
 Scope: Add the missing backend tables and backend import/list/download foundation for Historical Evaluations without expanding into automation or analysis backfill work yet
 
+Implementation companion:
+`docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-implementation-handoff.md`
+
+Note:
+This document captures the original storage-foundation decision. The later implementation
+companion above describes the full contract-alignment work that was executed afterward, including
+the open-response table, template-driven validation, parser broadening, backend endpoint changes,
+frontend wiring, and regression coverage.
+
+Important current-state reminder:
+the later implementation companion also documents that manual historical import/list/download is now
+implemented end to end on this branch. Do not treat the original references here to mock-only
+frontend behavior or deferred frontend wiring as the final current state without checking the
+companion first.
+
 ## Purpose
 
 This document explains, in simple terms, how Historical Evaluations should be stored in the backend and why.

@@ -202,6 +202,35 @@ async def list_historical_evaluation_archives(
         return _service_error_response(request, exc)
 
 
+@router.get('/historical-evaluations/import-template')
+async def download_historical_evaluations_import_template(
+    request: Request,
+    user: SessionUser,
+    template_id: int,
+    template_version_number: int,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        payload, filename = await service.download_historical_evaluations_import_template(
+            university_id=user.university_id,
+            template_id=template_id,
+            template_version_number=template_version_number,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+    response = StreamingResponse(
+        io.BytesIO(payload),
+        media_type='text/csv; charset=utf-8',
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
 @router.post(
     '/historical-evaluations/import/analyze',
     response_model=HistoricalEvaluationsImportAnalyzeResponse,
