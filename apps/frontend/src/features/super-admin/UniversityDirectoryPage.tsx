@@ -2,9 +2,13 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Building2, CheckCircle2, CirclePause, Eye, Search, TrendingUp } from 'lucide-react'
+import { Building2, CheckCircle2, CirclePause, Eye, Search } from 'lucide-react'
 
-import { listRegistrationRequests, type RegistrationListItem } from '@/api/admin/registration'
+import {
+  listUniversityDirectory,
+  type UniversityDirectoryListItem,
+  type UniversityDirectoryStatus,
+} from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Badge } from '@/components/ui/badge'
@@ -25,30 +29,15 @@ import UniversityProfileDialog from '@/features/super-admin/UniversityProfileDia
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
-import {
-  buildDirectoryRowPresentation,
-  formatDirectoryStatus,
-  type DirectoryOperationalStatus,
-} from './university-directory-presentation'
 
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
-const STATUS_FILTER_OPTIONS: Array<{
-  value: 'all' | DirectoryOperationalStatus
-  label: string
-}> = [
+const STATUS_FILTER_OPTIONS: Array<{ value: 'all' | UniversityDirectoryStatus; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'active', label: 'Active' },
   { value: 'inactive', label: 'Inactive' },
 ]
 
-type DirectoryMetricCardDefinition = SuperAdminMetricCardDefinition
-
-type DecoratedDirectoryRow = RegistrationListItem & {
-  operationalStatus: DirectoryOperationalStatus
-  primaryAdminName: string
-}
-
-function formatApprovedAt(value: string | null): string {
+function formatDate(value: string | null): string {
   if (!value) return '—'
   try {
     return new Intl.DateTimeFormat('en-US', {
@@ -61,95 +50,48 @@ function formatApprovedAt(value: string | null): string {
   }
 }
 
-function isRecentlyAdded(value: string | null): boolean {
-  if (!value) {
-    return false
-  }
-
-  const approvedAt = new Date(value)
-  if (Number.isNaN(approvedAt.getTime())) {
-    return false
-  }
-
-  const comparisonDate = new Date()
-  comparisonDate.setDate(comparisonDate.getDate() - 120)
-  return approvedAt >= comparisonDate
+function formatStatus(status: UniversityDirectoryStatus): string {
+  return status === 'active' ? 'Active' : 'Inactive'
 }
 
-function getDirectoryStatusBadgeClassName(status: DirectoryOperationalStatus): string {
-  if (status === 'active') {
-    return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-  }
-
-  return 'border-amber-200 bg-amber-50 text-amber-700'
+function getStatusBadgeClassName(status: UniversityDirectoryStatus): string {
+  return status === 'active'
+    ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    : 'border-amber-200 bg-amber-50 text-amber-700'
 }
 
-function getDirectoryStatusIcon(status: DirectoryOperationalStatus): JSX.Element {
-  if (status === 'active') {
-    return <CheckCircle2 className="size-3.5" aria-hidden="true" />
-  }
-
-  return <CirclePause className="size-3.5" aria-hidden="true" />
-}
-
-function buildMetrics(rows: DecoratedDirectoryRow[], totalItems: number) {
-  if (totalItems === 0) {
-    return {
-      totalUniversities: 0,
-      activeUniversities: 0,
-      inactiveUniversities: 0,
-      recentlyAdded: 0,
-    }
-  }
-
-  if (rows.length === 0) {
-    const estimatedInactive = Math.min(totalItems, Math.max(0, Math.round(totalItems * 0.12)))
-    return {
-      totalUniversities: totalItems,
-      activeUniversities: Math.max(totalItems - estimatedInactive, 0),
-      inactiveUniversities: estimatedInactive,
-      recentlyAdded: Math.min(totalItems, Math.max(1, Math.round(totalItems * 0.08))),
-    }
-  }
-
-  const activeVisible = rows.filter((row) => row.operationalStatus === 'active').length
-  const recentVisible = rows.filter((row) => isRecentlyAdded(row.decisionAt)).length
-  const activeRatio = activeVisible / rows.length
-  const recentRatio = recentVisible / rows.length
-  const activeUniversities = Math.min(
-    totalItems,
-    Math.max(activeVisible, Math.round(totalItems * activeRatio)),
+function getStatusIcon(status: UniversityDirectoryStatus): JSX.Element {
+  return status === 'active' ? (
+    <CheckCircle2 className="size-3.5" aria-hidden="true" />
+  ) : (
+    <CirclePause className="size-3.5" aria-hidden="true" />
   )
-  const inactiveUniversities = Math.max(totalItems - activeUniversities, 0)
-  const recentlyAdded = Math.min(
-    totalItems,
-    Math.max(recentVisible, Math.round(totalItems * recentRatio)),
-  )
+}
 
-  return {
-    totalUniversities: totalItems,
-    activeUniversities,
-    inactiveUniversities,
-    recentlyAdded,
-  }
+function getUniversityTypeLabel(value: string | null): string {
+  return value?.trim() || 'Not available'
+}
+
+function getPrimaryAdminLabel(row: UniversityDirectoryListItem): string {
+  return row.primaryAdmin.fullName || row.primaryAdmin.email || 'Not available'
 }
 
 export default function UniversityDirectoryPage(): JSX.Element {
   const [searchInput, setSearchInput] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | DirectoryOperationalStatus>('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | UniversityDirectoryStatus>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
-  const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null)
+  const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
   const isMobile = useIsMobile()
   const debouncedSearch = useDebouncedValue(searchInput.trim(), 250)
 
   const { data, isLoading, isFetching, isError } = useQuery({
-    queryKey: ['super-admin', 'university-directory', debouncedSearch, page, pageSize],
+    queryKey: ['super-admin', 'universities', debouncedSearch, statusFilter, page, pageSize],
     queryFn: () =>
-      listRegistrationRequests({
-        status: 'approved',
+      listUniversityDirectory({
         search: debouncedSearch || undefined,
+        status: statusFilter,
         page,
         pageSize,
       }),
@@ -157,76 +99,43 @@ export default function UniversityDirectoryPage(): JSX.Element {
     placeholderData: keepPreviousData,
   })
 
-  const rows = useMemo<DecoratedDirectoryRow[]>(() => {
-    return (data?.items ?? []).map((item) => {
-      const presentation = buildDirectoryRowPresentation(item)
-      return {
-        ...item,
-        operationalStatus: presentation.operationalStatus,
-        primaryAdminName: presentation.primaryAdminName,
-      }
-    })
-  }, [data?.items])
-
-  const filteredRows = useMemo(() => {
-    if (statusFilter === 'all') {
-      return rows
-    }
-
-    return rows.filter((row) => row.operationalStatus === statusFilter)
-  }, [rows, statusFilter])
-
+  const rows = data?.items ?? []
   const totalItems = data?.total ?? 0
   const resolvedPageSize = data?.pageSize ?? pageSize
   const totalPages = totalItems === 0 ? 0 : Math.max(1, Math.ceil(totalItems / resolvedPageSize))
   const safePage = totalPages > 0 ? Math.min(Math.max(1, page), totalPages) : 1
   const showInitialLoading = isLoading && !data
   const showUpdating = useDelayedFlag(isFetching && Boolean(data), 250)
-  const metrics = useMemo(() => buildMetrics(rows, totalItems), [rows, totalItems])
-  const summaryText =
-    statusFilter === 'all'
-      ? filteredRows.length === 0
-        ? 'Showing 0 results'
-        : `Showing ${(safePage - 1) * resolvedPageSize + 1} to ${Math.min(
-            (safePage - 1) * resolvedPageSize + filteredRows.length,
-            totalItems,
-          )} of ${totalItems} results`
-      : `Showing ${filteredRows.length} ${formatDirectoryStatus(statusFilter).toLowerCase()} universities on this page`
 
-  const metricCards: DirectoryMetricCardDefinition[] = [
-    {
-      title: 'Total Universities',
-      value: metrics.totalUniversities,
-      icon: Building2,
-      accentClassName: 'bg-primary',
-      iconContainerClassName: 'bg-primary/12',
-      iconClassName: 'text-primary',
-    },
-    {
-      title: 'Active Universities',
-      value: metrics.activeUniversities,
-      icon: CheckCircle2,
-      accentClassName: 'bg-emerald-500',
-      iconContainerClassName: 'bg-emerald-500/12',
-      iconClassName: 'text-emerald-600',
-    },
-    {
-      title: 'Inactive Universities',
-      value: metrics.inactiveUniversities,
-      icon: CirclePause,
-      accentClassName: 'bg-amber-500',
-      iconContainerClassName: 'bg-amber-500/14',
-      iconClassName: 'text-amber-600',
-    },
-    {
-      title: 'Recently Added',
-      value: metrics.recentlyAdded,
-      icon: TrendingUp,
-      accentClassName: 'bg-yellow-500',
-      iconContainerClassName: 'bg-yellow-500/14',
-      iconClassName: 'text-yellow-700',
-    },
-  ]
+  const metricCards = useMemo<SuperAdminMetricCardDefinition[]>(
+    () => [
+      {
+        title: 'Total Universities',
+        value: data?.summary.total ?? 0,
+        icon: Building2,
+        accentClassName: 'bg-primary',
+        iconContainerClassName: 'bg-primary/12',
+        iconClassName: 'text-primary',
+      },
+      {
+        title: 'Active Universities',
+        value: data?.summary.active ?? 0,
+        icon: CheckCircle2,
+        accentClassName: 'bg-emerald-500',
+        iconContainerClassName: 'bg-emerald-500/12',
+        iconClassName: 'text-emerald-600',
+      },
+      {
+        title: 'Inactive Universities',
+        value: data?.summary.inactive ?? 0,
+        icon: CirclePause,
+        accentClassName: 'bg-amber-500',
+        iconContainerClassName: 'bg-amber-500/14',
+        iconClassName: 'text-amber-600',
+      },
+    ],
+    [data?.summary.active, data?.summary.inactive, data?.summary.total],
+  )
 
   useEffect(() => {
     setPage(1)
@@ -238,13 +147,13 @@ export default function UniversityDirectoryPage(): JSX.Element {
     }
   }, [page, safePage])
 
-  const openDetail = (id: number) => {
-    setSelectedRequestId(id)
+  const openDetail = (universityId: number) => {
+    setSelectedUniversityId(universityId)
     setIsDetailOpen(true)
   }
 
   const closeDetail = () => {
-    setSelectedRequestId(null)
+    setSelectedUniversityId(null)
     setIsDetailOpen(false)
   }
 
@@ -253,19 +162,27 @@ export default function UniversityDirectoryPage(): JSX.Element {
     setStatusFilter('all')
   }
 
+  const summaryText =
+    rows.length === 0
+      ? 'Showing 0 results'
+      : `Showing ${(safePage - 1) * resolvedPageSize + 1} to ${Math.min(
+          (safePage - 1) * resolvedPageSize + rows.length,
+          totalItems,
+        )} of ${totalItems} universities`
+
   return (
     <section aria-label="University directory" className="space-y-6 lg:space-y-7">
       <PageSectionIntro
         eyebrow="University Management"
         title="University Directory"
-        description="Centralized governance for institutional entities."
+        description="Manage university activation and university admin accounts without entering tenant data."
         contentClassName="space-y-2"
       />
 
       {showInitialLoading ? (
         <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => (
+          <div className="grid gap-4 md:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, index) => (
               <div
                 key={`directory-kpi-skeleton-${index}`}
                 className="rounded-2xl border border-border bg-card px-5 py-5 shadow-sm"
@@ -291,11 +208,11 @@ export default function UniversityDirectoryPage(): JSX.Element {
                   key={`university-directory-skeleton-row-${index}`}
                   className="grid grid-cols-12 items-center gap-3"
                 >
-                  <Skeleton className="col-span-4 h-4" />
-                  <Skeleton className="col-span-1 h-4" />
                   <Skeleton className="col-span-3 h-4" />
                   <Skeleton className="col-span-2 h-4" />
-                  <Skeleton className="col-span-1 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
+                  <Skeleton className="col-span-2 h-4" />
                   <Skeleton className="col-span-1 h-4" />
                 </div>
               ))}
@@ -309,7 +226,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-3">
             {metricCards.map((card) => (
               <SuperAdminMetricCard key={card.title} definition={card} />
             ))}
@@ -338,14 +255,14 @@ export default function UniversityDirectoryPage(): JSX.Element {
                 <Select
                   value={statusFilter}
                   onValueChange={(value) =>
-                    setStatusFilter(value as 'all' | DirectoryOperationalStatus)
+                    setStatusFilter(value as 'all' | UniversityDirectoryStatus)
                   }
                 >
                   <SelectTrigger
                     id="super-admin-university-directory-status-filter"
                     className="w-full bg-background"
                   >
-                    <SelectValue placeholder="Filter by Status" />
+                    <SelectValue placeholder="Filter by status" />
                   </SelectTrigger>
                   <SelectContent>
                     {STATUS_FILTER_OPTIONS.map((option) => (
@@ -360,7 +277,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-            {filteredRows.length === 0 ? (
+            {rows.length === 0 ? (
               <div className="px-6 py-14 text-center">
                 <h3 className="text-lg font-semibold text-foreground">No universities found</h3>
                 <p className="mt-2 text-sm text-muted-foreground">
@@ -372,30 +289,36 @@ export default function UniversityDirectoryPage(): JSX.Element {
               </div>
             ) : isMobile ? (
               <div className="space-y-3 p-4" data-testid="university-directory-mobile-list">
-                {filteredRows.map((row) => (
+                {rows.map((row) => (
                   <article
                     key={row.id}
                     className="rounded-2xl border border-border bg-background p-4"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <h3 className="text-base font-semibold text-foreground">
-                          {row.universityName}
-                        </h3>
-                        <p className="text-sm text-muted-foreground">{row.acronym}</p>
-                        <p className="text-sm text-muted-foreground">{row.primaryAdminName}</p>
+                        <button
+                          type="button"
+                          onClick={() => openDetail(row.id)}
+                          className="cursor-pointer text-left text-base font-semibold text-foreground hover:text-primary"
+                        >
+                          {row.name}
+                        </button>
+                        <p className="text-sm text-muted-foreground">
+                          {getUniversityTypeLabel(row.universityType)}
+                        </p>
+                        <p className="text-sm text-muted-foreground">{getPrimaryAdminLabel(row)}</p>
                       </div>
-                      <Badge
-                        variant="outline"
-                        className={getDirectoryStatusBadgeClassName(row.operationalStatus)}
-                      >
-                        {getDirectoryStatusIcon(row.operationalStatus)}
-                        {formatDirectoryStatus(row.operationalStatus)}
+                      <Badge variant="outline" className={getStatusBadgeClassName(row.status)}>
+                        {getStatusIcon(row.status)}
+                        {formatStatus(row.status)}
                       </Badge>
                     </div>
                     <p className="mt-3 text-sm text-muted-foreground">
-                      Approved on {formatApprovedAt(row.decisionAt)}
+                      Onboarded {formatDate(row.onboardedAt)}
                     </p>
+                    {row.primaryAdmin.email ? (
+                      <p className="mt-1 text-sm text-muted-foreground">{row.primaryAdmin.email}</p>
+                    ) : null}
                     <Button
                       type="button"
                       className="mt-4 w-full cursor-pointer"
@@ -404,7 +327,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
                       onClick={() => openDetail(row.id)}
                     >
                       <Eye className="mr-2 size-4" aria-hidden="true" />
-                      View Details
+                      View details
                     </Button>
                   </article>
                 ))}
@@ -427,25 +350,25 @@ export default function UniversityDirectoryPage(): JSX.Element {
                         scope="col"
                         className="px-5 py-3 text-left text-xs font-semibold text-primary"
                       >
-                        Acronym
+                        University Type
                       </th>
                       <th
                         scope="col"
                         className="px-5 py-3 text-left text-xs font-semibold text-primary"
                       >
-                        University Admin
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-5 py-3 text-left text-xs font-semibold text-primary"
-                      >
-                        Approved On
+                        Date Onboarded
                       </th>
                       <th
                         scope="col"
                         className="px-5 py-3 text-left text-xs font-semibold text-primary"
                       >
                         Status
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-5 py-3 text-left text-xs font-semibold text-primary"
+                      >
+                        Primary Admin
                       </th>
                       <th
                         scope="col"
@@ -456,44 +379,50 @@ export default function UniversityDirectoryPage(): JSX.Element {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border bg-background">
-                    {filteredRows.map((row) => (
+                    {rows.map((row) => (
                       <tr key={row.id} className="transition-colors duration-150 hover:bg-muted/30">
-                        <td className="px-5 py-4 text-sm font-semibold text-foreground">
-                          <div className="max-w-[24rem] whitespace-normal leading-6">
-                            {row.universityName}
-                          </div>
-                        </td>
-                        <td className="px-5 py-4 text-sm font-medium text-muted-foreground">
-                          {row.acronym}
-                        </td>
                         <td className="px-5 py-4 text-sm text-foreground">
-                          {row.primaryAdminName}
+                          <button
+                            type="button"
+                            onClick={() => openDetail(row.id)}
+                            className="cursor-pointer text-left font-semibold hover:text-primary"
+                          >
+                            {row.name}
+                          </button>
                         </td>
                         <td className="px-5 py-4 text-sm text-muted-foreground">
-                          <time dateTime={row.decisionAt ?? undefined}>
-                            {formatApprovedAt(row.decisionAt)}
+                          {getUniversityTypeLabel(row.universityType)}
+                        </td>
+                        <td className="px-5 py-4 text-sm text-muted-foreground">
+                          <time dateTime={row.onboardedAt ?? undefined}>
+                            {formatDate(row.onboardedAt)}
                           </time>
                         </td>
                         <td className="px-5 py-4">
-                          <Badge
-                            variant="outline"
-                            className={getDirectoryStatusBadgeClassName(row.operationalStatus)}
-                          >
-                            {getDirectoryStatusIcon(row.operationalStatus)}
-                            {formatDirectoryStatus(row.operationalStatus)}
+                          <Badge variant="outline" className={getStatusBadgeClassName(row.status)}>
+                            {getStatusIcon(row.status)}
+                            {formatStatus(row.status)}
                           </Badge>
+                        </td>
+                        <td className="px-5 py-4 text-sm text-foreground">
+                          <div className="space-y-1">
+                            <p className="font-medium">{getPrimaryAdminLabel(row)}</p>
+                            {row.primaryAdmin.email ? (
+                              <p className="text-muted-foreground">{row.primaryAdmin.email}</p>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-5 py-4 text-right">
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
-                            aria-label={`View details for ${row.universityName}`}
+                            aria-label={`View details for ${row.name}`}
                             className="cursor-pointer text-primary hover:bg-primary/10 hover:text-primary"
                             onClick={() => openDetail(row.id)}
                           >
                             <Eye className="mr-2 size-4" aria-hidden="true" />
-                            View Details
+                            View details
                           </Button>
                         </td>
                       </tr>
@@ -503,7 +432,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
               </div>
             )}
 
-            {filteredRows.length > 0 ? (
+            {rows.length > 0 ? (
               <div className="border-t border-border bg-background px-4 py-4 sm:px-5">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <p className="text-sm text-muted-foreground">{summaryText}</p>
@@ -521,7 +450,6 @@ export default function UniversityDirectoryPage(): JSX.Element {
                     }}
                     pageSizeOptions={PAGE_SIZE_OPTIONS}
                     isUpdating={showUpdating}
-                    className="lg:min-w-[34rem]"
                   />
                 </div>
               </div>
@@ -531,7 +459,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
       )}
 
       <UniversityProfileDialog
-        requestId={selectedRequestId}
+        universityId={selectedUniversityId}
         open={isDetailOpen}
         onClose={closeDetail}
       />

@@ -4,6 +4,7 @@ export const publicPaths = {
   signup: '/signup',
   signupRegisterUniversity: '/signup/register-university',
   signupUniversityActivation: '/signup/university-activation/$token',
+  signupUniversityAdminActivation: '/signup/university-admin-activation/$token',
   signupVerifyInvitation: '/signup/university/verify-invitation',
   signupAccountDetails: '/signup/university/account-details',
   signupSetPassword: '/signup/university/set-password',

@@ -152,6 +152,38 @@ class RegistrationEmailSender:
         )
         await mail.send_message(message)
 
+    async def send_university_admin_invitation_email(
+        self,
+        *,
+        recipient_email: str,
+        admin_name: str,
+        university_name: str,
+        invitation_link: str,
+    ) -> None:
+        """Send an invitation email to an additional university admin."""
+
+        try:
+            mail = self._ensure_mail()
+        except MailSenderUnavailableError:
+            raise
+
+        body = _render_template(
+            'university_admin_invitation_email.html',
+            {
+                'admin_name': admin_name,
+                'university_name': university_name,
+                'invitation_link': invitation_link,
+            },
+        )
+
+        message = MessageSchema(
+            subject=settings.university_admin_invitation_subject,
+            recipients=[recipient_email],
+            body=body,
+            subtype='html',
+        )
+        await mail.send_message(message)
+
     async def send_rejection_email(
         self,
         *,

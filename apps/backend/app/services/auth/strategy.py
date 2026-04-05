@@ -125,6 +125,10 @@ class AuthSessionStrategy(Strategy):
             await self._session_store.destroy_session(token)
             return None, 'token_version_mismatch'
 
+        if not await user_manager.is_auth_permitted(user):
+            await self._session_store.destroy_session(token)
+            return None, 'user_inactive'
+
         return user, None
 
     async def _maybe_refresh_session(self, record: SessionRecord) -> None:

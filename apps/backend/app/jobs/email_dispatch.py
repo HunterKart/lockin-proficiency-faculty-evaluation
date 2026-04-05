@@ -192,6 +192,29 @@ def send_registration_rejection_email_job(
     )
 
 
+def send_university_admin_invitation_email_job(
+    *,
+    recipient_email: str,
+    admin_name: str,
+    university_name: str,
+    invitation_link: str,
+    request_trace_id: str | None = None,
+) -> None:
+    sender = get_registration_email_sender()
+    asyncio.run(
+        sender.send_university_admin_invitation_email(
+            recipient_email=recipient_email,
+            admin_name=admin_name,
+            university_name=university_name,
+            invitation_link=invitation_link,
+        )
+    )
+    logger.info(
+        'email_job.university_admin_invitation_sent',
+        extra={'request_id': request_trace_id, 'recipient': recipient_email},
+    )
+
+
 def send_evaluation_assignment_notification_email_job(
     *,
     recipient_email: str,
@@ -232,5 +255,6 @@ __all__ = [
     'send_registration_approval_email_job',
     'send_registration_confirmation_email_job',
     'send_registration_rejection_email_job',
+    'send_university_admin_invitation_email_job',
     'send_reset_password_email_job',
 ]

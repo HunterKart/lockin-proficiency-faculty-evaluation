@@ -100,11 +100,45 @@ export async function getUniversityActivationStatus(
   return response.data
 }
 
+export type UniversityAdminInvitationStatusResponse = {
+  state: 'valid' | 'expired' | 'used'
+  universityId: number
+  universityName: string
+  adminName: string
+  adminEmail: string | null
+  expiresAt: string
+}
+
 export async function resendUniversityActivationLink(
   token: string,
 ): Promise<{ status: string; activationExpiresAt: string }> {
   const response = await apiClient.post(
     `/api/v1/public/university-registration/activation/${token}/resend`,
+  )
+  return response.data
+}
+
+export async function getUniversityAdminInvitationStatus(
+  token: string,
+): Promise<UniversityAdminInvitationStatusResponse> {
+  const response = await apiClient.get<UniversityAdminInvitationStatusResponse>(
+    `/api/v1/public/university-admin-invitations/${token}`,
+  )
+  return response.data
+}
+
+export async function completeUniversityAdminInvitation(
+  token: string,
+  payload: {
+    password: string
+    passwordConfirmation: string
+    pin: string
+    pinConfirmation: string
+  },
+): Promise<{ redirectPath: string; tenantId: number }> {
+  const response = await apiClient.post(
+    `/api/v1/public/university-admin-invitations/${token}/complete`,
+    payload,
   )
   return response.data
 }

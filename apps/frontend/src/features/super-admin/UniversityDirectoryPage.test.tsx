@@ -2,20 +2,35 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
-const { listRegistrationRequestsMock, getRegistrationRequestDetailMock } = vi.hoisted(() => ({
-  listRegistrationRequestsMock: vi.fn(),
-  getRegistrationRequestDetailMock: vi.fn(),
+const {
+  addUniversityAdminMock,
+  deactivateUniversityAdminMock,
+  getUniversityDirectoryDetailMock,
+  listUniversityDirectoryMock,
+  reactivateUniversityAdminMock,
+  resendUniversityAdminVerificationMock,
+} = vi.hoisted(() => ({
+  addUniversityAdminMock: vi.fn(),
+  deactivateUniversityAdminMock: vi.fn(),
+  getUniversityDirectoryDetailMock: vi.fn(),
+  listUniversityDirectoryMock: vi.fn(),
+  reactivateUniversityAdminMock: vi.fn(),
+  resendUniversityAdminVerificationMock: vi.fn(),
 }))
 
-vi.mock('@/api/admin/registration', async () => {
-  const actual = await vi.importActual<typeof import('@/api/admin/registration')>(
-    '@/api/admin/registration',
+vi.mock('@/api/admin/universities', async () => {
+  const actual = await vi.importActual<typeof import('@/api/admin/universities')>(
+    '@/api/admin/universities',
   )
 
   return {
     ...actual,
-    listRegistrationRequests: listRegistrationRequestsMock,
-    getRegistrationRequestDetail: getRegistrationRequestDetailMock,
+    addUniversityAdmin: addUniversityAdminMock,
+    deactivateUniversityAdmin: deactivateUniversityAdminMock,
+    getUniversityDirectoryDetail: getUniversityDirectoryDetailMock,
+    listUniversityDirectory: listUniversityDirectoryMock,
+    reactivateUniversityAdmin: reactivateUniversityAdminMock,
+    resendUniversityAdminVerification: resendUniversityAdminVerificationMock,
   }
 })
 
@@ -23,80 +38,78 @@ import UniversityDirectoryPage from '@/features/super-admin/UniversityDirectoryP
 import { renderWithQueryClient } from '@/test/utils'
 
 describe('UniversityDirectoryPage', () => {
-  it('lists approved university partners and opens the source registration details', async () => {
-    listRegistrationRequestsMock.mockResolvedValue({
+  it('lists universities from the real directory API and opens the university detail dialog', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
       page: 1,
       pageSize: 25,
       total: 1,
+      summary: { total: 1, active: 1, inactive: 0 },
       items: [
         {
           id: 21,
-          universityName: 'Northfield State University',
+          name: 'Northfield State University',
           acronym: 'NSU',
-          status: 'approved',
-          requestedAt: '2026-03-20T08:00:00+08:00',
-          decisionAt: '2026-03-24T10:30:00+08:00',
-          claimedBy: { id: 4, fullName: 'Riley Reviewer' },
-          registrant: {
+          universityType: null,
+          onboardedAt: '2026-03-24T10:30:00+08:00',
+          status: 'active',
+          primaryAdmin: {
             fullName: 'Nina Lopez',
-            jobTitle: 'VP for Administration',
             email: 'nina.lopez@nsu.edu',
-            phone: '+63-917-123-4567',
           },
         },
       ],
     })
 
-    getRegistrationRequestDetailMock.mockResolvedValue({
-      id: 21,
-      status: 'approved',
-      registrant: {
-        firstName: 'Nina',
-        lastName: 'Lopez',
-        jobTitle: 'VP for Administration',
-        email: 'nina.lopez@nsu.edu',
-        phone: '+63-917-123-4567',
-      },
+    getUniversityDirectoryDetailMock.mockResolvedValue({
       university: {
+        id: 21,
         name: 'Northfield State University',
         acronym: 'NSU',
+        universityType: null,
+        address: '45 Cedar Avenue, Quezon City, Philippines, 1100',
         website: 'https://nsu.edu',
-        street: '45 Cedar Avenue',
-        city: 'Quezon City',
-        country: 'Philippines',
-        postalCode: '1100',
+        status: 'active',
+        onboardedAt: '2026-03-24T10:30:00+08:00',
+        primaryAdmin: {
+          fullName: 'Nina Lopez',
+          email: 'nina.lopez@nsu.edu',
+        },
       },
-      claim: {
-        status: 'unclaimed',
-        claimedBy: null,
-        claimStartedAt: null,
-        lastHeartbeatAt: null,
+      onboarding: {
+        accountActivated: true,
+        hasUniversityAdmin: true,
+        hasDepartments: true,
+        hasNonAdminUsers: false,
+        complete: false,
       },
-      decision: {
-        outcome: 'approved',
-        code: 'verified_documentation',
-        note: null,
-        decidedBy: { id: 4, fullName: 'Riley Reviewer' },
-        decidedAt: '2026-03-24T10:30:00+08:00',
-      },
-      attachments: [],
-      resubmission: {
-        parentRequestId: null,
-        latestChildRequestId: null,
-        sequence: 1,
-      },
+      adminAccounts: [
+        {
+          id: 81,
+          fullName: 'Nina Lopez',
+          email: 'nina.lopez@nsu.edu',
+          status: 'active',
+        },
+        {
+          id: 82,
+          fullName: 'Marco Santos',
+          email: 'marco.santos@nsu.edu',
+          status: 'unverified',
+        },
+      ],
     })
+
+    resendUniversityAdminVerificationMock.mockResolvedValue({ status: 'unverified' })
 
     renderWithQueryClient(<UniversityDirectoryPage />)
 
     const table = await screen.findByRole('table', { name: /University directory/i })
     expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
-    expect(within(table).getByText('NSU')).toBeInTheDocument()
+    expect(within(table).getByText('Not available')).toBeInTheDocument()
     expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
-    expect(within(table).getByText('Active')).toBeInTheDocument()
-    expect(listRegistrationRequestsMock).toHaveBeenCalledWith({
-      status: 'approved',
+    expect(within(table).getByText('nina.lopez@nsu.edu')).toBeInTheDocument()
+    expect(listUniversityDirectoryMock).toHaveBeenCalledWith({
       search: undefined,
+      status: 'all',
       page: 1,
       pageSize: 25,
     })
@@ -107,11 +120,13 @@ describe('UniversityDirectoryPage', () => {
     )
 
     const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
-    expect(getRegistrationRequestDetailMock).toHaveBeenCalledWith(21)
-    expect(within(dialog).getByText(/University Details/i)).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole('heading', { name: 'Northfield State University' }),
-    ).toBeInTheDocument()
-    expect(within(dialog).getByText(/Nina Lopez/i)).toBeInTheDocument()
+    expect(getUniversityDirectoryDetailMock).toHaveBeenCalledWith(21)
+    expect(within(dialog).getByText(/University details/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Add university admin/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Pending verification/i)).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: /Resend verification/i }))
+
+    expect(resendUniversityAdminVerificationMock).toHaveBeenCalledWith(21, 82)
   })
 })

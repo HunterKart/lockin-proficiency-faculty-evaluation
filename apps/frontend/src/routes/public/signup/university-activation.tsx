@@ -3,15 +3,11 @@ import { useMemo, useState } from 'react'
 
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, Mail } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { sessionQueryOptions } from '@/api/auth'
-import {
-  completeUniversityActivation,
-  getUniversityActivationStatus,
-  resendUniversityActivationLink,
-} from '@/api/public'
+import { completeUniversityActivation, getUniversityActivationStatus } from '@/api/public'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -57,18 +53,6 @@ export default function UniversityActivationRoute(): JSX.Element {
     queryFn: () => getUniversityActivationStatus(token),
     enabled: token.length > 0,
     retry: false,
-  })
-
-  const resendMutation = useMutation({
-    mutationFn: () => resendUniversityActivationLink(token),
-    onSuccess: async () => {
-      toast.success('A new verification email has been sent.')
-      await activationQuery.refetch()
-    },
-    onError: (error) => {
-      toast.error('Unable to resend the verification email right now.')
-      logger.error('public.university_activation.resend_failed', error)
-    },
   })
 
   const completeMutation = useMutation({
@@ -133,21 +117,10 @@ export default function UniversityActivationRoute(): JSX.Element {
               <h1 className="text-2xl font-semibold text-foreground">This link has expired</h1>
               <p className="text-sm text-muted-foreground">
                 The activation link for {activationQuery.data.universityName} expired on{' '}
-                {formatAbsoluteTimestamp(activationQuery.data.expiresAt)}.
+                {formatAbsoluteTimestamp(activationQuery.data.expiresAt)}. Contact the super admin
+                who approved your registration to request a new verification email.
               </p>
             </div>
-            <Button
-              type="button"
-              onClick={() => resendMutation.mutate()}
-              disabled={resendMutation.isPending}
-            >
-              {resendMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Mail className="mr-2 size-4" aria-hidden="true" />
-              )}
-              Request a new verification email
-            </Button>
           </div>
         ) : activationQuery.data.state === 'used' ? (
           <div className="space-y-4">

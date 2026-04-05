@@ -174,6 +174,32 @@ def enqueue_registration_rejection_email(
     )
 
 
+def enqueue_university_admin_invitation_email(
+    *,
+    recipient_email: str,
+    admin_name: str,
+    university_name: str,
+    invitation_link: str,
+    request_id: str | None = None,
+) -> str:
+    dedupe_key = f'university-admin-invitation:{recipient_email.lower()}:{invitation_link}'
+    return enqueue_email_job(
+        jobs.send_university_admin_invitation_email_job,
+        queue_name=settings.email_queue_name,
+        kwargs={
+            'recipient_email': recipient_email,
+            'admin_name': admin_name,
+            'university_name': university_name,
+            'invitation_link': invitation_link,
+            'request_trace_id': request_id,
+        },
+        flow='university_admin.invitation',
+        request_id=request_id,
+        recipient=recipient_email,
+        dedupe_key=dedupe_key,
+    )
+
+
 __all__ = [
     'enqueue_email_change_verification_email',
     'enqueue_email_healthcheck_email',
@@ -181,5 +207,6 @@ __all__ = [
     'enqueue_registration_approval_email',
     'enqueue_registration_confirmation_email',
     'enqueue_registration_rejection_email',
+    'enqueue_university_admin_invitation_email',
     'enqueue_reset_password_email',
 ]
