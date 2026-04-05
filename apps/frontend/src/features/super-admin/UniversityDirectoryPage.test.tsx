@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ const {
   listUniversityDirectoryMock,
   reactivateUniversityAdminMock,
   resendUniversityAdminVerificationMock,
+  toastErrorMock,
 } = vi.hoisted(() => ({
   addUniversityAdminMock: vi.fn(),
   deactivateUniversityAdminMock: vi.fn(),
@@ -16,6 +18,7 @@ const {
   listUniversityDirectoryMock: vi.fn(),
   reactivateUniversityAdminMock: vi.fn(),
   resendUniversityAdminVerificationMock: vi.fn(),
+  toastErrorMock: vi.fn(),
 }))
 
 vi.mock('@/api/admin/universities', async () => {
@@ -34,8 +37,30 @@ vi.mock('@/api/admin/universities', async () => {
   }
 })
 
+vi.mock('sonner', () => ({
+  toast: {
+    error: (...args: unknown[]) => toastErrorMock(...args),
+    success: vi.fn(),
+  },
+}))
+
 import UniversityDirectoryPage from '@/features/super-admin/UniversityDirectoryPage'
 import { renderWithQueryClient } from '@/test/utils'
+
+function buildApiConflictError(code: string, message: string) {
+  const response: AxiosResponse = {
+    data: {
+      error: { code, message, meta: null },
+      requestId: 'req-email-taken',
+    },
+    status: 409,
+    statusText: 'Conflict',
+    headers: {},
+    config: { headers: {} },
+  }
+
+  return new AxiosError(message, 'ERR_BAD_REQUEST', {}, {}, response)
+}
 
 describe('UniversityDirectoryPage', () => {
   it('lists universities from the real directory API and opens the university detail dialog', async () => {
@@ -128,5 +153,86 @@ describe('UniversityDirectoryPage', () => {
     await user.click(within(dialog).getByRole('button', { name: /Resend verification/i }))
 
     expect(resendUniversityAdminVerificationMock).toHaveBeenCalledWith(21, 82)
+  })
+
+  it('shows the email conflict inline when the invite email is already in use', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      summary: { total: 1, active: 1, inactive: 0 },
+      items: [
+        {
+          id: 21,
+          name: 'Northfield State University',
+          acronym: 'NSU',
+          universityType: null,
+          onboardedAt: '2026-03-24T10:30:00+08:00',
+          status: 'active',
+          primaryAdmin: {
+            fullName: 'Nina Lopez',
+            email: 'nina.lopez@nsu.edu',
+          },
+        },
+      ],
+    })
+
+    getUniversityDirectoryDetailMock.mockResolvedValue({
+      university: {
+        id: 21,
+        name: 'Northfield State University',
+        acronym: 'NSU',
+        universityType: null,
+        address: '45 Cedar Avenue, Quezon City, Philippines, 1100',
+        website: 'https://nsu.edu',
+        status: 'active',
+        onboardedAt: '2026-03-24T10:30:00+08:00',
+        primaryAdmin: {
+          fullName: 'Nina Lopez',
+          email: 'nina.lopez@nsu.edu',
+        },
+      },
+      onboarding: {
+        accountActivated: true,
+        hasUniversityAdmin: true,
+        hasDepartments: true,
+        hasNonAdminUsers: false,
+        complete: false,
+      },
+      adminAccounts: [
+        {
+          id: 81,
+          fullName: 'Nina Lopez',
+          email: 'nina.lopez@nsu.edu',
+          status: 'active',
+        },
+      ],
+    })
+
+    addUniversityAdminMock.mockRejectedValueOnce(
+      buildApiConflictError('EMAIL_TAKEN', 'This email is already in use.'),
+    )
+
+    renderWithQueryClient(<UniversityDirectoryPage />)
+
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: /View details for Northfield State University/i }),
+    )
+
+    const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
+    await user.type(within(dialog).getByLabelText(/First name/i), 'Marco')
+    await user.type(within(dialog).getByLabelText(/Last name/i), 'Santos')
+    await user.type(within(dialog).getByLabelText(/^Email$/i), 'nina.lopez@nsu.edu')
+    await user.click(within(dialog).getByRole('button', { name: /Send verification email/i }))
+
+    expect(addUniversityAdminMock).toHaveBeenCalledWith(21, {
+      firstName: 'Marco',
+      lastName: 'Santos',
+      email: 'nina.lopez@nsu.edu',
+    })
+    expect(await within(dialog).findByText('This email is already in use.')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Unable to add the university admin.')).not.toBeInTheDocument()
+    expect(toastErrorMock).not.toHaveBeenCalledWith('Unable to add the university admin.')
   })
 })

@@ -244,6 +244,38 @@ async def test_super_admin_can_invite_resend_and_complete_university_admin_accou
 
 
 @pytest.mark.asyncio
+async def test_super_admin_invite_rejects_existing_email_with_conflict(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+    university: University,
+) -> None:
+    university.activated_at = now()
+    university.status = 'active'
+    db_session.add(university)
+    await db_session.commit()
+
+    super_admin, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.post(
+        f'/api/v1/super-admin/universities/{university.id}/admin-accounts',
+        json={
+            'firstName': 'Marco',
+            'lastName': 'Santos',
+            'email': super_admin.email,
+        },
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT
+    body = response.json()
+    assert body['error']['code'] == 'EMAIL_TAKEN'
+    assert body['error']['message'] == 'This email is already in use.'
+    assert isinstance(body['requestId'], str)
+    assert body['requestId']
+
+
+@pytest.mark.asyncio
 async def test_super_admin_can_deactivate_and_reactivate_university_admin(
     api_client: AsyncClient,
     db_session: AsyncSession,

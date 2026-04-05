@@ -1,7 +1,6 @@
 import type { ChangeEvent, JSX } from 'react'
 import { useMemo, useState } from 'react'
 
-import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
@@ -41,6 +40,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { parseApiError } from '@/lib/api-error'
 
 type UniversityProfileDialogProps = {
   universityId: number | null
@@ -53,6 +53,9 @@ type AdminFormState = {
   lastName: string
   email: string
 }
+
+type AdminFormField = keyof AdminFormState
+type AdminFormErrors = Partial<Record<AdminFormField, string>>
 
 type AdminAction =
   | { kind: 'deactivate-admin'; admin: UniversityAdminAccount }
@@ -113,16 +116,6 @@ function getAdminStatusBadgeClassName(status: UniversityAdminAccountStatus): str
   return 'border-rose-200 bg-rose-50 text-rose-700'
 }
 
-function resolveApiErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError(error)) {
-    const message = error.response?.data?.message
-    if (typeof message === 'string' && message.trim().length > 0) {
-      return message
-    }
-  }
-  return fallback
-}
-
 function getAdminActionLabel(admin: UniversityAdminAccount): string | null {
   if (admin.status === 'active') return 'Deactivate'
   if (admin.status === 'inactive') return 'Reactivate'
@@ -156,6 +149,8 @@ export default function UniversityProfileDialog({
     lastName: '',
     email: '',
   })
+  const [formErrors, setFormErrors] = useState<AdminFormErrors>({})
+  const [formError, setFormError] = useState<string | null>(null)
 
   const detailQuery = useQuery({
     queryKey: ['super-admin', 'universities', 'detail', universityId],
@@ -183,10 +178,28 @@ export default function UniversityProfileDialog({
     onSuccess: async () => {
       toast.success('University admin invitation sent.')
       setFormState({ firstName: '', lastName: '', email: '' })
+      setFormErrors({})
+      setFormError(null)
       await invalidateDirectoryQueries()
     },
     onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to add the university admin.'))
+      const parsed = parseApiError(error)
+      const nextErrors: AdminFormErrors = {}
+
+      if (parsed.code === 'EMAIL_TAKEN') {
+        nextErrors.email = parsed.message ?? 'This email is already in use.'
+      }
+
+      setFormErrors(nextErrors)
+      const nextFormError =
+        Object.keys(nextErrors).length > 0
+          ? null
+          : (parsed.message ?? 'Unable to add the university admin.')
+      setFormError(nextFormError)
+
+      if (nextFormError) {
+        toast.error(nextFormError)
+      }
     },
   })
 
@@ -218,7 +231,8 @@ export default function UniversityProfileDialog({
         action.kind === 'deactivate-university' || action.kind === 'reactivate-university'
           ? 'Unable to update the university status.'
           : 'Unable to update the university admin account.'
-      toast.error(resolveApiErrorMessage(error, fallback))
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? fallback)
     },
   })
 
@@ -234,7 +248,32 @@ export default function UniversityProfileDialog({
   const handleInputChange =
     (field: keyof AdminFormState) => (event: ChangeEvent<HTMLInputElement>) => {
       setFormState((current) => ({ ...current, [field]: event.target.value }))
+      setFormErrors((current) => {
+        if (!current[field]) return current
+        const next = { ...current }
+        delete next[field]
+        return next
+      })
+      if (formError) {
+        setFormError(null)
+      }
     }
+
+  const validateAdminForm = (): AdminFormErrors => {
+    const nextErrors: AdminFormErrors = {}
+
+    if (formState.firstName.trim().length === 0) {
+      nextErrors.firstName = 'First name is required.'
+    }
+    if (formState.lastName.trim().length === 0) {
+      nextErrors.lastName = 'Last name is required.'
+    }
+    if (formState.email.trim().length === 0) {
+      nextErrors.email = 'Email is required.'
+    }
+
+    return nextErrors
+  }
 
   if (!open) {
     return <></>
@@ -568,7 +607,13 @@ export default function UniversityProfileDialog({
                       className="mt-5 space-y-4"
                       onSubmit={(event) => {
                         event.preventDefault()
-                        void addAdminMutation.mutateAsync()
+                        const nextErrors = validateAdminForm()
+                        setFormErrors(nextErrors)
+                        setFormError(null)
+                        if (Object.keys(nextErrors).length > 0 || addAdminMutation.isPending) {
+                          return
+                        }
+                        addAdminMutation.mutate()
                       }}
                     >
                       <div className="space-y-2">
@@ -579,7 +624,14 @@ export default function UniversityProfileDialog({
                           onChange={handleInputChange('firstName')}
                           placeholder="First name"
                           disabled={isBusy}
+                          aria-invalid={formErrors.firstName ? 'true' : 'false'}
+                          className={formErrors.firstName ? 'border-destructive' : undefined}
                         />
+                        {formErrors.firstName ? (
+                          <p className="text-sm text-destructive" role="alert">
+                            {formErrors.firstName}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="directory-admin-last-name">Last name</Label>
@@ -589,7 +641,14 @@ export default function UniversityProfileDialog({
                           onChange={handleInputChange('lastName')}
                           placeholder="Last name"
                           disabled={isBusy}
+                          aria-invalid={formErrors.lastName ? 'true' : 'false'}
+                          className={formErrors.lastName ? 'border-destructive' : undefined}
                         />
+                        {formErrors.lastName ? (
+                          <p className="text-sm text-destructive" role="alert">
+                            {formErrors.lastName}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="directory-admin-email">Email</Label>
@@ -600,8 +659,20 @@ export default function UniversityProfileDialog({
                           onChange={handleInputChange('email')}
                           placeholder="name@university.edu"
                           disabled={isBusy}
+                          aria-invalid={formErrors.email ? 'true' : 'false'}
+                          className={formErrors.email ? 'border-destructive' : undefined}
                         />
+                        {formErrors.email ? (
+                          <p className="text-sm text-destructive" role="alert">
+                            {formErrors.email}
+                          </p>
+                        ) : null}
                       </div>
+                      {formError ? (
+                        <p className="text-sm text-destructive" role="alert">
+                          {formError}
+                        </p>
+                      ) : null}
                       <Button type="submit" className="w-full" disabled={isBusy}>
                         Send verification email
                       </Button>
