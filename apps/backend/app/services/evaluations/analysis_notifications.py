@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.jobs.email_dispatch import send_evaluation_assignment_notification_email_job
@@ -86,7 +86,8 @@ def build_analysis_alert_content(
         )
     return (
         f'Analysis run #{run.id} for {period_label} completed with partial results. '
-        'Open run management to inspect skipped batches before deciding whether to escalate it to failed.'
+        'Open run management to inspect skipped batches before deciding '
+        'whether to escalate it to failed.'
     )
 
 
