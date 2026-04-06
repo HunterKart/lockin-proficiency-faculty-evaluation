@@ -32,11 +32,12 @@ const listResponse = {
     {
       id: 3,
       universityName: 'Harborview University',
-      acronym: 'HVU',
-      status: 'submitted',
-      requestedAt: '2025-11-06T10:00:00+08:00',
-      decisionAt: null,
-      claimedBy: null,
+      status: 'pending_review',
+      submittedAt: '2026-04-03T09:30:00+08:00',
+      registrant: {
+        fullName: 'Jordan Castillo',
+        email: 'jordan.castillo@harborview.edu',
+      },
     },
   ],
 }
@@ -54,7 +55,7 @@ describe('Requests workbench responsive layout', () => {
     renderWithQueryClient(<RequestsWorkbench />)
 
     expect(await screen.findByRole('table')).toBeInTheDocument()
-    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('registration-requests-mobile-list')).not.toBeInTheDocument()
   })
 
   it('renders stacked cards on narrow screens', async () => {
@@ -68,7 +69,7 @@ describe('Requests workbench responsive layout', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(await screen.findByTestId('registration-requests-mobile-list')).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 })
