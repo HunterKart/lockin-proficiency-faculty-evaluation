@@ -66,6 +66,14 @@ def _render_template(name: str, context: dict[str, Any]) -> str:
     return PLACEHOLDER_PATTERN.sub(_replace, template)
 
 
+def _render_optional_note_html(note: str | None) -> str:
+    cleaned_note = (note or '').strip()
+    if not cleaned_note:
+        return ''
+    safe_note = escape(cleaned_note).replace('\n', '<br />')
+    return f'<p class="note-detail">{safe_note}</p>'
+
+
 class RegistrationEmailSender:
     """Facade for dispatching registration-related emails."""
 
@@ -125,6 +133,8 @@ class RegistrationEmailSender:
         university_name: str,
         request_id: int,
         activation_link: str,
+        reason_label: str,
+        reason_note: str | None = None,
     ) -> None:
         """Send an approval email with activation instructions."""
 
@@ -140,7 +150,8 @@ class RegistrationEmailSender:
                 'university_name': university_name,
                 'request_id': request_id,
                 'activation_link': activation_link,
-                'reason_label': 'Memorandum of Agreement confirmed',
+                'reason_label': reason_label,
+                'additional_note_html': _render_optional_note_html(reason_note),
             },
         )
 

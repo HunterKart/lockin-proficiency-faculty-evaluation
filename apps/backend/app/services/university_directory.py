@@ -306,6 +306,22 @@ async def _resolve_primary_admin(
     )
 
 
+async def _resolve_university_phone(
+    session: AsyncSession,
+    *,
+    university: University,
+) -> str | None:
+    if not university.university_registration_requests_id:
+        return None
+    record = await session.get(
+        UniversityRegistrationRequest,
+        university.university_registration_requests_id,
+    )
+    if record is None:
+        return None
+    return record.registrant_phone
+
+
 async def _backfill_inactive_universities_from_approved_requests(
     session: AsyncSession,
 ) -> None:
@@ -503,6 +519,7 @@ async def get_directory_university_detail(
 ) -> UniversityDirectoryDetail:
     university = await _get_university(session, university_id)
     primary_admin = await _resolve_primary_admin(session, university=university)
+    university_phone = await _resolve_university_phone(session, university=university)
     admin_accounts = await _load_admin_accounts(session, university_id=university.id)
     onboarding = await _compute_onboarding(
         session,
@@ -516,6 +533,7 @@ async def get_directory_university_detail(
             acronym=university.acronym,
             universityType=None,
             address=_build_address(university),
+            phone=university_phone,
             website=university.official_website,
             status=university.status,
             onboardedAt=ensure_timezone(university.activated_at)

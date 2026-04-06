@@ -26,9 +26,30 @@ export type SuperAdminDashboardSummary = {
   recentActivity: RecentActivityItem[]
 }
 
+export type UniversityGrowthPoint = {
+  monthKey: string
+  label: string
+  registrations: number
+}
+
+export type SuperAdminUniversityGrowth = {
+  windowMonths: 6 | 12
+  points: UniversityGrowthPoint[]
+}
+
 export async function getSuperAdminDashboardSummary(): Promise<SuperAdminDashboardSummary> {
   const response = await apiClient.get<SuperAdminDashboardSummary>(
     '/api/v1/super-admin/dashboard/summary',
+  )
+  return response.data
+}
+
+export async function getSuperAdminUniversityGrowth(
+  windowMonths: 6 | 12 = 6,
+): Promise<SuperAdminUniversityGrowth> {
+  const response = await apiClient.get<SuperAdminUniversityGrowth>(
+    '/api/v1/super-admin/dashboard/university-growth',
+    { params: { windowMonths } },
   )
   return response.data
 }

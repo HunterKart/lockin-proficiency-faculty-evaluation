@@ -95,6 +95,7 @@ describe('UniversityDirectoryPage', () => {
           acronym: 'NSU',
           universityType: null,
           address: '45 Cedar Avenue, Quezon City, Philippines, 1100',
+          phone: '+639111111111',
           website: 'https://nsu.edu',
           status: 'active',
           onboardedAt: '2026-03-24T10:30:00+08:00',
@@ -152,8 +153,18 @@ describe('UniversityDirectoryPage', () => {
       const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
       expect(getUniversityDirectoryDetailMock).toHaveBeenCalledWith(21)
       expect(within(dialog).getByText(/University details/i)).toBeInTheDocument()
-      expect(within(dialog).getByText(/Add university admin/i)).toBeInTheDocument()
+      expect(
+        within(dialog).getByRole('button', { name: /Add University Admin/i }),
+      ).toBeInTheDocument()
       expect(within(dialog).getByText(/Pending verification/i)).toBeInTheDocument()
+      expect(within(dialog).getByText('University Phone')).toBeInTheDocument()
+      expect(within(dialog).getAllByText('+639111111111')).toHaveLength(2)
+
+      await user.click(within(dialog).getByRole('button', { name: /Add University Admin/i }))
+
+      const addAdminModal = await screen.findByRole('dialog', { name: /Add University Admin/i })
+      expect(within(addAdminModal).getByText(/Send Verification Email/i)).toBeInTheDocument()
+      await user.click(within(addAdminModal).getByRole('button', { name: /Cancel/i }))
 
       await user.click(within(dialog).getByRole('button', { name: /Resend verification/i }))
 
@@ -190,6 +201,7 @@ describe('UniversityDirectoryPage', () => {
         acronym: 'NSU',
         universityType: null,
         address: '45 Cedar Avenue, Quezon City, Philippines, 1100',
+        phone: '+639111111111',
         website: 'https://nsu.edu',
         status: 'active',
         onboardedAt: '2026-03-24T10:30:00+08:00',
@@ -227,19 +239,26 @@ describe('UniversityDirectoryPage', () => {
     )
 
     const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
-    await user.type(within(dialog).getByLabelText(/First name/i), 'Marco')
-    await user.type(within(dialog).getByLabelText(/Last name/i), 'Santos')
-    await user.type(within(dialog).getByLabelText(/^Email$/i), 'nina.lopez@nsu.edu')
-    await user.click(within(dialog).getByRole('button', { name: /Send verification email/i }))
+    await user.click(within(dialog).getByRole('button', { name: /Add University Admin/i }))
+
+    const addAdminModal = await screen.findByRole('dialog', { name: /Add University Admin/i })
+    await user.type(within(addAdminModal).getByLabelText(/First name/i), 'Marco')
+    await user.type(within(addAdminModal).getByLabelText(/Last name/i), 'Santos')
+    await user.type(within(addAdminModal).getByLabelText(/^Email$/i), 'nina.lopez@nsu.edu')
+    await user.click(
+      within(addAdminModal).getByRole('button', { name: /Send Verification Email/i }),
+    )
 
     expect(addUniversityAdminMock).toHaveBeenCalledWith(21, {
       firstName: 'Marco',
       lastName: 'Santos',
       email: 'nina.lopez@nsu.edu',
     })
-    expect(await within(dialog).findByText('This email is already in use.')).toBeInTheDocument()
     expect(
-      within(dialog).queryByText('Unable to add the university admin.'),
+      await within(addAdminModal).findByText('This email is already in use.'),
+    ).toBeInTheDocument()
+    expect(
+      within(addAdminModal).queryByText('Unable to add the university admin.'),
     ).not.toBeInTheDocument()
     expect(toastErrorMock).not.toHaveBeenCalledWith('Unable to add the university admin.')
   })

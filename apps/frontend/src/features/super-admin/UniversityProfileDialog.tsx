@@ -1,4 +1,4 @@
-import type { ChangeEvent, JSX } from 'react'
+import type { ChangeEvent, FormEvent, JSX } from 'react'
 import { useMemo, useState } from 'react'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -63,6 +63,12 @@ type AdminAction =
   | { kind: 'resend-admin'; admin: UniversityAdminAccount }
   | { kind: 'deactivate-university' }
   | { kind: 'reactivate-university' }
+
+const EMPTY_ADMIN_FORM_STATE: AdminFormState = {
+  firstName: '',
+  lastName: '',
+  email: '',
+}
 
 function formatDate(value: string | null): string {
   if (!value) return '—'
@@ -144,13 +150,26 @@ export default function UniversityProfileDialog({
   onClose,
 }: UniversityProfileDialogProps): JSX.Element {
   const queryClient = useQueryClient()
-  const [formState, setFormState] = useState<AdminFormState>({
-    firstName: '',
-    lastName: '',
-    email: '',
-  })
+  const [isAddAdminModalOpen, setIsAddAdminModalOpen] = useState(false)
+  const [formState, setFormState] = useState<AdminFormState>(EMPTY_ADMIN_FORM_STATE)
   const [formErrors, setFormErrors] = useState<AdminFormErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
+
+  const resetAddAdminForm = () => {
+    setFormState(EMPTY_ADMIN_FORM_STATE)
+    setFormErrors({})
+    setFormError(null)
+  }
+
+  const closeAddAdminModal = () => {
+    setIsAddAdminModalOpen(false)
+    resetAddAdminForm()
+  }
+
+  const handleProfileClose = () => {
+    closeAddAdminModal()
+    onClose()
+  }
 
   const detailQuery = useQuery({
     queryKey: ['super-admin', 'universities', 'detail', universityId],
@@ -177,9 +196,7 @@ export default function UniversityProfileDialog({
     },
     onSuccess: async () => {
       toast.success('University admin invitation sent.')
-      setFormState({ firstName: '', lastName: '', email: '' })
-      setFormErrors({})
-      setFormError(null)
+      closeAddAdminModal()
       await invalidateDirectoryQueries()
     },
     onError: (error) => {
@@ -245,19 +262,18 @@ export default function UniversityProfileDialog({
       : { kind: 'reactivate-university' }
   }, [detail])
 
-  const handleInputChange =
-    (field: keyof AdminFormState) => (event: ChangeEvent<HTMLInputElement>) => {
-      setFormState((current) => ({ ...current, [field]: event.target.value }))
-      setFormErrors((current) => {
-        if (!current[field]) return current
-        const next = { ...current }
-        delete next[field]
-        return next
-      })
-      if (formError) {
-        setFormError(null)
-      }
+  const handleInputChange = (field: AdminFormField) => (event: ChangeEvent<HTMLInputElement>) => {
+    setFormState((current) => ({ ...current, [field]: event.target.value }))
+    setFormErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+    if (formError) {
+      setFormError(null)
     }
+  }
 
   const validateAdminForm = (): AdminFormErrors => {
     const nextErrors: AdminFormErrors = {}
@@ -275,12 +291,23 @@ export default function UniversityProfileDialog({
     return nextErrors
   }
 
+  const handleAdminFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const nextErrors = validateAdminForm()
+    setFormErrors(nextErrors)
+    setFormError(null)
+    if (Object.keys(nextErrors).length > 0 || addAdminMutation.isPending) {
+      return
+    }
+    addAdminMutation.mutate()
+  }
+
   if (!open) {
     return <></>
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
+    <Dialog open={open} onOpenChange={(next) => (!next ? handleProfileClose() : undefined)}>
       <DialogContent
         showCloseButton={false}
         className="max-h-[90vh] max-w-[calc(100%-1.5rem)] gap-0 overflow-hidden p-0 sm:max-w-6xl"
@@ -506,13 +533,25 @@ export default function UniversityProfileDialog({
                   </div>
                 </section>
 
-                <section className="grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.9fr)]">
+                <section>
                   <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <Users className="size-4 text-primary" aria-hidden="true" />
-                      <h3 className="text-lg font-semibold text-foreground">
-                        University Admin Accounts
-                      </h3>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center gap-2">
+                        <Users className="size-4 text-primary" aria-hidden="true" />
+                        <h3 className="text-lg font-semibold text-foreground">
+                          University Admin Accounts
+                        </h3>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setIsAddAdminModalOpen(true)}
+                        disabled={isBusy}
+                        className="cursor-pointer"
+                      >
+                        <UserPlus className="mr-2 size-4" aria-hidden="true" />
+                        Add University Admin
+                      </Button>
                     </div>
 
                     {detail.adminAccounts.length === 0 ? (
@@ -530,6 +569,9 @@ export default function UniversityProfileDialog({
                                 </th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-primary">
                                   Email
+                                </th>
+                                <th className="px-4 py-3 text-left text-xs font-semibold text-primary">
+                                  University Phone
                                 </th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-primary">
                                   Status
@@ -559,6 +601,9 @@ export default function UniversityProfileDialog({
                                       ) : (
                                         '—'
                                       )}
+                                    </td>
+                                    <td className="px-4 py-3 text-sm text-foreground">
+                                      {detail.university.phone || '—'}
                                     </td>
                                     <td className="px-4 py-3">
                                       <Badge
@@ -594,102 +639,109 @@ export default function UniversityProfileDialog({
                       </div>
                     )}
                   </div>
-
-                  <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <UserPlus className="size-4 text-primary" aria-hidden="true" />
-                      <h3 className="text-lg font-semibold text-foreground">
-                        Add University Admin
-                      </h3>
-                    </div>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      Invite an additional university admin for this existing university.
-                    </p>
-
-                    <form
-                      className="mt-5 space-y-4"
-                      onSubmit={(event) => {
-                        event.preventDefault()
-                        const nextErrors = validateAdminForm()
-                        setFormErrors(nextErrors)
-                        setFormError(null)
-                        if (Object.keys(nextErrors).length > 0 || addAdminMutation.isPending) {
-                          return
-                        }
-                        addAdminMutation.mutate()
-                      }}
-                    >
-                      <div className="space-y-2">
-                        <Label htmlFor="directory-admin-first-name">First Name</Label>
-                        <Input
-                          id="directory-admin-first-name"
-                          value={formState.firstName}
-                          onChange={handleInputChange('firstName')}
-                          placeholder="First Name"
-                          disabled={isBusy}
-                          aria-invalid={formErrors.firstName ? 'true' : 'false'}
-                          className={formErrors.firstName ? 'border-destructive' : undefined}
-                        />
-                        {formErrors.firstName ? (
-                          <p className="text-sm text-destructive" role="alert">
-                            {formErrors.firstName}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="directory-admin-last-name">Last Name</Label>
-                        <Input
-                          id="directory-admin-last-name"
-                          value={formState.lastName}
-                          onChange={handleInputChange('lastName')}
-                          placeholder="Last Name"
-                          disabled={isBusy}
-                          aria-invalid={formErrors.lastName ? 'true' : 'false'}
-                          className={formErrors.lastName ? 'border-destructive' : undefined}
-                        />
-                        {formErrors.lastName ? (
-                          <p className="text-sm text-destructive" role="alert">
-                            {formErrors.lastName}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="directory-admin-email">Email</Label>
-                        <Input
-                          id="directory-admin-email"
-                          type="email"
-                          value={formState.email}
-                          onChange={handleInputChange('email')}
-                          placeholder="name@university.edu"
-                          disabled={isBusy}
-                          aria-invalid={formErrors.email ? 'true' : 'false'}
-                          className={formErrors.email ? 'border-destructive' : undefined}
-                        />
-                        {formErrors.email ? (
-                          <p className="text-sm text-destructive" role="alert">
-                            {formErrors.email}
-                          </p>
-                        ) : null}
-                      </div>
-                      {formError ? (
-                        <p className="text-sm text-destructive" role="alert">
-                          {formError}
-                        </p>
-                      ) : null}
-                      <Button type="submit" className="w-full" disabled={isBusy}>
-                        Send verification email
-                      </Button>
-                    </form>
-                  </div>
                 </section>
               </div>
             </div>
 
             <DialogFooter className="border-t border-border/80 bg-background px-6 py-4 sm:justify-end">
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" onClick={handleProfileClose}>
                 Close
               </Button>
             </DialogFooter>
+
+            <Dialog
+              open={isAddAdminModalOpen}
+              onOpenChange={(next) => (!next ? closeAddAdminModal() : undefined)}
+            >
+              <DialogContent className="sm:max-w-lg">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-lg font-semibold text-foreground">
+                    <UserPlus className="size-4 text-primary" aria-hidden="true" />
+                    Add University Admin
+                  </DialogTitle>
+                  <DialogDescription>
+                    Invite an additional university admin for this existing university.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <form className="space-y-4" onSubmit={handleAdminFormSubmit}>
+                  <div className="space-y-2">
+                    <Label htmlFor="directory-admin-first-name">First Name</Label>
+                    <Input
+                      id="directory-admin-first-name"
+                      value={formState.firstName}
+                      onChange={handleInputChange('firstName')}
+                      placeholder="First Name"
+                      disabled={isBusy}
+                      aria-invalid={formErrors.firstName ? 'true' : 'false'}
+                      className={formErrors.firstName ? 'border-destructive' : undefined}
+                    />
+                    {formErrors.firstName ? (
+                      <p className="text-sm text-destructive" role="alert">
+                        {formErrors.firstName}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="directory-admin-last-name">Last Name</Label>
+                    <Input
+                      id="directory-admin-last-name"
+                      value={formState.lastName}
+                      onChange={handleInputChange('lastName')}
+                      placeholder="Last Name"
+                      disabled={isBusy}
+                      aria-invalid={formErrors.lastName ? 'true' : 'false'}
+                      className={formErrors.lastName ? 'border-destructive' : undefined}
+                    />
+                    {formErrors.lastName ? (
+                      <p className="text-sm text-destructive" role="alert">
+                        {formErrors.lastName}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="directory-admin-email">Email</Label>
+                    <Input
+                      id="directory-admin-email"
+                      type="email"
+                      value={formState.email}
+                      onChange={handleInputChange('email')}
+                      placeholder="name@university.edu"
+                      disabled={isBusy}
+                      aria-invalid={formErrors.email ? 'true' : 'false'}
+                      className={formErrors.email ? 'border-destructive' : undefined}
+                    />
+                    {formErrors.email ? (
+                      <p className="text-sm text-destructive" role="alert">
+                        {formErrors.email}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {formError ? (
+                    <p className="text-sm text-destructive" role="alert">
+                      {formError}
+                    </p>
+                  ) : null}
+
+                  <DialogFooter className="gap-2 sm:justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={closeAddAdminModal}
+                      disabled={addAdminMutation.isPending}
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={isBusy}>
+                      Send Verification Email
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
           </div>
         ) : (
           <div className="space-y-4 px-6 py-8">
@@ -703,7 +755,7 @@ export default function UniversityProfileDialog({
               We couldn&apos;t load this university profile right now.
             </p>
             <DialogFooter className="px-0 pb-0">
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" onClick={handleProfileClose}>
                 Close
               </Button>
             </DialogFooter>

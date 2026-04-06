@@ -5,12 +5,23 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { Activity, ArrowRight, Building2, FileClock, Users } from 'lucide-react'
 
-import { getSuperAdminDashboardSummary, type RecentActivityItem } from '@/api/admin/dashboard'
+import {
+  getSuperAdminDashboardSummary,
+  getSuperAdminUniversityGrowth,
+  type RecentActivityItem,
+} from '@/api/admin/dashboard'
 import { listUniversityDirectory } from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Sheet,
   SheetContent,
@@ -22,11 +33,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import SuperAdminMetricCard, {
   type SuperAdminMetricCardDefinition,
 } from '@/features/super-admin/SuperAdminMetricCard'
+import SuperAdminUniversityGrowthChart from '@/features/super-admin/SuperAdminUniversityGrowthChart'
 
 const DASHBOARD_POLL_INTERVAL = 15_000
 const ACTIVITY_PAGE_SIZE_OPTIONS = [5, 10, 20]
+const GROWTH_WINDOW_OPTIONS = [
+  { value: 6, label: 'Last 6 Months' },
+  { value: 12, label: 'Last 12 Months' },
+] as const
 
 type MetricCardDefinition = SuperAdminMetricCardDefinition
+type GrowthWindowMonths = (typeof GROWTH_WINDOW_OPTIONS)[number]['value']
 
 function searchToObject(search: unknown): Record<string, unknown> {
   if (!search) return {}
@@ -114,6 +131,7 @@ export default function SuperAdminDashboard(): JSX.Element {
   const [selectedActivity, setSelectedActivity] = useState<RecentActivityItem | null>(null)
   const [activityPage, setActivityPage] = useState(1)
   const [activityPageSize, setActivityPageSize] = useState(5)
+  const [growthWindowMonths, setGrowthWindowMonths] = useState<GrowthWindowMonths>(6)
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const search = useRouterState({ select: (state) => state.location.search })
@@ -131,6 +149,12 @@ export default function SuperAdminDashboard(): JSX.Element {
     staleTime: DASHBOARD_POLL_INTERVAL / 2,
     refetchInterval: DASHBOARD_POLL_INTERVAL,
   })
+  const universityGrowthQuery = useQuery({
+    queryKey: ['super-admin', 'dashboard', 'university-growth', growthWindowMonths],
+    queryFn: () => getSuperAdminUniversityGrowth(growthWindowMonths),
+    staleTime: DASHBOARD_POLL_INTERVAL / 2,
+    refetchInterval: DASHBOARD_POLL_INTERVAL,
+  })
 
   const openRegistrationQueue = () => {
     navigate({
@@ -141,6 +165,7 @@ export default function SuperAdminDashboard(): JSX.Element {
 
   const totals = dashboardQuery.data?.totals
   const recentActivity = dashboardQuery.data?.recentActivity ?? []
+  const universityGrowthPoints = universityGrowthQuery.data?.points ?? []
   const activityTotalItems = recentActivity.length
   const activityTotalPages =
     activityTotalItems === 0 ? 0 : Math.max(1, Math.ceil(activityTotalItems / activityPageSize))
@@ -303,6 +328,82 @@ export default function SuperAdminDashboard(): JSX.Element {
             </div>
           </div>
         ) : null}
+      </Card>
+
+      <Card className="gap-0 border-border/80 py-0 shadow-sm">
+        <div className="flex flex-col gap-4 border-b border-border/70 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+          <div className="space-y-1">
+            <h3 className="text-xl font-semibold tracking-tight text-foreground">University Growth</h3>
+            <p className="text-sm leading-6 text-muted-foreground">
+              New institutional registrations over the selected month window.
+            </p>
+          </div>
+          <Select
+            value={String(growthWindowMonths)}
+            onValueChange={(next) => {
+              const parsed = Number(next)
+              if (parsed === 6 || parsed === 12) {
+                setGrowthWindowMonths(parsed)
+              }
+            }}
+          >
+            <SelectTrigger
+              className="w-full sm:w-[11rem]"
+              aria-label="University growth time window"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {GROWTH_WINDOW_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={String(option.value)}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="px-5 py-5 sm:px-6">
+          {universityGrowthQuery.isLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <Skeleton key={index} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : null}
+
+          {universityGrowthQuery.isError ? (
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                We couldn&apos;t load university growth analytics right now.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="cursor-pointer"
+                onClick={() => {
+                  universityGrowthQuery.refetch().catch(() => {})
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {!universityGrowthQuery.isLoading &&
+          !universityGrowthQuery.isError &&
+          universityGrowthPoints.length > 0 ? (
+            <SuperAdminUniversityGrowthChart points={universityGrowthPoints} />
+          ) : null}
+
+          {!universityGrowthQuery.isLoading &&
+          !universityGrowthQuery.isError &&
+          universityGrowthPoints.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No university registration data for the selected window.
+            </p>
+          ) : null}
+        </div>
       </Card>
 
       <Sheet

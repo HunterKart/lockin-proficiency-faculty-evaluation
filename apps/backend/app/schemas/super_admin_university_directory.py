@@ -69,6 +69,7 @@ class UniversityDirectoryUniversityInfo(BaseModel):
     acronym: str
     university_type: str | None = Field(None, alias='universityType')
     address: str
+    phone: str | None = None
     website: str | None = None
     status: str
     onboarded_at: datetime | None = Field(None, alias='onboardedAt')

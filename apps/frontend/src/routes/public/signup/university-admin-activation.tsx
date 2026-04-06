@@ -3,10 +3,10 @@ import { useMemo, useState } from 'react'
 
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2 } from 'lucide-react'
+import { Circle, CircleCheck, Clock3, KeyRound, Loader2, Lock, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { sessionQueryOptions } from '@/api/auth'
+import { logout } from '@/api/auth'
 import { completeUniversityAdminInvitation, getUniversityAdminInvitationStatus } from '@/api/public'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
@@ -21,6 +21,7 @@ import {
   isActivationFormSubmittable,
   mapActivationApiError,
 } from './activation-form'
+import ActivationPinSegmentedInput from './activation-pin-segmented-input'
 
 function extractTokenFromPath(pathname: string): string {
   const segments = pathname.split('/').filter(Boolean)
@@ -61,6 +62,7 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
   const fieldErrors = { ...localFieldErrors, ...apiFieldErrors }
   const passwordRequirements = getActivationPasswordRequirements(formState.password)
   const canSubmit = isActivationFormSubmittable(formState)
+  type ActivationField = keyof typeof formState
 
   const invitationQuery = useQuery({
     queryKey: ['public', 'university-admin-invitation', token],
@@ -71,16 +73,16 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
 
   const completeMutation = useMutation({
     mutationFn: () => completeUniversityAdminInvitation(token, formState),
-    onSuccess: async (result) => {
+    onSuccess: async () => {
+      try {
+        await logout()
+      } catch (error) {
+        logger.warn('public.university_admin_invitation.logout_failed', error)
+      }
       await clearAuthSessionCache(queryClient)
       router.clearCache()
-      await queryClient.fetchQuery(sessionQueryOptions())
       await router.invalidate()
-      await navigate({
-        to: result.redirectPath || '/university-admin/dashboard',
-        search: { view: 'home' },
-        replace: true,
-      } as { to: string; search: { view: 'home' }; replace: true })
+      await navigate({ to: publicPaths.login, replace: true })
     },
     onError: (error) => {
       const mapped = mapActivationApiError(error)
@@ -93,16 +95,28 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
     },
   })
 
-  const handleInputChange =
-    (field: keyof typeof formState) => (event: ChangeEvent<HTMLInputElement>) => {
-      const nextValue =
-        field === 'pin' || field === 'pinConfirmation'
-          ? event.target.value.replace(/\D/g, '').slice(0, 6)
-          : event.target.value
-      setApiFieldErrors((current) => ({ ...current, [field]: undefined }))
-      setFormError(null)
-      setFormState((current) => ({ ...current, [field]: nextValue }))
-    }
+  const clearApiFieldError = (field: ActivationField) => {
+    setApiFieldErrors((current) => {
+      if (!Object.prototype.hasOwnProperty.call(current, field)) {
+        return current
+      }
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+  }
+
+  const handleInputChange = (field: ActivationField) => (event: ChangeEvent<HTMLInputElement>) => {
+    clearApiFieldError(field)
+    setFormError(null)
+    setFormState((current) => ({ ...current, [field]: event.target.value }))
+  }
+
+  const handleSegmentedPinChange = (field: 'pin' | 'pinConfirmation') => (nextValue: string) => {
+    clearApiFieldError(field)
+    setFormError(null)
+    setFormState((current) => ({ ...current, [field]: nextValue }))
+  }
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -119,7 +133,7 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
       className="max-w-2xl"
       backLink={{ label: 'Back to home', onClick: () => navigate({ to: publicPaths.home }) }}
     >
-      <div className="w-full rounded-2xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-10">
+      <div className="w-full rounded-2xl border border-border bg-background px-5 py-7 shadow-sm sm:px-8 sm:py-8">
         {invitationQuery.isLoading ? (
           <div className="space-y-3">
             <div className="h-8 w-56 animate-pulse rounded bg-muted" />
@@ -134,13 +148,15 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
             </p>
           </div>
         ) : invitationQuery.data.state === 'expired' ? (
-          <div className="space-y-4">
-            <h1 className="text-2xl font-semibold text-foreground">This link has expired</h1>
-            <p className="text-sm text-muted-foreground">
-              The invitation for {invitationQuery.data.universityName} expired on{' '}
-              {formatAbsoluteTimestamp(invitationQuery.data.expiresAt)}. Contact your platform admin
-              to request a new verification email.
-            </p>
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <h1 className="text-2xl font-semibold text-foreground">This link has expired</h1>
+              <p className="text-sm text-muted-foreground">
+                The invitation for {invitationQuery.data.universityName} expired on{' '}
+                {formatAbsoluteTimestamp(invitationQuery.data.expiresAt)}. Contact your platform
+                admin to request a new verification email.
+              </p>
+            </div>
           </div>
         ) : invitationQuery.data.state === 'used' ? (
           <div className="space-y-4">
@@ -155,8 +171,8 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
             </Button>
           </div>
         ) : (
-          <div className="space-y-6">
-            <div className="space-y-2">
+          <div className="space-y-5">
+            <div className="space-y-1.5 text-center">
               <h1 className="text-2xl font-semibold text-foreground">
                 Activate Your University Admin Account
               </h1>
@@ -165,112 +181,155 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
                 6-digit login PIN.
               </p>
             </div>
+            <div className="border-t border-border" aria-hidden="true" />
 
-            <div className="rounded-lg border border-border bg-muted/30 p-4 text-sm">
-              <p className="font-medium text-foreground">{invitationQuery.data.adminName}</p>
-              {invitationQuery.data.adminEmail ? (
-                <p className="mt-1 text-muted-foreground">{invitationQuery.data.adminEmail}</p>
-              ) : null}
-              <p className="mt-1 text-muted-foreground">
-                Link expires {formatAbsoluteTimestamp(invitationQuery.data.expiresAt)}.
-              </p>
+            <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/25 p-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
+                  <UserRound className="size-4" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 text-sm">
+                  <p className="truncate font-semibold text-foreground">
+                    {invitationQuery.data.adminName}
+                  </p>
+                  {invitationQuery.data.adminEmail ? (
+                    <p className="truncate text-muted-foreground">
+                      {invitationQuery.data.adminEmail}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              <div className="inline-flex items-center gap-1.5 self-start rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-muted-foreground">
+                <Clock3 className="size-3.5" aria-hidden="true" />
+                <span>Expires {formatAbsoluteTimestamp(invitationQuery.data.expiresAt)}</span>
+              </div>
             </div>
 
-            <form className="space-y-4" onSubmit={handleSubmit}>
-              <div className="space-y-2">
-                <Label htmlFor="admin-activation-password">Password</Label>
-                <Input
-                  id="admin-activation-password"
-                  type="password"
-                  sensitive
-                  value={formState.password}
-                  onChange={handleInputChange('password')}
-                  autoComplete="new-password"
-                  maxLength={25}
-                />
-                <ul className="mt-2 space-y-1 text-sm" aria-live="polite">
-                  {passwordRequirements.map((requirement) => (
-                    <li
-                      key={requirement.id}
-                      data-testid={`password-requirement-${requirement.id}`}
-                      className={requirement.met ? 'text-primary' : 'text-muted-foreground'}
-                    >
-                      {requirement.met ? '[x]' : '[ ]'} {requirement.label}
-                    </li>
-                  ))}
-                </ul>
-                {fieldErrors.password ? (
-                  <p className="auth-error-in text-sm text-destructive" role="alert">
-                    {fieldErrors.password}
-                  </p>
-                ) : null}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="admin-activation-password-confirmation">Confirm password</Label>
-                <Input
-                  id="admin-activation-password-confirmation"
-                  type="password"
-                  sensitive
-                  value={formState.passwordConfirmation}
-                  onChange={handleInputChange('passwordConfirmation')}
-                  autoComplete="new-password"
-                  maxLength={25}
-                />
-                {fieldErrors.passwordConfirmation ? (
-                  <p className="auth-error-in text-sm text-destructive" role="alert">
-                    {fieldErrors.passwordConfirmation}
-                  </p>
-                ) : null}
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+            <form className="space-y-5" onSubmit={handleSubmit}>
+              <div className="space-y-4 border-b border-border pb-5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                  <Lock className="size-4" aria-hidden="true" />
+                  <span>Security</span>
+                </div>
                 <div className="space-y-2">
-                  <Label htmlFor="admin-activation-pin">6-digit PIN</Label>
+                  <Label htmlFor="admin-activation-password">Password</Label>
                   <Input
-                    id="admin-activation-pin"
-                    inputMode="numeric"
+                    id="admin-activation-password"
+                    type="password"
                     sensitive
-                    value={formState.pin}
-                    onChange={handleInputChange('pin')}
-                    autoComplete="off"
+                    value={formState.password}
+                    onChange={handleInputChange('password')}
+                    autoComplete="new-password"
+                    maxLength={25}
                   />
-                  {fieldErrors.pin ? (
+                  <ul className="grid gap-2 text-xs sm:grid-cols-2" aria-live="polite">
+                    {passwordRequirements.map((requirement) => (
+                      <li
+                        key={requirement.id}
+                        data-testid={`password-requirement-${requirement.id}`}
+                        className="inline-flex items-center gap-2 rounded-md border border-border/80 bg-muted/30 px-2.5 py-1.5 text-muted-foreground"
+                      >
+                        {requirement.met ? (
+                          <CircleCheck
+                            className="size-3.5 shrink-0 text-primary"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Circle className="size-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span className={requirement.met ? 'text-primary' : undefined}>
+                          {requirement.label}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {fieldErrors.password ? (
                     <p className="auth-error-in text-sm text-destructive" role="alert">
-                      {fieldErrors.pin}
+                      {fieldErrors.password}
                     </p>
                   ) : null}
                 </div>
+
                 <div className="space-y-2">
-                  <Label htmlFor="admin-activation-pin-confirmation">Confirm PIN</Label>
+                  <Label htmlFor="admin-activation-password-confirmation">Confirm password</Label>
                   <Input
-                    id="admin-activation-pin-confirmation"
-                    inputMode="numeric"
+                    id="admin-activation-password-confirmation"
+                    type="password"
                     sensitive
-                    value={formState.pinConfirmation}
-                    onChange={handleInputChange('pinConfirmation')}
-                    autoComplete="off"
+                    value={formState.passwordConfirmation}
+                    onChange={handleInputChange('passwordConfirmation')}
+                    autoComplete="new-password"
+                    maxLength={25}
                   />
-                  {fieldErrors.pinConfirmation ? (
+                  {fieldErrors.passwordConfirmation ? (
                     <p className="auth-error-in text-sm text-destructive" role="alert">
-                      {fieldErrors.pinConfirmation}
+                      {fieldErrors.passwordConfirmation}
                     </p>
                   ) : null}
                 </div>
               </div>
+
+              <div className="space-y-4 pt-1">
+                <div className="flex items-center gap-2 text-sm font-semibold text-primary">
+                  <KeyRound className="size-4" aria-hidden="true" />
+                  <span>Quick Access</span>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-[1fr_1px_1fr] sm:items-end">
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="admin-activation-pin-1">6-digit PIN</Label>
+                    <ActivationPinSegmentedInput
+                      idPrefix="admin-activation-pin"
+                      testIdPrefix="admin-activation-pin-digit"
+                      ariaLabelPrefix="PIN"
+                      value={formState.pin}
+                      onValueChange={handleSegmentedPinChange('pin')}
+                      disabled={completeMutation.isPending}
+                    />
+                    {fieldErrors.pin ? (
+                      <p className="auth-error-in text-sm text-destructive" role="alert">
+                        {fieldErrors.pin}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="hidden h-full min-h-16 bg-border sm:block" aria-hidden="true" />
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="admin-activation-pin-confirmation-1">Confirm PIN</Label>
+                    <ActivationPinSegmentedInput
+                      idPrefix="admin-activation-pin-confirmation"
+                      testIdPrefix="admin-activation-pin-confirmation-digit"
+                      ariaLabelPrefix="Confirm PIN"
+                      value={formState.pinConfirmation}
+                      onValueChange={handleSegmentedPinChange('pinConfirmation')}
+                      disabled={completeMutation.isPending}
+                    />
+                    {fieldErrors.pinConfirmation ? (
+                      <p className="auth-error-in text-sm text-destructive" role="alert">
+                        {fieldErrors.pinConfirmation}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+
               {formError ? (
                 <p className="auth-error-in text-sm text-destructive" role="alert">
                   {formError}
                 </p>
               ) : null}
-              <Button
-                type="submit"
-                disabled={completeMutation.isPending || !canSubmit}
-                className="w-full sm:w-auto"
-              >
-                {completeMutation.isPending ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                ) : null}
-                Complete Account Setup
-              </Button>
+              <div className="space-y-4 border-t border-border pt-4">
+                <div className="flex justify-center">
+                  <Button
+                    type="submit"
+                    disabled={completeMutation.isPending || !canSubmit}
+                    className="w-full sm:w-60"
+                  >
+                    {completeMutation.isPending ? (
+                      <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    ) : null}
+                    Complete Account Setup
+                  </Button>
+                </div>
+              </div>
             </form>
           </div>
         )}

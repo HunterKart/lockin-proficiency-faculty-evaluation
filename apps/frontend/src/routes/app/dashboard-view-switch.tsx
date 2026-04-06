@@ -1,5 +1,5 @@
 import { Suspense, lazy, type JSX } from 'react'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
@@ -84,20 +84,11 @@ function toFallbackTitle(view: string): string {
 }
 
 export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps): JSX.Element {
-  const navigate = useNavigate()
   const location = useRouterState({ select: (s) => s.location })
   const search = searchToObject(location.search) as { view?: unknown }
   const view = (
     typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
   ).toString()
-
-  const handleSuperAdminNavigateView = (nextView: 'home' | 'university_directory') => {
-    const nextSearch = { ...searchToObject(location.search), view: nextView }
-    navigate({
-      to: location.pathname,
-      search: nextSearch,
-    }).catch(() => {})
-  }
 
   if (view === 'home') {
     if (role === 'student') {
@@ -166,7 +157,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     }
     return (
       <Suspense fallback={renderDashboardViewFallback('university registration')}>
-        <RequestsWorkbench onNavigateView={handleSuperAdminNavigateView} />
+        <RequestsWorkbench />
       </Suspense>
     )
   }

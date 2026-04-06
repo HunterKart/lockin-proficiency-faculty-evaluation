@@ -143,6 +143,7 @@ async def test_directory_list_and_detail_use_real_university_records(
     assert detail.status_code == status.HTTP_200_OK
     body = detail.json()
     assert body['university']['name'] == university.name
+    assert body['university']['phone'] == request_record.registrant_phone
     assert body['university']['website'] == university.official_website
     assert body['university']['universityType'] is None
     assert body['onboarding']['accountActivated'] is True

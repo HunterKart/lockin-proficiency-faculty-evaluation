@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.timezone import ensure_timezone, now
 from app.models.audit_log import AuditLog
 from app.models.role import Role, RoleName
 from app.models.university import (
@@ -19,6 +21,8 @@ from app.schemas.super_admin_dashboard import (
     DashboardTotals,
     RecentActivityItem,
     SuperAdminDashboardSummary,
+    UniversityGrowthPoint,
+    UniversityGrowthResponse,
 )
 
 _RECENT_ACTIVITY_LIMIT = 20
@@ -83,6 +87,30 @@ def _title(
         return f'{title}: {university_name.strip()}'
 
     return title
+
+
+def _month_key(value: datetime) -> str:
+    return f'{value.year:04d}-{value.month:02d}'
+
+
+def _month_start(value: datetime) -> datetime:
+    normalized = ensure_timezone(value)
+    return normalized.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def _add_months(value: datetime, months: int) -> datetime:
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    return value.replace(
+        year=year,
+        month=month,
+        day=1,
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
 
 
 async def _request_name_map(
@@ -195,4 +223,44 @@ async def get_super_admin_dashboard_summary(
             platform_admins=platform_admins or 0,
         ),
         recent_activity=recent_activity,
+    )
+
+
+async def get_super_admin_university_growth(
+    session: AsyncSession,
+    *,
+    window_months: int,
+) -> UniversityGrowthResponse:
+    normalized_window = 12 if window_months == 12 else 6
+    current_month_start = _month_start(now())
+    range_start = _add_months(current_month_start, -(normalized_window - 1))
+    range_end = _add_months(current_month_start, 1)
+
+    month_starts = [_add_months(range_start, index) for index in range(normalized_window)]
+    bucket_counts = {_month_key(month_start): 0 for month_start in month_starts}
+
+    created_at_result = await session.execute(
+        select(UniversityRegistrationRequest.created_at).where(
+            UniversityRegistrationRequest.created_at >= range_start,
+            UniversityRegistrationRequest.created_at < range_end,
+        )
+    )
+    for created_at in created_at_result.scalars().all():
+        if created_at is None:
+            continue
+        localized = ensure_timezone(created_at)
+        key = _month_key(localized)
+        if key in bucket_counts:
+            bucket_counts[key] += 1
+
+    return UniversityGrowthResponse(
+        window_months=normalized_window,
+        points=[
+            UniversityGrowthPoint(
+                month_key=_month_key(month_start),
+                label=month_start.strftime('%b'),
+                registrations=bucket_counts[_month_key(month_start)],
+            )
+            for month_start in month_starts
+        ],
     )

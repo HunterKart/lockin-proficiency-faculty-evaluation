@@ -6,10 +6,10 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  CircleX,
   Clock3,
   Download,
   FileClock,
-  LayoutDashboard,
   Loader2,
   Mail,
   ShieldCheck,
@@ -65,7 +65,6 @@ interface RequestDetailModalProps {
   open: boolean
   onClose: () => void
   onActionComplete?: () => void
-  onNavigateView?: (view: 'home' | 'university_directory') => void
 }
 
 type DecisionPath = 'approve' | 'reject'
@@ -148,7 +147,6 @@ export default function RequestDetailModal({
   open,
   onClose,
   onActionComplete,
-  onNavigateView,
 }: RequestDetailModalProps): JSX.Element {
   const queryClient = useQueryClient()
   const [decisionPath, setDecisionPath] = useState<DecisionPath | null>(null)
@@ -160,6 +158,12 @@ export default function RequestDetailModal({
   const [approvalSuccess, setApprovalSuccess] = useState<{
     universityName: string
     email: string
+  } | null>(null)
+  const [rejectionSuccess, setRejectionSuccess] = useState<{
+    universityName: string
+    email: string
+    reasonLabel: string
+    note: string | null
   } | null>(null)
 
   const detailQuery = useQuery({
@@ -179,6 +183,7 @@ export default function RequestDetailModal({
       setClaimLost(false)
       setClaimExpiresAt(null)
       setApprovalSuccess(null)
+      setRejectionSuccess(null)
       return
     }
 
@@ -276,10 +281,17 @@ export default function RequestDetailModal({
   const rejectMutation = useMutation({
     mutationFn: (payload: { reasonCode: string; customNote?: string }) =>
       rejectRegistrationRequest(requestId as number, payload),
-    onSuccess: async () => {
-      toast.success('Registration request rejected.')
+    onSuccess: async (_, variables) => {
       await invalidateRegistrationQueries()
-      onClose()
+      const reasonLabel =
+        rejectionReasons.find((option) => option.code === variables.reasonCode)?.label ??
+        variables.reasonCode
+      setRejectionSuccess({
+        universityName: detail?.university.name ?? 'This university',
+        email: detail?.registrant.email ?? 'the registered email address',
+        reasonLabel,
+        note: variables.customNote?.trim() ? variables.customNote.trim() : null,
+      })
     },
     onError: (error) => {
       const parsed = parseApiError(error)
@@ -376,9 +388,22 @@ export default function RequestDetailModal({
     return 'border-border bg-muted/20 text-foreground'
   })()
 
-  const handleSuccessAction = (view: 'home' | 'university_directory') => {
-    onNavigateView?.(view)
+  const hasSuccessModal = Boolean(approvalSuccess || rejectionSuccess)
+
+  const handleSuccessAcknowledge = () => {
     setApprovalSuccess(null)
+    setRejectionSuccess(null)
+    setDecisionPath(null)
+    setReasonCode('')
+    setCustomNote('')
+    onClose()
+  }
+
+  const handleRejectAcknowledge = () => {
+    setRejectionSuccess(null)
+    setDecisionPath(null)
+    setReasonCode('')
+    setCustomNote('')
     onClose()
   }
 
@@ -387,7 +412,7 @@ export default function RequestDetailModal({
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
-          if (approvalSuccess) {
+          if (hasSuccessModal) {
             return
           }
           onClose()
@@ -397,17 +422,17 @@ export default function RequestDetailModal({
       <DialogContent
         showCloseButton={false}
         className={`!flex max-h-[92vh] w-full flex-col overflow-hidden p-0 ${
-          approvalSuccess
+          hasSuccessModal
             ? '!max-w-[min(42rem,calc(100vw-2rem))]'
             : '!max-w-[min(70rem,calc(100vw-2rem))]'
         }`}
         onInteractOutside={(event) => {
-          if (approvalSuccess) {
+          if (hasSuccessModal) {
             event.preventDefault()
           }
         }}
         onEscapeKeyDown={(event) => {
-          if (approvalSuccess) {
+          if (hasSuccessModal) {
             event.preventDefault()
           }
         }}
@@ -475,23 +500,66 @@ export default function RequestDetailModal({
 
                 <div className="mt-5 border-t border-border/80" />
 
-                <div className="mt-6 grid w-full gap-3 sm:grid-cols-2">
+                <div className="mt-6 flex justify-center">
                   <Button
                     type="button"
-                    className="h-12 text-base"
-                    onClick={() => handleSuccessAction('home')}
+                    className="h-12 min-w-40 text-base"
+                    onClick={handleSuccessAcknowledge}
                   >
-                    <LayoutDashboard className="mr-2 size-4" aria-hidden="true" />
-                    View Dashboard
+                    OK
                   </Button>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : rejectionSuccess ? (
+          <>
+            <DialogHeader className="sr-only">
+              <DialogTitle>Registration Rejected</DialogTitle>
+              <DialogDescription>
+                {rejectionSuccess.universityName} was not approved for this review.
+              </DialogDescription>
+            </DialogHeader>
+            <button
+              type="button"
+              aria-label="Close registration review dialog"
+              className="absolute top-4 right-4 inline-flex size-10 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={handleRejectAcknowledge}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+            <div className="flex min-h-[22rem] flex-1 items-center justify-center px-8 py-8">
+              <div className="w-full max-w-[44rem] text-center">
+                <div className="inline-flex size-20 items-center justify-center rounded-2xl bg-destructive/12 text-destructive">
+                  <CircleX className="size-10" aria-hidden="true" />
+                </div>
+
+                <h3 className="mt-6 text-3xl font-semibold tracking-tight text-foreground">
+                  Registration Rejected
+                </h3>
+                <div className="mx-auto mt-4 max-w-2xl space-y-2 text-lg leading-relaxed text-muted-foreground">
+                  <p>
+                    <span className="font-semibold text-foreground">
+                      {rejectionSuccess.universityName}
+                    </span>{' '}
+                    was not approved for this review.
+                  </p>
+                  <p>The registrant can submit a new registration after addressing this reason.</p>
+                  <p>
+                    A rejection email has been sent to{' '}
+                    <span className="font-semibold text-foreground">{rejectionSuccess.email}</span>.
+                  </p>
+                </div>
+
+                <div className="mt-5 border-t border-border/80" />
+
+                <div className="mt-6 flex justify-center">
                   <Button
                     type="button"
-                    variant="outline"
-                    className="h-12 text-base"
-                    onClick={() => handleSuccessAction('university_directory')}
+                    className="h-12 min-w-40 text-base"
+                    onClick={handleRejectAcknowledge}
                   >
-                    <Building2 className="mr-2 size-4" aria-hidden="true" />
-                    Go to University Directory
+                    OK
                   </Button>
                 </div>
               </div>

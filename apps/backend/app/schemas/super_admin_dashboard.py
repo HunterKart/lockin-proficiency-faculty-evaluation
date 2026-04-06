@@ -36,3 +36,14 @@ class RecentActivityItem(CamelCaseModel):
 class SuperAdminDashboardSummary(CamelCaseModel):
     totals: DashboardTotals
     recent_activity: list[RecentActivityItem]
+
+
+class UniversityGrowthPoint(CamelCaseModel):
+    month_key: str
+    label: str
+    registrations: int
+
+
+class UniversityGrowthResponse(CamelCaseModel):
+    window_months: int
+    points: list[UniversityGrowthPoint]

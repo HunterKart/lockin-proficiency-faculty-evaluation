@@ -240,13 +240,7 @@ async function countInReviewRequests(status: RegistrationStatus): Promise<number
   return inReviewCount
 }
 
-type RequestsWorkbenchProps = {
-  onNavigateView?: (view: 'home' | 'university_directory') => void
-}
-
-export default function RequestsWorkbench({
-  onNavigateView,
-}: RequestsWorkbenchProps = {}): JSX.Element {
+export default function RequestsWorkbench(): JSX.Element {
   const [searchInput, setSearchInput] = useState('')
   const [statusFilter, setStatusFilter] = useState<RegistrationQueueFilter>('pending_review')
   const [page, setPage] = useState(1)
@@ -640,7 +634,6 @@ export default function RequestsWorkbench({
           setDetailOpen(false)
           setSelectedRequestId(null)
         }}
-        onNavigateView={onNavigateView}
       />
     </section>
   )

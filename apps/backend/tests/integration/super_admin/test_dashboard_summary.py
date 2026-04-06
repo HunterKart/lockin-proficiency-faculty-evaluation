@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
-from app.core.timezone import now
+from app.core.timezone import ensure_timezone, now
 from app.models.audit_log import AuditLog
 from app.models.role import RoleName
 from app.models.university import (
@@ -40,6 +40,61 @@ async def _login_super_admin(
         json={'pin_challenge_id': challenge_id, 'pin': pin},
     )
     assert verify.status_code == status.HTTP_200_OK
+
+
+def _month_start(value: datetime) -> datetime:
+    normalized = ensure_timezone(value)
+    return normalized.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+def _add_months(value: datetime, months: int) -> datetime:
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    return value.replace(
+        year=year,
+        month=month,
+        day=1,
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+
+
+def _month_key(value: datetime) -> str:
+    return f'{value.year:04d}-{value.month:02d}'
+
+
+async def _create_registration_request(
+    db_session: AsyncSession,
+    *,
+    suffix: str,
+    created_at: datetime,
+) -> UniversityRegistrationRequest:
+    record = UniversityRegistrationRequest(
+        university_name=f'Growth University {suffix}',
+        acronym=f'GU{suffix}',
+        registrant_first_name='Taylor',
+        registrant_last_name='Growth',
+        registrant_job_title='Coordinator',
+        registrant_email=f'growth{suffix}@example.edu',
+        registrant_phone='+639999999999',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash=f'growth-lookup-{suffix}',
+        street='123 Growth Lane',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6000',
+        official_website=f'https://growth{suffix}.example.edu',
+        status=RegistrationRequestStatus.PENDING_REVIEW.value,
+        created_at=created_at,
+    )
+    db_session.add(record)
+    await db_session.flush()
+    return record
 
 
 @pytest.mark.asyncio
@@ -217,3 +272,122 @@ async def test_dashboard_summary_returns_expected_counts_and_latest_activity(
     assert payload['recentActivity'][0]['requestId'] is not None
     assert payload['recentActivity'][0]['universityName'] == 'Summary University 0'
     assert payload['recentActivity'][-1]['universityName'] == 'Summary University 19'
+
+
+@pytest.mark.asyncio
+async def test_university_growth_defaults_to_last_six_months_and_zero_fills(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+    anchor_month = _month_start(now())
+    in_range_offsets = [0, 0, -1, -5]
+    out_of_range_offsets = [-6]
+
+    for index, offset in enumerate(in_range_offsets):
+        created_at = _add_months(anchor_month, offset).replace(day=10, hour=9)
+        await _create_registration_request(
+            db_session,
+            suffix=f'6m-in-{index}',
+            created_at=created_at,
+        )
+
+    for index, offset in enumerate(out_of_range_offsets):
+        created_at = _add_months(anchor_month, offset).replace(day=12, hour=10)
+        await _create_registration_request(
+            db_session,
+            suffix=f'6m-out-{index}',
+            created_at=created_at,
+        )
+
+    await db_session.commit()
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get('/api/v1/super-admin/dashboard/university-growth')
+    assert response.status_code == status.HTTP_200_OK
+
+    payload = response.json()
+    assert payload['windowMonths'] == 6
+    assert len(payload['points']) == 6
+
+    expected_starts = [_add_months(anchor_month, index) for index in range(-5, 1)]
+    expected_counts = {
+        _month_key(_add_months(anchor_month, -5)): 1,
+        _month_key(_add_months(anchor_month, -1)): 1,
+        _month_key(anchor_month): 2,
+    }
+
+    assert [point['monthKey'] for point in payload['points']] == [
+        _month_key(month_start) for month_start in expected_starts
+    ]
+    for point, month_start in zip(payload['points'], expected_starts, strict=True):
+        expected_key = _month_key(month_start)
+        assert point['label'] == month_start.strftime('%b')
+        assert point['registrations'] == expected_counts.get(expected_key, 0)
+
+
+@pytest.mark.asyncio
+async def test_university_growth_supports_last_twelve_month_window(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+    anchor_month = _month_start(now())
+
+    month_offsets = [0, -1, -10, -10, -11]
+    for index, offset in enumerate(month_offsets):
+        created_at = _add_months(anchor_month, offset).replace(day=5, hour=8)
+        await _create_registration_request(
+            db_session,
+            suffix=f'12m-in-{index}',
+            created_at=created_at,
+        )
+
+    await _create_registration_request(
+        db_session,
+        suffix='12m-out-0',
+        created_at=_add_months(anchor_month, -12).replace(day=6, hour=8),
+    )
+
+    await db_session.commit()
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get(
+        '/api/v1/super-admin/dashboard/university-growth?windowMonths=12'
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+    payload = response.json()
+    assert payload['windowMonths'] == 12
+    assert len(payload['points']) == 12
+
+    expected_starts = [_add_months(anchor_month, index) for index in range(-11, 1)]
+    expected_counts = {
+        _month_key(_add_months(anchor_month, -11)): 1,
+        _month_key(_add_months(anchor_month, -10)): 2,
+        _month_key(_add_months(anchor_month, -1)): 1,
+        _month_key(anchor_month): 1,
+    }
+    assert [point['monthKey'] for point in payload['points']] == [
+        _month_key(month_start) for month_start in expected_starts
+    ]
+    for point, month_start in zip(payload['points'], expected_starts, strict=True):
+        expected_key = _month_key(month_start)
+        assert point['label'] == month_start.strftime('%b')
+        assert point['registrations'] == expected_counts.get(expected_key, 0)
+
+
+@pytest.mark.asyncio
+async def test_university_growth_rejects_invalid_window_values(
+    api_client: AsyncClient,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get(
+        '/api/v1/super-admin/dashboard/university-growth?windowMonths=3'
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY

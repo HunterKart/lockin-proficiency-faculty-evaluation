@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Circle, CircleCheck, Clock3, KeyRound, Loader2, Lock, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { sessionQueryOptions } from '@/api/auth'
+import { logout } from '@/api/auth'
 import { completeUniversityActivation, getUniversityActivationStatus } from '@/api/public'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
@@ -62,6 +62,7 @@ export default function UniversityActivationRoute(): JSX.Element {
   const fieldErrors = { ...localFieldErrors, ...apiFieldErrors }
   const passwordRequirements = getActivationPasswordRequirements(formState.password)
   const canSubmit = isActivationFormSubmittable(formState)
+  type ActivationField = keyof typeof formState
 
   const activationQuery = useQuery({
     queryKey: ['public', 'university-activation', token],
@@ -72,16 +73,16 @@ export default function UniversityActivationRoute(): JSX.Element {
 
   const completeMutation = useMutation({
     mutationFn: () => completeUniversityActivation(token, formState),
-    onSuccess: async (result) => {
+    onSuccess: async () => {
+      try {
+        await logout()
+      } catch (error) {
+        logger.warn('public.university_activation.logout_failed', error)
+      }
       await clearAuthSessionCache(queryClient)
       router.clearCache()
-      await queryClient.fetchQuery(sessionQueryOptions())
       await router.invalidate()
-      await navigate({
-        to: result.redirectPath || '/university-admin/dashboard',
-        search: { view: 'home' },
-        replace: true,
-      } as { to: string; search: { view: 'home' }; replace: true })
+      await navigate({ to: publicPaths.login, replace: true })
     },
     onError: (error) => {
       const mapped = mapActivationApiError(error)
@@ -94,19 +95,29 @@ export default function UniversityActivationRoute(): JSX.Element {
     },
   })
 
-  const handleInputChange =
-    (field: keyof typeof formState) => (event: ChangeEvent<HTMLInputElement>) => {
-      const nextValue =
-        field === 'pin' || field === 'pinConfirmation'
-          ? event.target.value.replace(/\D/g, '').slice(0, 6)
-          : event.target.value
-      setApiFieldErrors((current) => ({ ...current, [field]: undefined }))
-      setFormError(null)
-      setFormState((current) => ({ ...current, [field]: nextValue }))
-    }
+  const clearApiFieldError = (field: ActivationField) => {
+    setApiFieldErrors((current) => {
+      if (!Object.prototype.hasOwnProperty.call(current, field)) {
+        return current
+      }
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+  }
+
+  const handleInputChange = (field: ActivationField) => (event: ChangeEvent<HTMLInputElement>) => {
+    const nextValue =
+      field === 'pin' || field === 'pinConfirmation'
+        ? event.target.value.replace(/\D/g, '').slice(0, 6)
+        : event.target.value
+    clearApiFieldError(field)
+    setFormError(null)
+    setFormState((current) => ({ ...current, [field]: nextValue }))
+  }
 
   const handleSegmentedPinChange = (field: 'pin' | 'pinConfirmation') => (nextValue: string) => {
-    setApiFieldErrors((current) => ({ ...current, [field]: undefined }))
+    clearApiFieldError(field)
     setFormError(null)
     setFormState((current) => ({ ...current, [field]: nextValue }))
   }
@@ -279,7 +290,7 @@ export default function UniversityActivationRoute(): JSX.Element {
                     />
                     {fieldErrors.pin ? (
                       <p className="auth-error-in text-sm text-destructive" role="alert">
-                      {fieldErrors.pin}
+                        {fieldErrors.pin}
                       </p>
                     ) : null}
                   </div>

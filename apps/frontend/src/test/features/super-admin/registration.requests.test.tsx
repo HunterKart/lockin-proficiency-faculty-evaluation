@@ -198,7 +198,6 @@ describe('Platform Admin registration requests workbench', () => {
   it('claims a request, moves to pending contract, approves, and shows success confirmation modal', async () => {
     const pendingContractSpy = vi.fn()
     const approveSpy = vi.fn()
-    const onNavigateView = vi.fn()
     const state = {
       records: [
         buildListItem({
@@ -284,7 +283,7 @@ describe('Platform Admin registration requests workbench', () => {
       }),
     )
 
-    renderWithQueryClient(<RequestsWorkbench onNavigateView={onNavigateView} />)
+    renderWithQueryClient(<RequestsWorkbench />)
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: /view details/i }))
@@ -300,10 +299,7 @@ describe('Platform Admin registration requests workbench', () => {
     )
 
     const successDialog = await screen.findByRole('dialog')
-    expect(within(successDialog).getByRole('button', { name: /view dashboard/i })).toBeInTheDocument()
-    expect(
-      within(successDialog).getByRole('button', { name: /go to university directory/i }),
-    ).toBeInTheDocument()
+    expect(within(successDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
     expect(within(successDialog).getByText('Sample Tech 101')).toBeInTheDocument()
     expect(within(successDialog).getByText('jordan.castillo@sample.edu')).toBeInTheDocument()
     expect(
@@ -311,15 +307,11 @@ describe('Platform Admin registration requests workbench', () => {
     ).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
-    expect(within(successDialog).getByRole('button', { name: /view dashboard/i })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /view dashboard/i }))
-    expect(onNavigateView).toHaveBeenCalledWith('home')
+    expect(within(successDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
   })
 
-  it('navigates to university directory from approval success modal', async () => {
+  it('closes approval success modal with ok', async () => {
     const approveSpy = vi.fn()
-    const onNavigateView = vi.fn()
     const state = {
       records: [
         buildListItem({
@@ -375,7 +367,7 @@ describe('Platform Admin registration requests workbench', () => {
       }),
     )
 
-    renderWithQueryClient(<RequestsWorkbench onNavigateView={onNavigateView} />)
+    renderWithQueryClient(<RequestsWorkbench />)
     const user = userEvent.setup()
 
     await user.click(await screen.findByRole('button', { name: /view details/i }))
@@ -386,10 +378,99 @@ describe('Platform Admin registration requests workbench', () => {
     await waitFor(() =>
       expect(approveSpy).toHaveBeenCalledWith({ reasonCode: 'verified_documentation' }),
     )
-    expect(await screen.findByRole('button', { name: /go to university directory/i })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^ok$/i })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /go to university directory/i }))
-    expect(onNavigateView).toHaveBeenCalledWith('university_directory')
+    await user.click(screen.getByRole('button', { name: /^ok$/i }))
+    await waitFor(() => {
+      expect(screen.queryByText('Registration Approved Successfully')).not.toBeInTheDocument()
+    })
+  })
+
+  it('shows rejection confirmation modal and closes via ok or x', async () => {
+    const rejectSpy = vi.fn()
+    const state = {
+      records: [
+        buildListItem({
+          id: 7,
+          status: 'pending_review',
+          universityName: 'Crestview Institute',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      ],
+      detailsById: {
+        7: buildDetail({
+          id: 7,
+          status: 'pending_review',
+          university: {
+            name: 'Crestview Institute',
+            acronym: 'CI',
+            website: 'https://crestview.edu',
+            universityType: 'Not provided',
+            street: '123 Metro Street',
+            city: 'Quezon City',
+            province: 'Metro Manila',
+            country: 'Philippines',
+            postalCode: '1100',
+          },
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      } satisfies Record<number, RegistrationDetail>,
+    }
+
+    installHandlers(state)
+    server.use(
+      http.post(`${API_BASE}/api/v1/super-admin/requests/7/reject`, async ({ request }) => {
+        const body = (await request.json()) as { reasonCode: string; customNote?: string }
+        rejectSpy(body)
+        return HttpResponse.json({ status: 'rejected' })
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /reject application/i }))
+    await selectOptionByLabel(user, /primary reason for decision/i, /insufficient documentation/i)
+    await user.click(await screen.findByRole('button', { name: /finalize & submit review/i }))
+
+    await waitFor(() =>
+      expect(rejectSpy).toHaveBeenCalledWith({ reasonCode: 'insufficient_documentation' }),
+    )
+
+    const rejectDialog = await screen.findByRole('dialog')
+    expect(rejectDialog).toHaveTextContent('Registration Rejected')
+    expect(rejectDialog).toHaveTextContent('Crestview Institute')
+    expect(rejectDialog).toHaveTextContent(
+      'The registrant can submit a new registration after addressing this reason.',
+    )
+    expect(rejectDialog).toHaveTextContent('jordan.castillo@sample.edu')
+    expect(within(rejectDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+    expect(
+      within(rejectDialog).getByLabelText(/close registration review dialog/i),
+    ).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(within(rejectDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+
+    await user.click(within(rejectDialog).getByLabelText(/close registration review dialog/i))
+    await waitFor(() => {
+      expect(screen.queryByText('Registration Rejected')).not.toBeInTheDocument()
+    })
   })
 
   it('shows resend verification action for approved requests', async () => {

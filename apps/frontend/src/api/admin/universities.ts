@@ -44,6 +44,7 @@ export interface UniversityDirectoryDetail {
     acronym: string
     universityType: string | null
     address: string
+    phone: string | null
     website: string | null
     status: UniversityDirectoryStatus
     onboardedAt: string | null

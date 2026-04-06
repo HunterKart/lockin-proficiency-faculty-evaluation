@@ -149,13 +149,21 @@ async def test_approval_and_rejection_emails_use_new_payloads(
     assert claim.status_code == status.HTTP_200_OK
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{approve_request_id}/approve',
-        json={'reasonCode': 'verified_documentation'},
+        json={
+            'reasonCode': 'verified_documentation',
+            'customNote': 'Accreditation verified against submitted documentary evidence.',
+        },
     )
     assert approve.status_code == status.HTTP_200_OK
     assert stub_email_sender.approvals
     approval_payload = stub_email_sender.approvals[-1]
     assert approval_payload['request_id_value'] == approve_request_id
     assert approval_payload['activation_link']
+    assert approval_payload['reason_label'] == 'Verified official documentation'
+    assert (
+        approval_payload['reason_note']
+        == 'Accreditation verified against submitted documentary evidence.'
+    )
 
     api_client.cookies.pop('registration_request_token', None)
     rejection_request_id = await _submit_registration(

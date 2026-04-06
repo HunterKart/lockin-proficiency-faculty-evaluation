@@ -149,6 +149,8 @@ def send_registration_approval_email_job(
     university_name: str,
     request_id: int,
     activation_link: str,
+    reason_label: str,
+    reason_note: str | None = None,
     request_trace_id: str | None = None,
 ) -> None:
     sender = get_registration_email_sender()
@@ -159,6 +161,8 @@ def send_registration_approval_email_job(
             university_name=university_name,
             request_id=request_id,
             activation_link=activation_link,
+            reason_label=reason_label,
+            reason_note=reason_note,
         )
     )
     logger.info(

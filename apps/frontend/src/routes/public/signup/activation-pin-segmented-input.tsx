@@ -1,5 +1,5 @@
-import type { ChangeEvent, ClipboardEvent, JSX } from 'react'
-import { useMemo } from 'react'
+import type { ChangeEvent, ClipboardEvent, JSX, KeyboardEvent } from 'react'
+import { useMemo, useRef } from 'react'
 
 import { cn } from '@/lib/utils'
 
@@ -39,6 +39,14 @@ export default function ActivationPinSegmentedInput({
   testIdPrefix,
 }: ActivationPinSegmentedInputProps): JSX.Element {
   const digits = useMemo(() => toDigits(value), [value])
+  const inputRefs = useRef<Array<HTMLInputElement | null>>([])
+
+  const focusInput = (index: number) => {
+    const target = inputRefs.current[index]
+    if (!target) return
+    target.focus()
+    target.select()
+  }
 
   const applyDigitPatch = (index: number, patch: string) => {
     const nextDigits = [...digits]
@@ -59,13 +67,54 @@ export default function ActivationPinSegmentedInput({
   }
 
   const handleDigitChange = (index: number) => (event: ChangeEvent<HTMLInputElement>) => {
+    const normalizedPatch = event.target.value.replace(/\D/g, '')
     applyDigitPatch(index, event.target.value)
+
+    if (normalizedPatch.length === 0) {
+      return
+    }
+
+    const nextFocusIndex = index + normalizedPatch.length
+    if (nextFocusIndex < PIN_LENGTH) {
+      focusInput(nextFocusIndex)
+    }
   }
 
   const handleDigitPaste = (index: number) => (event: ClipboardEvent<HTMLInputElement>) => {
     event.preventDefault()
     const pasted = event.clipboardData.getData('text')
+    const normalizedPatch = pasted.replace(/\D/g, '')
     applyDigitPatch(index, pasted)
+
+    if (normalizedPatch.length === 0) {
+      return
+    }
+
+    const nextFocusIndex = index + normalizedPatch.length
+    focusInput(Math.min(nextFocusIndex, PIN_LENGTH - 1))
+  }
+
+  const handleDigitKeyDown = (index: number) => (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowLeft' && index > 0) {
+      event.preventDefault()
+      focusInput(index - 1)
+      return
+    }
+
+    if (event.key === 'ArrowRight' && index < PIN_LENGTH - 1) {
+      event.preventDefault()
+      focusInput(index + 1)
+      return
+    }
+
+    if (event.key === 'Backspace' && digits[index] === '' && index > 0) {
+      event.preventDefault()
+      const previousIndex = index - 1
+      const nextDigits = [...digits]
+      nextDigits[previousIndex] = ''
+      onValueChange(toCanonicalValue(nextDigits))
+      focusInput(previousIndex)
+    }
   }
 
   return (
@@ -77,6 +126,9 @@ export default function ActivationPinSegmentedInput({
       {digits.map((digit, index) => (
         <input
           key={`${idPrefix}-${index + 1}`}
+          ref={(node) => {
+            inputRefs.current[index] = node
+          }}
           id={`${idPrefix}-${index + 1}`}
           data-testid={testIdPrefix ? `${testIdPrefix}-${index + 1}` : undefined}
           type="text"
@@ -87,6 +139,7 @@ export default function ActivationPinSegmentedInput({
           value={digit}
           onChange={handleDigitChange(index)}
           onPaste={handleDigitPaste(index)}
+          onKeyDown={handleDigitKeyDown(index)}
           disabled={disabled}
           aria-label={`${ariaLabelPrefix} digit ${index + 1} of ${PIN_LENGTH}`}
           className={cn(

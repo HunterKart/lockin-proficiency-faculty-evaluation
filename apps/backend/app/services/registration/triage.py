@@ -35,6 +35,7 @@ from app.services.queue import (
     enqueue_registration_rejection_email,
 )
 from app.services.registration.notifications import create_notifications_for_super_admins
+from app.services.registration.reasons import get_reason
 
 logger = logging.getLogger(__name__)
 
@@ -339,6 +340,18 @@ def _clean_custom_note(value: str | None) -> str | None:
 
 def _reason_display(reason_code: str) -> str:
     return reason_code.replace('_', ' ').strip().title()
+
+
+def _approval_reason_label(reason_code: str | None) -> str:
+    cleaned_code = _clean_reason_code(reason_code)
+    if cleaned_code is None:
+        return 'Approval confirmed'
+    if cleaned_code == 'legacy_moa_confirmed':
+        return 'Memorandum of Agreement confirmed'
+    reason = get_reason(cleaned_code)
+    if reason is not None and reason.category == 'approval':
+        return reason.label
+    return _reason_display(cleaned_code)
 
 
 def _validate_decision_reason(
@@ -703,6 +716,8 @@ async def approve_request(
             university_name=request.university_name,
             request_id_value=request.id,
             activation_link=activation_link,
+            reason_label=_approval_reason_label(decision_reason_code),
+            reason_note=decision_note,
             request_id=request_trace_id,
         )
         request.approval_email_sent_at = timestamp
@@ -891,6 +906,8 @@ async def resend_approval_email(
             university_name=request.university_name,
             request_id_value=request.id,
             activation_link=activation_link,
+            reason_label=_approval_reason_label(request.decision_code),
+            reason_note=_clean_custom_note(request.decision_note),
             request_id=request_trace_id,
         )
         audit_details = {'jobId': job_id}

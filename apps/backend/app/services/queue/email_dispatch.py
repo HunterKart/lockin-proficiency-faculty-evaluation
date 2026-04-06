@@ -125,6 +125,8 @@ def enqueue_registration_approval_email(
     university_name: str,
     request_id_value: int,
     activation_link: str,
+    reason_label: str,
+    reason_note: str | None = None,
     request_id: str | None = None,
 ) -> str:
     dedupe_key = f'registration-approval:{request_id_value}'
@@ -137,6 +139,8 @@ def enqueue_registration_approval_email(
             'university_name': university_name,
             'request_id': request_id_value,
             'activation_link': activation_link,
+            'reason_label': reason_label,
+            'reason_note': reason_note,
             'request_trace_id': request_id,
         },
         flow='registration.approval',
