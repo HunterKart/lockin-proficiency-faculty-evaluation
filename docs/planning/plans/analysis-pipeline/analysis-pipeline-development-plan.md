@@ -274,7 +274,7 @@ Approved bundle note:
 | `Shared RQ worker Redis hardening bundle` | `Session-approved recovery plan` | `N/A` | `Completed` | `2026-04-06: all checked-in workers now start through `python scripts/run_rq_worker.py` with worker-only Redis hardening via `RQ_WORKER_*`; focused backend pytest (`49 passed`), Ruff, `python3 scripts/infra_check.py`, and `npm --prefix apps/frontend run build` passed; `make ci` completed through repo-sanity, secret-scan, backend tests, frontend unit, and all frontend integration batches with passing output; Docker-backed QA confirmed a 10-plus-minute idle soak with no worker restarts or `Redis connection timeout, quitting...` logs plus normal queued-run and startup-reconciliation coverage on the checked-in topology.` |
 | `IP-9` | `implementation-prompts/ip-09-admin-run-management-apis-and-alerting.md` | `CP-9` | `Completed` | `2026-04-06: post-implementation QA hardened IP-9 so analysis alert emails are queued only after commit and enqueue-failure recovery can reuse the live session; the expanded admin API suite passed (`8 passed`), and the adjacent cross-phase regression sweep passed (`48 passed`).` |
 | `IP-10` | `implementation-prompts/ip-10-result-query-apis.md` | `CP-10` | `Completed` | `2026-04-06: IP-10 now exposes six normalized result-query endpoints under `/api/v1/evaluations/analysis/results/*`, reuses query-time evaluator-source derivation from retained intermediates, carries incomplete-result warning and explicit empty-state contracts, keeps frontend placeholder gaps as IP-11 adaptation work, and `pytest apps/backend/tests/integration/test_evaluation_analysis_results_api.py -q` passed (`5 passed`) with explicit success, empty, failure-path, omitted-period, and tenant-scoping coverage.` |
-| `IP-11` | `implementation-prompts/ip-11-frontend-wiring.md` | `CP-11` | `Planned` | `—` |
+| `IP-11` | `implementation-prompts/ip-11-frontend-wiring.md` | `CP-11` | `Completed` | `2026-04-06: the frontend now wires the university-admin analysis run-management screen plus the faculty, department-head, and university-admin results or insights surfaces to the frozen IP-9 and IP-10 contracts with explicit loading, empty, failure, and partial-run warning states, evaluator-source and department-id mapping, locked completed-run handling, and focused integration coverage; `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx` passed (`7 passed`), `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-admin-run-management.test.tsx` passed (`1 passed`), and `npm --prefix apps/frontend run build` passed.` |
 | `IP-12` | `implementation-prompts/ip-12-rollout-validation.md` | `CP-12` | `Planned` | `—` |
 
 ### IP-0. Preliminary: resolve staged model metadata
@@ -970,18 +970,22 @@ Test guidance:
 - Test type: integration.
 - Test files:
   - create `apps/frontend/src/test/evaluations/analysis-results-pages.test.tsx`
+  - create `apps/frontend/src/test/evaluations/analysis-admin-run-management.test.tsx`
 - Assertion style:
   - tests should assert exact visible states for loading, empty, failure, and incomplete-result warnings
   - tests should assert exact rendered contract data for at least one successful faculty, department-head, and university-admin case
   - tests should assert that a valid empty response does not render a failure state
+  - admin run-management coverage should assert rerun visibility for `FAILED`, escalation visibility for `COMPLETED/PARTIAL`, and locked view-only handling for `COMPLETED`
 
 Observable milestone:
 
 - What to run:
   - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx`
+  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-admin-run-management.test.tsx`
+  - `npm --prefix apps/frontend run build`
 - Inputs: mocked API responses matching IP-10 contracts for success, empty, failure, and `COMPLETED/PARTIAL` warning cases.
 - Correct output:
-  - results pages display real pipeline output
+  - admin run management and result shells display real pipeline output
   - incomplete-result warning is visible for a partial run
   - empty and failure states are explicit and distinct
 - Not yet present: production rollout activation.
@@ -1002,6 +1006,10 @@ Task definition:
   - `analysis-ml` worker available
   - staged model payload present to workers
 - Validate that the loader self-check passes, reconciliation is live, and alerting works before any production activation.
+- Record the rollout-time status of the two frontend surfaces deferred from `IP-11`:
+  - `Reports Center` remains preview-only until dedicated backend report/export contracts land.
+  - `AI Suggestions` remain placeholder-only until a separate contract and implementation slice lands.
+- Treat that deferred-surface work as documentation-only inside `IP-12`; do not wire or validate either surface as production-ready in this phase.
 
 Acceptance criteria:
 
@@ -1009,6 +1017,7 @@ Acceptance criteria:
 - Worker self-checks pass with the staged model payload present.
 - `analysis-ml` worker self-checks also confirm the configured KeyBERT embedder and spaCy model are already available locally.
 - Normal, failure, and reconciliation paths all complete with expected operational signals.
+- The `IP-12` artifacts explicitly record that `Reports Center` and `AI Suggestions` remain deferred and are excluded from rollout activation.
 - Production activation remains disabled until the three validation paths pass.
 
 Test guidance:
@@ -1030,6 +1039,7 @@ Observable milestone:
 - Correct output:
   - all three validation paths pass
   - notifications and reconciliation behavior are observable
+  - deferred frontend surfaces are explicitly documented as excluded from activation
   - production remains disabled until explicitly activated after validation
 - Not yet present: automatic production enablement.
 
@@ -1103,6 +1113,8 @@ Rollback safety remains additive:
 - Sarcasm-aware re-fine-tuning
 - Manual per-response sentiment overrides
 - Dashboard redesign beyond wiring existing screens to real APIs
+- `Reports Center` report/export implementation beyond the current preview-only shell; `IP-12` must keep its deferred status explicit in rollout docs until dedicated backend contracts and a follow-up implementation slice land
+- `AI Suggestions` backend contracts, live-data wiring, and production-readiness validation; `IP-12` must keep their deferred status explicit in rollout docs until a separate planning and implementation slice lands
 
 ## 12. Planning-package verification gate
 

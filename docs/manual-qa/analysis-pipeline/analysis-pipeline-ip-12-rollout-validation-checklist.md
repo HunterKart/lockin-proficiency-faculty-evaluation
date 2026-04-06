@@ -33,6 +33,12 @@ Use this checklist when `IP-12` lands.
 - Confirm one reconciliation-path run behaves as expected after restart.
 - Confirm production remains disabled after validation.
 
+## Deferred Frontend Surfaces To Record
+
+- Record that `Reports Center` remains preview-only and out of rollout activation for this phase because dedicated backend report/export contracts are not present in the current analysis-pipeline package.
+- Record that `AI Suggestions` remain placeholder-only and out of rollout activation for this phase because no live backend contract or implementation slice exists yet.
+- Confirm the rollout sign-off language does not imply either deferred surface is production-ready just because the pipeline-backed dashboards, results pages, and run-management surfaces passed validation.
+
 ## Evidence To Record
 
 - Exact rollout integration test command and result
@@ -40,4 +46,5 @@ Use this checklist when `IP-12` lands.
 - Worker bootstrap and self-check outputs
 - Idle-soak start/end time plus worker restart counts before and after the soak
 - Queue readiness evidence
+- The exact deferred-state note recorded for `Reports Center` and `AI Suggestions`, including the current blocker for each surface
 - Any blockers before production activation

@@ -2,7 +2,7 @@
 
 ## Goal
 
-Implement `IP-12` only: validate the full feature-flagged rollout path so `CP-12` passes without enabling production automatically.
+Implement `IP-12` only: validate the full feature-flagged rollout path so `CP-12` passes without enabling production automatically, and record the deferred status of `Reports Center` and `AI Suggestions` so rollout sign-off stays exact.
 
 ## Context
 
@@ -21,6 +21,10 @@ Implement `IP-12` only: validate the full feature-flagged rollout path so `CP-12
 - Validate one normal path, one failure path, and one reconciliation path.
 - Confirm both `analysis` and `analysis-ml` workers are ready.
 - Confirm staged model payload, KeyBERT embedder, and spaCy model are locally available before worker startup.
+- Do not wire, implement, or validate `Reports Center` or `AI Suggestions` as production-ready surfaces in this phase.
+- Record both surfaces explicitly as deferred rollout exclusions:
+  - `Reports Center` awaits dedicated backend report/export contracts.
+  - `AI Suggestions` await separate contract and implementation planning.
 
 ## Required repo authorities
 
@@ -46,7 +50,8 @@ Implement `IP-12` only: validate the full feature-flagged rollout path so `CP-12
 2. Validate the normal, failure, and reconciliation paths end to end.
 3. Confirm loader self-checks, alerting, and reconciliation behavior.
 4. Add the exact rollout integration coverage named in the development plan.
-5. Stop after recording results; production enablement remains a separate explicit action.
+5. Record the deferred `Reports Center` and `AI Suggestions` state in the phase docs so rollout validation does not imply either surface is production-ready.
+6. Stop after recording results; production enablement remains a separate explicit action.
 
 ## Validation
 
@@ -66,12 +71,14 @@ Record queue availability and worker-self-check outcomes explicitly.
 - Update the `IP-12` row in `docs/planning/plans/analysis-pipeline/analysis-pipeline-development-plan.md`
 - Update `docs/manual-qa/analysis-pipeline/analysis-pipeline-ip-12-rollout-validation-checklist.md`
 - Update current operator docs if rollout validation changes real runbook steps
+- Record the exact deferred-state note for `Reports Center` and `AI Suggestions` in the updated `IP-12` checklist and progress handoff
 
 ## Done when
 
 - migrations, workers, and self-checks pass in the validation environment
 - normal, failure, and reconciliation paths all complete with expected signals
 - alerts and reconciliation are observable
+- the `IP-12` artifacts explicitly state that `Reports Center` and `AI Suggestions` remain deferred and excluded from rollout activation
 - production remains disabled pending explicit follow-up
 - `CP-12` is recorded as complete
 
@@ -80,4 +87,4 @@ Record queue availability and worker-self-check outcomes explicitly.
 - The scoped rollout-validation diff
 - Exact validation commands and outcomes
 - Updated progress ledger, development-plan status row, and QA checklist
-
+- Explicit deferred-surface documentation for `Reports Center` and `AI Suggestions`

@@ -4,6 +4,9 @@ import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 
 const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
+const AnalysisRunManagementPage = lazy(
+  () => import('@/features/evaluations/admin/AnalysisRunManagementPage'),
+)
 const FlaggedEvaluationsPage = lazy(
   () => import('@/features/evaluations/admin/FlaggedEvaluationsPage'),
 )
@@ -21,6 +24,7 @@ const StudentEvaluationHistory = lazy(
 export type EvaluationViewId =
   | 'evaluation_form'
   | 'evaluation_assignment'
+  | 'analysis_runs'
   | 'flagged_evaluations'
   | 'evaluate_faculty'
   | 'evaluation_history'
@@ -48,6 +52,7 @@ const analyticsViews: ReadonlySet<EvaluationViewId> = new Set([
 const managementViews: ReadonlySet<EvaluationViewId> = new Set([
   'evaluation_form',
   'evaluation_assignment',
+  'analysis_runs',
   'flagged_evaluations',
 ])
 
@@ -63,6 +68,12 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     description:
       'Schedule templates across academic terms, control evaluator windows, and preview template usage.',
     hint: 'Assignments enforce template overlap and evaluator minimum rules per spec FR-020.',
+    allowedRoles: ['university_admin'],
+  },
+  analysis_runs: {
+    title: 'Analysis Runs',
+    description:
+      'Inspect analysis run status, review partial or failed processing, and rerun the pipeline when the backend allows it.',
     allowedRoles: ['university_admin'],
   },
   flagged_evaluations: {
@@ -121,6 +132,10 @@ export function canAccessEvaluationView(view: EvaluationViewId, role: RoleName):
   return !allowedRoles || allowedRoles.includes(role)
 }
 
+export function getEvaluationViewTitle(view: EvaluationViewId): string {
+  return evaluationViewRegistry[view].title
+}
+
 function getEvaluationEyebrow(
   view: EvaluationViewId,
 ): 'Evaluation Analytics' | 'Evaluation Management' | 'Dashboard' {
@@ -157,6 +172,13 @@ export function renderEvaluationView(view: EvaluationViewId, role: RoleName): JS
     return (
       <Suspense fallback={renderEvaluationViewFallback()}>
         <FlaggedEvaluationsPage />
+      </Suspense>
+    )
+  }
+  if (view === 'analysis_runs') {
+    return (
+      <Suspense fallback={renderEvaluationViewFallback()}>
+        <AnalysisRunManagementPage />
       </Suspense>
     )
   }

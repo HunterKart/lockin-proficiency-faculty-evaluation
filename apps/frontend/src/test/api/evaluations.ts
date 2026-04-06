@@ -1,6 +1,11 @@
 import type { HttpHandler } from 'msw'
 import { http, HttpResponse } from 'msw'
 
+import type {
+  DepartmentSummaryResponse,
+  FacultySummaryResponse,
+  UniversitySummaryResponse,
+} from '@/api/evaluations/analysis'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
@@ -317,6 +322,162 @@ function cloneDefaultSchoolYears(): SchoolYearState[] {
 
 function resetAcademicReferenceState(): void {
   schoolYearState = cloneDefaultSchoolYears()
+}
+
+function createDefaultFacultyAnalysisSummary(): FacultySummaryResponse {
+  return {
+    scope: {
+      scope: 'faculty',
+      faculty_id: 45,
+      faculty_name: 'Prof. Clara Dizon',
+      department_id: 12,
+      department_name: 'College of Computer Studies',
+    },
+    period: {
+      period_id: 300,
+      run_id: 901,
+      period_label: 'AY 2025-2026 • 2nd Semester • Final',
+      school_year_label: 'AY 2025-2026',
+      semester: '2nd Semester',
+      assessment_period: 'final',
+      run_status: 'completed',
+    },
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      overall_score: 0.842,
+      quantitative_score_normalized: 0.86,
+      qualitative_score: 0.81,
+      score_composition: 'composite',
+      dominant_sentiment: 'positive',
+      low_confidence_response_count: 2,
+      partial_fallback: false,
+    },
+    collections: {
+      criterion_scores: [
+        { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.56 },
+        { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.21 },
+      ],
+      sentiment_distribution: [
+        { label: 'positive', count: 20, percentage: 71.4 },
+        { label: 'neutral', count: 6, percentage: 21.4 },
+        { label: 'negative', count: 2, percentage: 7.1 },
+      ],
+      keyword_summary: [
+        { normalized_keyphrase: 'clear explanations', frequency: 8, sentiment_label: 'positive' },
+        { normalized_keyphrase: 'timely feedback', frequency: 5, sentiment_label: 'positive' },
+      ],
+    },
+  }
+}
+
+function createDefaultDepartmentAnalysisSummary(): DepartmentSummaryResponse {
+  return {
+    scope: {
+      scope: 'department',
+      department_id: 12,
+      department_name: 'College of Computer Studies',
+    },
+    period: createDefaultFacultyAnalysisSummary().period,
+    evaluator_source: createDefaultFacultyAnalysisSummary().evaluator_source,
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      overall_score: 0.802,
+      faculty_evaluated_count: 3,
+      faculty_total_count: 5,
+      dominant_sentiment: 'positive',
+      score_composition: 'composite',
+    },
+    collections: {
+      criterion_scores: [
+        { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.32 },
+        { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.11 },
+      ],
+      faculty_results_preview: [
+        {
+          faculty_id: 45,
+          faculty_name: 'Prof. Clara Dizon',
+          overall_score: 0.842,
+          quantitative_score_normalized: 0.86,
+          qualitative_score: 0.81,
+          dominant_sentiment: 'positive',
+          score_composition: 'composite',
+          low_confidence_response_count: 2,
+          partial_fallback: false,
+        },
+      ],
+    },
+  }
+}
+
+function createDefaultUniversityAnalysisSummary(): UniversitySummaryResponse {
+  return {
+    scope: {
+      scope: 'university',
+      university_id: 9,
+    },
+    period: createDefaultFacultyAnalysisSummary().period,
+    evaluator_source: createDefaultFacultyAnalysisSummary().evaluator_source,
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      overall_score: 0.789,
+      departments_evaluated_count: 4,
+      departments_total_count: 6,
+      total_faculty_evaluated: 21,
+      dominant_sentiment: 'positive',
+      score_composition: 'composite',
+    },
+    collections: {
+      criterion_scores: [
+        { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.18 },
+        { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.03 },
+      ],
+      department_results_preview: [
+        {
+          department_id: 12,
+          department_name: 'College of Computer Studies',
+          overall_score: 0.802,
+          faculty_evaluated_count: 3,
+          faculty_total_count: 5,
+          dominant_sentiment: 'positive',
+          score_composition: 'composite',
+        },
+        {
+          department_id: 18,
+          department_name: 'College of Nursing',
+          overall_score: 0.776,
+          faculty_evaluated_count: 5,
+          faculty_total_count: 6,
+          dominant_sentiment: 'neutral',
+          score_composition: 'composite',
+        },
+      ],
+    },
+  }
 }
 
 function getCurrentManilaSchoolYearReference(): number {
@@ -1396,6 +1557,15 @@ function hasWindowConflict(
 
 export function getEvaluationHandlers(): HttpHandler[] {
   return [
+    http.get(`${API_BASE_URL}/evaluations/analysis/results/faculty/summary`, () =>
+      HttpResponse.json(createDefaultFacultyAnalysisSummary(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/analysis/results/department/summary`, () =>
+      HttpResponse.json(createDefaultDepartmentAnalysisSummary(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/analysis/results/university/summary`, () =>
+      HttpResponse.json(createDefaultUniversityAnalysisSummary(), { status: 200 }),
+    ),
     http.get(`${API_BASE_URL}/evaluations/periods/meta`, () =>
       HttpResponse.json(
         {

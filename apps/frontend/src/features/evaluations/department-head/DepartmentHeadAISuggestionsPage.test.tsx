@@ -18,10 +18,11 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       'aria-checked',
       'true',
     )
-    expect(screen.getByRole('button', { name: 'Generate' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Generate Report' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Preview' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Preview Report' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: 'Academic Year' })).not.toBeInTheDocument()
     expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
+    expect(screen.getByText('Preview-only AI suggestions')).toBeInTheDocument()
   })
 
   it('shows the subject filter only for self scope with Specific Period selected', async () => {
@@ -50,13 +51,13 @@ describe('DepartmentHeadAISuggestionsPage', () => {
 
     render(<DepartmentHeadAISuggestionsPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Generate' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
 
     expect(
       screen.getByRole('heading', { name: 'AI Evaluation Summary', level: 3 }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Generate Report' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Regenerate' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview Report' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Regenerate Preview' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Strengths', level: 3 })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Growth Areas', level: 3 })).toBeInTheDocument()
   })
@@ -67,7 +68,7 @@ describe('DepartmentHeadAISuggestionsPage', () => {
     render(<DepartmentHeadAISuggestionsPage />)
 
     await user.click(screen.getByRole('radio', { name: 'My Result' }))
-    await user.click(screen.getByRole('button', { name: 'Generate' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
 
     expect(
       screen.getByRole('heading', { name: 'Your AI Evaluation Summary', level: 3 }),

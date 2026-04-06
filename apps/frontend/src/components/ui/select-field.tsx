@@ -1,3 +1,5 @@
+import { useId } from 'react'
+
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -18,14 +20,15 @@ export type SelectFieldOption = {
 }
 
 type SelectFieldProps = {
-  id: string
+  id?: string
   label?: string
   value: string
   options: SelectFieldOption[]
   onValueChange: (value: string) => void
-  placeholder: string
+  placeholder?: string
   disabled?: boolean
   ariaInvalid?: boolean
+  className?: string
   containerClassName?: string
   labelClassName?: string
   triggerClassName?: string
@@ -41,25 +44,37 @@ function SelectField({
   placeholder,
   disabled,
   ariaInvalid,
+  className,
   containerClassName,
   labelClassName,
   triggerClassName,
   contentClassName,
 }: SelectFieldProps) {
+  const generatedId = useId()
+  const resolvedId = id ?? generatedId
+  const labelId = `${resolvedId}-label`
+  const resolvedPlaceholder = placeholder ?? 'Select an option'
+
   return (
-    <div className={cn('space-y-1.5', containerClassName)}>
+    <div className={cn('space-y-1.5', className, containerClassName)}>
       {label ? (
-        <Label htmlFor={id} className={cn('text-sm font-medium', labelClassName)}>
+        <Label
+          id={labelId}
+          htmlFor={resolvedId}
+          className={cn('text-sm font-medium', labelClassName)}
+        >
           {label}
         </Label>
       ) : null}
       <Select value={value} onValueChange={onValueChange} disabled={disabled}>
         <SelectTrigger
-          id={id}
+          id={resolvedId}
           aria-invalid={ariaInvalid ? true : undefined}
+          aria-labelledby={label ? labelId : undefined}
+          aria-label={label ? undefined : resolvedPlaceholder}
           className={cn('w-full', triggerClassName)}
         >
-          <SelectValue placeholder={placeholder} />
+          <SelectValue placeholder={resolvedPlaceholder} />
         </SelectTrigger>
         <SelectContent
           position="popper"

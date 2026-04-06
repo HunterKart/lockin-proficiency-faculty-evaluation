@@ -59,6 +59,7 @@ describe('UniversityAdminReportCenterPage', () => {
     render(<UniversityAdminReportCenterPage />)
 
     expect(screen.getByRole('heading', { name: 'Report Center', level: 2 })).toBeInTheDocument()
+    expect(screen.getByText('Preview-only report generation')).toBeInTheDocument()
     expect(screen.queryByText('STEP 1')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Summary Report/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Data Export/i })).toBeInTheDocument()
@@ -77,7 +78,7 @@ describe('UniversityAdminReportCenterPage', () => {
 
     expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
     expect(screen.queryByText('Report Configuration')).not.toBeInTheDocument()
-    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+    expect(screen.getByText('Review Preview Output')).toBeInTheDocument()
     expect(screen.getByText(/^Scope$/)).toBeInTheDocument()
     expect(screen.getAllByText(/^Department$/).length).toBeGreaterThan(0)
     expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
@@ -148,7 +149,7 @@ describe('UniversityAdminReportCenterPage', () => {
 
     render(<UniversityAdminReportCenterPage />)
 
-    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+    await user.click(screen.getByRole('button', { name: 'Preview Report' }))
 
     const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
     const printHtml = printPayload?.markup ?? ''
@@ -273,9 +274,9 @@ describe('UniversityAdminReportCenterPage', () => {
 
     await user.click(reviewButton)
 
-    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+    expect(screen.getByText('Review Preview Output')).toBeInTheDocument()
     expect(screen.getByText('Output Format')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Generate Export' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview Export' })).toBeInTheDocument()
   })
 
   it('opens a printable summary report after review is confirmed', async () => {
@@ -290,7 +291,7 @@ describe('UniversityAdminReportCenterPage', () => {
     await chooseSelectOption(user, /Period/i, 'Final')
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
-    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+    await user.click(screen.getByRole('button', { name: 'Preview Report' }))
 
     const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
     const printHtml = printPayload?.markup ?? ''
@@ -317,7 +318,7 @@ describe('UniversityAdminReportCenterPage', () => {
     await chooseSelectOption(user, /Period/i, 'Final')
     await user.click(screen.getByRole('radio', { name: 'Students' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
-    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+    await user.click(screen.getByRole('button', { name: 'Preview Report' }))
 
     const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
 
@@ -337,7 +338,7 @@ describe('UniversityAdminReportCenterPage', () => {
     await chooseSelectOption(user, /Period/i, 'Final')
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
-    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+    await user.click(screen.getByRole('button', { name: 'Preview Report' }))
 
     const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
 
@@ -393,7 +394,7 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Students' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
 
-    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+    expect(screen.getByText('Review Preview Output')).toBeInTheDocument()
     expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
   })
 

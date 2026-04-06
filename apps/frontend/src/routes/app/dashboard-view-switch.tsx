@@ -5,6 +5,7 @@ import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import {
   canAccessEvaluationView,
+  getEvaluationViewTitle,
   hasEvaluationView,
   renderEvaluationView,
 } from '@/features/evaluations'
@@ -287,7 +288,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     if (!canAccessEvaluationView(view, role)) {
       return (
         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
-          You do not have access to Evaluation Assignments.
+          {`You do not have access to ${getEvaluationViewTitle(view)}.`}
         </div>
       )
     }

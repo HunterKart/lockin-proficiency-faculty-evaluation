@@ -15,6 +15,7 @@ import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import { AnalysisWarningState } from '@/features/evaluations/shared/AnalysisSurfaceState'
 import {
   dashboardControlBarContainerClassName,
   dashboardEnabledTriggerClassName,
@@ -204,8 +205,8 @@ function EmptyState(): JSX.Element {
           No AI suggestions generated yet
         </h3>
         <p className="mt-4 max-w-xl text-base leading-8 text-muted-foreground">
-          Select your filters above and click &quot;Generate&quot; to receive personalized,
-          actionable insights based on your evaluation data.
+          Use the filters above and generate a preview to inspect the planned suggestion layout. Any
+          cards shown on this screen remain illustrative until live suggestion endpoints are wired.
         </p>
       </div>
     </section>
@@ -355,7 +356,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
   const showSpecificPeriodFilters = filters.timeMode === 'specific_period'
   const generatedInsight = generatedSelection ? buildGeneratedInsight(generatedSelection) : null
   const generatedBasisLabel = generatedSelection ? buildAnalysisBasis(generatedSelection) : null
-  const primaryActionLabel = hasResults ? 'Regenerate' : 'Generate Suggestions'
+  const primaryActionLabel = hasResults ? 'Regenerate Preview' : 'Generate Preview'
 
   const academicYearContainerClassName =
     'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[10.625rem]'
@@ -380,13 +381,18 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
               type="button"
               size="lg"
               className="h-12 rounded-xl px-5"
-              aria-label="Generate Report"
+              aria-label="Preview Report"
             >
               <FileText className="mr-2 size-5" />
-              Generate Report
+              Preview Report
             </Button>
           ) : null
         }
+      />
+
+      <AnalysisWarningState
+        title="Preview-only AI suggestions"
+        description="This screen is not wired to live analysis-pipeline suggestion endpoints in the current rollout. The filters remain available for UI validation, and any generated cards below use illustrative preview content rather than backend AI output."
       />
 
       <section className={dashboardControlBarContainerClassName}>

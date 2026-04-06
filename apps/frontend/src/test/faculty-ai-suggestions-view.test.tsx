@@ -82,4 +82,19 @@ describe('Faculty AI Suggestions view routing', () => {
       screen.getByText('Generate and export academic performance reports.'),
     ).toBeInTheDocument()
   })
+
+  it('redirects unauthorized evaluation routes back to home with the invalid-view notice', async () => {
+    mockFacultySession()
+
+    setupRouter('/faculty/dashboard?view=analysis_runs')
+
+    expect(
+      await screen.findByText(
+        'The requested view is not available for your role. Showing Home instead.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Evaluation Results', level: 2 }),
+    ).toBeInTheDocument()
+  })
 })
