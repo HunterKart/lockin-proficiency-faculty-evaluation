@@ -438,6 +438,61 @@ async def test_super_admin_is_forbidden_from_tenant_evaluation_templates(
     assert response.status_code == status.HTTP_403_FORBIDDEN
 
 
+@pytest.mark.asyncio
+async def test_super_admin_can_bulk_deactivate_universities(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    active_university = University(
+        name='Bulk Active University',
+        acronym='BAU',
+        street='1 Active St',
+        city='Cebu City',
+        province='Cebu',
+        country='Philippines',
+        postal_code='6000',
+        official_website='https://bau.example.edu',
+        status='active',
+        activated_at=now(),
+    )
+    inactive_university = University(
+        name='Bulk Inactive University',
+        acronym='BIU',
+        street='2 Inactive St',
+        city='Cebu City',
+        province='Cebu',
+        country='Philippines',
+        postal_code='6001',
+        official_website='https://biu.example.edu',
+        status='inactive',
+    )
+    db_session.add_all([active_university, inactive_university])
+    await db_session.commit()
+    await db_session.refresh(active_university)
+    await db_session.refresh(inactive_university)
+
+    super_admin, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.post(
+        '/api/v1/super-admin/universities/deactivate/bulk',
+        json={
+            'universityIds': [active_university.id, inactive_university.id, 999_999],
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['updated'] == [active_university.id]
+    assert {'id': inactive_university.id, 'reason': 'already_inactive'} in body['skipped']
+    assert {'id': 999_999, 'reason': 'not_found'} in body['skipped']
+
+    await db_session.refresh(active_university)
+    await db_session.refresh(inactive_university)
+    assert active_university.status == 'inactive'
+    assert inactive_university.status == 'inactive'
+
+
 def test_directory_ordering_is_mysql_safe() -> None:
     statement = select(University).order_by(
         case((University.activated_at.is_(None), 1), else_=0).asc(),

@@ -354,6 +354,9 @@ async def get_university_registration_status(
             should_clear_cookie = True
         elif reference_request.status == RegistrationRequestStatus.REJECTED.value:
             should_clear_cookie = True
+        elif reference_request.status == RegistrationRequestStatus.ARCHIVED.value:
+            should_clear_cookie = True
+            reference_request = None
 
     active_request = reference_request
     allowed = (

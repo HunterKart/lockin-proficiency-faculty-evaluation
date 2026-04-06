@@ -1,19 +1,23 @@
 import type { JSX } from 'react'
 import { useEffect, useState } from 'react'
 
-import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Archive,
   BadgeCheck,
   CheckCircle2,
   CircleX,
   ClipboardCheck,
   Clock3,
+  Download,
   Eye,
   FileClock,
   Search,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
 import {
+  bulkArchiveRegistrationRequests,
   listRegistrationRequests,
   type ListRegistrationRequestsParams,
   type RegistrationListItem,
@@ -25,6 +29,7 @@ import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -34,6 +39,15 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import RequestDetailModal from '@/features/super-admin/registration/request-detail-modal'
 import SuperAdminMetricCard, {
   type SuperAdminMetricCardDefinition,
@@ -41,6 +55,7 @@ import SuperAdminMetricCard, {
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { parseApiError } from '@/lib/api-error'
 
 type RegistrationQueueFilter = RegistrationQueryStatus | 'in_review'
 
@@ -52,8 +67,10 @@ const STATUS_FILTER_OPTIONS: Array<{ value: RegistrationQueueFilter; label: stri
   { value: 'in_review', label: 'In Review' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
+  { value: 'archived', label: 'Archived' },
 ]
 const IN_REVIEW_SOURCE_STATUSES: RegistrationStatus[] = ['pending_review', 'pending_contract']
+const EMPTY_REQUEST_ROWS: RegistrationListItem[] = []
 
 function buildListParams(
   filter: RegistrationQueryStatus,
@@ -151,6 +168,8 @@ function statusLabel(status: RegistrationStatus): string {
       return 'Approved'
     case 'rejected':
       return 'Rejected'
+    case 'archived':
+      return 'Archived'
   }
 }
 
@@ -164,6 +183,8 @@ function statusIcon(status: RegistrationStatus): JSX.Element {
       return <CheckCircle2 className="size-3.5" aria-hidden="true" />
     case 'rejected':
       return <CircleX className="size-3.5" aria-hidden="true" />
+    case 'archived':
+      return <Archive className="size-3.5" aria-hidden="true" />
   }
 }
 
@@ -177,7 +198,36 @@ function statusClassName(status: RegistrationStatus): string {
       return 'border-emerald-200 bg-emerald-50 text-emerald-700'
     case 'rejected':
       return 'border-destructive/30 bg-destructive/10 text-destructive'
+    case 'archived':
+      return 'border-slate-200 bg-slate-50 text-slate-700'
   }
+}
+
+function escapeCsv(value: string): string {
+  if (value.includes('"') || value.includes(',') || value.includes('\n')) {
+    return `"${value.replace(/"/g, '""')}"`
+  }
+  return value
+}
+
+function requestsCsv(rows: RegistrationListItem[]): string {
+  const header = [
+    'University Name',
+    'Acronym',
+    'Registrant',
+    'Registrant Email',
+    'Date Submitted',
+    'Status',
+  ]
+  const body = rows.map((item) => [
+    item.universityName,
+    acronymLabel(item.acronym),
+    registrantDisplayName(item),
+    item.registrant?.email ?? '',
+    formatSubmittedAt(item.submittedAt),
+    statusLabel(item.status),
+  ])
+  return [header, ...body].map((line) => line.map(escapeCsv).join(',')).join('\n')
 }
 
 function registrantDisplayName(item: {
@@ -194,23 +244,6 @@ function registrantDisplayName(item: {
 function acronymLabel(acronym: string | null | undefined): string {
   const resolvedAcronym = acronym?.trim()
   return resolvedAcronym ? resolvedAcronym : '—'
-}
-
-function claimLabel(item: {
-  claim?: {
-    status?: 'unclaimed' | 'active' | 'expired'
-    claimedBy?: { fullName?: string | null } | null
-  }
-}): string {
-  if (!item.claim) return 'Unclaimed'
-  if (item.claim.status === 'active') {
-    const owner = item.claim.claimedBy?.fullName?.trim()
-    return owner ? `Claimed by ${owner}` : 'Claimed'
-  }
-  if (item.claim.status === 'expired') {
-    return 'Claim expired'
-  }
-  return 'Unclaimed'
 }
 
 async function countInReviewRequests(status: RegistrationStatus): Promise<number> {
@@ -241,10 +274,12 @@ async function countInReviewRequests(status: RegistrationStatus): Promise<number
 }
 
 export default function RequestsWorkbench(): JSX.Element {
+  const queryClient = useQueryClient()
   const [searchInput, setSearchInput] = useState('')
   const [statusFilter, setStatusFilter] = useState<RegistrationQueueFilter>('pending_review')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
+  const [selectedRequestIds, setSelectedRequestIds] = useState<number[]>([])
   const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const debouncedSearch = useDebouncedValue(searchInput.trim(), 250)
@@ -288,13 +323,39 @@ export default function RequestsWorkbench(): JSX.Element {
     staleTime: 30_000,
   })
 
-  const rows = listQuery.data?.items ?? []
+  const rows = listQuery.data?.items ?? EMPTY_REQUEST_ROWS
   const totalItems = listQuery.data?.total ?? 0
   const resolvedPageSize = listQuery.data?.pageSize ?? pageSize
   const totalPages =
     totalItems === 0 ? 0 : Math.max(1, Math.ceil(totalItems / Math.max(resolvedPageSize, 1)))
   const safePage = totalPages > 0 ? Math.min(Math.max(page, 1), totalPages) : 1
   const showUpdating = useDelayedFlag(listQuery.isFetching && Boolean(listQuery.data), 250)
+  const hasSelection = selectedRequestIds.length > 0
+  const selectedRows = rows.filter((item) => selectedRequestIds.includes(item.id))
+  const selectedArchivableCount = selectedRows.filter((item) => item.status !== 'archived').length
+  const selectedArchivedCount = selectedRows.length - selectedArchivableCount
+  const allVisibleSelected =
+    rows.length > 0 && rows.every((item) => selectedRequestIds.includes(item.id))
+  const someVisibleSelected =
+    !allVisibleSelected && rows.some((item) => selectedRequestIds.includes(item.id))
+
+  const bulkArchiveMutation = useMutation({
+    mutationFn: async (requestIds: number[]) => bulkArchiveRegistrationRequests(requestIds),
+    onSuccess: async (result) => {
+      const archivedCount = result.archived.length
+      if (archivedCount > 0) {
+        toast.success(`Archived ${archivedCount} registration request${archivedCount === 1 ? '' : 's'}.`)
+      } else {
+        toast.error('Selected requests are already archived.')
+      }
+      setSelectedRequestIds([])
+      await queryClient.invalidateQueries({ queryKey: ['super-admin', 'registration-requests'] })
+    },
+    onError: (error) => {
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to archive selected registration requests.')
+    },
+  })
 
   useEffect(() => {
     setPage(1)
@@ -305,6 +366,14 @@ export default function RequestsWorkbench(): JSX.Element {
       setPage(safePage)
     }
   }, [page, safePage])
+
+  useEffect(() => {
+    const visibleIds = new Set(rows.map((item) => item.id))
+    setSelectedRequestIds((current) => {
+      const next = current.filter((id) => visibleIds.has(id))
+      return next.length === current.length ? current : next
+    })
+  }, [rows])
 
   const counts = {
     pendingReview: metricQueries[0].data?.total ?? 0,
@@ -353,20 +422,45 @@ export default function RequestsWorkbench(): JSX.Element {
     setDetailOpen(true)
   }
 
+  const toggleSelectOne = (requestId: number, checked: boolean) => {
+    setSelectedRequestIds((current) => {
+      if (checked) {
+        if (current.includes(requestId)) {
+          return current
+        }
+        return [...current, requestId]
+      }
+      return current.filter((id) => id !== requestId)
+    })
+  }
+
+  const toggleSelectAllVisible = (checked: boolean) => {
+    const visibleIds = rows.map((item) => item.id)
+    setSelectedRequestIds((current) => {
+      if (checked) {
+        return Array.from(new Set([...current, ...visibleIds]))
+      }
+      return current.filter((id) => !visibleIds.includes(id))
+    })
+  }
+
+  const handleBulkExport = () => {
+    if (selectedRows.length === 0) {
+      return
+    }
+    const csv = requestsCsv(selectedRows)
+    triggerBlobDownload(
+      new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+      `registration-requests-${new Date().toISOString().slice(0, 10)}.csv`,
+    )
+  }
+
   const emptyTitle =
     statusFilter === 'pending_review' && debouncedSearch.length === 0
       ? 'No pending review requests'
       : statusFilter === 'in_review' && debouncedSearch.length === 0
         ? 'No in-review requests'
         : 'No registration requests found'
-
-  const summaryText =
-    rows.length === 0
-      ? 'Showing 0 to 0 of 0 registrations'
-      : `Showing ${(safePage - 1) * resolvedPageSize + 1} to ${Math.min(
-          (safePage - 1) * resolvedPageSize + rows.length,
-          totalItems,
-        )} of ${totalItems} registrations`
 
   return (
     <section className="space-y-6 lg:space-y-7" aria-label="University registration requests">
@@ -441,6 +535,45 @@ export default function RequestsWorkbench(): JSX.Element {
             </div>
           </div>
         </div>
+
+        {!isMobile && hasSelection ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/50 px-4 py-3">
+            <div>
+              <p className="text-sm font-medium">
+                Selected {selectedRequestIds.length} request
+                {selectedRequestIds.length === 1 ? '' : 's'}
+              </p>
+              <p className="text-sm leading-5 text-muted-foreground">
+                {selectedArchivableCount} eligible for archive, {selectedArchivedCount} already
+                archived.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={handleBulkExport}>
+                <Download className="mr-2 size-4" aria-hidden="true" />
+                Bulk export
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={bulkArchiveMutation.isPending || selectedArchivableCount === 0}
+                onClick={() => bulkArchiveMutation.mutate(selectedRequestIds)}
+              >
+                {bulkArchiveMutation.isPending ? 'Archiving…' : 'Bulk archive'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSelectedRequestIds([])}
+              >
+                Clear selection
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
           {listQuery.isLoading && !listQuery.data ? (
             <div className="space-y-3 p-4" aria-hidden="true">
@@ -484,9 +617,6 @@ export default function RequestsWorkbench(): JSX.Element {
                       <p className="text-sm text-muted-foreground">
                         {item.registrant?.email ?? '—'}
                       </p>
-                      <p className="text-xs font-medium text-muted-foreground">
-                        {claimLabel(item)}
-                      </p>
                     </div>
                     <Badge variant="outline" className={statusClassName(item.status)}>
                       {statusIcon(item.status)}
@@ -510,118 +640,101 @@ export default function RequestsWorkbench(): JSX.Element {
               ))}
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-border">
-                <thead className="bg-primary/5">
-                  <tr>
-                    <th
-                      scope="col"
-                      className="px-5 py-3 text-left text-xs font-semibold text-primary"
-                    >
-                      University Name
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-5 py-3 text-left text-xs font-semibold text-primary"
-                    >
-                      Acronym
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-5 py-3 text-left text-xs font-semibold text-primary"
-                    >
-                      Registrant
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-5 py-3 text-left text-xs font-semibold text-primary"
-                    >
-                      Date Submitted
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-5 py-3 text-left text-xs font-semibold text-primary"
-                    >
-                      Status
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-5 py-3 text-right text-xs font-semibold text-primary"
-                    >
-                      Action
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border bg-background">
-                  {rows.map((item) => (
-                    <tr key={item.id} className="transition-colors duration-150 hover:bg-muted/30">
-                      <td className="px-5 py-4 text-sm font-semibold text-foreground">
-                        {item.universityName}
-                      </td>
-                      <td className="px-5 py-4 text-sm text-muted-foreground">
-                        {acronymLabel(item.acronym)}
-                      </td>
-                      <td className="px-5 py-4 text-sm text-foreground">
-                        <div className="space-y-1">
-                          <p className="font-medium">{registrantDisplayName(item)}</p>
-                          <p className="text-muted-foreground">{item.registrant?.email ?? '—'}</p>
-                          <p className="text-xs font-medium text-muted-foreground">
-                            {claimLabel(item)}
-                          </p>
-                        </div>
-                      </td>
-                      <td className="px-5 py-4 text-sm text-muted-foreground">
-                        <time dateTime={item.submittedAt ?? undefined}>
-                          {formatSubmittedAt(item.submittedAt)}
-                        </time>
-                      </td>
-                      <td className="px-5 py-4">
-                        <Badge variant="outline" className={statusClassName(item.status)}>
-                          {statusIcon(item.status)}
-                          {statusLabel(item.status)}
-                        </Badge>
-                      </td>
-                      <td className="px-5 py-4 text-right">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`View details for ${item.universityName}`}
-                          className="cursor-pointer text-primary hover:bg-primary/10 hover:text-primary"
-                          onClick={() => openDetail(item.id)}
-                        >
-                          <Eye className="mr-2 size-4" aria-hidden="true" />
-                          View details
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table className="table-fixed" aria-label="University registration requests">
+              <TableHeader className="bg-primary/5">
+                <TableRow>
+                  <TableHead className="w-[5%] px-4 py-3 text-center">
+                    <Checkbox
+                      aria-label="Select all visible registration requests"
+                      checked={allVisibleSelected}
+                      ref={(input) => {
+                        if (input) {
+                          input.indeterminate = someVisibleSelected
+                        }
+                      }}
+                      onChange={(event) => toggleSelectAllVisible(event.target.checked)}
+                    />
+                  </TableHead>
+                  <TableHead className="w-[29%] px-4 py-3">University Name</TableHead>
+                  <TableHead className="w-[8%] px-4 py-3">Acronym</TableHead>
+                  <TableHead className="w-[20%] px-4 py-3">Registrant</TableHead>
+                  <TableHead className="w-[15%] px-4 py-3">Date Submitted</TableHead>
+                  <TableHead className="w-[11%] px-4 py-3">Status</TableHead>
+                  <TableHead className="w-[12%] px-4 py-3 text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((item) => (
+                  <TableRow
+                    key={item.id}
+                    data-state={selectedRequestIds.includes(item.id) ? 'selected' : undefined}
+                  >
+                    <TableCell className="px-4 py-4 text-center">
+                      <Checkbox
+                        aria-label={`Select ${item.universityName}`}
+                        checked={selectedRequestIds.includes(item.id)}
+                        onChange={(event) => toggleSelectOne(item.id, event.target.checked)}
+                      />
+                    </TableCell>
+                    <TableCell className="px-4 py-4 text-sm font-semibold text-foreground">
+                      {item.universityName}
+                    </TableCell>
+                    <TableCell className="px-4 py-4 text-sm text-muted-foreground">
+                      {acronymLabel(item.acronym)}
+                    </TableCell>
+                    <TableCell className="px-4 py-4 text-sm text-foreground">
+                      <div className="space-y-1">
+                        <p className="font-medium">{registrantDisplayName(item)}</p>
+                        <p className="text-muted-foreground">{item.registrant?.email ?? '—'}</p>
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-4 py-4 text-sm text-muted-foreground">
+                      <time dateTime={item.submittedAt ?? undefined}>
+                        {formatSubmittedAt(item.submittedAt)}
+                      </time>
+                    </TableCell>
+                    <TableCell className="px-4 py-4">
+                      <Badge variant="outline" className={statusClassName(item.status)}>
+                        {statusIcon(item.status)}
+                        {statusLabel(item.status)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="px-4 py-4 text-right">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`View details for ${item.universityName}`}
+                        className="size-8 cursor-pointer text-primary hover:bg-primary/10 hover:text-primary"
+                        onClick={() => openDetail(item.id)}
+                      >
+                        <Eye className="size-4" aria-hidden="true" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
 
           {rows.length > 0 ? (
-            <div className="border-t border-border bg-background px-4 py-4 sm:px-5">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <p className="text-sm text-muted-foreground">{summaryText}</p>
-                <TablePagination
-                  pagination={{
-                    page: safePage,
-                    pageSize: resolvedPageSize,
-                    totalItems,
-                    totalPages,
-                  }}
-                  onPageChange={setPage}
-                  onPageSizeChange={(nextPageSize) => {
-                    setPageSize(nextPageSize)
-                    setPage(1)
-                  }}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  isUpdating={showUpdating}
-                  disabled={listQuery.isLoading && !listQuery.data}
-                />
-              </div>
+            <div className="border-t border-border bg-background px-4 py-3">
+              <TablePagination
+                pagination={{
+                  page: safePage,
+                  pageSize: resolvedPageSize,
+                  totalItems,
+                  totalPages,
+                }}
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize)
+                  setPage(1)
+                }}
+                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                isUpdating={showUpdating}
+                disabled={listQuery.isLoading && !listQuery.data}
+              />
             </div>
           ) : null}
         </div>

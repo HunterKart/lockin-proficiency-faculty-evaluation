@@ -132,11 +132,11 @@ function FallbackBarList({ points }: { points: UniversityGrowthPoint[] }): JSX.E
   const highestValue = Math.max(1, ...points.map((point) => point.registrations))
 
   return (
-    <div aria-label="University growth chart" className="space-y-3">
+    <div aria-label="University growth chart" className="space-y-3" data-testid="university-growth-chart">
       {points.map((point, index) => {
         const ratio = point.registrations / highestValue
         return (
-          <div key={point.monthKey} className="space-y-1.5">
+          <div key={point.monthKey} className="space-y-1.5" data-testid="university-growth-fallback-row">
             <div className="flex items-center justify-between gap-3 text-sm">
               <span className="font-medium text-foreground">{point.label}</span>
               <span className="text-muted-foreground">{point.registrations}</span>
@@ -180,6 +180,8 @@ export default function SuperAdminUniversityGrowthChart({
     <SuperAdminReactECharts
       option={buildChartOption(points)}
       opts={{ renderer: 'svg' }}
+      aria-label="University growth chart"
+      data-testid="university-growth-chart"
       style={{ height: DEFAULT_HEIGHT, width: '100%' }}
     />
   )

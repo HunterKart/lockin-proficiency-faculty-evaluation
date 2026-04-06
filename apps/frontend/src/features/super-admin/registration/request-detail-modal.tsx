@@ -120,6 +120,8 @@ function statusLabel(status: RegistrationStatus): string {
       return 'Approved'
     case 'rejected':
       return 'Rejected'
+    case 'archived':
+      return 'Archived'
   }
 }
 
@@ -133,6 +135,8 @@ function statusClassName(status: RegistrationStatus): string {
       return 'border-emerald-200 bg-emerald-50 text-emerald-700'
     case 'rejected':
       return 'border-destructive/30 bg-destructive/10 text-destructive'
+    case 'archived':
+      return 'border-slate-200 bg-slate-50 text-slate-700'
   }
 }
 
@@ -319,6 +323,12 @@ export default function RequestDetailModal({
   const canFinalizeReview = Boolean(canOwnAndDecide && reviewOpen)
   const canMovePendingContract = detail?.status === 'pending_review' && canOwnAndDecide
   const canResend = detail?.status === 'approved' && !detail.activationCompletedAt
+  const finalDecisionPath: DecisionPath | null =
+    detail?.status === 'approved'
+      ? 'approve'
+      : detail?.status === 'rejected'
+        ? 'reject'
+        : null
 
   useClaimHeartbeat({
     requestId,
@@ -345,6 +355,19 @@ export default function RequestDetailModal({
     () => reasonOptions.find((option) => option.code === reasonCode) ?? null,
     [reasonCode, reasonOptions],
   )
+  const finalDecisionReasonLabel = useMemo(() => {
+    if (!detail?.decision.code) {
+      return 'Unavailable'
+    }
+    const option = [...approvalReasons, ...rejectionReasons].find(
+      ({ code }) => code === detail.decision.code,
+    )
+    return option?.label ?? detail.decision.code
+  }, [detail?.decision.code])
+  const finalDecisionNote = detail?.decision.note?.trim()
+    ? detail.decision.note.trim()
+    : 'No additional notes were provided.'
+  const hasFooterActions = canMovePendingContract || canResend || reviewOpen
 
   const requiresNote = selectedReason?.requiresNote ?? false
   const trimmedNote = customNote.trim()
@@ -604,7 +627,17 @@ export default function RequestDetailModal({
                         <ShieldCheck className="size-4" aria-hidden="true" />
                       </span>
                       <div className="space-y-1 text-sm">
-                        {claimLost ? (
+                        {!reviewOpen ? (
+                          <>
+                            <p className="font-semibold">
+                              Final review decision recorded: {statusLabel(detail.status)}.
+                            </p>
+                            <p className="text-muted-foreground">
+                              Claim controls are disabled because this request has already been
+                              finalized.
+                            </p>
+                          </>
+                        ) : claimLost ? (
                           <>
                             <p className="font-semibold">Your claim expired during this review.</p>
                             <p className="text-muted-foreground">
@@ -645,40 +678,49 @@ export default function RequestDetailModal({
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canOwnAndDecide ? (
-                        <>
-                          <span className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">
-                            {formatClaimCountdown(claimExpiresAt ?? detail.claim.expiresAt, countdownNow)}
-                          </span>
+                    {reviewOpen ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canOwnAndDecide ? (
+                          <>
+                            <span className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">
+                              {formatClaimCountdown(
+                                claimExpiresAt ?? detail.claim.expiresAt,
+                                countdownNow,
+                              )}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => unclaimMutation.mutate()}
+                              disabled={unclaimMutation.isPending}
+                            >
+                              {unclaimMutation.isPending ? (
+                                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                              ) : null}
+                              Release Claim
+                            </Button>
+                          </>
+                        ) : (
                           <Button
                             type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => unclaimMutation.mutate()}
-                            disabled={unclaimMutation.isPending}
+                            onClick={() => claimMutation.mutate()}
+                            disabled={
+                              claimMutation.isPending ||
+                              detail.status === 'approved' ||
+                              detail.status === 'rejected'
+                            }
                           >
-                            {unclaimMutation.isPending ? (
+                            {claimMutation.isPending ? (
                               <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                            ) : null}
-                            Release Claim
+                            ) : (
+                              <Clock3 className="mr-2 size-4" aria-hidden="true" />
+                            )}
+                            Claim Request
                           </Button>
-                        </>
-                      ) : (
-                        <Button
-                          type="button"
-                          onClick={() => claimMutation.mutate()}
-                          disabled={claimMutation.isPending || detail.status === 'approved' || detail.status === 'rejected'}
-                        >
-                          {claimMutation.isPending ? (
-                            <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Clock3 className="mr-2 size-4" aria-hidden="true" />
-                          )}
-                          Claim Request
-                        </Button>
-                      )}
-                    </div>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
                 </section>
 
@@ -855,9 +897,16 @@ export default function RequestDetailModal({
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div>
                       <h3 className="text-2xl font-semibold text-foreground">Final Review Decision</h3>
-                      <p className="text-sm text-muted-foreground">
-                        Select one decision path and complete supporting reason details before submission.
-                      </p>
+                      {reviewOpen ? (
+                        <p className="text-sm text-muted-foreground">
+                          Select one decision path and complete supporting reason details before
+                          submission.
+                        </p>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Decision is finalized and shown below for audit transparency.
+                        </p>
+                      )}
                     </div>
                     {detail.decision.decidedAt ? (
                       <p className="text-sm text-muted-foreground">
@@ -871,12 +920,15 @@ export default function RequestDetailModal({
                     <button
                       type="button"
                       className={`flex h-14 w-full items-center justify-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors ${
-                        decisionPath === 'approve'
+                        (reviewOpen ? decisionPath : finalDecisionPath) === 'approve'
                           ? 'border-primary bg-primary/10 text-primary'
                           : 'border-border bg-background text-foreground hover:bg-muted/40'
-                      } ${!canFinalizeReview ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'}`}
-                      disabled={!canFinalizeReview}
+                      } ${!canFinalizeReview && reviewOpen ? 'cursor-not-allowed opacity-65' : reviewOpen ? 'cursor-pointer' : 'cursor-default'}`}
+                      disabled={!reviewOpen || !canFinalizeReview}
                       onClick={() => {
+                        if (!reviewOpen) {
+                          return
+                        }
                         setDecisionPath('approve')
                         setReasonCode('')
                       }}
@@ -888,12 +940,15 @@ export default function RequestDetailModal({
                     <button
                       type="button"
                       className={`flex h-14 w-full items-center justify-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors ${
-                        decisionPath === 'reject'
+                        (reviewOpen ? decisionPath : finalDecisionPath) === 'reject'
                           ? 'border-destructive/70 bg-destructive/10 text-destructive'
                           : 'border-border bg-background text-foreground hover:bg-muted/40'
-                      } ${!canFinalizeReview ? 'cursor-not-allowed opacity-65' : 'cursor-pointer'}`}
-                      disabled={!canFinalizeReview}
+                      } ${!canFinalizeReview && reviewOpen ? 'cursor-not-allowed opacity-65' : reviewOpen ? 'cursor-pointer' : 'cursor-default'}`}
+                      disabled={!reviewOpen || !canFinalizeReview}
                       onClick={() => {
+                        if (!reviewOpen) {
+                          return
+                        }
                         setDecisionPath('reject')
                         setReasonCode('')
                       }}
@@ -903,7 +958,7 @@ export default function RequestDetailModal({
                     </button>
                   </div>
 
-                  {decisionPath ? (
+                  {reviewOpen && decisionPath ? (
                     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
                       <div className="space-y-2">
                         <Label htmlFor="registration-review-reason" className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
@@ -955,9 +1010,27 @@ export default function RequestDetailModal({
                     </div>
                   ) : null}
 
+                  {!reviewOpen ? (
+                    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Primary Reason For Decision
+                        </p>
+                        <p className="mt-1 text-sm font-medium text-foreground">{finalDecisionReasonLabel}</p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Additional Notes
+                        </p>
+                        <p className="mt-1 text-sm text-foreground">{finalDecisionNote}</p>
+                      </div>
+                    </div>
+                  ) : null}
+
                   {!canFinalizeReview && reviewOpen ? (
                     <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                      Decision controls are locked. Claim ownership is required to finalize this review.
+                      Decision controls are locked. Claim ownership is required to finalize this
+                      review.
                     </div>
                   ) : null}
                 </section>
@@ -989,54 +1062,52 @@ export default function RequestDetailModal({
                   Discard Draft
                 </Button>
 
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  {canMovePendingContract ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => pendingContractMutation.mutate()}
-                      disabled={pendingContractMutation.isPending}
-                    >
-                      {pendingContractMutation.isPending ? (
-                        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <FileClock className="mr-2 size-4" aria-hidden="true" />
-                      )}
-                      Mark as Pending Contract
-                    </Button>
-                  ) : null}
+                {hasFooterActions ? (
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {canMovePendingContract ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => pendingContractMutation.mutate()}
+                        disabled={pendingContractMutation.isPending}
+                      >
+                        {pendingContractMutation.isPending ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <FileClock className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Mark as Pending Contract
+                      </Button>
+                    ) : null}
 
-                  {canResend ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => resendMutation.mutate()}
-                      disabled={resendMutation.isPending}
-                    >
-                      {resendMutation.isPending ? (
-                        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Mail className="mr-2 size-4" aria-hidden="true" />
-                      )}
-                      Resend Verification
-                    </Button>
-                  ) : null}
+                    {canResend ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => resendMutation.mutate()}
+                        disabled={resendMutation.isPending}
+                      >
+                        {resendMutation.isPending ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Mail className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Resend Verification
+                      </Button>
+                    ) : null}
 
-                  {reviewOpen ? (
-                    <Button type="button" onClick={handleFinalize} disabled={!canSubmitDecision}>
-                      {approveMutation.isPending || rejectMutation.isPending ? (
-                        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <CheckCircle2 className="mr-2 size-4" aria-hidden="true" />
-                      )}
-                      Finalize &amp; Submit Review
-                    </Button>
-                  ) : (
-                    <Badge variant="outline" className={statusClassName(detail.status)}>
-                      {statusLabel(detail.status)}
-                    </Badge>
-                  )}
-                </div>
+                    {reviewOpen ? (
+                      <Button type="button" onClick={handleFinalize} disabled={!canSubmitDecision}>
+                        {approveMutation.isPending || rejectMutation.isPending ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Finalize &amp; Submit Review
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </div>
           </>

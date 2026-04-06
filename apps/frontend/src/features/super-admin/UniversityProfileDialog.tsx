@@ -571,9 +571,6 @@ export default function UniversityProfileDialog({
                                   Email
                                 </th>
                                 <th className="px-4 py-3 text-left text-xs font-semibold text-primary">
-                                  University Phone
-                                </th>
-                                <th className="px-4 py-3 text-left text-xs font-semibold text-primary">
                                   Status
                                 </th>
                                 <th className="px-4 py-3 text-right text-xs font-semibold text-primary">
@@ -601,9 +598,6 @@ export default function UniversityProfileDialog({
                                       ) : (
                                         '—'
                                       )}
-                                    </td>
-                                    <td className="px-4 py-3 text-sm text-foreground">
-                                      {detail.university.phone || '—'}
                                     </td>
                                     <td className="px-4 py-3">
                                       <Badge

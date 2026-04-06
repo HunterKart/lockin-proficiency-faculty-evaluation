@@ -134,7 +134,9 @@ async def get_super_admin_dashboard_summary(
     session: AsyncSession,
 ) -> SuperAdminDashboardSummary:
     total_universities = await session.scalar(
-        select(func.count()).select_from(University).where(University.status == 'active')
+        select(func.count())
+        .select_from(University)
+        .where(University.status.in_(['active', 'inactive']))
     )
     pending_registrations = await session.scalar(
         select(func.count())

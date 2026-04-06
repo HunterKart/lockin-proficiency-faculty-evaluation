@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import JSONResponse
@@ -58,7 +58,7 @@ async def get_dashboard_summary(
 async def get_dashboard_university_growth(
     request: Request,
     user: SessionUser,
-    window_months: Annotated[Literal[6, 12], Query(alias='windowMonths')] = 6,
+    window_months: Annotated[str, Query(alias='windowMonths', pattern=r'^(6|12)$')] = '6',
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> UniversityGrowthResponse | JSONResponse:
     request_id = getattr(request.state, 'request_id', None)
@@ -70,4 +70,4 @@ async def get_dashboard_university_growth(
             request_id=request_id,
         )
 
-    return await get_super_admin_university_growth(session, window_months=window_months)
+    return await get_super_admin_university_growth(session, window_months=int(window_months))

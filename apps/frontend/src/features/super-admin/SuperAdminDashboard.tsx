@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { Activity, ArrowRight, Building2, FileClock, Users } from 'lucide-react'
+import { Activity, Building2, FileClock, Users } from 'lucide-react'
 
 import {
   getSuperAdminDashboardSummary,
@@ -22,13 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import SuperAdminMetricCard, {
   type SuperAdminMetricCardDefinition,
@@ -36,6 +29,7 @@ import SuperAdminMetricCard, {
 import SuperAdminUniversityGrowthChart from '@/features/super-admin/SuperAdminUniversityGrowthChart'
 
 const DASHBOARD_POLL_INTERVAL = 15_000
+const GROWTH_POLL_INTERVAL = 5_000
 const ACTIVITY_PAGE_SIZE_OPTIONS = [5, 10, 20]
 const GROWTH_WINDOW_OPTIONS = [
   { value: 6, label: 'Last 6 Months' },
@@ -128,7 +122,6 @@ function ActivityEmptyState(): JSX.Element {
 }
 
 export default function SuperAdminDashboard(): JSX.Element {
-  const [selectedActivity, setSelectedActivity] = useState<RecentActivityItem | null>(null)
   const [activityPage, setActivityPage] = useState(1)
   const [activityPageSize, setActivityPageSize] = useState(5)
   const [growthWindowMonths, setGrowthWindowMonths] = useState<GrowthWindowMonths>(6)
@@ -152,8 +145,9 @@ export default function SuperAdminDashboard(): JSX.Element {
   const universityGrowthQuery = useQuery({
     queryKey: ['super-admin', 'dashboard', 'university-growth', growthWindowMonths],
     queryFn: () => getSuperAdminUniversityGrowth(growthWindowMonths),
-    staleTime: DASHBOARD_POLL_INTERVAL / 2,
-    refetchInterval: DASHBOARD_POLL_INTERVAL,
+    staleTime: GROWTH_POLL_INTERVAL / 2,
+    refetchInterval: GROWTH_POLL_INTERVAL,
+    refetchIntervalInBackground: true,
   })
 
   const openRegistrationQueue = () => {
@@ -166,6 +160,10 @@ export default function SuperAdminDashboard(): JSX.Element {
   const totals = dashboardQuery.data?.totals
   const recentActivity = dashboardQuery.data?.recentActivity ?? []
   const universityGrowthPoints = universityGrowthQuery.data?.points ?? []
+  const hasGrowthData = universityGrowthPoints.length > 0
+  const showGrowthLoading = universityGrowthQuery.isLoading && !hasGrowthData
+  const showGrowthHardError = universityGrowthQuery.isError && !hasGrowthData
+  const showGrowthStaleWarning = universityGrowthQuery.isError && hasGrowthData
   const activityTotalItems = recentActivity.length
   const activityTotalPages =
     activityTotalItems === 0 ? 0 : Math.max(1, Math.ceil(activityTotalItems / activityPageSize))
@@ -176,14 +174,6 @@ export default function SuperAdminDashboard(): JSX.Element {
     activityPageStart,
     activityPageStart + activityPageSize,
   )
-  const activitySummaryText =
-    activityTotalItems === 0
-      ? 'Showing 0 to 0 of 0 activities'
-      : `Showing ${activityPageStart + 1} to ${Math.min(
-          activityPageStart + pagedActivities.length,
-          activityTotalItems,
-        )} of ${activityTotalItems} activities`
-
   useEffect(() => {
     if (activityPage !== safeActivityPage) {
       setActivityPage(safeActivityPage)
@@ -242,6 +232,87 @@ export default function SuperAdminDashboard(): JSX.Element {
       </div>
 
       <Card className="gap-0 border-border/80 py-0 shadow-sm">
+        <div className="flex flex-col gap-4 border-b border-border/70 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
+          <div className="space-y-1">
+            <h3 className="text-xl font-semibold tracking-tight text-foreground">University Growth</h3>
+            <p className="text-sm leading-6 text-muted-foreground">
+              New institutional registrations over the selected month window.
+            </p>
+            <p className="text-xs text-emerald-600">Live · updates when data changes</p>
+          </div>
+          <Select
+            value={String(growthWindowMonths)}
+            onValueChange={(next) => {
+              const parsed = Number(next)
+              if (parsed === 6 || parsed === 12) {
+                setGrowthWindowMonths(parsed)
+              }
+            }}
+          >
+            <SelectTrigger
+              className="w-full sm:w-[11rem]"
+              aria-label="University growth time window"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {GROWTH_WINDOW_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={String(option.value)}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="px-5 py-5 sm:px-6">
+          {showGrowthLoading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <Skeleton key={index} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : null}
+
+          {hasGrowthData ? (
+            <SuperAdminUniversityGrowthChart points={universityGrowthPoints} />
+          ) : null}
+
+          {!showGrowthLoading &&
+          !universityGrowthQuery.isError &&
+          !hasGrowthData ? (
+            <p className="text-sm text-muted-foreground">
+              No university registration data for the selected window.
+            </p>
+          ) : null}
+
+          {showGrowthHardError ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                We couldn&apos;t load university growth analytics right now.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="cursor-pointer"
+                onClick={() => {
+                  universityGrowthQuery.refetch().catch(() => {})
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : null}
+
+          {showGrowthStaleWarning ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Live refresh is temporarily unavailable. Showing last updated data.
+            </p>
+          ) : null}
+        </div>
+      </Card>
+
+      <Card className="gap-0 border-border/80 py-0 shadow-sm">
         <div className="flex items-center justify-between border-b border-border/70 px-5 py-5 sm:px-6">
           <div className="space-y-1">
             <h3 className="text-xl font-semibold tracking-tight text-foreground">
@@ -283,11 +354,9 @@ export default function SuperAdminDashboard(): JSX.Element {
         {!dashboardQuery.isLoading && !dashboardQuery.isError && activityTotalItems > 0 ? (
           <div className="divide-y divide-border/70">
             {pagedActivities.map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                className="flex w-full cursor-pointer flex-col gap-2 px-5 py-4 text-left transition-colors duration-150 hover:bg-muted/30 sm:px-6"
-                onClick={() => setSelectedActivity(item)}
+                className="flex w-full flex-col gap-2 px-5 py-4 sm:px-6"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
@@ -301,186 +370,31 @@ export default function SuperAdminDashboard(): JSX.Element {
                     {formatRelativeTime(item.occurredAt)}
                   </time>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         ) : null}
 
         {!dashboardQuery.isLoading && !dashboardQuery.isError ? (
           <div className="border-t border-border bg-background px-5 py-4 sm:px-6">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <p className="text-sm text-muted-foreground">{activitySummaryText}</p>
-              <TablePagination
-                pagination={{
-                  page: safeActivityPage,
-                  pageSize: activityPageSize,
-                  totalItems: activityTotalItems,
-                  totalPages: activityTotalPages,
-                }}
-                onPageChange={setActivityPage}
-                onPageSizeChange={(nextPageSize) => {
-                  setActivityPageSize(nextPageSize)
-                  setActivityPage(1)
-                }}
-                pageSizeOptions={ACTIVITY_PAGE_SIZE_OPTIONS}
-                isUpdating={dashboardQuery.isFetching && Boolean(dashboardQuery.data)}
-              />
-            </div>
+            <TablePagination
+              pagination={{
+                page: safeActivityPage,
+                pageSize: activityPageSize,
+                totalItems: activityTotalItems,
+                totalPages: activityTotalPages,
+              }}
+              onPageChange={setActivityPage}
+              onPageSizeChange={(nextPageSize) => {
+                setActivityPageSize(nextPageSize)
+                setActivityPage(1)
+              }}
+              pageSizeOptions={ACTIVITY_PAGE_SIZE_OPTIONS}
+              isUpdating={dashboardQuery.isFetching && Boolean(dashboardQuery.data)}
+            />
           </div>
         ) : null}
       </Card>
-
-      <Card className="gap-0 border-border/80 py-0 shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-border/70 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
-          <div className="space-y-1">
-            <h3 className="text-xl font-semibold tracking-tight text-foreground">University Growth</h3>
-            <p className="text-sm leading-6 text-muted-foreground">
-              New institutional registrations over the selected month window.
-            </p>
-          </div>
-          <Select
-            value={String(growthWindowMonths)}
-            onValueChange={(next) => {
-              const parsed = Number(next)
-              if (parsed === 6 || parsed === 12) {
-                setGrowthWindowMonths(parsed)
-              }
-            }}
-          >
-            <SelectTrigger
-              className="w-full sm:w-[11rem]"
-              aria-label="University growth time window"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {GROWTH_WINDOW_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={String(option.value)}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="px-5 py-5 sm:px-6">
-          {universityGrowthQuery.isLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 6 }).map((_, index) => (
-                <Skeleton key={index} className="h-8 w-full" />
-              ))}
-            </div>
-          ) : null}
-
-          {universityGrowthQuery.isError ? (
-            <div className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                We couldn&apos;t load university growth analytics right now.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                className="cursor-pointer"
-                onClick={() => {
-                  universityGrowthQuery.refetch().catch(() => {})
-                }}
-              >
-                Retry
-              </Button>
-            </div>
-          ) : null}
-
-          {!universityGrowthQuery.isLoading &&
-          !universityGrowthQuery.isError &&
-          universityGrowthPoints.length > 0 ? (
-            <SuperAdminUniversityGrowthChart points={universityGrowthPoints} />
-          ) : null}
-
-          {!universityGrowthQuery.isLoading &&
-          !universityGrowthQuery.isError &&
-          universityGrowthPoints.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No university registration data for the selected window.
-            </p>
-          ) : null}
-        </div>
-      </Card>
-
-      <Sheet
-        open={selectedActivity != null}
-        onOpenChange={(next) => {
-          if (!next) {
-            setSelectedActivity(null)
-          }
-        }}
-      >
-        <SheetContent className="w-full sm:max-w-lg">
-          {selectedActivity ? (
-            <>
-              <SheetHeader className="border-b border-border/70 px-5 py-5">
-                <SheetTitle>{selectedActivity.title}</SheetTitle>
-                <SheetDescription>
-                  {formatActivityMeta(selectedActivity)} •{' '}
-                  {formatTimestamp(selectedActivity.occurredAt)}
-                </SheetDescription>
-              </SheetHeader>
-
-              <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-                <div className="space-y-2">
-                  <h4 className="text-sm font-semibold text-foreground">Event Details</h4>
-                  <dl className="space-y-3 text-sm">
-                    <div className="grid gap-1">
-                      <dt className="text-muted-foreground">Action</dt>
-                      <dd className="font-medium text-foreground">{selectedActivity.action}</dd>
-                    </div>
-                    <div className="grid gap-1">
-                      <dt className="text-muted-foreground">Actor</dt>
-                      <dd className="font-medium text-foreground">{selectedActivity.actorName}</dd>
-                    </div>
-                    <div className="grid gap-1">
-                      <dt className="text-muted-foreground">Target</dt>
-                      <dd className="font-medium text-foreground">
-                        {selectedActivity.targetEntity && selectedActivity.targetId != null
-                          ? `${selectedActivity.targetEntity} #${selectedActivity.targetId}`
-                          : '—'}
-                      </dd>
-                    </div>
-                    <div className="grid gap-1">
-                      <dt className="text-muted-foreground">University</dt>
-                      <dd className="font-medium text-foreground">
-                        {selectedActivity.universityName ?? '—'}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-
-                <div className="space-y-2">
-                  <h4 className="text-sm font-semibold text-foreground">Payload</h4>
-                  <div className="rounded-lg border border-border/80 bg-muted/20 p-3">
-                    <pre className="overflow-x-auto whitespace-pre-wrap break-words text-xs leading-6 text-muted-foreground">
-                      {JSON.stringify(selectedActivity.details ?? {}, null, 2)}
-                    </pre>
-                  </div>
-                </div>
-
-                {selectedActivity.requestId != null ? (
-                  <Button
-                    type="button"
-                    className="cursor-pointer"
-                    onClick={() => {
-                      setSelectedActivity(null)
-                      openRegistrationQueue()
-                    }}
-                  >
-                    Review registration request
-                    <ArrowRight className="size-4" aria-hidden="true" />
-                  </Button>
-                ) : null}
-              </div>
-            </>
-          ) : null}
-        </SheetContent>
-      </Sheet>
     </section>
   )
 }

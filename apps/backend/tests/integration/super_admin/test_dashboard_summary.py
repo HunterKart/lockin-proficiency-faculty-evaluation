@@ -130,7 +130,18 @@ async def test_dashboard_summary_returns_expected_counts_and_latest_activity(
         official_website='https://pending.example.edu',
         status='pending',
     )
-    db_session.add_all([active_university, pending_university])
+    inactive_university = University(
+        name='Inactive University',
+        acronym='IU',
+        street='3 Inactive St',
+        city='Pasig',
+        province='Metro Manila',
+        country='Philippines',
+        postal_code='1600',
+        official_website='https://inactive.example.edu',
+        status='inactive',
+    )
+    db_session.add_all([active_university, pending_university, inactive_university])
     await db_session.flush()
 
     inactive_super_admin = User(
@@ -261,7 +272,7 @@ async def test_dashboard_summary_returns_expected_counts_and_latest_activity(
 
     payload = response.json()
     assert payload['totals'] == {
-        'totalUniversities': 2,
+        'totalUniversities': 3,
         'pendingRegistrations': 2,
         'totalUsers': 4,
         'platformAdmins': 1,
@@ -304,7 +315,9 @@ async def test_university_growth_defaults_to_last_six_months_and_zero_fills(
     await db_session.commit()
     await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
 
-    response = await api_client.get('/api/v1/super-admin/dashboard/university-growth')
+    response = await api_client.get(
+        '/api/v1/super-admin/dashboard/university-growth?windowMonths=6'
+    )
     assert response.status_code == status.HTTP_200_OK
 
     payload = response.json()

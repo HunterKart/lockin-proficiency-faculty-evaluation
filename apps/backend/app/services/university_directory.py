@@ -772,6 +772,82 @@ async def update_university_status(
     return {'status': university.status}
 
 
+async def bulk_deactivate_universities(
+    session: AsyncSession,
+    *,
+    university_ids: list[int],
+    actor_user_id: int,
+    ip_address: str,
+    session_store: AuthSessionStore,
+) -> dict[str, object]:
+    normalized_ids = sorted(
+        {university_id for university_id in university_ids if university_id > 0}
+    )
+    if not normalized_ids:
+        raise UniversityDirectoryError(
+            code='BULK_DEACTIVATE_EMPTY',
+            message='Select at least one university to archive.',
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    universities = (
+        (
+            await session.execute(
+                select(University)
+                .where(University.id.in_(normalized_ids))
+                .with_for_update(nowait=False)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    universities_by_id = {university.id: university for university in universities}
+
+    updated: list[int] = []
+    skipped: list[dict[str, str | int]] = []
+
+    for university_id in normalized_ids:
+        university = universities_by_id.get(university_id)
+        if university is None:
+            skipped.append({'id': university_id, 'reason': 'not_found'})
+            continue
+        if university.status != 'active':
+            skipped.append({'id': university_id, 'reason': 'already_inactive'})
+            continue
+
+        university.status = 'inactive'
+        session.add(university)
+        updated.append(university.id)
+        session.add(
+            AuditLog(
+                action='UNIVERSITY_DEACTIVATED',
+                ip_address=ip_address,
+                actor_user_id=actor_user_id,
+                university_id=university.id,
+                target_entity='University',
+                target_id=university.id,
+                details={'status': 'inactive', 'bulk': True},
+            )
+        )
+
+    await session.commit()
+
+    if updated:
+        user_ids = (
+            (
+                await session.execute(
+                    select(User.id).where(User.university_id.in_(updated))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for user_id in user_ids:
+            await session_store.clear_user_sessions(user_id)
+
+    return {'updated': updated, 'skipped': skipped}
+
+
 async def get_university_admin_invitation_status(
     session: AsyncSession,
     *,

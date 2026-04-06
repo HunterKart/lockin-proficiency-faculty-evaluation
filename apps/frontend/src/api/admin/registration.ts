@@ -1,6 +1,11 @@
 import { apiClient } from '@/api/client'
 
-export type RegistrationStatus = 'pending_review' | 'pending_contract' | 'approved' | 'rejected'
+export type RegistrationStatus =
+  | 'pending_review'
+  | 'pending_contract'
+  | 'approved'
+  | 'rejected'
+  | 'archived'
 export type RegistrationQueryStatus = RegistrationStatus | 'all'
 export type RegistrationClaimStatus = 'unclaimed' | 'active' | 'expired'
 
@@ -101,6 +106,11 @@ export interface RegistrationListResponse {
   total: number
 }
 
+export interface BulkArchiveRegistrationRequestsResponse {
+  archived: number[]
+  skipped: Array<{ id: number; reason: string }>
+}
+
 export async function listRegistrationRequests(
   params: ListRegistrationRequestsParams = {},
 ): Promise<RegistrationListResponse> {
@@ -165,6 +175,18 @@ export async function resendRegistrationVerification(
   id: number,
 ): Promise<{ status: RegistrationStatus; activationExpiresAt: string }> {
   const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/resend-verification`)
+  return response.data
+}
+
+export async function bulkArchiveRegistrationRequests(
+  requestIds: number[],
+): Promise<BulkArchiveRegistrationRequestsResponse> {
+  const response = await apiClient.post<BulkArchiveRegistrationRequestsResponse>(
+    '/api/v1/super-admin/requests/archive/bulk',
+    {
+      requestIds,
+    },
+  )
   return response.data
 }
 

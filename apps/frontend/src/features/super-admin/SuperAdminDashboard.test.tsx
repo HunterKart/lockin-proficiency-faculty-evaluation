@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -111,11 +111,10 @@ describe('SuperAdminDashboard', () => {
     expect(screen.queryByText('Platform Admins')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Recent Activity' })).toBeInTheDocument()
     expect(
-      await screen.findByRole('button', {
-        name: /University registration submitted: Northfield State University/i,
-      }),
+      await screen.findByText(/University registration submitted: Northfield State University/i),
     ).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'University Growth' })).toBeInTheDocument()
+    expect(screen.getByText('Live · updates when data changes')).toBeInTheDocument()
     expect(screen.getByLabelText('University growth chart')).toBeInTheDocument()
     expect(screen.getByText('Jun')).toBeInTheDocument()
     expect(screen.getByText('16')).toBeInTheDocument()
@@ -123,10 +122,10 @@ describe('SuperAdminDashboard', () => {
     expect(screen.queryByText('Registration Status Overview')).not.toBeInTheDocument()
     expect(screen.queryByText('Universities by Region')).not.toBeInTheDocument()
 
-    const recentActivityHeading = screen.getByRole('heading', { name: 'Recent Activity' })
     const universityGrowthHeading = screen.getByRole('heading', { name: 'University Growth' })
+    const recentActivityHeading = screen.getByRole('heading', { name: 'Recent Activity' })
     expect(
-      recentActivityHeading.compareDocumentPosition(universityGrowthHeading) &
+      universityGrowthHeading.compareDocumentPosition(recentActivityHeading) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
 
@@ -139,13 +138,10 @@ describe('SuperAdminDashboard', () => {
       search: { view: 'university_registration_requests' },
     })
 
-    await user.click(
-      screen.getByRole('button', {
-        name: /University registration submitted: Northfield State University/i,
-      }),
-    )
-    expect(await screen.findByRole('heading', { name: /Event Details/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Review registration request/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /Event Details/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Review registration request/i }),
+    ).not.toBeInTheDocument()
   })
 
   it('paginates recent activity with shared table pagination controls', async () => {
@@ -192,22 +188,23 @@ describe('SuperAdminDashboard', () => {
     renderWithQueryClient(<SuperAdminDashboard />)
     const user = userEvent.setup()
 
-    expect(await screen.findByRole('button', { name: /Activity 1/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Activity 5/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Activity 6/i })).not.toBeInTheDocument()
-    expect(screen.getByText('Showing 1 to 5 of 6 activities')).toBeInTheDocument()
+    expect(await screen.findByText(/Activity 1/i)).toBeInTheDocument()
+    expect(screen.getByText(/Activity 5/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Activity 6/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Showing .*activities/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Page 1 of 2 (6 total)')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Go to next page/i }))
 
-    expect(await screen.findByRole('button', { name: /Activity 6/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Activity 1/i })).not.toBeInTheDocument()
-    expect(screen.getByText('Showing 6 to 6 of 6 activities')).toBeInTheDocument()
+    expect(await screen.findByText(/Activity 6/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Activity 1/i)).not.toBeInTheDocument()
+    expect(screen.getByText('Page 2 of 2 (6 total)')).toBeInTheDocument()
 
     await selectOptionByLabel(user, /Rows per page/i, /^10$/i)
 
-    expect(await screen.findByRole('button', { name: /Activity 1/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Activity 6/i })).toBeInTheDocument()
-    expect(screen.getByText('Showing 1 to 6 of 6 activities')).toBeInTheDocument()
+    expect(await screen.findByText(/Activity 1/i)).toBeInTheDocument()
+    expect(screen.getByText(/Activity 6/i)).toBeInTheDocument()
+    expect(screen.getByText('Page 1 of 1 (6 total)')).toBeInTheDocument()
   })
 
   it('switches university growth between 6 and 12 months', async () => {
@@ -259,5 +256,145 @@ describe('SuperAdminDashboard', () => {
 
     expect(await screen.findByText('M12')).toBeInTheDocument()
     expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledWith(12)
+  })
+
+  it('shows retry state when growth analytics fails before initial data loads', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 1,
+      total: 12,
+      summary: { total: 12, active: 10, inactive: 2 },
+      items: [],
+    })
+    getSuperAdminDashboardSummaryMock.mockResolvedValue({
+      totals: {
+        totalUniversities: 12,
+        pendingRegistrations: 4,
+        totalUsers: 98,
+        platformAdmins: 3,
+      },
+      recentActivity: [
+        {
+          id: 1,
+          action: 'REGISTRATION_SUBMITTED',
+          title: 'Activity 1',
+          occurredAt: '2026-04-02T09:15:00+08:00',
+          actorName: 'Test User',
+          targetEntity: 'AuditLog',
+          targetId: 1,
+          universityName: 'Northfield State University',
+          universityAcronym: 'NSU',
+          requestId: null,
+          details: {},
+        },
+      ],
+    })
+    getSuperAdminUniversityGrowthMock.mockRejectedValue(new Error('growth unavailable'))
+
+    renderWithQueryClient(<SuperAdminDashboard />)
+
+    expect(await screen.findByText(/Activity 1/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/We couldn't load university growth analytics right now/i),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Retry$/i })).toBeInTheDocument()
+    expect(screen.queryByTestId('university-growth-chart')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Live refresh is temporarily unavailable. Showing last updated data./i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps last successful growth data when live refresh fails', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 1,
+      total: 12,
+      summary: { total: 12, active: 10, inactive: 2 },
+      items: [],
+    })
+    getSuperAdminDashboardSummaryMock.mockResolvedValue({
+      totals: {
+        totalUniversities: 12,
+        pendingRegistrations: 4,
+        totalUsers: 98,
+        platformAdmins: 3,
+      },
+      recentActivity: [],
+    })
+    getSuperAdminUniversityGrowthMock
+      .mockResolvedValueOnce({
+        windowMonths: 6,
+        points: [
+          { monthKey: '2026-01', label: 'Jan', registrations: 8 },
+          { monthKey: '2026-02', label: 'Feb', registrations: 12 },
+          { monthKey: '2026-03', label: 'Mar', registrations: 10 },
+          { monthKey: '2026-04', label: 'Apr', registrations: 14 },
+          { monthKey: '2026-05', label: 'May', registrations: 11 },
+          { monthKey: '2026-06', label: 'Jun', registrations: 16 },
+        ],
+      })
+      .mockRejectedValueOnce(new Error('growth unavailable'))
+
+    const { queryClient } = renderWithQueryClient(<SuperAdminDashboard />)
+
+    expect(await screen.findByTestId('university-growth-chart')).toBeInTheDocument()
+    expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(1)
+
+    await queryClient.refetchQueries({
+      queryKey: ['super-admin', 'dashboard', 'university-growth', 6],
+      type: 'active',
+    })
+
+    await waitFor(() => {
+      expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(2)
+    })
+
+    expect(
+      screen.getByText(/Live refresh is temporarily unavailable. Showing last updated data./i),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('university-growth-chart')).toBeInTheDocument()
+    expect(screen.getByText('16')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/We couldn't load university growth analytics right now/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('polls university growth every 5 seconds', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 1,
+      total: 12,
+      summary: { total: 12, active: 10, inactive: 2 },
+      items: [],
+    })
+    getSuperAdminDashboardSummaryMock.mockResolvedValue({
+      totals: {
+        totalUniversities: 12,
+        pendingRegistrations: 4,
+        totalUsers: 98,
+        platformAdmins: 3,
+      },
+      recentActivity: [],
+    })
+    getSuperAdminUniversityGrowthMock.mockResolvedValue({
+      windowMonths: 6,
+      points: [
+        { monthKey: '2026-01', label: 'Jan', registrations: 1 },
+        { monthKey: '2026-02', label: 'Feb', registrations: 2 },
+        { monthKey: '2026-03', label: 'Mar', registrations: 3 },
+        { monthKey: '2026-04', label: 'Apr', registrations: 4 },
+        { monthKey: '2026-05', label: 'May', registrations: 5 },
+        { monthKey: '2026-06', label: 'Jun', registrations: 6 },
+      ],
+    })
+
+    renderWithQueryClient(<SuperAdminDashboard />)
+
+    expect(await screen.findByText('Jun')).toBeInTheDocument()
+    expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(1)
+
+    await waitFor(() => {
+      expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(2)
+    }, { timeout: 7_000 })
   })
 })

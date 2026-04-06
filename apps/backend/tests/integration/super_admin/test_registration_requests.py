@@ -529,3 +529,86 @@ async def test_resend_verification_requires_approved_and_not_activated(
     assert any(
         token.id in first_token_ids and token.used_at is not None for token in request_tokens
     )
+
+
+@pytest.mark.asyncio
+async def test_super_admin_can_bulk_archive_requests_and_filter_archived(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+
+    pending_request = UniversityRegistrationRequest(
+        university_name='Archive Target University',
+        acronym='ATU',
+        registrant_first_name='Alex',
+        registrant_last_name='Archive',
+        registrant_job_title='Director',
+        registrant_email='alex.archive@atu.edu',
+        registrant_phone='+639111111111',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='bulk-archive-pending',
+        street='123 Archive Street',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6000',
+        official_website='https://atu.edu',
+        status=RegistrationRequestStatus.PENDING_REVIEW.value,
+        claim_status='active',
+        claimed_by_user_id=super_admin.id,
+    )
+    archived_request = UniversityRegistrationRequest(
+        university_name='Already Archived University',
+        acronym='AAU',
+        registrant_first_name='Ari',
+        registrant_last_name='Ready',
+        registrant_job_title='Director',
+        registrant_email='ari.ready@aau.edu',
+        registrant_phone='+639122222222',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='bulk-archive-archived',
+        street='456 Archived Avenue',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6001',
+        official_website='https://aau.edu',
+        status=RegistrationRequestStatus.ARCHIVED.value,
+        claim_status='unclaimed',
+    )
+    db_session.add_all([pending_request, archived_request])
+    await db_session.commit()
+    await db_session.refresh(pending_request)
+    await db_session.refresh(archived_request)
+
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    archive_response = await api_client.post(
+        '/api/v1/super-admin/requests/archive/bulk',
+        json={
+            'requestIds': [pending_request.id, archived_request.id, 999_999],
+        },
+    )
+    assert archive_response.status_code == status.HTTP_200_OK
+    body = archive_response.json()
+    assert body['archived'] == [pending_request.id]
+    assert {'id': archived_request.id, 'reason': 'already_archived'} in body['skipped']
+    assert {'id': 999_999, 'reason': 'not_found'} in body['skipped']
+
+    await db_session.refresh(pending_request)
+    assert pending_request.status == RegistrationRequestStatus.ARCHIVED.value
+    assert pending_request.claim_status == 'unclaimed'
+    assert pending_request.claimed_by_user_id is None
+
+    archived_list = await api_client.get(
+        '/api/v1/super-admin/requests',
+        params={'status': 'archived', 'page': 1, 'pageSize': 25},
+    )
+    assert archived_list.status_code == status.HTTP_200_OK
+    archived_ids = {item['id'] for item in archived_list.json()['items']}
+    assert pending_request.id in archived_ids
+    assert archived_request.id in archived_ids

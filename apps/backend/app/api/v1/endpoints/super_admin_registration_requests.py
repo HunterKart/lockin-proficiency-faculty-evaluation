@@ -29,6 +29,7 @@ from app.services.registration.queries import (
 from app.services.registration.triage import (
     RegistrationTriageError,
     approve_request,
+    archive_requests,
     claim_request,
     heartbeat_claim,
     mark_request_pending_contract,
@@ -61,7 +62,9 @@ class RejectRequestPayload(BaseModel):
 class ListRequestsQueryParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra='forbid')
 
-    status: Literal['pending_review', 'pending_contract', 'approved', 'rejected'] | None = None
+    status: (
+        Literal['pending_review', 'pending_contract', 'approved', 'rejected', 'archived'] | None
+    ) = None
     search: str | None = None
     page: int = Field(1, ge=1)
     page_size: int = Field(25, alias='pageSize', ge=1, le=100)
@@ -92,6 +95,22 @@ class ListRequestsQueryParams(BaseModel):
         while len(components) < 2:
             components.append(None)
         return (components[0], components[1])
+
+
+class BulkArchiveRequestsPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+    request_ids: list[int] = Field(..., alias='requestIds', min_length=1, max_length=100)
+
+
+class BulkArchiveSkippedItem(BaseModel):
+    id: int
+    reason: str
+
+
+class BulkArchiveRequestsResponse(BaseModel):
+    archived: list[int] = Field(default_factory=list)
+    skipped: list[BulkArchiveSkippedItem] = Field(default_factory=list)
 
 
 async def _ensure_super_admin(
@@ -264,6 +283,39 @@ async def move_request_to_pending_contract(
             request_id=req_id,
         )
     return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post(
+    '/archive/bulk',
+    summary='Archive registration requests in bulk',
+    response_model=BulkArchiveRequestsResponse,
+)
+async def bulk_archive_registration_requests(
+    payload: BulkArchiveRequestsPayload,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> BulkArchiveRequestsResponse | JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await archive_requests(
+            session,
+            request_ids=payload.request_ids,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=req_id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return BulkArchiveRequestsResponse(**result)
 
 
 @router.post('/{request_id}/claim', summary='Claim a registration request')

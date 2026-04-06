@@ -111,6 +111,7 @@ async def list_registration_requests(
         RegistrationRequestStatus.PENDING_CONTRACT.value,
         RegistrationRequestStatus.APPROVED.value,
         RegistrationRequestStatus.REJECTED.value,
+        RegistrationRequestStatus.ARCHIVED.value,
     }:
         conditions.append(UniversityRegistrationRequest.status == status_filter)
 

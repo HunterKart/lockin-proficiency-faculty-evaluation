@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const {
   addUniversityAdminMock,
+  bulkDeactivateUniversitiesMock,
   deactivateUniversityAdminMock,
   getUniversityDirectoryDetailMock,
   listUniversityDirectoryMock,
@@ -13,6 +14,7 @@ const {
   toastErrorMock,
 } = vi.hoisted(() => ({
   addUniversityAdminMock: vi.fn(),
+  bulkDeactivateUniversitiesMock: vi.fn(),
   deactivateUniversityAdminMock: vi.fn(),
   getUniversityDirectoryDetailMock: vi.fn(),
   listUniversityDirectoryMock: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock('@/api/admin/universities', async () => {
   return {
     ...actual,
     addUniversityAdmin: addUniversityAdminMock,
+    bulkDeactivateUniversities: bulkDeactivateUniversitiesMock,
     deactivateUniversityAdmin: deactivateUniversityAdminMock,
     getUniversityDirectoryDetail: getUniversityDirectoryDetailMock,
     listUniversityDirectory: listUniversityDirectoryMock,
@@ -157,8 +160,7 @@ describe('UniversityDirectoryPage', () => {
         within(dialog).getByRole('button', { name: /Add University Admin/i }),
       ).toBeInTheDocument()
       expect(within(dialog).getByText(/Pending verification/i)).toBeInTheDocument()
-      expect(within(dialog).getByText('University Phone')).toBeInTheDocument()
-      expect(within(dialog).getAllByText('+639111111111')).toHaveLength(2)
+      expect(within(dialog).queryByText('University Phone')).not.toBeInTheDocument()
 
       await user.click(within(dialog).getByRole('button', { name: /Add University Admin/i }))
 
@@ -261,5 +263,57 @@ describe('UniversityDirectoryPage', () => {
       within(addAdminModal).queryByText('Unable to add the university admin.'),
     ).not.toBeInTheDocument()
     expect(toastErrorMock).not.toHaveBeenCalledWith('Unable to add the university admin.')
+  })
+
+  it('supports checkbox selection and bulk archive in university directory table', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 25,
+      total: 2,
+      summary: { total: 2, active: 1, inactive: 1 },
+      items: [
+        {
+          id: 31,
+          name: 'Active University',
+          acronym: 'AU',
+          universityType: null,
+          onboardedAt: '2026-03-24T10:30:00+08:00',
+          status: 'active',
+          primaryAdmin: {
+            fullName: 'Avery Admin',
+            email: 'avery.admin@active.edu',
+          },
+        },
+        {
+          id: 32,
+          name: 'Inactive University',
+          acronym: 'IU',
+          universityType: null,
+          onboardedAt: null,
+          status: 'inactive',
+          primaryAdmin: {
+            fullName: 'Ira Inactive',
+            email: 'ira.inactive@inactive.edu',
+          },
+        },
+      ],
+    })
+    bulkDeactivateUniversitiesMock.mockResolvedValue({
+      updated: [31],
+      skipped: [],
+    })
+
+    renderWithQueryClient(<UniversityDirectoryPage />)
+
+    const user = userEvent.setup()
+    expect(
+      await screen.findByRole('checkbox', { name: /Select all visible universities/i }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: /Select Active University/i }))
+    expect(await screen.findByText(/Selected 1 university/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Bulk archive/i }))
+    expect(bulkDeactivateUniversitiesMock).toHaveBeenCalledWith([31])
   })
 })

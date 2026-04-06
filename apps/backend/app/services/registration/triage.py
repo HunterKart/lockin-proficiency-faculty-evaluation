@@ -582,6 +582,74 @@ async def unclaim_request(
     return {'status': request.claim_status, 'claimExpiresAt': None}
 
 
+async def archive_requests(
+    session: AsyncSession,
+    *,
+    request_ids: list[int],
+    actor_user_id: int,
+    ip_address: str,
+    request_trace_id: str | None = None,
+) -> dict[str, Any]:
+    normalized_ids = sorted({request_id for request_id in request_ids if request_id > 0})
+    if not normalized_ids:
+        raise RegistrationTriageError(
+            code='BULK_ARCHIVE_EMPTY',
+            message='Select at least one registration request to archive.',
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    records = (
+        (
+            await session.execute(
+                select(UniversityRegistrationRequest)
+                .where(UniversityRegistrationRequest.id.in_(normalized_ids))
+                .with_for_update(nowait=False)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    records_by_id = {record.id: record for record in records}
+
+    archived: list[int] = []
+    skipped: list[dict[str, str | int]] = []
+
+    for request_id in normalized_ids:
+        request = records_by_id.get(request_id)
+        if request is None:
+            skipped.append({'id': request_id, 'reason': 'not_found'})
+            continue
+        if request.status == RegistrationRequestStatus.ARCHIVED.value:
+            skipped.append({'id': request_id, 'reason': 'already_archived'})
+            continue
+
+        previous_status = request.status
+        request.status = RegistrationRequestStatus.ARCHIVED.value
+        request.claim_status = RegistrationClaimStatus.UNCLAIMED.value
+        request.claimed_by_user_id = None
+        request.claim_started_at = None
+        request.claim_last_active_at = None
+        archived.append(request_id)
+
+        details: dict[str, Any] = {'previousStatus': previous_status}
+        if request_trace_id:
+            details['requestId'] = request_trace_id
+
+        session.add(
+            AuditLog(
+                action='REGISTRATION_ARCHIVED',
+                ip_address=ip_address,
+                actor_user_id=actor_user_id,
+                target_entity='UniversityRegistrationRequest',
+                target_id=request.id,
+                details=details,
+            )
+        )
+
+    await session.commit()
+    return {'archived': archived, 'skipped': skipped}
+
+
 async def mark_request_pending_contract(
     session: AsyncSession,
     *,
@@ -1176,6 +1244,7 @@ async def complete_activation(
 
 __all__ = [
     'RegistrationTriageError',
+    'archive_requests',
     'approve_request',
     'claim_request',
     'complete_activation',

@@ -73,6 +73,11 @@ export interface UniversityAdminInvitationPayload {
   email: string
 }
 
+export interface BulkDeactivateUniversitiesResponse {
+  updated: number[]
+  skipped: Array<{ id: number; reason: string }>
+}
+
 async function postStatus(url: string): Promise<{ status: string }> {
   const response = await apiClient.post<{ status: string }>(url)
   return response.data
@@ -143,4 +148,16 @@ export async function deactivateUniversity(universityId: number): Promise<{ stat
 
 export async function reactivateUniversity(universityId: number): Promise<{ status: string }> {
   return postStatus(`/api/v1/super-admin/universities/${universityId}/reactivate`)
+}
+
+export async function bulkDeactivateUniversities(
+  universityIds: number[],
+): Promise<BulkDeactivateUniversitiesResponse> {
+  const response = await apiClient.post<BulkDeactivateUniversitiesResponse>(
+    '/api/v1/super-admin/universities/deactivate/bulk',
+    {
+      universityIds,
+    },
+  )
+  return response.data
 }

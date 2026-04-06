@@ -38,6 +38,7 @@ class RegistrationRequestStatus(str, Enum):
     PENDING_CONTRACT = 'pending_contract'
     APPROVED = 'approved'
     REJECTED = 'rejected'
+    ARCHIVED = 'archived'
 
 
 class RegistrationClaimStatus(str, Enum):

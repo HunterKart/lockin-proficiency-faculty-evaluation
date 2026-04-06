@@ -195,6 +195,61 @@ describe('Platform Admin registration requests workbench', () => {
     expect(screen.getByRole('button', { name: /claim request/i })).toBeInTheDocument()
   })
 
+  it('supports checkbox selection and bulk archive in registration table', async () => {
+    const archiveSpy = vi.fn()
+    const state = {
+      records: [
+        buildListItem({
+          id: 11,
+          status: 'pending_review',
+          universityName: 'Archive Candidate University',
+          acronym: 'ACU',
+        }),
+        buildListItem({
+          id: 12,
+          status: 'pending_review',
+          universityName: 'Another Pending University',
+          acronym: 'APU',
+        }),
+      ],
+      detailsById: {
+        11: buildDetail({ id: 11, status: 'pending_review' }),
+        12: buildDetail({ id: 12, status: 'pending_review' }),
+      } satisfies Record<number, RegistrationDetail>,
+    }
+
+    installHandlers(state)
+    server.use(
+      http.post(`${API_BASE}/api/v1/super-admin/requests/archive/bulk`, async ({ request }) => {
+        const payload = (await request.json()) as { requestIds: number[] }
+        archiveSpy(payload)
+        const archivedSet = new Set(payload.requestIds)
+        state.records = state.records.map((item) =>
+          archivedSet.has(item.id) ? { ...item, status: 'archived' } : item,
+        )
+        return HttpResponse.json({
+          archived: payload.requestIds,
+          skipped: [],
+        })
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    const user = userEvent.setup()
+    expect(
+      await screen.findByRole('checkbox', { name: /Select all visible registration requests/i }),
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('checkbox', { name: /Select Archive Candidate University/i }),
+    )
+    expect(await screen.findByText(/Selected 1 request/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Bulk archive/i }))
+    await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith({ requestIds: [11] }))
+  })
+
   it('claims a request, moves to pending contract, approves, and shows success confirmation modal', async () => {
     const pendingContractSpy = vi.fn()
     const approveSpy = vi.fn()
@@ -471,6 +526,51 @@ describe('Platform Admin registration requests workbench', () => {
     await waitFor(() => {
       expect(screen.queryByText('Registration Rejected')).not.toBeInTheDocument()
     })
+  })
+
+  it('hides claim controls after a final verdict and shows the finalized decision with notes', async () => {
+    const state = {
+      records: [
+        buildListItem({ id: 9, status: 'rejected', universityName: 'Southpoint College' }),
+      ],
+      detailsById: {
+        9: buildDetail({
+          id: 9,
+          status: 'rejected',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: '2026-04-03T15:30:00+08:00',
+            isOwnedByRequester: true,
+          },
+          decision: {
+            outcome: 'rejected',
+            code: 'insufficient_documentation',
+            note: 'Incorrect business permit upload; signature mismatch.',
+            decidedBy: { id: 12, fullName: 'Morgan Review' },
+            decidedAt: '2026-04-03T10:30:00+08:00',
+          },
+        }),
+      } satisfies Record<number, RegistrationDetail>,
+    }
+
+    installHandlers(state)
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await selectOptionByLabel(user, /filter by status/i, /rejected/i)
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+
+    expect(screen.queryByText(/Claim expires in/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Release Claim/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Claim Request/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Finalize & Submit Review/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Insufficient documentation')).toBeInTheDocument()
+    expect(
+      screen.getByText('Incorrect business permit upload; signature mismatch.'),
+    ).toBeInTheDocument()
   })
 
   it('shows resend verification action for approved requests', async () => {

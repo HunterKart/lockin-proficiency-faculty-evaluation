@@ -20,6 +20,7 @@ from app.services.auth.dependencies import require_session_user
 from app.services.auth.session_store import AuthSessionStore, get_session_store
 from app.services.university_directory import (
     UniversityDirectoryError,
+    bulk_deactivate_universities,
     ensure_super_admin_only,
     get_directory_university_detail,
     invite_university_admin,
@@ -41,6 +42,22 @@ class DirectoryListParams(BaseModel):
     status: Literal['all', 'active', 'inactive'] = 'all'
     page: int = Field(1, ge=1)
     page_size: int = Field(25, alias='pageSize', ge=1, le=100)
+
+
+class BulkDeactivateUniversitiesPayload(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+    university_ids: list[int] = Field(..., alias='universityIds', min_length=1, max_length=100)
+
+
+class BulkDeactivateSkippedItem(BaseModel):
+    id: int
+    reason: str
+
+
+class BulkDeactivateUniversitiesResponse(BaseModel):
+    updated: list[int] = Field(default_factory=list)
+    skipped: list[BulkDeactivateSkippedItem] = Field(default_factory=list)
 
 
 def _error_response(exc: UniversityDirectoryError, request_id: str | None) -> JSONResponse:
@@ -235,6 +252,33 @@ async def deactivate_university(
             session_store=session_store,
         )
         return UniversityDirectoryStatusResponse(**result)
+    except UniversityDirectoryError as exc:
+        return _error_response(exc, request_id)
+
+
+@router.post(
+    '/deactivate/bulk',
+    response_model=BulkDeactivateUniversitiesResponse,
+    summary='Deactivate universities in bulk',
+)
+async def bulk_deactivate_university_list(
+    payload: BulkDeactivateUniversitiesPayload,
+    request: Request,
+    user: SessionUser,
+    session_store: AuthSessionStore = Depends(get_session_store),  # noqa: B008
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> BulkDeactivateUniversitiesResponse | JSONResponse:
+    request_id = getattr(request.state, 'request_id', None)
+    try:
+        await ensure_super_admin_only(session, user_id=user.id)
+        result = await bulk_deactivate_universities(
+            session,
+            university_ids=payload.university_ids,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            session_store=session_store,
+        )
+        return BulkDeactivateUniversitiesResponse(**result)
     except UniversityDirectoryError as exc:
         return _error_response(exc, request_id)
 
