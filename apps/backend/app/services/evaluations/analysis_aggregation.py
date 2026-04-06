@@ -156,11 +156,31 @@ class _FacultyScope:
 
 class EvaluationAnalysisAggregationService(BaseEvaluationService):
     async def aggregate_run(self, *, run: EvaluationAnalysisRun) -> AnalysisAggregationResult:
+        return await self.aggregate_run_for_evaluator_source(run=run)
+
+    async def aggregate_run_for_evaluator_source(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        evaluator_role_filter: AnalysisEvaluatorRole | None = None,
+    ) -> AnalysisAggregationResult:
         _period, role_contexts = await self._load_period_context(run=run)
-        question_rows = await self._load_question_rows(run_id=run.id)
-        subject_question_rows = await self._load_subject_question_rows(run_id=run.id)
-        criterion_rows = await self._load_criterion_rows(run_id=run.id)
-        qualitative_rows = await self._load_qualitative_rows(run_id=run.id)
+        question_rows = await self._load_question_rows(
+            run_id=run.id,
+            evaluator_role_filter=evaluator_role_filter,
+        )
+        subject_question_rows = await self._load_subject_question_rows(
+            run_id=run.id,
+            evaluator_role_filter=evaluator_role_filter,
+        )
+        criterion_rows = await self._load_criterion_rows(
+            run_id=run.id,
+            evaluator_role_filter=evaluator_role_filter,
+        )
+        qualitative_rows = await self._load_qualitative_rows(
+            run_id=run.id,
+            evaluator_role_filter=evaluator_role_filter,
+        )
         faculty_scope = await self._load_faculty_scope(period_id=run.period_id)
         subject_results = self._build_subject_results(
             role_contexts=role_contexts,
@@ -349,64 +369,68 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         return period, contexts
 
     async def _load_question_rows(
-        self, *, run_id: int
+        self,
+        *,
+        run_id: int,
+        evaluator_role_filter: AnalysisEvaluatorRole | None = None,
     ) -> list[EvaluationAnalysisQuantitativeAccumulator]:
-        return list(
-            (
-                await self.session.execute(
-                    select(EvaluationAnalysisQuantitativeAccumulator).where(
-                        EvaluationAnalysisQuantitativeAccumulator.run_id == run_id
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        stmt = select(EvaluationAnalysisQuantitativeAccumulator).where(
+            EvaluationAnalysisQuantitativeAccumulator.run_id == run_id
         )
+        if evaluator_role_filter is not None:
+            stmt = stmt.where(
+                EvaluationAnalysisQuantitativeAccumulator.evaluator_role == evaluator_role_filter
+            )
+        return list((await self.session.execute(stmt)).scalars().all())
 
     async def _load_criterion_rows(
-        self, *, run_id: int
+        self,
+        *,
+        run_id: int,
+        evaluator_role_filter: AnalysisEvaluatorRole | None = None,
     ) -> list[EvaluationAnalysisQuantitativeCriterionAccumulator]:
-        return list(
-            (
-                await self.session.execute(
-                    select(EvaluationAnalysisQuantitativeCriterionAccumulator).where(
-                        EvaluationAnalysisQuantitativeCriterionAccumulator.run_id == run_id
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        stmt = select(EvaluationAnalysisQuantitativeCriterionAccumulator).where(
+            EvaluationAnalysisQuantitativeCriterionAccumulator.run_id == run_id
         )
+        if evaluator_role_filter is not None:
+            stmt = stmt.where(
+                EvaluationAnalysisQuantitativeCriterionAccumulator.evaluator_role
+                == evaluator_role_filter
+            )
+        return list((await self.session.execute(stmt)).scalars().all())
 
     async def _load_subject_question_rows(
-        self, *, run_id: int
+        self,
+        *,
+        run_id: int,
+        evaluator_role_filter: AnalysisEvaluatorRole | None = None,
     ) -> list[EvaluationAnalysisSubjectQuantitativeAccumulator]:
-        return list(
-            (
-                await self.session.execute(
-                    select(EvaluationAnalysisSubjectQuantitativeAccumulator).where(
-                        EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run_id
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        stmt = select(EvaluationAnalysisSubjectQuantitativeAccumulator).where(
+            EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run_id
         )
+        if evaluator_role_filter is not None:
+            stmt = stmt.where(
+                EvaluationAnalysisSubjectQuantitativeAccumulator.evaluator_role
+                == evaluator_role_filter
+            )
+        return list((await self.session.execute(stmt)).scalars().all())
 
     async def _load_qualitative_rows(
-        self, *, run_id: int
+        self,
+        *,
+        run_id: int,
+        evaluator_role_filter: AnalysisEvaluatorRole | None = None,
     ) -> list[EvaluationAnalysisQualitativeResponse]:
-        return list(
-            (
-                await self.session.execute(
-                    select(EvaluationAnalysisQualitativeResponse)
-                    .options(selectinload(EvaluationAnalysisQualitativeResponse.keyphrases))
-                    .where(EvaluationAnalysisQualitativeResponse.run_id == run_id)
-                )
-            )
-            .scalars()
-            .all()
+        stmt = (
+            select(EvaluationAnalysisQualitativeResponse)
+            .options(selectinload(EvaluationAnalysisQualitativeResponse.keyphrases))
+            .where(EvaluationAnalysisQualitativeResponse.run_id == run_id)
         )
+        if evaluator_role_filter is not None:
+            stmt = stmt.where(
+                EvaluationAnalysisQualitativeResponse.evaluator_role == evaluator_role_filter
+            )
+        return list((await self.session.execute(stmt)).scalars().all())
 
     async def _load_faculty_scope(
         self,

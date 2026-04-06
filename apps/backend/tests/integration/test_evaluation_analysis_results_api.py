@@ -1,0 +1,1192 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
+import pytest
+from app.models.evaluations import (
+    EvaluationSubmissionItem,
+    IntendedEvaluator,
+    LikertScale,
+    QuestionType,
+    TemplateMode,
+)
+from app.models.evaluations_analysis import (
+    AnalysisEvaluatorRole,
+    AnalysisKeyphraseSentimentSource,
+    AnalysisRunStatus,
+    AnalysisScoreComposition,
+    AnalysisSentimentLabel,
+    AnalysisSource,
+    EvaluationAnalysisKeyphrase,
+    EvaluationAnalysisQualitativeResponse,
+    EvaluationAnalysisQuantitativeAccumulator,
+    EvaluationAnalysisQuantitativeCriterionAccumulator,
+    EvaluationAnalysisRun,
+    EvaluationAnalysisSubjectQuantitativeAccumulator,
+)
+from app.models.role import Role, RoleName
+from app.models.university import University
+from app.models.user import User
+from httpx import AsyncClient
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.api.conftest import (
+    ADMIN_PIN,
+    AdminContext,
+    _create_context_user,
+    login_admin,
+    login_context,
+)
+from tests.integration.test_evaluation_analysis_aggregation import (
+    _bind_period,
+    _create_department,
+    _create_student_subject,
+    _create_submission_pair,
+)
+from tests.integration.test_evaluation_analysis_ingestion import (
+    _analysis_test_settings,
+    _create_period,
+    _create_template,
+)
+
+pytestmark = pytest.mark.anyio('asyncio')
+
+
+@dataclass(slots=True)
+class ResultApiSeed:
+    university: University
+    department_id: int
+    admin_context: AdminContext
+    faculty_context: AdminContext
+    department_head_context: AdminContext
+    completed_period_id: int
+    partial_period_id: int
+    single_source_period_id: int
+
+
+@pytest.fixture(autouse=True)
+def _enable_analysis_results_api(monkeypatch) -> None:
+    monkeypatch.setattr(
+        analysis_results_endpoint_module,
+        'get_settings',
+        lambda: _analysis_test_settings(analysis_pipeline_enabled=True),
+    )
+
+
+async def _create_role_context(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    role: Role,
+    password: str,
+    pin: str | None,
+    username: str,
+    email: str,
+    first_name: str,
+    last_name: str,
+) -> AdminContext:
+    return await _create_context_user(
+        db_session,
+        university=university,
+        role=role,
+        password=password,
+        pin=pin,
+        username=username,
+        email=email,
+        first_name=first_name,
+        last_name=last_name,
+    )
+
+
+async def _open_ended_item_id(
+    db_session: AsyncSession,
+    *,
+    submission_id: int,
+) -> int:
+    return int(
+        await db_session.scalar(
+            select(EvaluationSubmissionItem.id).where(
+                EvaluationSubmissionItem.submission_id == submission_id,
+                EvaluationSubmissionItem.response_type == QuestionType.OPEN_ENDED,
+            )
+        )
+    )
+
+
+async def _seed_shared_result_period(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    department_id: int,
+    admin_user_id: int,
+    faculty_user_id: int,
+    department_head_user_id: int,
+    student_user: User,
+    run_status: AnalysisRunStatus,
+) -> int:
+    shared_template = await _create_template(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        code=f'RES-SHARED-{run_status.value}',
+        name=f'Result Shared {run_status.value}',
+        intended=IntendedEvaluator.SHARED,
+        likert_scale=LikertScale.FIVE_POINT,
+        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
+        question_criterion_indexes=(0, 1),
+        open_ended_prompts=('Shared Result Feedback',),
+    )
+    period = await _create_period(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        template_mode=TemplateMode.SHARED,
+    )
+    period.summary_snapshot = {
+        'school_year_label': 'AY 2025 - 2026',
+        'semester': '1st Semester',
+        'assessment_period_label': 'Midterm',
+    }
+    await _bind_period(
+        db_session,
+        period=period,
+        student_template=shared_template,
+        department_template=shared_template,
+        assigned_by=admin_user_id,
+    )
+    subject, offering = await _create_student_subject(
+        db_session,
+        university_id=university.id,
+        faculty_id=faculty_user_id,
+        abbreviation=f'SH-{period.id}',
+        full_name=f'Shared Result Subject {period.id}',
+        edp_code=f'SHARED-{period.id}',
+    )
+    student_submission, department_submission = await _create_submission_pair(
+        db_session,
+        period=period,
+        faculty_id=faculty_user_id,
+        student_id=student_user.id,
+        department_head_id=department_head_user_id,
+        student_template=shared_template,
+        department_template=shared_template,
+        subject_id=subject.id,
+        subject_offering_id=offering.id,
+        student_likert_values=(5, 4),
+        department_likert_values=(3, 2),
+        student_open_ended_text=f'Student result feedback for period {period.id}',
+        department_open_ended_text=f'Department result feedback for period {period.id}',
+    )
+    student_item_id = await _open_ended_item_id(
+        db_session,
+        submission_id=int(student_submission.id),
+    )
+    department_item_id = await _open_ended_item_id(
+        db_session,
+        submission_id=int(department_submission.id),
+    )
+
+    weight_payload = {
+        'student': {
+            str(shared_template.criterion_ids[0]): 50.0,
+            str(shared_template.criterion_ids[1]): 50.0,
+        },
+        'department_head': {
+            str(shared_template.criterion_ids[0]): 50.0,
+            str(shared_template.criterion_ids[1]): 50.0,
+        },
+    }
+    run = EvaluationAnalysisRun(
+        period_id=period.id,
+        status=run_status,
+        form_config_type=TemplateMode.SHARED,
+        score_composition=AnalysisScoreComposition.COMPOSITE,
+        batch_size=100,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=1 if run_status is AnalysisRunStatus.COMPLETED_PARTIAL else 0,
+        no_responses=False,
+        weight_normalization_applied=True,
+        original_weights=weight_payload,
+        normalized_weights=weight_payload,
+        faculty_with_no_results=[],
+    )
+    db_session.add(run)
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            EvaluationAnalysisQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                template_question_id=shared_template.question_ids[0],
+                criterion_id=shared_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('5.0000'),
+                response_count=1,
+                question_average=Decimal('5.0000'),
+            ),
+            EvaluationAnalysisQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                template_question_id=shared_template.question_ids[1],
+                criterion_id=shared_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('4.0000'),
+                response_count=1,
+                question_average=Decimal('4.0000'),
+            ),
+            EvaluationAnalysisQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                template_question_id=shared_template.question_ids[0],
+                criterion_id=shared_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                quantitative_sum=Decimal('3.0000'),
+                response_count=1,
+                question_average=Decimal('3.0000'),
+            ),
+            EvaluationAnalysisQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                template_question_id=shared_template.question_ids[1],
+                criterion_id=shared_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                quantitative_sum=Decimal('2.0000'),
+                response_count=1,
+                question_average=Decimal('2.0000'),
+            ),
+            EvaluationAnalysisQuantitativeCriterionAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                criterion_id=shared_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                question_average_map={str(shared_template.question_ids[0]): 5.0},
+                criterion_average=Decimal('5.0000'),
+                criterion_weight=Decimal('50.0000'),
+                criterion_weight_normalized=Decimal('50.0000'),
+                weighted_sum=Decimal('2.5000'),
+                question_count=1,
+            ),
+            EvaluationAnalysisQuantitativeCriterionAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                criterion_id=shared_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                question_average_map={str(shared_template.question_ids[1]): 4.0},
+                criterion_average=Decimal('4.0000'),
+                criterion_weight=Decimal('50.0000'),
+                criterion_weight_normalized=Decimal('50.0000'),
+                weighted_sum=Decimal('2.0000'),
+                question_count=1,
+            ),
+            EvaluationAnalysisQuantitativeCriterionAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                criterion_id=shared_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                question_average_map={str(shared_template.question_ids[0]): 3.0},
+                criterion_average=Decimal('3.0000'),
+                criterion_weight=Decimal('50.0000'),
+                criterion_weight_normalized=Decimal('50.0000'),
+                weighted_sum=Decimal('1.5000'),
+                question_count=1,
+            ),
+            EvaluationAnalysisQuantitativeCriterionAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                criterion_id=shared_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                question_average_map={str(shared_template.question_ids[1]): 2.0},
+                criterion_average=Decimal('2.0000'),
+                criterion_weight=Decimal('50.0000'),
+                criterion_weight_normalized=Decimal('50.0000'),
+                weighted_sum=Decimal('1.0000'),
+                question_count=1,
+            ),
+            EvaluationAnalysisSubjectQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                subject_id=subject.id,
+                template_question_id=shared_template.question_ids[0],
+                criterion_id=shared_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('5.0000'),
+                response_count=1,
+                question_average=Decimal('5.0000'),
+            ),
+            EvaluationAnalysisSubjectQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                subject_id=subject.id,
+                template_question_id=shared_template.question_ids[1],
+                criterion_id=shared_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('4.0000'),
+                response_count=1,
+                question_average=Decimal('4.0000'),
+            ),
+            EvaluationAnalysisQualitativeResponse(
+                run_id=run.id,
+                period_id=period.id,
+                response_id=student_submission.id,
+                submission_item_id=student_item_id,
+                template_question_id=shared_template.open_ended_question_ids[0],
+                faculty_id=faculty_user_id,
+                subject_id=subject.id,
+                subject_offering_id=offering.id,
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                raw_text=f'Student result feedback for period {period.id}',
+                skipped=False,
+                truncated=False,
+                primary_sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                primary_sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                primary_confidence_score=Decimal('0.9000'),
+                sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                confidence_score=Decimal('0.9000'),
+                analysis_source=AnalysisSource.PRIMARY,
+                low_confidence=False,
+                qualitative_score=Decimal('0.9000'),
+            ),
+            EvaluationAnalysisQualitativeResponse(
+                run_id=run.id,
+                period_id=period.id,
+                response_id=department_submission.id,
+                submission_item_id=department_item_id,
+                template_question_id=shared_template.open_ended_question_ids[0],
+                faculty_id=faculty_user_id,
+                subject_id=None,
+                subject_offering_id=None,
+                evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                raw_text=f'Department result feedback for period {period.id}',
+                skipped=False,
+                truncated=False,
+                primary_sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                primary_sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                primary_confidence_score=Decimal('0.8000'),
+                sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                confidence_score=Decimal('0.8000'),
+                analysis_source=AnalysisSource.PRIMARY,
+                low_confidence=False,
+                qualitative_score=Decimal('0.4000'),
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    qualitative_rows = (
+        (
+            await db_session.execute(
+                select(EvaluationAnalysisQualitativeResponse).where(
+                    EvaluationAnalysisQualitativeResponse.run_id == run.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for row in qualitative_rows:
+        db_session.add(
+            EvaluationAnalysisKeyphrase(
+                qualitative_response_id=row.id,
+                keyphrase_index=0,
+                keyphrase_text=(
+                    'clarity' if row.evaluator_role is AnalysisEvaluatorRole.STUDENT else 'pacing'
+                ),
+                normalized_keyphrase='clarity'
+                if row.evaluator_role is AnalysisEvaluatorRole.STUDENT
+                else 'pacing',
+                sentiment_source=AnalysisKeyphraseSentimentSource.INHERITED,
+                sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                analysis_source=None,
+                confidence_score=None,
+                low_confidence=False,
+            )
+        )
+
+    await db_session.commit()
+    return int(period.id)
+
+
+async def _seed_single_source_result_period(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    admin_user_id: int,
+    faculty_user_id: int,
+    student_user: User,
+) -> int:
+    student_template = await _create_template(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        code='RES-STUDENT-ONLY',
+        name='Result Student Only',
+        intended=IntendedEvaluator.STUDENT,
+        likert_scale=LikertScale.FIVE_POINT,
+        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
+        question_criterion_indexes=(0, 1),
+        open_ended_prompts=('Student Only Feedback',),
+    )
+    department_template = await _create_template(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        code='RES-HEAD-ONLY',
+        name='Result Department Head Placeholder',
+        intended=IntendedEvaluator.DEPARTMENT_HEAD,
+        likert_scale=LikertScale.FIVE_POINT,
+        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
+        question_criterion_indexes=(0, 1),
+        open_ended_prompts=('Department Placeholder Feedback',),
+    )
+    period = await _create_period(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        template_mode=TemplateMode.SEPARATE,
+    )
+    period.summary_snapshot = {
+        'school_year_label': 'AY 2025 - 2026',
+        'semester': '2nd Semester',
+        'assessment_period_label': 'Final',
+    }
+    await _bind_period(
+        db_session,
+        period=period,
+        student_template=student_template,
+        department_template=department_template,
+        assigned_by=admin_user_id,
+    )
+    subject, offering = await _create_student_subject(
+        db_session,
+        university_id=university.id,
+        faculty_id=faculty_user_id,
+        abbreviation=f'SS-{period.id}',
+        full_name=f'Single Source Subject {period.id}',
+        edp_code=f'SINGLE-{period.id}',
+    )
+    student_submission, _ = await _create_submission_pair(
+        db_session,
+        period=period,
+        faculty_id=faculty_user_id,
+        student_id=student_user.id,
+        department_head_id=None,
+        student_template=student_template,
+        department_template=department_template,
+        subject_id=subject.id,
+        subject_offering_id=offering.id,
+        student_likert_values=(5, 4),
+        department_likert_values=None,
+        student_open_ended_text=f'Single source student feedback {period.id}',
+        department_open_ended_text=None,
+    )
+    student_item_id = await _open_ended_item_id(
+        db_session,
+        submission_id=int(student_submission.id),
+    )
+
+    weight_payload = {
+        'student': {
+            str(student_template.criterion_ids[0]): 50.0,
+            str(student_template.criterion_ids[1]): 50.0,
+        },
+        'department_head': {
+            str(department_template.criterion_ids[0]): 50.0,
+            str(department_template.criterion_ids[1]): 50.0,
+        },
+    }
+    run = EvaluationAnalysisRun(
+        period_id=period.id,
+        status=AnalysisRunStatus.COMPLETED,
+        form_config_type=TemplateMode.SEPARATE,
+        score_composition=AnalysisScoreComposition.COMPOSITE,
+        batch_size=100,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=0,
+        no_responses=False,
+        weight_normalization_applied=True,
+        original_weights=weight_payload,
+        normalized_weights=weight_payload,
+        faculty_with_no_results=[],
+    )
+    db_session.add(run)
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            EvaluationAnalysisQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                template_question_id=student_template.question_ids[0],
+                criterion_id=student_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('5.0000'),
+                response_count=1,
+                question_average=Decimal('5.0000'),
+            ),
+            EvaluationAnalysisQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                template_question_id=student_template.question_ids[1],
+                criterion_id=student_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('4.0000'),
+                response_count=1,
+                question_average=Decimal('4.0000'),
+            ),
+            EvaluationAnalysisQuantitativeCriterionAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                criterion_id=student_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                question_average_map={str(student_template.question_ids[0]): 5.0},
+                criterion_average=Decimal('5.0000'),
+                criterion_weight=Decimal('50.0000'),
+                criterion_weight_normalized=Decimal('50.0000'),
+                weighted_sum=Decimal('2.5000'),
+                question_count=1,
+            ),
+            EvaluationAnalysisQuantitativeCriterionAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                criterion_id=student_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                question_average_map={str(student_template.question_ids[1]): 4.0},
+                criterion_average=Decimal('4.0000'),
+                criterion_weight=Decimal('50.0000'),
+                criterion_weight_normalized=Decimal('50.0000'),
+                weighted_sum=Decimal('2.0000'),
+                question_count=1,
+            ),
+            EvaluationAnalysisSubjectQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                subject_id=subject.id,
+                template_question_id=student_template.question_ids[0],
+                criterion_id=student_template.criterion_ids[0],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('5.0000'),
+                response_count=1,
+                question_average=Decimal('5.0000'),
+            ),
+            EvaluationAnalysisSubjectQuantitativeAccumulator(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                subject_id=subject.id,
+                template_question_id=student_template.question_ids[1],
+                criterion_id=student_template.criterion_ids[1],
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                quantitative_sum=Decimal('4.0000'),
+                response_count=1,
+                question_average=Decimal('4.0000'),
+            ),
+            EvaluationAnalysisQualitativeResponse(
+                run_id=run.id,
+                period_id=period.id,
+                response_id=student_submission.id,
+                submission_item_id=student_item_id,
+                template_question_id=student_template.open_ended_question_ids[0],
+                faculty_id=faculty_user_id,
+                subject_id=subject.id,
+                subject_offering_id=offering.id,
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                raw_text=f'Single source student feedback {period.id}',
+                skipped=False,
+                truncated=False,
+                primary_sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                primary_sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                primary_confidence_score=Decimal('0.9000'),
+                sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                confidence_score=Decimal('0.9000'),
+                analysis_source=AnalysisSource.PRIMARY,
+                low_confidence=False,
+                qualitative_score=Decimal('0.9000'),
+            ),
+        ]
+    )
+    await db_session.flush()
+    response_row = await db_session.scalar(
+        select(EvaluationAnalysisQualitativeResponse).where(
+            EvaluationAnalysisQualitativeResponse.run_id == run.id
+        )
+    )
+    db_session.add(
+        EvaluationAnalysisKeyphrase(
+            qualitative_response_id=int(response_row.id),
+            keyphrase_index=0,
+            keyphrase_text='clarity',
+            normalized_keyphrase='clarity',
+            sentiment_source=AnalysisKeyphraseSentimentSource.INHERITED,
+            sentiment_label=AnalysisSentimentLabel.POSITIVE,
+            analysis_source=None,
+            confidence_score=None,
+            low_confidence=False,
+        )
+    )
+    await db_session.commit()
+    return int(period.id)
+
+
+@pytest.fixture
+async def analysis_result_seed(
+    db_session: AsyncSession,
+    university_factory,
+    user_factory,
+    roles: dict[RoleName, Role],
+) -> ResultApiSeed:
+    university = await university_factory(name='Result Query University')
+    department = await _create_department(
+        db_session,
+        university_id=university.id,
+        name='Result Analytics',
+        short_name='RA',
+    )
+    admin_context = await _create_role_context(
+        db_session,
+        university=university,
+        role=roles[RoleName.UNIVERSITY_ADMIN],
+        password='SecurePass!2',
+        pin=ADMIN_PIN,
+        username='result.admin',
+        email='result.admin@example.edu',
+        first_name='Ava',
+        last_name='Admin',
+    )
+    faculty_context = await _create_role_context(
+        db_session,
+        university=university,
+        role=roles[RoleName.FACULTY],
+        password='FacultyPass!2',
+        pin=None,
+        username='result.faculty',
+        email='result.faculty@example.edu',
+        first_name='Faye',
+        last_name='Faculty',
+    )
+    department_head_context = await _create_role_context(
+        db_session,
+        university=university,
+        role=roles[RoleName.DEPARTMENT_HEAD],
+        password='DeptHeadPass!2',
+        pin=None,
+        username='result.head',
+        email='result.head@example.edu',
+        first_name='Dina',
+        last_name='Head',
+    )
+    faculty_context.user.department_id = department.id
+    department_head_context.user.department_id = department.id
+    await db_session.commit()
+
+    student_user = await user_factory(university=university, username='result.student')
+
+    completed_period_id = await _seed_shared_result_period(
+        db_session,
+        university=university,
+        department_id=department.id,
+        admin_user_id=admin_context.user.id,
+        faculty_user_id=faculty_context.user.id,
+        department_head_user_id=department_head_context.user.id,
+        student_user=student_user,
+        run_status=AnalysisRunStatus.COMPLETED,
+    )
+    partial_period_id = await _seed_shared_result_period(
+        db_session,
+        university=university,
+        department_id=department.id,
+        admin_user_id=admin_context.user.id,
+        faculty_user_id=faculty_context.user.id,
+        department_head_user_id=department_head_context.user.id,
+        student_user=student_user,
+        run_status=AnalysisRunStatus.COMPLETED_PARTIAL,
+    )
+    single_source_period_id = await _seed_single_source_result_period(
+        db_session,
+        university=university,
+        admin_user_id=admin_context.user.id,
+        faculty_user_id=faculty_context.user.id,
+        student_user=student_user,
+    )
+
+    return ResultApiSeed(
+        university=university,
+        department_id=department.id,
+        admin_context=admin_context,
+        faculty_context=faculty_context,
+        department_head_context=department_head_context,
+        completed_period_id=completed_period_id,
+        partial_period_id=partial_period_id,
+        single_source_period_id=single_source_period_id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_summary_endpoints_return_normalized_envelopes_and_filtered_subsets(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    rows_before = {
+        'runs': int(await db_session.scalar(select(func.count(EvaluationAnalysisRun.id))) or 0),
+        'quantitative': int(
+            await db_session.scalar(
+                select(func.count(EvaluationAnalysisQuantitativeAccumulator.id))
+            )
+            or 0
+        ),
+        'qualitative': int(
+            await db_session.scalar(select(func.count(EvaluationAnalysisQualitativeResponse.id)))
+            or 0
+        ),
+    }
+
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    combined = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    student = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'student',
+        },
+    )
+    department_head = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'department_head',
+        },
+    )
+
+    assert combined.status_code == 200, combined.text
+    assert student.status_code == 200, student.text
+    assert department_head.status_code == 200, department_head.text
+
+    combined_body = combined.json()
+    student_body = student.json()
+    department_head_body = department_head.json()
+
+    assert list(combined_body.keys()) == [
+        'scope',
+        'period',
+        'evaluator_source',
+        'incomplete_result_warning',
+        'empty_state',
+        'summary',
+        'collections',
+    ]
+    assert combined_body['evaluator_source']['selected'] == 'combined'
+    assert student_body['evaluator_source']['selected'] == 'student'
+    assert department_head_body['evaluator_source']['selected'] == 'department_head'
+    assert combined_body['summary']['quantitative_score_normalized'] == 0.625
+    assert student_body['summary']['quantitative_score_normalized'] == 0.875
+    assert department_head_body['summary']['quantitative_score_normalized'] == 0.375
+    assert combined_body['summary']['overall_score'] == 0.635
+    assert student_body['summary']['overall_score'] == 0.885
+    assert department_head_body['summary']['overall_score'] == 0.385
+    assert [item['average_score'] for item in combined_body['collections']['criterion_scores']] == [
+        4.0,
+        3.0,
+    ]
+    assert [item['average_score'] for item in student_body['collections']['criterion_scores']] == [
+        5.0,
+        4.0,
+    ]
+    assert [
+        item['average_score'] for item in department_head_body['collections']['criterion_scores']
+    ] == [3.0, 2.0]
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    department_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/summary',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert department_response.status_code == 200, department_response.text
+    department_body = department_response.json()
+    assert list(department_body.keys()) == list(combined_body.keys())
+    assert department_body['summary']['overall_score'] == 0.635
+    assert department_body['summary']['faculty_evaluated_count'] == 1
+    assert len(department_body['collections']['faculty_results_preview']) == 1
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    university_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/summary',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert university_response.status_code == 200, university_response.text
+    university_body = university_response.json()
+    assert list(university_body.keys()) == list(combined_body.keys())
+    assert university_body['summary']['overall_score'] == 0.635
+    assert university_body['summary']['departments_evaluated_count'] == 1
+    assert len(university_body['collections']['department_results_preview']) == 1
+
+    rows_after = {
+        'runs': int(await db_session.scalar(select(func.count(EvaluationAnalysisRun.id))) or 0),
+        'quantitative': int(
+            await db_session.scalar(
+                select(func.count(EvaluationAnalysisQuantitativeAccumulator.id))
+            )
+            or 0
+        ),
+        'qualitative': int(
+            await db_session.scalar(select(func.count(EvaluationAnalysisQualitativeResponse.id)))
+            or 0
+        ),
+    }
+    assert rows_after == rows_before
+
+
+@pytest.mark.asyncio
+async def test_detail_endpoints_return_scope_specific_collections(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    faculty_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/detail',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    faculty_filtered_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/detail',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'student',
+        },
+    )
+    assert faculty_detail.status_code == 200, faculty_detail.text
+    assert faculty_filtered_detail.status_code == 200, faculty_filtered_detail.text
+    faculty_body = faculty_detail.json()
+    faculty_filtered_body = faculty_filtered_detail.json()
+    assert list(faculty_body.keys()) == [
+        'scope',
+        'period',
+        'evaluator_source',
+        'incomplete_result_warning',
+        'empty_state',
+        'summary',
+        'collections',
+    ]
+    assert len(faculty_body['collections']['subject_results']) == 1
+    assert faculty_body['collections']['subject_results'][0]['subject_code'].startswith('SH-')
+    assert len(faculty_body['collections']['qualitative_responses']) == 2
+    assert len(faculty_filtered_body['collections']['qualitative_responses']) == 1
+    assert (
+        faculty_filtered_body['collections']['qualitative_responses'][0]['evaluator_role']
+        == 'student'
+    )
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    department_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/detail',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert department_detail.status_code == 200, department_detail.text
+    department_body = department_detail.json()
+    assert list(department_body.keys()) == list(faculty_body.keys())
+    assert len(department_body['collections']['faculty_results']) == 1
+    assert department_body['collections']['faculty_results'][0]['faculty_name'] == 'Faye Faculty'
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    university_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/detail',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert university_detail.status_code == 200, university_detail.text
+    university_body = university_detail.json()
+    assert list(university_body.keys()) == list(faculty_body.keys())
+    assert len(university_body['collections']['department_results']) == 1
+    assert (
+        university_body['collections']['department_results'][0]['department_name']
+        == 'Result Analytics'
+    )
+
+
+@pytest.mark.asyncio
+async def test_partial_warning_and_valid_empty_envelopes_are_explicit(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    partial_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={'period_id': analysis_result_seed.partial_period_id},
+    )
+    assert partial_response.status_code == 200, partial_response.text
+    partial_body = partial_response.json()
+    assert partial_body['incomplete_result_warning'] == {
+        'has_warning': True,
+        'run_status': 'completed_partial',
+    }
+
+    empty_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={
+            'period_id': analysis_result_seed.single_source_period_id,
+            'evaluator_source': 'department_head',
+        },
+    )
+    assert empty_response.status_code == 200, empty_response.text
+    empty_body = empty_response.json()
+    assert empty_body['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_results_for_filter',
+    }
+    assert empty_body['summary'] == {
+        'overall_score': None,
+        'quantitative_score_normalized': None,
+        'qualitative_score': None,
+        'score_composition': None,
+        'dominant_sentiment': None,
+        'low_confidence_response_count': 0,
+        'partial_fallback': False,
+    }
+    assert empty_body['collections'] == {
+        'criterion_scores': [],
+        'sentiment_distribution': [],
+        'keyword_summary': [],
+    }
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    department_empty = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/summary',
+        params={
+            'period_id': analysis_result_seed.single_source_period_id,
+            'evaluator_source': 'department_head',
+        },
+    )
+    assert department_empty.status_code == 200, department_empty.text
+    department_empty_body = department_empty.json()
+    assert department_empty_body['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_results_for_filter',
+    }
+    assert department_empty_body['collections'] == {
+        'criterion_scores': [],
+        'faculty_results_preview': [],
+    }
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    university_empty = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/detail',
+        params={
+            'period_id': analysis_result_seed.single_source_period_id,
+            'evaluator_source': 'department_head',
+        },
+    )
+    assert university_empty.status_code == 200, university_empty.text
+    university_empty_body = university_empty.json()
+    assert university_empty_body['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_results_for_filter',
+    }
+    assert university_empty_body['collections'] == {'department_results': []}
+
+
+@pytest.mark.asyncio
+async def test_result_query_failure_paths_are_explicit(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    forbidden = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/summary',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert forbidden.status_code == 403, forbidden.text
+    assert forbidden.json()['error']['code'] == 'FORBIDDEN'
+
+    department_head_role = await db_session.scalar(
+        select(Role).where(Role.name == RoleName.DEPARTMENT_HEAD.value)
+    )
+    assert department_head_role is not None
+    departmentless_head = await _create_role_context(
+        db_session,
+        university=analysis_result_seed.university,
+        role=department_head_role,
+        password='NoDeptPass!2',
+        pin=None,
+        username='result.head.nodept',
+        email='result.head.nodept@example.edu',
+        first_name='Nora',
+        last_name='NoDept',
+    )
+    await login_context(api_client, departmentless_head)
+    missing_department = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/summary',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert missing_department.status_code == 409, missing_department.text
+    assert missing_department.json()['error']['code'] == 'ANALYSIS_SCOPE_UNAVAILABLE'
+
+    analysis_results_endpoint_module.get_settings = lambda: _analysis_test_settings(
+        analysis_pipeline_enabled=False
+    )
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    disabled = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/summary',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert disabled.status_code == 404, disabled.text
+    assert disabled.json()['error']['code'] == 'ANALYSIS_PIPELINE_DISABLED'
+
+
+@pytest.mark.asyncio
+async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreign_periods(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+    university_factory,
+    user_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    other_university = await university_factory(name='Result Query Foreign University')
+    other_department = await _create_department(
+        db_session,
+        university_id=other_university.id,
+        name='Foreign Result Analytics',
+        short_name='FRA',
+    )
+    other_admin_context = await _create_role_context(
+        db_session,
+        university=other_university,
+        role=roles[RoleName.UNIVERSITY_ADMIN],
+        password='ForeignAdminPass!2',
+        pin=ADMIN_PIN,
+        username='foreign.result.admin',
+        email='foreign.result.admin@example.edu',
+        first_name='Farah',
+        last_name='Admin',
+    )
+    other_faculty_context = await _create_role_context(
+        db_session,
+        university=other_university,
+        role=roles[RoleName.FACULTY],
+        password='ForeignFacultyPass!2',
+        pin=None,
+        username='foreign.result.faculty',
+        email='foreign.result.faculty@example.edu',
+        first_name='Felix',
+        last_name='Faculty',
+    )
+    other_department_head_context = await _create_role_context(
+        db_session,
+        university=other_university,
+        role=roles[RoleName.DEPARTMENT_HEAD],
+        password='ForeignDeptHeadPass!2',
+        pin=None,
+        username='foreign.result.head',
+        email='foreign.result.head@example.edu',
+        first_name='Hazel',
+        last_name='Head',
+    )
+    other_faculty_context.user.department_id = other_department.id
+    other_department_head_context.user.department_id = other_department.id
+    await db_session.commit()
+
+    other_student = await user_factory(
+        university=other_university,
+        username='foreign.result.student',
+    )
+    foreign_period_id = await _seed_shared_result_period(
+        db_session,
+        university=other_university,
+        department_id=other_department.id,
+        admin_user_id=other_admin_context.user.id,
+        faculty_user_id=other_faculty_context.user.id,
+        department_head_user_id=other_department_head_context.user.id,
+        student_user=other_student,
+        run_status=AnalysisRunStatus.COMPLETED,
+    )
+
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    latest_local = await api_client.get('/api/v1/evaluations/analysis/results/faculty/summary')
+    assert latest_local.status_code == 200, latest_local.text
+    latest_local_body = latest_local.json()
+    assert latest_local_body['period']['period_id'] == analysis_result_seed.single_source_period_id
+    assert latest_local_body['period']['run_status'] == 'completed'
+    assert latest_local_body['scope']['faculty_id'] == analysis_result_seed.faculty_context.user.id
+
+    foreign_period = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={'period_id': foreign_period_id},
+    )
+    assert foreign_period.status_code == 200, foreign_period.text
+    foreign_body = foreign_period.json()
+    assert foreign_body['period'] == {
+        'period_id': None,
+        'run_id': None,
+        'period_label': None,
+        'school_year_label': None,
+        'semester': None,
+        'assessment_period': None,
+        'run_status': None,
+    }
+    assert foreign_body['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_completed_run',
+    }
+    assert foreign_body['summary'] == {
+        'overall_score': None,
+        'quantitative_score_normalized': None,
+        'qualitative_score': None,
+        'score_composition': None,
+        'dominant_sentiment': None,
+        'low_confidence_response_count': 0,
+        'partial_fallback': False,
+    }
+    assert foreign_body['collections'] == {
+        'criterion_scores': [],
+        'sentiment_distribution': [],
+        'keyword_summary': [],
+    }
