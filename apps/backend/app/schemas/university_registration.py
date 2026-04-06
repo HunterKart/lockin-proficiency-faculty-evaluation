@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from app.models.university import (
+    RegistrationClaimStatus,
     RegistrationDecisionOutcome,
     RegistrationRequestStatus,
 )
@@ -37,6 +38,8 @@ class RegistrantDetails(BaseModel):
     job_title: str = Field(..., alias='jobTitle', max_length=150)
     email: EmailStr
     phone: str | None = Field(None, max_length=30)
+    school_id: str | None = Field(None, alias='schoolId', max_length=100)
+    username: str | None = Field(None, max_length=50)
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -76,6 +79,25 @@ class ActorSummary(BaseModel):
     full_name: str = Field(..., alias='fullName')
 
     model_config = ConfigDict(populate_by_name=True)
+
+
+class ClaimSummary(BaseModel):
+    status: RegistrationClaimStatus
+    claimed_by: ActorSummary | None = Field(None, alias='claimedBy')
+    claim_started_at: datetime | None = Field(None, alias='claimStartedAt')
+    last_heartbeat_at: datetime | None = Field(None, alias='lastHeartbeatAt')
+    expires_at: datetime | None = Field(None, alias='expiresAt')
+    is_owned_by_requester: bool = Field(False, alias='isOwnedByRequester')
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_serializer('claim_started_at', 'last_heartbeat_at', 'expires_at')
+    def _serialize_dt(self, value: datetime | None) -> str | None:
+        return value.isoformat() if value else None
+
+    @field_serializer('status')
+    def _serialize_status(self, value: RegistrationClaimStatus) -> str:
+        return value.value
 
 
 class StatusHistoryEntry(BaseModel):
@@ -123,6 +145,7 @@ class RegistrationRequestDetail(BaseModel):
     submitted_at: datetime = Field(..., alias='submittedAt')
     registrant: RegistrantDetails
     university: UniversityDetails
+    claim: ClaimSummary
     decision: DecisionSummary
     attachments: list[AttachmentMetadata] = Field(default_factory=list)
     resubmission: ResubmissionInfo
@@ -164,6 +187,7 @@ class RegistrationRequestListItem(BaseModel):
     status: RegistrationRequestStatus
     submitted_at: datetime = Field(..., alias='submittedAt')
     decision_at: datetime | None = Field(None, alias='decisionAt')
+    claim: ClaimSummary
     registrant: RegistrationListRegistrant
 
     model_config = ConfigDict(populate_by_name=True)
@@ -211,11 +235,13 @@ __all__ = [
     'ALLOWED_ATTACHMENT_MIME_TYPES',
     'AttachmentMetadata',
     'ActorSummary',
+    'ClaimSummary',
     'MAX_ATTACHMENT_SIZE_BYTES',
     'MAX_ATTACHMENTS',
     'MAX_TOTAL_ATTACHMENT_SIZE_BYTES',
     'PagedRegistrationRequestList',
     'PublicStatusState',
+    'RegistrationClaimStatus',
     'RegistrationDecisionOutcome',
     'RegistrationListClaim',
     'RegistrationListRegistrant',

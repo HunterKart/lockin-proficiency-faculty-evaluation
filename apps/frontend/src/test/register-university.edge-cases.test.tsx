@@ -317,7 +317,9 @@ describe(
           },
         ),
       ).toBeInTheDocument()
-      expect(await screen.findByText(/Your entries are not saved/i)).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: /Submit Your University for Review/i }),
+      ).toBeInTheDocument()
     })
   },
 )

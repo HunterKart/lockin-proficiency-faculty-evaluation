@@ -263,10 +263,10 @@ export default function UniversityProfileDialog({
     const nextErrors: AdminFormErrors = {}
 
     if (formState.firstName.trim().length === 0) {
-      nextErrors.firstName = 'First name is required.'
+      nextErrors.firstName = 'First Name is required.'
     }
     if (formState.lastName.trim().length === 0) {
-      nextErrors.lastName = 'Last name is required.'
+      nextErrors.lastName = 'Last Name is required.'
     }
     if (formState.email.trim().length === 0) {
       nextErrors.email = 'Email is required.'
@@ -311,7 +311,8 @@ export default function UniversityProfileDialog({
                     </Badge>
                   </div>
                   <DialogDescription className="text-sm text-muted-foreground">
-                    Super admins can manage admin access and university activation only.
+                    Platform Admins can manage University Admin access and University activation
+                    only.
                   </DialogDescription>
                 </div>
 
@@ -346,7 +347,7 @@ export default function UniversityProfileDialog({
                     <div className="flex items-start justify-between gap-4">
                       <div className="space-y-1">
                         <p className="text-sm font-medium text-muted-foreground">
-                          University status
+                          University Status
                         </p>
                         <p className="text-3xl font-semibold tracking-tight text-foreground">
                           {formatUniversityStatus(detail.university.status)}
@@ -361,7 +362,9 @@ export default function UniversityProfileDialog({
                   <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
                     <div className="flex items-start justify-between gap-4">
                       <div className="space-y-1">
-                        <p className="text-sm font-medium text-muted-foreground">Admin accounts</p>
+                        <p className="text-sm font-medium text-muted-foreground">
+                          University Admin
+                        </p>
                         <p className="text-3xl font-semibold tracking-tight text-foreground">
                           {detail.adminAccounts.length}
                         </p>
@@ -391,7 +394,7 @@ export default function UniversityProfileDialog({
                   <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
                     <div className="flex items-center gap-2">
                       <Building2 className="size-4 text-primary" aria-hidden="true" />
-                      <h3 className="text-lg font-semibold text-foreground">University details</h3>
+                      <h3 className="text-lg font-semibold text-foreground">University Details</h3>
                     </div>
                     <div className="mt-5 grid gap-5 sm:grid-cols-2">
                       <div className="space-y-1">
@@ -461,24 +464,24 @@ export default function UniversityProfileDialog({
                   <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="size-4 text-primary" aria-hidden="true" />
-                      <h3 className="text-lg font-semibold text-foreground">Onboarding status</h3>
+                      <h3 className="text-lg font-semibold text-foreground">Onboarding Status</h3>
                     </div>
                     <div className="mt-5 space-y-3">
                       {[
                         {
-                          label: 'Account activated',
+                          label: 'Account Activated',
                           complete: detail.onboarding.accountActivated,
                         },
                         {
-                          label: 'University admin assigned',
+                          label: 'University Admin Assigned',
                           complete: detail.onboarding.hasUniversityAdmin,
                         },
                         {
-                          label: 'Departments configured',
+                          label: 'Departments Configured',
                           complete: detail.onboarding.hasDepartments,
                         },
                         {
-                          label: 'Users imported',
+                          label: 'Users Imported',
                           complete: detail.onboarding.hasNonAdminUsers,
                         },
                       ].map((item) => (
@@ -508,7 +511,7 @@ export default function UniversityProfileDialog({
                     <div className="flex items-center gap-2">
                       <Users className="size-4 text-primary" aria-hidden="true" />
                       <h3 className="text-lg font-semibold text-foreground">
-                        University admin accounts
+                        University Admin Accounts
                       </h3>
                     </div>
 
@@ -596,7 +599,7 @@ export default function UniversityProfileDialog({
                     <div className="flex items-center gap-2">
                       <UserPlus className="size-4 text-primary" aria-hidden="true" />
                       <h3 className="text-lg font-semibold text-foreground">
-                        Add university admin
+                        Add University Admin
                       </h3>
                     </div>
                     <p className="mt-2 text-sm text-muted-foreground">
@@ -617,12 +620,12 @@ export default function UniversityProfileDialog({
                       }}
                     >
                       <div className="space-y-2">
-                        <Label htmlFor="directory-admin-first-name">First name</Label>
+                        <Label htmlFor="directory-admin-first-name">First Name</Label>
                         <Input
                           id="directory-admin-first-name"
                           value={formState.firstName}
                           onChange={handleInputChange('firstName')}
-                          placeholder="First name"
+                          placeholder="First Name"
                           disabled={isBusy}
                           aria-invalid={formErrors.firstName ? 'true' : 'false'}
                           className={formErrors.firstName ? 'border-destructive' : undefined}
@@ -634,12 +637,12 @@ export default function UniversityProfileDialog({
                         ) : null}
                       </div>
                       <div className="space-y-2">
-                        <Label htmlFor="directory-admin-last-name">Last name</Label>
+                        <Label htmlFor="directory-admin-last-name">Last Name</Label>
                         <Input
                           id="directory-admin-last-name"
                           value={formState.lastName}
                           onChange={handleInputChange('lastName')}
-                          placeholder="Last name"
+                          placeholder="Last Name"
                           disabled={isBusy}
                           aria-invalid={formErrors.lastName ? 'true' : 'false'}
                           className={formErrors.lastName ? 'border-destructive' : undefined}

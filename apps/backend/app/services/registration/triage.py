@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -18,6 +18,7 @@ from app.core.timezone import ensure_timezone, now
 from app.models.audit_log import AuditLog
 from app.models.role import Role, RoleName
 from app.models.university import (
+    RegistrationClaimStatus,
     RegistrationDecisionOutcome,
     RegistrationRequestStatus,
     University,
@@ -72,7 +73,10 @@ async def _load_request_for_update(
     result = await session.execute(
         select(UniversityRegistrationRequest)
         .where(UniversityRegistrationRequest.id == request_id)
-        .options(selectinload(UniversityRegistrationRequest.documents))
+        .options(
+            selectinload(UniversityRegistrationRequest.documents),
+            selectinload(UniversityRegistrationRequest.claimed_by),
+        )
         .with_for_update(nowait=False)
     )
     request = result.scalars().first()
@@ -209,6 +213,68 @@ def _pre_approval_account(request: UniversityRegistrationRequest) -> dict[str, A
     return {}
 
 
+async def _load_university_by_request_id(
+    session: AsyncSession,
+    *,
+    request_id: int,
+    for_update: bool = False,
+) -> University | None:
+    stmt = select(University).where(University.university_registration_requests_id == request_id)
+    if for_update:
+        stmt = stmt.with_for_update(nowait=False)
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+def _sync_university_from_request(
+    university: University,
+    *,
+    request: UniversityRegistrationRequest,
+) -> None:
+    university.name = request.university_name
+    university.acronym = request.acronym
+    university.street = request.street
+    university.city = request.city
+    university.province = request.province
+    university.country = request.country
+    university.postal_code = request.postal_code
+    university.official_website = request.official_website
+    university.university_registration_requests_id = request.id
+
+
+async def _ensure_inactive_university_for_approved_request(
+    session: AsyncSession,
+    *,
+    request: UniversityRegistrationRequest,
+) -> University:
+    university = await _load_university_by_request_id(
+        session,
+        request_id=request.id,
+        for_update=True,
+    )
+    if university is None:
+        university = University(
+            name=request.university_name,
+            acronym=request.acronym,
+            street=request.street,
+            city=request.city,
+            province=request.province,
+            country=request.country,
+            postal_code=request.postal_code,
+            official_website=request.official_website,
+            status='inactive',
+            university_registration_requests_id=request.id,
+            activated_at=None,
+        )
+        session.add(university)
+    else:
+        _sync_university_from_request(university, request=request)
+        university.status = 'inactive'
+        university.activated_at = None
+    await session.flush()
+    return university
+
+
 def _validate_password(password: str) -> None:
     if not 8 <= len(password) <= 25:
         raise RegistrationTriageError(
@@ -261,14 +327,264 @@ def _ensure_status(
         )
 
 
+def _clean_reason_code(value: str | None) -> str | None:
+    trimmed = (value or '').strip()
+    return trimmed or None
+
+
+def _clean_custom_note(value: str | None) -> str | None:
+    trimmed = (value or '').strip()
+    return trimmed or None
+
+
+def _reason_display(reason_code: str) -> str:
+    return reason_code.replace('_', ' ').strip().title()
+
+
+def _validate_decision_reason(
+    *,
+    reason_code: str | None,
+    custom_note: str | None,
+) -> tuple[str, str | None]:
+    cleaned_code = _clean_reason_code(reason_code)
+    cleaned_note = _clean_custom_note(custom_note)
+
+    if cleaned_code is None:
+        raise RegistrationTriageError(
+            code='DECISION_REASON_REQUIRED',
+            message='A decision reason is required.',
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if cleaned_code == 'other' and cleaned_note is None:
+        raise RegistrationTriageError(
+            code='DECISION_CUSTOM_NOTE_REQUIRED',
+            message='A custom note is required when reasonCode is "other".',
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    return cleaned_code, cleaned_note
+
+
+def _claim_expiry_timestamp(
+    request: UniversityRegistrationRequest,
+) -> datetime | None:
+    if request.claim_last_active_at is None:
+        return None
+    expiry_minutes = max(1, int(settings.registration_claim_expiry_minutes))
+    return ensure_timezone(request.claim_last_active_at) + timedelta(minutes=expiry_minutes)
+
+
+async def _expire_stale_claim_if_needed(
+    session: AsyncSession,
+    *,
+    request: UniversityRegistrationRequest,
+    ip_address: str,
+    request_trace_id: str | None = None,
+) -> bool:
+    if request.claim_status != RegistrationClaimStatus.ACTIVE.value:
+        return False
+
+    claim_expires_at = _claim_expiry_timestamp(request)
+    if claim_expires_at is None or ensure_timezone(now()) < claim_expires_at:
+        return False
+
+    previous_owner_id = request.claimed_by_user_id
+    request.claim_status = RegistrationClaimStatus.EXPIRED.value
+    request.claimed_by_user_id = None
+
+    session.add(
+        AuditLog(
+            action='REGISTRATION_CLAIM_EXPIRED',
+            ip_address=ip_address,
+            actor_user_id=previous_owner_id,
+            target_entity='UniversityRegistrationRequest',
+            target_id=request.id,
+            details={
+                'claimedByUserId': previous_owner_id,
+                'expiredAt': ensure_timezone(now()).isoformat(),
+                'requestId': request_trace_id,
+            },
+        )
+    )
+
+    await create_notifications_for_super_admins(
+        session,
+        request=request,
+        action='UNIVERSITY_CLAIM_EXPIRED',
+        actor_user_id=previous_owner_id,
+    )
+    return True
+
+
+def _ensure_active_claim_owner(
+    request: UniversityRegistrationRequest,
+    *,
+    actor_user_id: int,
+) -> None:
+    if request.claim_status != RegistrationClaimStatus.ACTIVE.value:
+        raise RegistrationTriageError(
+            code='CLAIM_REQUIRED',
+            message='Claim this request before submitting a review decision.',
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    if request.claimed_by_user_id != actor_user_id:
+        raise RegistrationTriageError(
+            code='CLAIM_OWNERSHIP_REQUIRED',
+            message='Only the active claim owner can perform this action.',
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+
+async def claim_request(
+    session: AsyncSession,
+    *,
+    request_id: int,
+    actor_user_id: int,
+    ip_address: str,
+    request_trace_id: str | None = None,
+) -> dict[str, Any]:
+    request = await _load_request_for_update(session, request_id)
+    _ensure_status(
+        request,
+        allowed={
+            RegistrationRequestStatus.PENDING_REVIEW,
+            RegistrationRequestStatus.PENDING_CONTRACT,
+        },
+        code='INVALID_STATUS_TRANSITION',
+        message='Only requests pending review or pending contract can be claimed.',
+    )
+    await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+
+    if request.claim_status == RegistrationClaimStatus.ACTIVE.value:
+        if request.claimed_by_user_id != actor_user_id:
+            raise RegistrationTriageError(
+                code='CLAIM_ALREADY_ACTIVE',
+                message='This request is currently claimed by another reviewer.',
+                status_code=status.HTTP_409_CONFLICT,
+            )
+    else:
+        request.claim_status = RegistrationClaimStatus.ACTIVE.value
+        request.claim_started_at = now()
+        session.add(
+            AuditLog(
+                action='REGISTRATION_CLAIMED',
+                ip_address=ip_address,
+                actor_user_id=actor_user_id,
+                target_entity='UniversityRegistrationRequest',
+                target_id=request.id,
+                details={'requestId': request_trace_id},
+            )
+        )
+        await create_notifications_for_super_admins(
+            session,
+            request=request,
+            action='UNIVERSITY_REQUEST_CLAIMED',
+            actor_user_id=actor_user_id,
+        )
+
+    request.claimed_by_user_id = actor_user_id
+    request.claim_last_active_at = now()
+
+    await session.commit()
+    claim_expires_at = _claim_expiry_timestamp(request)
+    return {
+        'status': request.claim_status,
+        'claimExpiresAt': claim_expires_at.isoformat() if claim_expires_at else None,
+    }
+
+
+async def heartbeat_claim(
+    session: AsyncSession,
+    *,
+    request_id: int,
+    actor_user_id: int,
+    ip_address: str,
+    request_trace_id: str | None = None,
+) -> dict[str, Any]:
+    request = await _load_request_for_update(session, request_id)
+    await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
+
+    request.claim_last_active_at = now()
+    await session.commit()
+
+    claim_expires_at = _claim_expiry_timestamp(request)
+    return {
+        'status': request.claim_status,
+        'claimExpiresAt': claim_expires_at.isoformat() if claim_expires_at else None,
+    }
+
+
+async def unclaim_request(
+    session: AsyncSession,
+    *,
+    request_id: int,
+    actor_user_id: int,
+    ip_address: str,
+    request_trace_id: str | None = None,
+) -> dict[str, Any]:
+    request = await _load_request_for_update(session, request_id)
+    await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
+
+    request.claim_status = RegistrationClaimStatus.UNCLAIMED.value
+    request.claimed_by_user_id = None
+    request.claim_started_at = None
+    request.claim_last_active_at = None
+
+    session.add(
+        AuditLog(
+            action='REGISTRATION_UNCLAIMED',
+            ip_address=ip_address,
+            actor_user_id=actor_user_id,
+            target_entity='UniversityRegistrationRequest',
+            target_id=request.id,
+            details={'requestId': request_trace_id},
+        )
+    )
+    await create_notifications_for_super_admins(
+        session,
+        request=request,
+        action='UNIVERSITY_REQUEST_UNCLAIMED',
+        actor_user_id=actor_user_id,
+    )
+    await session.commit()
+    return {'status': request.claim_status, 'claimExpiresAt': None}
+
+
 async def mark_request_pending_contract(
     session: AsyncSession,
     *,
     request_id: int,
     actor_user_id: int,
     ip_address: str,
+    request_trace_id: str | None = None,
 ) -> dict[str, Any]:
     request = await _load_request_for_update(session, request_id)
+    await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
     _ensure_status(
         request,
         allowed={RegistrationRequestStatus.PENDING_REVIEW},
@@ -295,18 +611,24 @@ async def approve_request(
     *,
     request_id: int,
     actor_user_id: int,
-    moa_confirmed: bool,
+    reason_code: str | None,
+    custom_note: str | None,
     ip_address: str,
     request_trace_id: str | None = None,
 ) -> dict[str, Any]:
-    if not moa_confirmed:
-        raise RegistrationTriageError(
-            code='MOA_CONFIRMATION_REQUIRED',
-            message='MOA confirmation is required before approval.',
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+    decision_reason_code, decision_note = _validate_decision_reason(
+        reason_code=reason_code,
+        custom_note=custom_note,
+    )
 
     request = await _load_request_for_update(session, request_id)
+    await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
     _ensure_status(
         request,
         allowed={
@@ -342,10 +664,12 @@ async def approve_request(
 
     request.status = RegistrationRequestStatus.APPROVED.value
     request.decision_outcome = RegistrationDecisionOutcome.APPROVED.value
-    request.decision_code = 'moa_confirmed'
-    request.decision_note = 'MOA confirmed by Super Admin.'
+    request.decision_code = decision_reason_code
+    request.decision_note = decision_note
     request.decision_by_user_id = actor_user_id
     request.decision_at = timestamp
+
+    await _ensure_inactive_university_for_approved_request(session, request=request)
 
     session.add(
         AuditLog(
@@ -354,7 +678,10 @@ async def approve_request(
             actor_user_id=actor_user_id,
             target_entity='UniversityRegistrationRequest',
             target_id=request.id,
-            details={'moaConfirmed': True},
+            details={
+                'reasonCode': decision_reason_code,
+                'customNote': decision_note,
+            },
         )
     )
 
@@ -419,31 +746,39 @@ async def reject_request(
     *,
     request_id: int,
     actor_user_id: int,
-    reason: str,
+    reason_code: str | None,
+    custom_note: str | None,
     ip_address: str,
     request_trace_id: str | None = None,
 ) -> dict[str, Any]:
-    note_value = (reason or '').strip()
-    if not note_value:
-        raise RegistrationTriageError(
-            code='REJECTION_REASON_REQUIRED',
-            message='A rejection reason is required.',
-            status_code=status.HTTP_400_BAD_REQUEST,
-        )
+    decision_reason_code, decision_note = _validate_decision_reason(
+        reason_code=reason_code,
+        custom_note=custom_note,
+    )
 
     request = await _load_request_for_update(session, request_id)
+    await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
     _ensure_status(
         request,
-        allowed={RegistrationRequestStatus.PENDING_REVIEW},
+        allowed={
+            RegistrationRequestStatus.PENDING_REVIEW,
+            RegistrationRequestStatus.PENDING_CONTRACT,
+        },
         code='INVALID_STATUS_TRANSITION',
-        message='Only requests pending review can be rejected.',
+        message='Only requests pending review or pending contract can be rejected.',
     )
 
     timestamp = now()
     request.status = RegistrationRequestStatus.REJECTED.value
     request.decision_outcome = RegistrationDecisionOutcome.REJECTED.value
-    request.decision_code = 'custom_reason'
-    request.decision_note = note_value
+    request.decision_code = decision_reason_code
+    request.decision_note = decision_note
     request.decision_by_user_id = actor_user_id
     request.decision_at = timestamp
 
@@ -454,7 +789,10 @@ async def reject_request(
             actor_user_id=actor_user_id,
             target_entity='UniversityRegistrationRequest',
             target_id=request.id,
-            details={'reason': note_value},
+            details={
+                'reasonCode': decision_reason_code,
+                'customNote': decision_note,
+            },
         )
     )
 
@@ -473,7 +811,7 @@ async def reject_request(
             registrant_name=f'{request.registrant_first_name} {request.registrant_last_name}',
             university_name=request.university_name,
             request_id_value=request.id,
-            reason=note_value,
+            reason=decision_note or _reason_display(decision_reason_code),
             request_id=request_trace_id,
         )
         audit_details = {'jobId': rejection_job_id}
@@ -605,6 +943,7 @@ async def get_activation_token_status(
             'status': request.status,
             'universityName': request.university_name,
             'registrantName': registrant_name,
+            'registrantEmail': request.registrant_email,
             'expiresAt': ensure_timezone(token.expires_at).isoformat(),
         }
 
@@ -615,6 +954,7 @@ async def get_activation_token_status(
         'status': request.status,
         'universityName': request.university_name,
         'registrantName': registrant_name,
+        'registrantEmail': request.registrant_email,
         'expiresAt': ensure_timezone(token.expires_at).isoformat(),
     }
 
@@ -726,20 +1066,30 @@ async def complete_activation(
         pre_account.get('middleName') if isinstance(pre_account.get('middleName'), str) else None
     )
 
-    university = University(
-        name=request.university_name,
-        acronym=request.acronym,
-        street=request.street,
-        city=request.city,
-        province=request.province,
-        country=request.country,
-        postal_code=request.postal_code,
-        official_website=request.official_website,
-        status='active',
-        university_registration_requests_id=request.id,
-        activated_at=timestamp,
+    university = await _load_university_by_request_id(
+        session,
+        request_id=request.id,
+        for_update=True,
     )
-    session.add(university)
+    if university is None:
+        university = University(
+            name=request.university_name,
+            acronym=request.acronym,
+            street=request.street,
+            city=request.city,
+            province=request.province,
+            country=request.country,
+            postal_code=request.postal_code,
+            official_website=request.official_website,
+            status='active',
+            university_registration_requests_id=request.id,
+            activated_at=timestamp,
+        )
+        session.add(university)
+    else:
+        _sync_university_from_request(university, request=request)
+        university.status = 'active'
+        university.activated_at = timestamp
     await session.flush()
 
     user = User(
@@ -810,10 +1160,13 @@ async def complete_activation(
 __all__ = [
     'RegistrationTriageError',
     'approve_request',
+    'claim_request',
     'complete_activation',
     'get_activation_token_status',
+    'heartbeat_claim',
     'mark_request_pending_contract',
     'reject_request',
     'resend_activation_for_token',
     'resend_approval_email',
+    'unclaim_request',
 ]

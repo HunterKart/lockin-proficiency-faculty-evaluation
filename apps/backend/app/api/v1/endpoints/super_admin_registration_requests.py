@@ -29,9 +29,12 @@ from app.services.registration.queries import (
 from app.services.registration.triage import (
     RegistrationTriageError,
     approve_request,
+    claim_request,
+    heartbeat_claim,
     mark_request_pending_contract,
     reject_request,
     resend_approval_email,
+    unclaim_request,
 )
 
 router = APIRouter(prefix='/super-admin/requests', tags=['super-admin-requests'])
@@ -40,11 +43,19 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 
 class ApproveRequestPayload(BaseModel):
-    moa_confirmed: bool = Field(..., alias='moaConfirmed')
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+    reason_code: str | None = Field(None, alias='reasonCode')
+    custom_note: str | None = Field(None, alias='customNote')
+    moa_confirmed: bool | None = Field(None, alias='moaConfirmed')
 
 
 class RejectRequestPayload(BaseModel):
-    reason: str = Field(..., min_length=1)
+    model_config = ConfigDict(populate_by_name=True, extra='forbid')
+
+    reason_code: str | None = Field(None, alias='reasonCode')
+    custom_note: str | None = Field(None, alias='customNote')
+    reason: str | None = None
 
 
 class ListRequestsQueryParams(BaseModel):
@@ -100,6 +111,32 @@ def _not_authorized_response(request_id: str | None) -> JSONResponse:
     )
 
 
+def _clean_text(value: str | None) -> str | None:
+    trimmed = (value or '').strip()
+    return trimmed or None
+
+
+def _resolve_approve_reason(payload: ApproveRequestPayload) -> tuple[str | None, str | None]:
+    reason_code = _clean_text(payload.reason_code)
+    custom_note = _clean_text(payload.custom_note)
+    if reason_code:
+        return reason_code, custom_note
+    if payload.moa_confirmed is True:
+        return 'legacy_moa_confirmed', custom_note or 'MOA confirmed by Platform Admin.'
+    return None, custom_note
+
+
+def _resolve_reject_reason(payload: RejectRequestPayload) -> tuple[str | None, str | None]:
+    reason_code = _clean_text(payload.reason_code)
+    custom_note = _clean_text(payload.custom_note)
+    if reason_code:
+        return reason_code, custom_note
+    legacy_reason = _clean_text(payload.reason)
+    if legacy_reason:
+        return 'other', legacy_reason
+    return None, custom_note
+
+
 @router.get(
     '',
     summary='List university registration requests',
@@ -117,6 +154,7 @@ async def list_requests(
 
     return await list_registration_requests(
         session,
+        actor_user_id=user.id,
         status_filter=params.status,
         search=params.search,
         requested_between=params.requested_between,
@@ -141,7 +179,11 @@ async def get_request_detail(
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(req_id)
 
-    detail = await get_registration_request_detail(session, request_id=request_id)
+    detail = await get_registration_request_detail(
+        session,
+        request_id=request_id,
+        actor_user_id=user.id,
+    )
     if detail is None:
         return error_response(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -212,6 +254,94 @@ async def move_request_to_pending_contract(
             request_id=request_id,
             actor_user_id=user.id,
             ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=req_id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post('/{request_id}/claim', summary='Claim a registration request')
+async def claim_registration_request(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await claim_request(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=req_id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post('/{request_id}/claim/heartbeat', summary='Keep registration request claim alive')
+async def heartbeat_registration_claim(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await heartbeat_claim(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=req_id,
+        )
+    except RegistrationTriageError as exc:
+        return error_response(
+            status_code=exc.status_code,
+            code=exc.code,
+            message=exc.message,
+            request_id=req_id,
+        )
+    return JSONResponse(status_code=status.HTTP_200_OK, content=result)
+
+
+@router.post('/{request_id}/unclaim', summary='Unclaim a registration request')
+async def unclaim_registration_request(
+    request_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> JSONResponse:
+    req_id = getattr(request.state, 'request_id', None)
+    if not await _ensure_super_admin(session, user):
+        return _not_authorized_response(req_id)
+
+    try:
+        result = await unclaim_request(
+            session,
+            request_id=request_id,
+            actor_user_id=user.id,
+            ip_address=request.client.host if request.client else '0.0.0.0',
+            request_trace_id=req_id,
         )
     except RegistrationTriageError as exc:
         return error_response(
@@ -238,12 +368,15 @@ async def approve_registration_request(
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(req_id)
 
+    reason_code, custom_note = _resolve_approve_reason(payload)
+
     try:
         result = await approve_request(
             session,
             request_id=request_id,
             actor_user_id=user.id,
-            moa_confirmed=payload.moa_confirmed,
+            reason_code=reason_code,
+            custom_note=custom_note,
             ip_address=request.client.host if request.client else '0.0.0.0',
             request_trace_id=req_id,
         )
@@ -272,12 +405,15 @@ async def reject_registration_request(
     if not await _ensure_super_admin(session, user):
         return _not_authorized_response(req_id)
 
+    reason_code, custom_note = _resolve_reject_reason(payload)
+
     try:
         result = await reject_request(
             session,
             request_id=request_id,
             actor_user_id=user.id,
-            reason=payload.reason,
+            reason_code=reason_code,
+            custom_note=custom_note,
             ip_address=request.client.host if request.client else '0.0.0.0',
             request_trace_id=req_id,
         )

@@ -93,20 +93,26 @@ describe('UniversityActivationRoute', () => {
       status: 'approved',
       universityName: 'Northfield State University',
       registrantName: 'Marco Santos',
+      registrantEmail: 'marco.santos@northfield.edu',
       expiresAt: '2026-04-05T12:00:00+08:00',
     })
 
     renderWithQueryClient(<UniversityActivationRoute />)
 
     await screen.findByText(/Activate your university account/i)
+    expect(screen.getByText('Security')).toBeInTheDocument()
+    expect(screen.getByText('Quick Access')).toBeInTheDocument()
+    expect(screen.getByText('marco.santos@northfield.edu')).toBeInTheDocument()
 
     await user.type(screen.getByLabelText(/^Password$/i), 'StrongPass19')
     await user.type(screen.getByLabelText(/Confirm password/i), 'StrongPass19')
-    await user.type(screen.getByLabelText(/^6-digit PIN$/i), '482915')
-    await user.type(screen.getByLabelText(/Confirm PIN/i), '482915')
+    await user.click(screen.getByLabelText(/^PIN digit 1 of 6$/i))
+    await user.paste('482915')
+    await user.click(screen.getByLabelText(/^Confirm PIN digit 1 of 6$/i))
+    await user.paste('482915')
 
     expect(screen.getByTestId('password-requirement-symbol')).toHaveTextContent(
-      '[ ] At least one symbol',
+      'At least one symbol',
     )
     expect(screen.getByRole('button', { name: /Complete account setup/i })).toBeDisabled()
     expect(completeUniversityActivationMock).not.toHaveBeenCalled()
@@ -132,15 +138,54 @@ describe('UniversityActivationRoute', () => {
 
     await user.type(screen.getByLabelText(/^Password$/i), 'StrongPass!9')
     await user.type(screen.getByLabelText(/Confirm password/i), 'StrongPass!9')
-    await user.type(screen.getByLabelText(/^6-digit PIN$/i), '482915')
-    await user.type(screen.getByLabelText(/Confirm PIN/i), '482915')
+    await user.click(screen.getByLabelText(/^PIN digit 1 of 6$/i))
+    await user.paste('482915')
+    await user.click(screen.getByLabelText(/^Confirm PIN digit 1 of 6$/i))
+    await user.paste('482915')
     await user.click(screen.getByRole('button', { name: /Complete account setup/i }))
 
     await waitFor(() => {
       expect(completeUniversityActivationMock).toHaveBeenCalledTimes(1)
     })
+    expect(completeUniversityActivationMock).toHaveBeenCalledWith('token-123', {
+      password: 'StrongPass!9',
+      passwordConfirmation: 'StrongPass!9',
+      pin: '482915',
+      pinConfirmation: '482915',
+    })
     await waitFor(() => {
       expect(screen.getAllByText(/Password must contain at least one symbol\./i).length).toBe(1)
     })
+  })
+
+  it('distributes pasted digits across segmented PIN inputs', async () => {
+    const user = userEvent.setup()
+    getUniversityActivationStatusMock.mockResolvedValue({
+      state: 'valid',
+      requestId: 9,
+      status: 'approved',
+      universityName: 'Northfield State University',
+      registrantName: 'Marco Santos',
+      registrantEmail: 'marco.santos@northfield.edu',
+      expiresAt: '2026-04-05T12:00:00+08:00',
+    })
+
+    renderWithQueryClient(<UniversityActivationRoute />)
+
+    await screen.findByText(/Activate your university account/i)
+
+    await user.type(screen.getByLabelText(/^Password$/i), 'StrongPass!9')
+    await user.type(screen.getByLabelText(/Confirm password/i), 'StrongPass!9')
+
+    await user.click(screen.getByLabelText(/^PIN digit 1 of 6$/i))
+    await user.paste('482915')
+    await user.click(screen.getByLabelText(/^Confirm PIN digit 1 of 6$/i))
+    await user.paste('482915')
+
+    expect(screen.getByTestId('activation-pin-digit-1')).toHaveValue('4')
+    expect(screen.getByTestId('activation-pin-digit-6')).toHaveValue('5')
+    expect(screen.getByTestId('activation-pin-confirmation-digit-1')).toHaveValue('4')
+    expect(screen.getByTestId('activation-pin-confirmation-digit-6')).toHaveValue('5')
+    expect(screen.getByRole('button', { name: /Complete account setup/i })).toBeEnabled()
   })
 })

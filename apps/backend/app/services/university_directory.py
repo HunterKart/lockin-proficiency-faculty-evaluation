@@ -14,7 +14,11 @@ from app.core.timezone import ensure_timezone, now
 from app.models.audit_log import AuditLog
 from app.models.department import Department
 from app.models.role import Role, RoleName
-from app.models.university import University, UniversityRegistrationRequest
+from app.models.university import (
+    RegistrationRequestStatus,
+    University,
+    UniversityRegistrationRequest,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
@@ -302,6 +306,52 @@ async def _resolve_primary_admin(
     )
 
 
+async def _backfill_inactive_universities_from_approved_requests(
+    session: AsyncSession,
+) -> None:
+    missing_requests = (
+        (
+            await session.execute(
+                select(UniversityRegistrationRequest)
+                .outerjoin(
+                    University,
+                    University.university_registration_requests_id
+                    == UniversityRegistrationRequest.id,
+                )
+                .where(
+                    UniversityRegistrationRequest.status
+                    == RegistrationRequestStatus.APPROVED.value,
+                    UniversityRegistrationRequest.activation_completed_at.is_(None),
+                    University.id.is_(None),
+                )
+                .order_by(UniversityRegistrationRequest.id.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not missing_requests:
+        return
+
+    for request in missing_requests:
+        session.add(
+            University(
+                university_registration_requests_id=request.id,
+                name=request.university_name,
+                acronym=request.acronym,
+                street=request.street,
+                city=request.city,
+                province=request.province,
+                country=request.country,
+                postal_code=request.postal_code,
+                official_website=request.official_website,
+                status='inactive',
+                activated_at=None,
+            )
+        )
+    await session.commit()
+
+
 async def list_directory_universities(
     session: AsyncSession,
     *,
@@ -310,6 +360,8 @@ async def list_directory_universities(
     page: int = 1,
     page_size: int = 25,
 ) -> UniversityDirectoryListResponse:
+    await _backfill_inactive_universities_from_approved_requests(session)
+
     allowed_statuses = {'active', 'inactive'}
     conditions = [University.status.in_(tuple(sorted(allowed_statuses)))]
 

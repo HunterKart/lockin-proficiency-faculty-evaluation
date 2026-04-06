@@ -158,7 +158,7 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
           <div className="space-y-6">
             <div className="space-y-2">
               <h1 className="text-2xl font-semibold text-foreground">
-                Activate your university admin account
+                Activate Your University Admin Account
               </h1>
               <p className="text-sm text-muted-foreground">
                 Finish setup for {invitationQuery.data.universityName} by creating your password and
@@ -269,7 +269,7 @@ export default function UniversityAdminActivationRoute(): JSX.Element {
                 {completeMutation.isPending ? (
                   <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
                 ) : null}
-                Complete account setup
+                Complete Account Setup
               </Button>
             </form>
           </div>

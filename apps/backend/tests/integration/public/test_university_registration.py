@@ -86,6 +86,33 @@ async def _approve_request(db_session: AsyncSession, request_id: int) -> Verific
     record = await db_session.get(UniversityRegistrationRequest, request_id)
     assert record is not None
     record.status = RegistrationRequestStatus.APPROVED.value
+    existing_university = (
+        (
+            await db_session.execute(
+                select(University).where(
+                    University.university_registration_requests_id == request_id
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if existing_university is None:
+        db_session.add(
+            University(
+                university_registration_requests_id=request_id,
+                name=record.university_name,
+                acronym=record.acronym,
+                street=record.street,
+                city=record.city,
+                province=record.province,
+                country=record.country,
+                postal_code=record.postal_code,
+                official_website=record.official_website,
+                status='inactive',
+                activated_at=None,
+            )
+        )
     token = VerificationToken(
         user_id=None,
         university_id=None,
@@ -283,6 +310,21 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     )
     assert active_token.used_at is None
 
+    preexisting_university = (
+        (
+            await db_session.execute(
+                select(University).where(
+                    University.university_registration_requests_id == request_id
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+    assert preexisting_university is not None
+    assert preexisting_university.status == 'inactive'
+    assert preexisting_university.activated_at is None
+
     complete = await api_client.post(
         f'/api/v1/public/university-registration/activation/{active_token.id}/complete',
         json={
@@ -299,7 +341,7 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     assert record is not None
     assert record.activation_completed_at is not None
 
-    university = (
+    universities = (
         (
             await db_session.execute(
                 select(University).where(
@@ -308,9 +350,11 @@ async def test_activation_verify_complete_and_expired_resend_flow(
             )
         )
         .scalars()
-        .first()
+        .all()
     )
-    assert university is not None
+    assert len(universities) == 1
+    university = universities[0]
+    assert university.id == preexisting_university.id
     assert university.status == 'active'
 
     user = (

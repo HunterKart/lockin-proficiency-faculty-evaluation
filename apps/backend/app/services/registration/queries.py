@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.timezone import ensure_timezone
+from app.core.config import settings
+from app.core.timezone import ensure_timezone, now
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.university import (
+    RegistrationClaimStatus,
     RegistrationDecisionOutcome,
     RegistrationRequestStatus,
     UniversityRegistrationRequest,
@@ -20,6 +22,7 @@ from app.models.user import User
 from app.schemas.university_registration import (
     ActorSummary,
     AttachmentMetadata,
+    ClaimSummary,
     DecisionSummary,
     PagedRegistrationRequestList,
     RegistrationListRegistrant,
@@ -41,9 +44,58 @@ def _attachment_download_url(document: Document) -> str | None:
     return f'/api/v1/super-admin/requests/{document.request_id}/attachments/{document.id}/download'
 
 
+def _claim_expiry_datetime(record: UniversityRegistrationRequest) -> datetime | None:
+    if record.claim_last_active_at is None:
+        return None
+    expiry_minutes = max(1, int(settings.registration_claim_expiry_minutes))
+    return ensure_timezone(record.claim_last_active_at) + timedelta(minutes=expiry_minutes)
+
+
+def _claim_summary(
+    record: UniversityRegistrationRequest,
+    *,
+    actor_user_id: int | None,
+) -> ClaimSummary:
+    claim_status = RegistrationClaimStatus(record.claim_status)
+    claimed_by = None
+    claim_started_at = ensure_timezone(record.claim_started_at) if record.claim_started_at else None
+    last_heartbeat_at = (
+        ensure_timezone(record.claim_last_active_at) if record.claim_last_active_at else None
+    )
+    expires_at = _claim_expiry_datetime(record)
+
+    is_stale_active = (
+        claim_status == RegistrationClaimStatus.ACTIVE
+        and expires_at is not None
+        and ensure_timezone(now()) >= expires_at
+    )
+    if is_stale_active:
+        claim_status = RegistrationClaimStatus.EXPIRED
+
+    if not is_stale_active and claim_status == RegistrationClaimStatus.ACTIVE and record.claimed_by:
+        name = _full_name(record.claimed_by)
+        if name:
+            claimed_by = ActorSummary(id=record.claimed_by.id, full_name=name)
+
+    return ClaimSummary(
+        status=claim_status,
+        claimed_by=claimed_by,
+        claim_started_at=claim_started_at,
+        last_heartbeat_at=last_heartbeat_at,
+        expires_at=expires_at,
+        is_owned_by_requester=(
+            actor_user_id is not None
+            and not is_stale_active
+            and claim_status == RegistrationClaimStatus.ACTIVE
+            and record.claimed_by_user_id == actor_user_id
+        ),
+    )
+
+
 async def list_registration_requests(
     session: AsyncSession,
     *,
+    actor_user_id: int | None = None,
     status_filter: str | None = None,
     decision_filter: str | None = None,
     search: str | None = None,
@@ -108,6 +160,7 @@ async def list_registration_requests(
 
     stmt = (
         select(UniversityRegistrationRequest)
+        .options(selectinload(UniversityRegistrationRequest.claimed_by))
         .order_by(
             UniversityRegistrationRequest.created_at.desc(),
             UniversityRegistrationRequest.id.desc(),
@@ -133,6 +186,7 @@ async def list_registration_requests(
                 status=RegistrationRequestStatus(record.status),
                 submitted_at=submitted_at,
                 decision_at=decision_at,
+                claim=_claim_summary(record, actor_user_id=actor_user_id),
                 registrant=RegistrationListRegistrant(
                     full_name=' '.join(
                         part
@@ -153,6 +207,7 @@ async def get_registration_request_detail(
     session: AsyncSession,
     *,
     request_id: int,
+    actor_user_id: int | None = None,
 ) -> RegistrationRequestDetail | None:
     stmt = (
         select(UniversityRegistrationRequest)
@@ -160,6 +215,7 @@ async def get_registration_request_detail(
         .options(
             selectinload(UniversityRegistrationRequest.documents),
             selectinload(UniversityRegistrationRequest.decided_by),
+            selectinload(UniversityRegistrationRequest.claimed_by),
             selectinload(UniversityRegistrationRequest.parent_request),
             selectinload(UniversityRegistrationRequest.latest_child_request),
         )
@@ -190,6 +246,17 @@ async def get_registration_request_detail(
     ]
 
     details_payload = record.details if isinstance(record.details, dict) else {}
+    pre_approval_account = (
+        details_payload.get('preApprovalAccount')
+        if isinstance(details_payload.get('preApprovalAccount'), dict)
+        else {}
+    )
+    registrant_school_id = pre_approval_account.get('schoolId')
+    if not isinstance(registrant_school_id, str):
+        registrant_school_id = None
+    registrant_username = pre_approval_account.get('username')
+    if not isinstance(registrant_username, str):
+        registrant_username = None
     website = (
         record.official_website
         or details_payload.get('website')
@@ -254,6 +321,8 @@ async def get_registration_request_detail(
             'jobTitle': record.registrant_job_title,
             'email': record.registrant_email,
             'phone': record.registrant_phone,
+            'schoolId': registrant_school_id,
+            'username': registrant_username,
         },
         university={
             'name': record.university_name,
@@ -266,6 +335,7 @@ async def get_registration_request_detail(
             'country': record.country or '',
             'postalCode': record.postal_code,
         },
+        claim=_claim_summary(record, actor_user_id=actor_user_id),
         decision=DecisionSummary(
             outcome=RegistrationDecisionOutcome(record.decision_outcome)
             if record.decision_outcome

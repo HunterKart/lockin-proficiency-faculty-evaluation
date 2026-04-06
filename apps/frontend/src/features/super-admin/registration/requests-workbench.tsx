@@ -16,6 +16,8 @@ import {
 import {
   listRegistrationRequests,
   type ListRegistrationRequestsParams,
+  type RegistrationListItem,
+  type RegistrationListResponse,
   type RegistrationQueryStatus,
   type RegistrationStatus,
 } from '@/api/admin/registration'
@@ -40,19 +42,21 @@ import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useDelayedFlag } from '@/hooks/use-delayed-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 
-type RegistrationQueueFilter = RegistrationQueryStatus
+type RegistrationQueueFilter = RegistrationQueryStatus | 'in_review'
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
 const STATUS_FILTER_OPTIONS: Array<{ value: RegistrationQueueFilter; label: string }> = [
   { value: 'all', label: 'All' },
-  { value: 'pending_review', label: 'Pending review' },
-  { value: 'pending_contract', label: 'Pending contract' },
+  { value: 'pending_review', label: 'Pending Review' },
+  { value: 'pending_contract', label: 'Pending Contract' },
+  { value: 'in_review', label: 'In Review' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
 ]
+const IN_REVIEW_SOURCE_STATUSES: RegistrationStatus[] = ['pending_review', 'pending_contract']
 
 function buildListParams(
-  filter: RegistrationQueueFilter,
+  filter: RegistrationQueryStatus,
   search: string,
   page: number,
   pageSize: number,
@@ -65,6 +69,61 @@ function buildListParams(
     params.search = search
   }
   return params
+}
+
+function sortBySubmittedAtDesc(items: RegistrationListItem[]): RegistrationListItem[] {
+  return [...items].sort((left, right) => {
+    const leftTime = left.submittedAt ? Date.parse(left.submittedAt) : 0
+    const rightTime = right.submittedAt ? Date.parse(right.submittedAt) : 0
+    if (leftTime === rightTime) return right.id - left.id
+    return rightTime - leftTime
+  })
+}
+
+async function listAllRequestsByStatus(
+  status: RegistrationStatus,
+  search: string,
+): Promise<RegistrationListItem[]> {
+  const pageSize = 100
+  const firstPage = await listRegistrationRequests(
+    buildListParams(status, search, 1, pageSize),
+  )
+  const totalPages = Math.max(1, Math.ceil(firstPage.total / pageSize))
+  if (totalPages <= 1) {
+    return firstPage.items
+  }
+  const remaining = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) =>
+      listRegistrationRequests(buildListParams(status, search, index + 2, pageSize)),
+    ),
+  )
+  return [...firstPage.items, ...remaining.flatMap((response) => response.items)]
+}
+
+async function listInReviewRequests(
+  search: string,
+  page: number,
+  pageSize: number,
+): Promise<RegistrationListResponse> {
+  const groupedItems = await Promise.all(
+    IN_REVIEW_SOURCE_STATUSES.map((status) => listAllRequestsByStatus(status, search)),
+  )
+  const filtered = sortBySubmittedAtDesc(
+    groupedItems
+      .flat()
+      .filter((item) => item.claim?.status === 'active'),
+  )
+  const safePage = Math.max(page, 1)
+  const safePageSize = Math.max(pageSize, 1)
+  const start = (safePage - 1) * safePageSize
+  const end = start + safePageSize
+
+  return {
+    items: filtered.slice(start, end),
+    page: safePage,
+    pageSize: safePageSize,
+    total: filtered.length,
+  }
 }
 
 function formatSubmittedAt(value: string | null): string {
@@ -85,9 +144,9 @@ function formatSubmittedAt(value: string | null): string {
 function statusLabel(status: RegistrationStatus): string {
   switch (status) {
     case 'pending_review':
-      return 'Pending review'
+      return 'Pending Review'
     case 'pending_contract':
-      return 'Pending contract'
+      return 'Pending Contract'
     case 'approved':
       return 'Approved'
     case 'rejected':
@@ -132,7 +191,62 @@ function registrantDisplayName(item: {
   return email || 'Registrant unavailable'
 }
 
-export default function RequestsWorkbench(): JSX.Element {
+function acronymLabel(acronym: string | null | undefined): string {
+  const resolvedAcronym = acronym?.trim()
+  return resolvedAcronym ? resolvedAcronym : '—'
+}
+
+function claimLabel(item: {
+  claim?: {
+    status?: 'unclaimed' | 'active' | 'expired'
+    claimedBy?: { fullName?: string | null } | null
+  }
+}): string {
+  if (!item.claim) return 'Unclaimed'
+  if (item.claim.status === 'active') {
+    const owner = item.claim.claimedBy?.fullName?.trim()
+    return owner ? `Claimed by ${owner}` : 'Claimed'
+  }
+  if (item.claim.status === 'expired') {
+    return 'Claim expired'
+  }
+  return 'Unclaimed'
+}
+
+async function countInReviewRequests(status: RegistrationStatus): Promise<number> {
+  const pageSize = 100
+  const firstPage = await listRegistrationRequests({ status, page: 1, pageSize })
+  let inReviewCount = firstPage.items.filter((item) => item.claim?.status === 'active').length
+  const totalPages = Math.ceil(firstPage.total / pageSize)
+
+  if (totalPages <= 1) {
+    return inReviewCount
+  }
+
+  const remainingPages = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) =>
+      listRegistrationRequests({
+        status,
+        page: index + 2,
+        pageSize,
+      }),
+    ),
+  )
+
+  for (const response of remainingPages) {
+    inReviewCount += response.items.filter((item) => item.claim?.status === 'active').length
+  }
+
+  return inReviewCount
+}
+
+type RequestsWorkbenchProps = {
+  onNavigateView?: (view: 'home' | 'university_directory') => void
+}
+
+export default function RequestsWorkbench({
+  onNavigateView,
+}: RequestsWorkbenchProps = {}): JSX.Element {
   const [searchInput, setSearchInput] = useState('')
   const [statusFilter, setStatusFilter] = useState<RegistrationQueueFilter>('pending_review')
   const [page, setPage] = useState(1)
@@ -152,19 +266,32 @@ export default function RequestsWorkbench(): JSX.Element {
       pageSize,
     ],
     queryFn: () =>
-      listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
+      statusFilter === 'in_review'
+        ? listInReviewRequests(debouncedSearch, page, pageSize)
+        : listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   })
 
   const metricQueries = useQueries({
-    queries: (
-      ['pending_review', 'pending_contract', 'approved', 'rejected'] as RegistrationStatus[]
-    ).map((status) => ({
+    queries: (['pending_review', 'pending_contract', 'approved'] as RegistrationStatus[]).map(
+      (status) => ({
       queryKey: ['super-admin', 'registration-requests', 'metric', status],
       queryFn: () => listRegistrationRequests({ status, page: 1, pageSize: 1 }),
       staleTime: 30_000,
-    })),
+      }),
+    ),
+  })
+  const inReviewMetricQuery = useQuery({
+    queryKey: ['super-admin', 'registration-requests', 'metric', 'in_review'],
+    queryFn: async () => {
+      const [pendingReviewInReview, pendingContractInReview] = await Promise.all([
+        countInReviewRequests('pending_review'),
+        countInReviewRequests('pending_contract'),
+      ])
+      return pendingReviewInReview + pendingContractInReview
+    },
+    staleTime: 30_000,
   })
 
   const rows = listQuery.data?.items ?? []
@@ -189,7 +316,7 @@ export default function RequestsWorkbench(): JSX.Element {
     pendingReview: metricQueries[0].data?.total ?? 0,
     pendingContract: metricQueries[1].data?.total ?? 0,
     approved: metricQueries[2].data?.total ?? 0,
-    rejected: metricQueries[3].data?.total ?? 0,
+    inReview: inReviewMetricQuery.data ?? 0,
   }
 
   const metricCards: SuperAdminMetricCardDefinition[] = [
@@ -218,12 +345,12 @@ export default function RequestsWorkbench(): JSX.Element {
       iconClassName: 'text-emerald-600',
     },
     {
-      title: 'Rejected',
-      value: counts.rejected,
-      icon: CircleX,
-      accentClassName: 'bg-destructive',
-      iconContainerClassName: 'bg-destructive/12',
-      iconClassName: 'text-destructive',
+      title: 'In Review',
+      value: counts.inReview,
+      icon: Eye,
+      accentClassName: 'bg-yellow-500',
+      iconContainerClassName: 'bg-yellow-500/14',
+      iconClassName: 'text-yellow-600',
     },
   ]
 
@@ -235,7 +362,9 @@ export default function RequestsWorkbench(): JSX.Element {
   const emptyTitle =
     statusFilter === 'pending_review' && debouncedSearch.length === 0
       ? 'No pending review requests'
-      : 'No registration requests found'
+      : statusFilter === 'in_review' && debouncedSearch.length === 0
+        ? 'No in-review requests'
+        : 'No registration requests found'
 
   const summaryText =
     rows.length === 0
@@ -256,7 +385,8 @@ export default function RequestsWorkbench(): JSX.Element {
 
       <>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {metricQueries.some((query) => query.isLoading && !query.data)
+          {metricQueries.some((query) => query.isLoading && !query.data) ||
+          (inReviewMetricQuery.isLoading && inReviewMetricQuery.data === undefined)
             ? Array.from({ length: 4 }).map((_, index) => (
                 <div
                   key={`registration-metric-skeleton-${index}`}
@@ -271,7 +401,9 @@ export default function RequestsWorkbench(): JSX.Element {
                   </div>
                 </div>
               ))
-            : metricCards.map((card) => <SuperAdminMetricCard key={card.title} definition={card} />)}
+            : metricCards.map((card) => (
+                <SuperAdminMetricCard key={card.title} definition={card} />
+              ))}
         </div>
 
         <div className="rounded-2xl border border-border bg-card px-4 py-4 shadow-sm sm:px-5">
@@ -346,12 +478,21 @@ export default function RequestsWorkbench(): JSX.Element {
           ) : isMobile ? (
             <div className="space-y-3 p-4" data-testid="registration-requests-mobile-list">
               {rows.map((item) => (
-                <article key={item.id} className="rounded-2xl border border-border bg-background p-4">
+                <article
+                  key={item.id}
+                  className="rounded-2xl border border-border bg-background p-4"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <h3 className="font-semibold text-foreground">{item.universityName}</h3>
+                      <p className="text-sm text-muted-foreground">Acronym: {acronymLabel(item.acronym)}</p>
                       <p className="text-sm text-foreground">{registrantDisplayName(item)}</p>
-                      <p className="text-sm text-muted-foreground">{item.registrant?.email ?? '—'}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {item.registrant?.email ?? '—'}
+                      </p>
+                      <p className="text-xs font-medium text-muted-foreground">
+                        {claimLabel(item)}
+                      </p>
                     </div>
                     <Badge variant="outline" className={statusClassName(item.status)}>
                       {statusIcon(item.status)}
@@ -389,6 +530,12 @@ export default function RequestsWorkbench(): JSX.Element {
                       scope="col"
                       className="px-5 py-3 text-left text-xs font-semibold text-primary"
                     >
+                      Acronym
+                    </th>
+                    <th
+                      scope="col"
+                      className="px-5 py-3 text-left text-xs font-semibold text-primary"
+                    >
                       Registrant
                     </th>
                     <th
@@ -417,10 +564,16 @@ export default function RequestsWorkbench(): JSX.Element {
                       <td className="px-5 py-4 text-sm font-semibold text-foreground">
                         {item.universityName}
                       </td>
+                      <td className="px-5 py-4 text-sm text-muted-foreground">
+                        {acronymLabel(item.acronym)}
+                      </td>
                       <td className="px-5 py-4 text-sm text-foreground">
                         <div className="space-y-1">
                           <p className="font-medium">{registrantDisplayName(item)}</p>
                           <p className="text-muted-foreground">{item.registrant?.email ?? '—'}</p>
+                          <p className="text-xs font-medium text-muted-foreground">
+                            {claimLabel(item)}
+                          </p>
                         </div>
                       </td>
                       <td className="px-5 py-4 text-sm text-muted-foreground">
@@ -487,6 +640,7 @@ export default function RequestsWorkbench(): JSX.Element {
           setDetailOpen(false)
           setSelectedRequestId(null)
         }}
+        onNavigateView={onNavigateView}
       />
     </section>
   )

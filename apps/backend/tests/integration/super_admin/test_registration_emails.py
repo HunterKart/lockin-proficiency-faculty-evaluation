@@ -145,9 +145,11 @@ async def test_approval_and_rejection_emails_use_new_payloads(
     approve_request_id = await _submit_registration(
         api_client, suffix='601', geo_reference_records=geo_reference_records
     )
+    claim = await api_client.post(f'/api/v1/super-admin/requests/{approve_request_id}/claim')
+    assert claim.status_code == status.HTTP_200_OK
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{approve_request_id}/approve',
-        json={'moaConfirmed': True},
+        json={'reasonCode': 'verified_documentation'},
     )
     assert approve.status_code == status.HTTP_200_OK
     assert stub_email_sender.approvals
@@ -160,9 +162,16 @@ async def test_approval_and_rejection_emails_use_new_payloads(
         api_client, suffix='701', geo_reference_records=geo_reference_records
     )
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    claim_reject = await api_client.post(
+        f'/api/v1/super-admin/requests/{rejection_request_id}/claim'
+    )
+    assert claim_reject.status_code == status.HTTP_200_OK
     reject = await api_client.post(
         f'/api/v1/super-admin/requests/{rejection_request_id}/reject',
-        json={'reason': 'Accreditation proof did not match the submitted institution name.'},
+        json={
+            'reasonCode': 'other',
+            'customNote': 'Accreditation proof did not match the submitted institution name.',
+        },
     )
     assert reject.status_code == status.HTTP_200_OK
 

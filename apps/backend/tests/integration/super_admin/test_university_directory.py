@@ -151,6 +151,65 @@ async def test_directory_list_and_detail_use_real_university_records(
 
 
 @pytest.mark.asyncio
+async def test_directory_list_backfills_approved_unactivated_request_as_inactive(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    request_record = UniversityRegistrationRequest(
+        university_name='University of Cebu Main',
+        acronym='UCM',
+        registrant_first_name='Glaisa',
+        registrant_last_name='Mendoza',
+        registrant_job_title='Campus Head',
+        registrant_email='glaisa@ucm.edu.ph',
+        registrant_phone='+639111111111',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash=uuid4().hex,
+        street='Sanciangko St',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6000',
+        official_website='https://uc.edu.ph',
+        status=RegistrationRequestStatus.APPROVED.value,
+        decision_at=now(),
+        activation_completed_at=None,
+    )
+    db_session.add(request_record)
+    await db_session.commit()
+
+    super_admin, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get('/api/v1/super-admin/universities')
+    assert response.status_code == status.HTTP_200_OK
+    payload = response.json()
+    found = next(item for item in payload['items'] if item['name'] == 'University of Cebu Main')
+    assert found['status'] == 'inactive'
+    assert found['onboardedAt'] is None
+    assert found['primaryAdmin']['fullName'] == 'Glaisa Mendoza'
+    assert found['primaryAdmin']['email'] == 'glaisa@ucm.edu.ph'
+    assert payload['summary']['inactive'] >= 1
+
+    persisted = (
+        (
+            await db_session.execute(
+                select(University).where(
+                    University.university_registration_requests_id == request_record.id
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+    assert persisted is not None
+    assert persisted.status == 'inactive'
+    assert persisted.activated_at is None
+
+
+@pytest.mark.asyncio
 async def test_super_admin_can_invite_resend_and_complete_university_admin_account(
     api_client: AsyncClient,
     db_session: AsyncSession,

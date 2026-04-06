@@ -39,6 +39,7 @@ export type UniversityActivationStatusResponse = {
   status: 'approved' | 'rejected' | 'pending_review' | 'pending_contract'
   universityName: string
   registrantName: string
+  registrantEmail?: string | null
   expiresAt: string
 }
 

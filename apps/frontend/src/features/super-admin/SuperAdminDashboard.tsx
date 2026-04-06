@@ -1,12 +1,14 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { Activity, ArrowRight, Building2, FileClock, ShieldCheck, Users } from 'lucide-react'
+import { Activity, ArrowRight, Building2, FileClock, Users } from 'lucide-react'
 
 import { getSuperAdminDashboardSummary, type RecentActivityItem } from '@/api/admin/dashboard'
+import { listUniversityDirectory } from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { TablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -22,6 +24,7 @@ import SuperAdminMetricCard, {
 } from '@/features/super-admin/SuperAdminMetricCard'
 
 const DASHBOARD_POLL_INTERVAL = 15_000
+const ACTIVITY_PAGE_SIZE_OPTIONS = [5, 10, 20]
 
 type MetricCardDefinition = SuperAdminMetricCardDefinition
 
@@ -109,6 +112,8 @@ function ActivityEmptyState(): JSX.Element {
 
 export default function SuperAdminDashboard(): JSX.Element {
   const [selectedActivity, setSelectedActivity] = useState<RecentActivityItem | null>(null)
+  const [activityPage, setActivityPage] = useState(1)
+  const [activityPageSize, setActivityPageSize] = useState(5)
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const search = useRouterState({ select: (state) => state.location.search })
@@ -117,6 +122,12 @@ export default function SuperAdminDashboard(): JSX.Element {
   const dashboardQuery = useQuery({
     queryKey: ['super-admin', 'dashboard', 'summary'],
     queryFn: getSuperAdminDashboardSummary,
+    staleTime: DASHBOARD_POLL_INTERVAL / 2,
+    refetchInterval: DASHBOARD_POLL_INTERVAL,
+  })
+  const directorySummaryQuery = useQuery({
+    queryKey: ['super-admin', 'dashboard', 'active-universities-summary'],
+    queryFn: () => listUniversityDirectory({ status: 'all', page: 1, pageSize: 1 }),
     staleTime: DASHBOARD_POLL_INTERVAL / 2,
     refetchInterval: DASHBOARD_POLL_INTERVAL,
   })
@@ -129,6 +140,31 @@ export default function SuperAdminDashboard(): JSX.Element {
   }
 
   const totals = dashboardQuery.data?.totals
+  const recentActivity = dashboardQuery.data?.recentActivity ?? []
+  const activityTotalItems = recentActivity.length
+  const activityTotalPages =
+    activityTotalItems === 0 ? 0 : Math.max(1, Math.ceil(activityTotalItems / activityPageSize))
+  const safeActivityPage =
+    activityTotalPages > 0 ? Math.min(Math.max(activityPage, 1), activityTotalPages) : 1
+  const activityPageStart = (safeActivityPage - 1) * activityPageSize
+  const pagedActivities = recentActivity.slice(
+    activityPageStart,
+    activityPageStart + activityPageSize,
+  )
+  const activitySummaryText =
+    activityTotalItems === 0
+      ? 'Showing 0 to 0 of 0 activities'
+      : `Showing ${activityPageStart + 1} to ${Math.min(
+          activityPageStart + pagedActivities.length,
+          activityTotalItems,
+        )} of ${activityTotalItems} activities`
+
+  useEffect(() => {
+    if (activityPage !== safeActivityPage) {
+      setActivityPage(safeActivityPage)
+    }
+  }, [activityPage, safeActivityPage])
+
   const metricCards: MetricCardDefinition[] = [
     {
       title: 'Total Universities',
@@ -137,6 +173,14 @@ export default function SuperAdminDashboard(): JSX.Element {
       accentClassName: 'bg-primary',
       iconContainerClassName: 'bg-primary/12',
       iconClassName: 'text-primary',
+    },
+    {
+      title: 'Active Universities',
+      value: directorySummaryQuery.data?.summary.active ?? 0,
+      icon: Building2,
+      accentClassName: 'bg-emerald-500',
+      iconContainerClassName: 'bg-emerald-500/12',
+      iconClassName: 'text-emerald-600',
     },
     {
       title: 'Pending Registrations',
@@ -148,23 +192,14 @@ export default function SuperAdminDashboard(): JSX.Element {
       interactive: true,
       onClick: openRegistrationQueue,
       ariaLabel: 'Open pending registrations review page',
-      context: 'Open review queue',
     },
     {
       title: 'Total Users',
       value: totals?.totalUsers ?? 0,
       icon: Users,
-      accentClassName: 'bg-emerald-500',
-      iconContainerClassName: 'bg-emerald-500/12',
-      iconClassName: 'text-emerald-600',
-    },
-    {
-      title: 'Platform Admins',
-      value: totals?.platformAdmins ?? 0,
-      icon: ShieldCheck,
-      accentClassName: 'bg-slate-700',
-      iconContainerClassName: 'bg-slate-700/10',
-      iconClassName: 'text-slate-700',
+      accentClassName: 'bg-yellow-500',
+      iconContainerClassName: 'bg-yellow-500/14',
+      iconClassName: 'text-yellow-600',
     },
   ]
 
@@ -216,17 +251,13 @@ export default function SuperAdminDashboard(): JSX.Element {
           </div>
         ) : null}
 
-        {!dashboardQuery.isLoading &&
-        !dashboardQuery.isError &&
-        (dashboardQuery.data?.recentActivity.length ?? 0) === 0 ? (
+        {!dashboardQuery.isLoading && !dashboardQuery.isError && activityTotalItems === 0 ? (
           <ActivityEmptyState />
         ) : null}
 
-        {!dashboardQuery.isLoading &&
-        !dashboardQuery.isError &&
-        (dashboardQuery.data?.recentActivity.length ?? 0) > 0 ? (
+        {!dashboardQuery.isLoading && !dashboardQuery.isError && activityTotalItems > 0 ? (
           <div className="divide-y divide-border/70">
-            {dashboardQuery.data?.recentActivity.map((item) => (
+            {pagedActivities.map((item) => (
               <button
                 key={item.id}
                 type="button"
@@ -247,6 +278,29 @@ export default function SuperAdminDashboard(): JSX.Element {
                 </div>
               </button>
             ))}
+          </div>
+        ) : null}
+
+        {!dashboardQuery.isLoading && !dashboardQuery.isError ? (
+          <div className="border-t border-border bg-background px-5 py-4 sm:px-6">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <p className="text-sm text-muted-foreground">{activitySummaryText}</p>
+              <TablePagination
+                pagination={{
+                  page: safeActivityPage,
+                  pageSize: activityPageSize,
+                  totalItems: activityTotalItems,
+                  totalPages: activityTotalPages,
+                }}
+                onPageChange={setActivityPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setActivityPageSize(nextPageSize)
+                  setActivityPage(1)
+                }}
+                pageSizeOptions={ACTIVITY_PAGE_SIZE_OPTIONS}
+                isUpdating={dashboardQuery.isFetching && Boolean(dashboardQuery.data)}
+              />
+            </div>
           </div>
         ) : null}
       </Card>

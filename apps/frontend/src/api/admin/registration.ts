@@ -2,6 +2,16 @@ import { apiClient } from '@/api/client'
 
 export type RegistrationStatus = 'pending_review' | 'pending_contract' | 'approved' | 'rejected'
 export type RegistrationQueryStatus = RegistrationStatus | 'all'
+export type RegistrationClaimStatus = 'unclaimed' | 'active' | 'expired'
+
+export interface RegistrationClaimSummary {
+  status: RegistrationClaimStatus
+  claimedBy: { id: number; fullName: string } | null
+  claimStartedAt: string | null
+  lastHeartbeatAt: string | null
+  expiresAt: string | null
+  isOwnedByRequester: boolean
+}
 
 export interface RegistrationListItem {
   id: number
@@ -10,6 +20,7 @@ export interface RegistrationListItem {
   status: RegistrationStatus
   submittedAt: string | null
   decisionAt: string | null
+  claim: RegistrationClaimSummary
   registrant: {
     fullName: string
     jobTitle: string
@@ -30,12 +41,15 @@ export interface RegistrationDetail {
   id: number
   status: RegistrationStatus
   submittedAt: string
+  claim: RegistrationClaimSummary
   registrant: {
     firstName: string
     lastName: string
     jobTitle: string
     email: string
     phone: string | null
+    schoolId: string | null
+    username: string | null
   }
   university: {
     name: string
@@ -112,7 +126,7 @@ export async function moveRegistrationRequestToPendingContract(
 
 export async function approveRegistrationRequest(
   id: number,
-  payload: { moaConfirmed: boolean },
+  payload: { reasonCode: string; customNote?: string },
 ): Promise<{ status: RegistrationStatus; activationExpiresAt: string }> {
   const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/approve`, payload)
   return response.data
@@ -120,9 +134,30 @@ export async function approveRegistrationRequest(
 
 export async function rejectRegistrationRequest(
   id: number,
-  payload: { reason: string },
+  payload: { reasonCode: string; customNote?: string },
 ): Promise<{ status: RegistrationStatus }> {
   const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/reject`, payload)
+  return response.data
+}
+
+export async function claimRegistrationRequest(
+  id: number,
+): Promise<{ status: RegistrationClaimStatus; claimExpiresAt: string | null }> {
+  const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/claim`)
+  return response.data
+}
+
+export async function heartbeatRegistrationClaim(
+  id: number,
+): Promise<{ status: RegistrationClaimStatus; claimExpiresAt: string | null }> {
+  const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/claim/heartbeat`)
+  return response.data
+}
+
+export async function unclaimRegistrationRequest(
+  id: number,
+): Promise<{ status: RegistrationClaimStatus; claimExpiresAt: string | null }> {
+  const response = await apiClient.post(`/api/v1/super-admin/requests/${id}/unclaim`)
   return response.data
 }
 

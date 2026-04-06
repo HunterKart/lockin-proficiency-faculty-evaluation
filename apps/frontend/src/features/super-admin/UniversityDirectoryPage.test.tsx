@@ -131,8 +131,10 @@ describe('UniversityDirectoryPage', () => {
       renderWithQueryClient(<UniversityDirectoryPage />)
 
       const table = await screen.findByRole('table', { name: /University directory/i })
+      expect(screen.getByText('Recently Added')).toBeInTheDocument()
+      expect(within(table).getByText('Acronym')).toBeInTheDocument()
       expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
-      expect(within(table).getByText('Not available')).toBeInTheDocument()
+      expect(within(table).getByText('NSU')).toBeInTheDocument()
       expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
       expect(within(table).getByText('nina.lopez@nsu.edu')).toBeInTheDocument()
       expect(listUniversityDirectoryMock).toHaveBeenCalledWith({

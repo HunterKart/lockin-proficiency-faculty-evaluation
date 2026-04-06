@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Building2, CheckCircle2, CirclePause, Eye, Search } from 'lucide-react'
+import { ArrowUpRight, Building2, CheckCircle2, CirclePause, Eye, Search } from 'lucide-react'
 
 import {
   listUniversityDirectory,
@@ -68,12 +68,39 @@ function getStatusIcon(status: UniversityDirectoryStatus): JSX.Element {
   )
 }
 
-function getUniversityTypeLabel(value: string | null): string {
+function getUniversityAcronymLabel(value: string | null): string {
   return value?.trim() || 'Not available'
 }
 
 function getPrimaryAdminLabel(row: UniversityDirectoryListItem): string {
   return row.primaryAdmin.fullName || row.primaryAdmin.email || 'Not available'
+}
+
+async function countRecentlyAddedUniversities(): Promise<number> {
+  const pageSize = 100
+  const firstPage = await listUniversityDirectory({ status: 'all', page: 1, pageSize })
+  let recentlyAddedCount = firstPage.items.filter((item) => Boolean(item.onboardedAt)).length
+  const totalPages = Math.ceil(firstPage.total / pageSize)
+
+  if (totalPages <= 1) {
+    return recentlyAddedCount
+  }
+
+  const remainingPages = await Promise.all(
+    Array.from({ length: totalPages - 1 }, (_, index) =>
+      listUniversityDirectory({
+        status: 'all',
+        page: index + 2,
+        pageSize,
+      }),
+    ),
+  )
+
+  for (const response of remainingPages) {
+    recentlyAddedCount += response.items.filter((item) => Boolean(item.onboardedAt)).length
+  }
+
+  return recentlyAddedCount
 }
 
 export default function UniversityDirectoryPage(): JSX.Element {
@@ -97,6 +124,11 @@ export default function UniversityDirectoryPage(): JSX.Element {
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
+  })
+  const recentlyAddedMetricQuery = useQuery({
+    queryKey: ['super-admin', 'university-directory', 'metric', 'recently_added'],
+    queryFn: countRecentlyAddedUniversities,
+    staleTime: 30_000,
   })
 
   const rows = data?.items ?? []
@@ -133,8 +165,21 @@ export default function UniversityDirectoryPage(): JSX.Element {
         iconContainerClassName: 'bg-amber-500/14',
         iconClassName: 'text-amber-600',
       },
+      {
+        title: 'Recently Added',
+        value: recentlyAddedMetricQuery.data ?? 0,
+        icon: ArrowUpRight,
+        accentClassName: 'bg-yellow-500',
+        iconContainerClassName: 'bg-yellow-500/14',
+        iconClassName: 'text-yellow-600',
+      },
     ],
-    [data?.summary.active, data?.summary.inactive, data?.summary.total],
+    [
+      data?.summary.active,
+      data?.summary.inactive,
+      data?.summary.total,
+      recentlyAddedMetricQuery.data,
+    ],
   )
 
   useEffect(() => {
@@ -181,8 +226,8 @@ export default function UniversityDirectoryPage(): JSX.Element {
 
       {showInitialLoading ? (
         <>
-          <div className="grid gap-4 md:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, index) => (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
               <div
                 key={`directory-kpi-skeleton-${index}`}
                 className="rounded-2xl border border-border bg-card px-5 py-5 shadow-sm"
@@ -226,7 +271,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             {metricCards.map((card) => (
               <SuperAdminMetricCard key={card.title} definition={card} />
             ))}
@@ -304,7 +349,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
                           {row.name}
                         </button>
                         <p className="text-sm text-muted-foreground">
-                          {getUniversityTypeLabel(row.universityType)}
+                          {getUniversityAcronymLabel(row.acronym)}
                         </p>
                         <p className="text-sm text-muted-foreground">{getPrimaryAdminLabel(row)}</p>
                       </div>
@@ -350,7 +395,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
                         scope="col"
                         className="px-5 py-3 text-left text-xs font-semibold text-primary"
                       >
-                        University Type
+                        Acronym
                       </th>
                       <th
                         scope="col"
@@ -391,7 +436,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
                           </button>
                         </td>
                         <td className="px-5 py-4 text-sm text-muted-foreground">
-                          {getUniversityTypeLabel(row.universityType)}
+                          {getUniversityAcronymLabel(row.acronym)}
                         </td>
                         <td className="px-5 py-4 text-sm text-muted-foreground">
                           <time dateTime={row.onboardedAt ?? undefined}>

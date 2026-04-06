@@ -10,6 +10,18 @@ const { getSuperAdminDashboardSummaryMock, navigateMock } = vi.hoisted(() => ({
 vi.mock('@/api/admin/dashboard', () => ({
   getSuperAdminDashboardSummary: getSuperAdminDashboardSummaryMock,
 }))
+const { listUniversityDirectoryMock } = vi.hoisted(() => ({
+  listUniversityDirectoryMock: vi.fn(),
+}))
+vi.mock('@/api/admin/universities', async () => {
+  const actual = await vi.importActual<typeof import('@/api/admin/universities')>(
+    '@/api/admin/universities',
+  )
+  return {
+    ...actual,
+    listUniversityDirectory: listUniversityDirectoryMock,
+  }
+})
 
 vi.mock('@tanstack/react-router', async () => {
   const actual =
@@ -33,10 +45,17 @@ vi.mock('@tanstack/react-router', async () => {
 })
 
 import SuperAdminDashboard from '@/features/super-admin/SuperAdminDashboard'
-import { renderWithQueryClient } from '@/test/utils'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 describe('SuperAdminDashboard', () => {
   it('renders the approved platform summary and recent activity feed', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 1,
+      total: 12,
+      summary: { total: 12, active: 10, inactive: 2 },
+      items: [],
+    })
     getSuperAdminDashboardSummaryMock.mockResolvedValue({
       totals: {
         totalUniversities: 12,
@@ -65,9 +84,10 @@ describe('SuperAdminDashboard', () => {
 
     expect(await screen.findByRole('heading', { name: 'Dashboard', level: 2 })).toBeInTheDocument()
     expect(screen.getByText('Total Universities')).toBeInTheDocument()
+    expect(screen.getByText('Active Universities')).toBeInTheDocument()
     expect(screen.getByText('Pending Registrations')).toBeInTheDocument()
     expect(screen.getByText('Total Users')).toBeInTheDocument()
-    expect(screen.getByText('Platform Admins')).toBeInTheDocument()
+    expect(screen.queryByText('Platform Admins')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Recent Activity' })).toBeInTheDocument()
     expect(
       await screen.findByRole('button', {
@@ -94,5 +114,56 @@ describe('SuperAdminDashboard', () => {
     )
     expect(await screen.findByRole('heading', { name: /Event Details/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Review registration request/i })).toBeInTheDocument()
+  })
+
+  it('paginates recent activity with shared table pagination controls', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 1,
+      total: 12,
+      summary: { total: 12, active: 10, inactive: 2 },
+      items: [],
+    })
+    getSuperAdminDashboardSummaryMock.mockResolvedValue({
+      totals: {
+        totalUniversities: 12,
+        pendingRegistrations: 4,
+        totalUsers: 98,
+        platformAdmins: 3,
+      },
+      recentActivity: Array.from({ length: 6 }).map((_, index) => ({
+        id: index + 1,
+        action: 'AUTH_LOGIN_SUCCESS',
+        title: `Activity ${index + 1}`,
+        occurredAt: '2026-04-02T09:15:00+08:00',
+        actorName: 'Test User',
+        targetEntity: 'AuditLog',
+        targetId: index + 1,
+        universityName: 'Northfield State University',
+        universityAcronym: 'NSU',
+        requestId: null,
+        details: {},
+      })),
+    })
+
+    renderWithQueryClient(<SuperAdminDashboard />)
+    const user = userEvent.setup()
+
+    expect(await screen.findByRole('button', { name: /Activity 1/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Activity 5/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Activity 6/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 1 to 5 of 6 activities')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Go to next page/i }))
+
+    expect(await screen.findByRole('button', { name: /Activity 6/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Activity 1/i })).not.toBeInTheDocument()
+    expect(screen.getByText('Showing 6 to 6 of 6 activities')).toBeInTheDocument()
+
+    await selectOptionByLabel(user, /Rows per page/i, /^10$/i)
+
+    expect(await screen.findByRole('button', { name: /Activity 1/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Activity 6/i })).toBeInTheDocument()
+    expect(screen.getByText('Showing 1 to 6 of 6 activities')).toBeInTheDocument()
   })
 })

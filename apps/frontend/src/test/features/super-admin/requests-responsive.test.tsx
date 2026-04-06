@@ -32,11 +32,23 @@ const listResponse = {
     {
       id: 3,
       universityName: 'Harborview University',
+      acronym: 'HU',
       status: 'pending_review',
       submittedAt: '2026-04-03T09:30:00+08:00',
+      decisionAt: null,
+      claim: {
+        status: 'unclaimed',
+        claimedBy: null,
+        claimStartedAt: null,
+        lastHeartbeatAt: null,
+        expiresAt: null,
+        isOwnedByRequester: false,
+      },
       registrant: {
         fullName: 'Jordan Castillo',
+        jobTitle: 'Director',
         email: 'jordan.castillo@harborview.edu',
+        phone: null,
       },
     },
   ],

@@ -8,14 +8,17 @@ import pytest
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.notification import Notification, NotificationStatus
+from app.models.role import Role, RoleName
 from app.models.university import (
     RegistrationRequestStatus,
     University,
     UniversityRegistrationRequest,
 )
 from app.models.user import User
+from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
 from fastapi import status
+from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -103,6 +106,43 @@ async def _submit_registration(
     return request_id, token
 
 
+async def _claim_request(client: AsyncClient, request_id: int) -> None:
+    claim = await client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert claim.status_code == status.HTTP_200_OK
+
+
+async def _create_super_admin(
+    db_session: AsyncSession,
+    *,
+    roles: dict[RoleName, Role],
+    university_id: int,
+    suffix: str,
+) -> tuple[User, str, str]:
+    password = f'StrongPass{suffix}!'
+    pin = f'{int(suffix) % 1_000_000:06d}'
+    password_helper = PasswordHelper()
+    user = User(
+        university_id=university_id,
+        school_id=f'SUP-{suffix}',
+        first_name='Backup',
+        last_name='Reviewer',
+        username=f'super.admin.{suffix}',
+        email=f'super.admin.{suffix}@example.edu',
+        hashed_password=password_helper.hash(password),
+        status='active',
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+        pin_hash=password_helper.hash(pin),
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.SUPER_ADMIN].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user, password, pin
+
+
 @pytest.mark.asyncio
 async def test_public_submission_creates_pending_review_request_and_artifacts(
     api_client: AsyncClient,
@@ -170,6 +210,8 @@ async def test_request_list_defaults_and_detail_include_status_history(
     assert found['status'] == 'pending_review'
     assert found['submittedAt']
     assert found['registrant']['fullName'] == 'Jordan Castillo'
+    assert found['claim']['status'] == 'unclaimed'
+    assert found['claim']['claimedBy'] is None
 
     detail = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
     assert detail.status_code == status.HTTP_200_OK
@@ -177,6 +219,8 @@ async def test_request_list_defaults_and_detail_include_status_history(
     assert body['submittedAt']
     assert body['university']['universityType'] == 'Not provided'
     assert body['statusHistory'][0]['status'] == 'pending_review'
+    assert body['claim']['status'] == 'unclaimed'
+    assert body['claim']['isOwnedByRequester'] is False
     assert body['attachments'][0]['downloadUrl'].endswith(
         f'/api/v1/super-admin/requests/{request_id}/attachments/{body["attachments"][0]["id"]}/download'
     )
@@ -223,7 +267,7 @@ async def test_attachment_download_requires_super_admin_and_matching_request(
 
 
 @pytest.mark.asyncio
-async def test_super_admin_can_move_to_pending_contract_then_approve_without_provisioning(
+async def test_super_admin_can_move_to_pending_contract_then_approve_with_inactive_directory_entry(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
@@ -234,6 +278,7 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
     )
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    await _claim_request(api_client, request_id)
 
     pending_contract = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/pending-contract'
@@ -243,7 +288,7 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
 
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/approve',
-        json={'moaConfirmed': True},
+        json={'reasonCode': 'verified_documentation'},
     )
     assert approve.status_code == status.HTTP_200_OK
     payload = approve.json()
@@ -272,11 +317,20 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
     assert matching_token.user_id is None
     assert matching_token.university_id is None
 
-    assert (
-        await db_session.execute(
-            select(University).where(University.university_registration_requests_id == request_id)
+    university = (
+        (
+            await db_session.execute(
+                select(University).where(
+                    University.university_registration_requests_id == request_id
+                )
+            )
         )
-    ).scalars().first() is None
+        .scalars()
+        .first()
+    )
+    assert university is not None
+    assert university.status == 'inactive'
+    assert university.activated_at is None
 
     existing_user = (
         (await db_session.execute(select(User).where(User.email == record.registrant_email)))
@@ -287,7 +341,7 @@ async def test_super_admin_can_move_to_pending_contract_then_approve_without_pro
 
 
 @pytest.mark.asyncio
-async def test_reject_requires_pending_review_and_reason(
+async def test_reject_requires_claim_and_reason_code_with_optional_pending_contract(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
@@ -301,26 +355,35 @@ async def test_reject_requires_pending_review_and_reason(
 
     invalid = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/reject',
-        json={'reason': '   '},
+        json={'reasonCode': 'other'},
     )
     assert invalid.status_code == status.HTTP_400_BAD_REQUEST
+
+    await _claim_request(api_client, request_id)
 
     moved = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/pending-contract')
     assert moved.status_code == status.HTTP_200_OK
 
-    blocked = await api_client.post(
+    rejected_after_pending_contract = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/reject',
-        json={'reason': 'Incomplete documentation'},
+        json={
+            'reasonCode': 'other',
+            'customNote': 'Incomplete documentation',
+        },
     )
-    assert blocked.status_code == status.HTTP_409_CONFLICT
+    assert rejected_after_pending_contract.status_code == status.HTTP_200_OK
 
     fresh_request_id, _ = await _submit_registration(
         api_client, suffix='502', geo_reference_records=geo_reference_records
     )
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    await _claim_request(api_client, fresh_request_id)
     rejected = await api_client.post(
         f'/api/v1/super-admin/requests/{fresh_request_id}/reject',
-        json={'reason': 'Incomplete accreditation proof'},
+        json={
+            'reasonCode': 'other',
+            'customNote': 'Incomplete accreditation proof',
+        },
     )
     assert rejected.status_code == status.HTTP_200_OK
 
@@ -328,6 +391,74 @@ async def test_reject_requires_pending_review_and_reason(
     assert record is not None
     assert record.status == RegistrationRequestStatus.REJECTED.value
     assert record.decision_note == 'Incomplete accreditation proof'
+
+
+@pytest.mark.asyncio
+async def test_claim_collision_unclaim_and_claimer_only_decision_controls(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+    roles: dict[RoleName, Role],
+    geo_reference_records,
+) -> None:
+    request_id, _ = await _submit_registration(
+        api_client, suffix='551', geo_reference_records=geo_reference_records
+    )
+    primary_admin, password, pin = super_admin_user
+    secondary_admin, secondary_password, secondary_pin = await _create_super_admin(
+        db_session,
+        roles=roles,
+        university_id=primary_admin.university_id,
+        suffix='552',
+    )
+
+    await _login_super_admin(api_client, email=primary_admin.email, password=password, pin=pin)
+    claim_response = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert claim_response.status_code == status.HTTP_200_OK
+    assert claim_response.json()['status'] == 'active'
+    assert claim_response.json()['claimExpiresAt']
+
+    await _login_super_admin(
+        api_client,
+        email=secondary_admin.email,
+        password=secondary_password,
+        pin=secondary_pin,
+    )
+    conflict_claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert conflict_claim.status_code == status.HTTP_409_CONFLICT
+
+    blocked_decision = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/approve',
+        json={'reasonCode': 'verified_documentation'},
+    )
+    assert blocked_decision.status_code == status.HTTP_409_CONFLICT
+
+    blocked_unclaim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/unclaim')
+    assert blocked_unclaim.status_code == status.HTTP_409_CONFLICT
+
+    await _login_super_admin(api_client, email=primary_admin.email, password=password, pin=pin)
+    detail = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
+    assert detail.status_code == status.HTTP_200_OK
+    assert detail.json()['claim']['status'] == 'active'
+    assert detail.json()['claim']['claimedBy']['id'] == primary_admin.id
+    assert detail.json()['claim']['isOwnedByRequester'] is True
+
+    heartbeat = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim/heartbeat')
+    assert heartbeat.status_code == status.HTTP_200_OK
+    assert heartbeat.json()['status'] == 'active'
+
+    released = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/unclaim')
+    assert released.status_code == status.HTTP_200_OK
+    assert released.json()['status'] == 'unclaimed'
+
+    reclaim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert reclaim.status_code == status.HTTP_200_OK
+
+    approved = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/approve',
+        json={'reasonCode': 'verified_documentation'},
+    )
+    assert approved.status_code == status.HTTP_200_OK
 
 
 @pytest.mark.asyncio
@@ -348,9 +479,10 @@ async def test_resend_verification_requires_approved_and_not_activated(
     )
     assert invalid.status_code == status.HTTP_409_CONFLICT
 
+    await _claim_request(api_client, request_id)
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/approve',
-        json={'moaConfirmed': True},
+        json={'reasonCode': 'verified_authorized_contact'},
     )
     assert approve.status_code == status.HTTP_200_OK
 

@@ -80,7 +80,7 @@ describe(
       )
     })
 
-    it('keeps preview labels aligned and values wrapping with long strings', async () => {
+    it('keeps step three labels structured and website values wrapped with long strings', async () => {
       const user = userEvent.setup()
       renderRegisterUniversityRoute()
 
@@ -101,10 +101,9 @@ describe(
       await user.click(screen.getByRole('button', { name: /Review details/i }))
 
       const websiteValue = screen.getByText(longWebsite)
-      const websiteContainer = websiteValue.closest('dd')
-      expect(websiteContainer).toHaveClass('break-words')
+      expect(websiteValue).toHaveClass('break-all')
       const label = screen.getByText(/^Website$/i)
-      expect(label).toHaveClass('w-40')
+      expect(label).toHaveClass('uppercase')
     }, 30000)
 
     it('keeps checkbox labels clickable and consistent', async () => {
