@@ -148,7 +148,11 @@ export function Dropzone({
             <p className={cn(compact ? 'text-sm font-semibold' : 'text-base font-semibold')}>
               {headline}
             </p>
-            <p className={cn(compact ? 'text-xs text-muted-foreground' : 'text-sm text-muted-foreground')}>
+            <p
+              className={cn(
+                compact ? 'text-xs text-muted-foreground' : 'text-sm text-muted-foreground',
+              )}
+            >
               {formatsHint}
             </p>
           </div>

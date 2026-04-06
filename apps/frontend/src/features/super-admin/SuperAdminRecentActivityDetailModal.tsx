@@ -61,11 +61,7 @@ function getAdditionalDetails(details: Record<string, unknown> | null): Addition
     if (NOISY_DETAIL_KEYS.has(key)) {
       continue
     }
-    if (
-      typeof value !== 'string' &&
-      typeof value !== 'number' &&
-      typeof value !== 'boolean'
-    ) {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       continue
     }
 
@@ -93,9 +89,7 @@ function DetailRow({
   return (
     <div className="grid min-w-0 grid-cols-[8rem_minmax(0,1fr)] gap-3">
       <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className={cn('min-w-0 break-words text-sm text-foreground', valueClassName)}>
-        {value}
-      </dd>
+      <dd className={cn('min-w-0 break-words text-sm text-foreground', valueClassName)}>{value}</dd>
     </div>
   )
 }

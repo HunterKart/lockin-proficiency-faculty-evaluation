@@ -241,9 +241,7 @@ describe('Platform Admin registration requests workbench', () => {
       await screen.findByRole('checkbox', { name: /Select all visible registration requests/i }),
     ).toBeInTheDocument()
 
-    await user.click(
-      screen.getByRole('checkbox', { name: /Select Archive Candidate University/i }),
-    )
+    await user.click(screen.getByRole('checkbox', { name: /Select Archive Candidate University/i }))
     expect(await screen.findByText(/Selected 1 request/i)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Bulk archive/i }))
@@ -530,9 +528,7 @@ describe('Platform Admin registration requests workbench', () => {
 
   it('hides claim controls after a final verdict and shows the finalized decision with notes', async () => {
     const state = {
-      records: [
-        buildListItem({ id: 9, status: 'rejected', universityName: 'Southpoint College' }),
-      ],
+      records: [buildListItem({ id: 9, status: 'rejected', universityName: 'Southpoint College' })],
       detailsById: {
         9: buildDetail({
           id: 9,
@@ -566,7 +562,9 @@ describe('Platform Admin registration requests workbench', () => {
     expect(screen.queryByText(/Claim expires in/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Release Claim/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Claim Request/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Finalize & Submit Review/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Finalize & Submit Review/i }),
+    ).not.toBeInTheDocument()
     expect(screen.getByText('Insufficient documentation')).toBeInTheDocument()
     expect(
       screen.getByText('Incorrect business permit upload; signature mismatch.'),

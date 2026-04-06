@@ -324,11 +324,7 @@ export default function RequestDetailModal({
   const canMovePendingContract = detail?.status === 'pending_review' && canOwnAndDecide
   const canResend = detail?.status === 'approved' && !detail.activationCompletedAt
   const finalDecisionPath: DecisionPath | null =
-    detail?.status === 'approved'
-      ? 'approve'
-      : detail?.status === 'rejected'
-        ? 'reject'
-        : null
+    detail?.status === 'approved' ? 'approve' : detail?.status === 'rejected' ? 'reject' : null
 
   useClaimHeartbeat({
     requestId,
@@ -730,7 +726,9 @@ export default function RequestDetailModal({
                       <Building2 className="size-4" aria-hidden="true" />
                     </span>
                     <div>
-                      <h3 className="text-2xl font-semibold text-foreground">University Information</h3>
+                      <h3 className="text-2xl font-semibold text-foreground">
+                        University Information
+                      </h3>
                       <p className="text-sm text-muted-foreground">
                         Read-only institutional details submitted for onboarding review.
                       </p>
@@ -743,25 +741,33 @@ export default function RequestDetailModal({
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           University Name
                         </dt>
-                        <dd className="mt-1 text-sm font-medium text-foreground">{detail.university.name}</dd>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.university.name}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           Acronym
                         </dt>
-                        <dd className="mt-1 text-sm font-medium text-foreground">{detail.university.acronym}</dd>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.university.acronym}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           Official Website
                         </dt>
-                        <dd className="mt-1 text-sm font-medium text-primary break-all">{detail.university.website}</dd>
+                        <dd className="mt-1 text-sm font-medium text-primary break-all">
+                          {detail.university.website}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           University/School ID
                         </dt>
-                        <dd className="mt-1 text-sm font-medium text-foreground">UP-{String(detail.id).padStart(5, '0')}</dd>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          UP-{String(detail.id).padStart(5, '0')}
+                        </dd>
                       </div>
                       <div className="sm:col-span-2">
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -789,7 +795,9 @@ export default function RequestDetailModal({
                       <UserCircle2 className="size-4" aria-hidden="true" />
                     </span>
                     <div>
-                      <h3 className="text-2xl font-semibold text-foreground">Registrant Information</h3>
+                      <h3 className="text-2xl font-semibold text-foreground">
+                        Registrant Information
+                      </h3>
                       <p className="text-sm text-muted-foreground">
                         Primary contact details for the person who submitted this request.
                       </p>
@@ -810,13 +818,17 @@ export default function RequestDetailModal({
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           Corporate Email
                         </dt>
-                        <dd className="mt-1 text-sm font-medium text-primary break-all">{detail.registrant.email}</dd>
+                        <dd className="mt-1 text-sm font-medium text-primary break-all">
+                          {detail.registrant.email}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           Role / Designation
                         </dt>
-                        <dd className="mt-1 text-sm font-medium text-foreground">{detail.registrant.jobTitle}</dd>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.registrant.jobTitle}
+                        </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -866,9 +878,12 @@ export default function RequestDetailModal({
                           className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
                         >
                           <div>
-                            <p className="text-base font-semibold text-foreground">{attachment.originalFilename}</p>
+                            <p className="text-base font-semibold text-foreground">
+                              {attachment.originalFilename}
+                            </p>
                             <p className="text-sm text-muted-foreground">
-                              {fileKindLabel(attachment)} · {Math.max(1, Math.round(attachment.fileSize / 1024))} KB
+                              {fileKindLabel(attachment)} ·{' '}
+                              {Math.max(1, Math.round(attachment.fileSize / 1024))} KB
                             </p>
                           </div>
                           <Button
@@ -878,7 +893,11 @@ export default function RequestDetailModal({
                             disabled={!attachment.downloadUrl}
                             onClick={() =>
                               attachment.downloadUrl
-                                ? window.open(attachment.downloadUrl, '_blank', 'noopener,noreferrer')
+                                ? window.open(
+                                    attachment.downloadUrl,
+                                    '_blank',
+                                    'noopener,noreferrer',
+                                  )
                                 : undefined
                             }
                           >
@@ -896,7 +915,9 @@ export default function RequestDetailModal({
                 <section className="space-y-4">
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div>
-                      <h3 className="text-2xl font-semibold text-foreground">Final Review Decision</h3>
+                      <h3 className="text-2xl font-semibold text-foreground">
+                        Final Review Decision
+                      </h3>
                       {reviewOpen ? (
                         <p className="text-sm text-muted-foreground">
                           Select one decision path and complete supporting reason details before
@@ -961,7 +982,10 @@ export default function RequestDetailModal({
                   {reviewOpen && decisionPath ? (
                     <div className="space-y-4 rounded-xl border border-border bg-card p-4">
                       <div className="space-y-2">
-                        <Label htmlFor="registration-review-reason" className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
+                        <Label
+                          htmlFor="registration-review-reason"
+                          className="text-xs uppercase tracking-[0.08em] text-muted-foreground"
+                        >
                           Primary Reason For Decision
                         </Label>
                         <Select
@@ -969,9 +993,16 @@ export default function RequestDetailModal({
                           onValueChange={setReasonCode}
                           disabled={!canFinalizeReview}
                         >
-                          <SelectTrigger id="registration-review-reason" className="w-full bg-background">
+                          <SelectTrigger
+                            id="registration-review-reason"
+                            className="w-full bg-background"
+                          >
                             <SelectValue
-                              placeholder={decisionPath === 'approve' ? 'Select approval reason' : 'Select rejection reason'}
+                              placeholder={
+                                decisionPath === 'approve'
+                                  ? 'Select approval reason'
+                                  : 'Select rejection reason'
+                              }
                             />
                           </SelectTrigger>
                           <SelectContent>
@@ -983,7 +1014,9 @@ export default function RequestDetailModal({
                           </SelectContent>
                         </Select>
                         {selectedReason ? (
-                          <p className="text-sm text-muted-foreground">{selectedReason.description}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {selectedReason.description}
+                          </p>
                         ) : null}
                       </div>
 
@@ -1004,7 +1037,9 @@ export default function RequestDetailModal({
                           aria-invalid={requiresNote && trimmedNote.length === 0 ? 'true' : 'false'}
                         />
                         {requiresNote && trimmedNote.length === 0 ? (
-                          <p className="text-sm text-destructive">A note is required when the reason is Other.</p>
+                          <p className="text-sm text-destructive">
+                            A note is required when the reason is Other.
+                          </p>
                         ) : null}
                       </div>
                     </div>
@@ -1016,7 +1051,9 @@ export default function RequestDetailModal({
                         <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                           Primary Reason For Decision
                         </p>
-                        <p className="mt-1 text-sm font-medium text-foreground">{finalDecisionReasonLabel}</p>
+                        <p className="mt-1 text-sm font-medium text-foreground">
+                          {finalDecisionReasonLabel}
+                        </p>
                       </div>
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
@@ -1058,7 +1095,12 @@ export default function RequestDetailModal({
 
             <div className="border-t border-border/80 bg-background px-6 py-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <Button type="button" variant="ghost" className="justify-start px-0" onClick={onClose}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="justify-start px-0"
+                  onClick={onClose}
+                >
                   Discard Draft
                 </Button>
 

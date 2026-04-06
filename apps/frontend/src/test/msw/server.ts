@@ -69,6 +69,12 @@ const defaultPrefs: {
 
 let currentPrefs = { ...defaultPrefs }
 
+const defaultUniversityDirectorySummary = {
+  total: 0,
+  active: 0,
+  inactive: 0,
+}
+
 export const server = setupServer(
   http.get(`${API_BASE_URL}/api/v1/geo/countries`, () =>
     HttpResponse.json(geoCountries, { status: 200 }),
@@ -130,6 +136,34 @@ export const server = setupServer(
       { status: 200 },
     ),
   ),
+  http.get(`${API_BASE_URL}/api/v1/super-admin/dashboard/university-growth`, ({ request }) => {
+    const url = new URL(request.url)
+    const windowMonths = Number(url.searchParams.get('windowMonths'))
+
+    return HttpResponse.json(
+      {
+        windowMonths: windowMonths === 12 ? 12 : 6,
+        points: [],
+      },
+      { status: 200 },
+    )
+  }),
+  http.get(`${API_BASE_URL}/api/v1/super-admin/universities`, ({ request }) => {
+    const url = new URL(request.url)
+    const page = Number(url.searchParams.get('page'))
+    const pageSize = Number(url.searchParams.get('pageSize'))
+
+    return HttpResponse.json(
+      {
+        items: [],
+        page: Number.isInteger(page) && page > 0 ? page : 1,
+        pageSize: Number.isInteger(pageSize) && pageSize > 0 ? pageSize : 10,
+        total: 0,
+        summary: defaultUniversityDirectorySummary,
+      },
+      { status: 200 },
+    )
+  }),
   http.get(`${API_BASE_URL}/api/v1/public/university-registration/status`, () =>
     HttpResponse.json({ allowed: true, requestId: null, status: null }, { status: 200 }),
   ),

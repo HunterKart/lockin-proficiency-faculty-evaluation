@@ -834,11 +834,7 @@ async def bulk_deactivate_universities(
 
     if updated:
         user_ids = (
-            (
-                await session.execute(
-                    select(User.id).where(User.university_id.in_(updated))
-                )
-            )
+            (await session.execute(select(User.id).where(User.university_id.in_(updated))))
             .scalars()
             .all()
         )

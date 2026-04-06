@@ -1,7 +1,13 @@
 import type { JSX } from 'react'
 import { useEffect, useState } from 'react'
 
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   Archive,
   BadgeCheck,
@@ -102,9 +108,7 @@ async function listAllRequestsByStatus(
   search: string,
 ): Promise<RegistrationListItem[]> {
   const pageSize = 100
-  const firstPage = await listRegistrationRequests(
-    buildListParams(status, search, 1, pageSize),
-  )
+  const firstPage = await listRegistrationRequests(buildListParams(status, search, 1, pageSize))
   const totalPages = Math.max(1, Math.ceil(firstPage.total / pageSize))
   if (totalPages <= 1) {
     return firstPage.items
@@ -126,9 +130,7 @@ async function listInReviewRequests(
     IN_REVIEW_SOURCE_STATUSES.map((status) => listAllRequestsByStatus(status, search)),
   )
   const filtered = sortBySubmittedAtDesc(
-    groupedItems
-      .flat()
-      .filter((item) => item.claim?.status === 'active'),
+    groupedItems.flat().filter((item) => item.claim?.status === 'active'),
   )
   const safePage = Math.max(page, 1)
   const safePageSize = Math.max(pageSize, 1)
@@ -305,9 +307,9 @@ export default function RequestsWorkbench(): JSX.Element {
   const metricQueries = useQueries({
     queries: (['pending_review', 'pending_contract', 'approved'] as RegistrationStatus[]).map(
       (status) => ({
-      queryKey: ['super-admin', 'registration-requests', 'metric', status],
-      queryFn: () => listRegistrationRequests({ status, page: 1, pageSize: 1 }),
-      staleTime: 30_000,
+        queryKey: ['super-admin', 'registration-requests', 'metric', status],
+        queryFn: () => listRegistrationRequests({ status, page: 1, pageSize: 1 }),
+        staleTime: 30_000,
       }),
     ),
   })
@@ -344,7 +346,9 @@ export default function RequestsWorkbench(): JSX.Element {
     onSuccess: async (result) => {
       const archivedCount = result.archived.length
       if (archivedCount > 0) {
-        toast.success(`Archived ${archivedCount} registration request${archivedCount === 1 ? '' : 's'}.`)
+        toast.success(
+          `Archived ${archivedCount} registration request${archivedCount === 1 ? '' : 's'}.`,
+        )
       } else {
         toast.error('Selected requests are already archived.')
       }
@@ -612,7 +616,9 @@ export default function RequestsWorkbench(): JSX.Element {
                   <div className="flex items-start justify-between gap-3">
                     <div className="space-y-1">
                       <h3 className="font-semibold text-foreground">{item.universityName}</h3>
-                      <p className="text-sm text-muted-foreground">Acronym: {acronymLabel(item.acronym)}</p>
+                      <p className="text-sm text-muted-foreground">
+                        Acronym: {acronymLabel(item.acronym)}
+                      </p>
                       <p className="text-sm text-foreground">{registrantDisplayName(item)}</p>
                       <p className="text-sm text-muted-foreground">
                         {item.registrant?.email ?? '—'}

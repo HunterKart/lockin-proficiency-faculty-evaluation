@@ -61,6 +61,7 @@ async def _submit_registration(
             'stateIso2': state['iso'] or '',
             'stateId': str(state['id']),
             'cityId': str(city['id']),
+            'verificationToken': 'test-token',
         },
     )
     assert response.status_code == status.HTTP_201_CREATED

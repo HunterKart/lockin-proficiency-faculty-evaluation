@@ -581,4 +581,4 @@ async def test_university_growth_rejects_invalid_window_values(
     response = await api_client.get(
         '/api/v1/super-admin/dashboard/university-growth?windowMonths=3'
     )
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

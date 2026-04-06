@@ -193,8 +193,10 @@ export default function UniversityDirectoryPage(): JSX.Element {
   const selectedRows = rows.filter((row) => selectedUniversityIds.includes(row.id))
   const selectedActiveCount = selectedRows.filter((row) => row.status === 'active').length
   const selectedInactiveCount = selectedRows.length - selectedActiveCount
-  const allVisibleSelected = rows.length > 0 && rows.every((row) => selectedUniversityIds.includes(row.id))
-  const someVisibleSelected = !allVisibleSelected && rows.some((row) => selectedUniversityIds.includes(row.id))
+  const allVisibleSelected =
+    rows.length > 0 && rows.every((row) => selectedUniversityIds.includes(row.id))
+  const someVisibleSelected =
+    !allVisibleSelected && rows.some((row) => selectedUniversityIds.includes(row.id))
 
   const bulkArchiveMutation = useMutation({
     mutationFn: async (universityIds: number[]) => bulkDeactivateUniversities(universityIds),
@@ -573,7 +575,9 @@ export default function UniversityDirectoryPage(): JSX.Element {
                         {getUniversityAcronymLabel(row.acronym)}
                       </TableCell>
                       <TableCell className="px-4 py-4 text-sm text-muted-foreground">
-                        <time dateTime={row.onboardedAt ?? undefined}>{formatDate(row.onboardedAt)}</time>
+                        <time dateTime={row.onboardedAt ?? undefined}>
+                          {formatDate(row.onboardedAt)}
+                        </time>
                       </TableCell>
                       <TableCell className="px-4 py-4">
                         <Badge variant="outline" className={getStatusBadgeClassName(row.status)}>

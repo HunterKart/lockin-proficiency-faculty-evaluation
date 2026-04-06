@@ -7,7 +7,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
-import { ChevronsUpDown, Check, FileText, Info, Landmark, Loader2, Trash2, User } from 'lucide-react'
+import {
+  ChevronsUpDown,
+  Check,
+  FileText,
+  Info,
+  Landmark,
+  Loader2,
+  Trash2,
+  User,
+} from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { isValidPhoneNumber } from 'libphonenumber-js/min'
 
@@ -1882,7 +1891,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
                           <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
                             Address
                           </dt>
-                          <dd className="text-sm font-medium text-foreground">{previewAddress || '—'}</dd>
+                          <dd className="text-sm font-medium text-foreground">
+                            {previewAddress || '—'}
+                          </dd>
                         </div>
                       </dl>
                     </section>

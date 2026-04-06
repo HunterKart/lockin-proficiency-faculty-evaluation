@@ -196,7 +196,9 @@ class Settings(BaseSettings):
     registration_approval_subject: str = 'Your University Registration was Approved!'
     registration_rejection_subject: str = 'Update on your University Registration'
     registration_activation_subject: str = 'Activate your Proficiency University Admin Account'
-    university_admin_invitation_subject: str = 'You have been invited! Activate your University Admin Account.'
+    university_admin_invitation_subject: str = (
+        'You have been invited! Activate your University Admin Account.'
+    )
 
     gemini_api_key: str | None = Field(
         default=None,

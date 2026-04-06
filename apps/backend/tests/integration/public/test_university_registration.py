@@ -336,6 +336,7 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     )
     assert complete.status_code == status.HTTP_200_OK, complete.text
     assert complete.json()['redirectPath'] == '/university-admin/dashboard'
+    await db_session.refresh(preexisting_university)
 
     record = await db_session.get(UniversityRegistrationRequest, request_id)
     assert record is not None

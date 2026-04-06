@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.identifiers import derive_username_from_acronym_school_id
-from app.core.timezone import ensure_timezone, now
+from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone, now
 from app.models.audit_log import AuditLog
 from app.models.role import Role, RoleName
 from app.models.university import (
@@ -384,8 +384,14 @@ def _claim_expiry_timestamp(
 ) -> datetime | None:
     if request.claim_last_active_at is None:
         return None
+    claim_last_active_at = request.claim_last_active_at
+    if claim_last_active_at.tzinfo is None:
+        # SQLite test runs can round-trip timezone-aware values as naive.
+        # Persisted claim activity timestamps are app-local, so preserve that
+        # interpretation before computing expiry.
+        claim_last_active_at = claim_last_active_at.replace(tzinfo=PREFERRED_TIMEZONE)
     expiry_minutes = max(1, int(settings.registration_claim_expiry_minutes))
-    return ensure_timezone(request.claim_last_active_at) + timedelta(minutes=expiry_minutes)
+    return ensure_timezone(claim_last_active_at) + timedelta(minutes=expiry_minutes)
 
 
 async def _expire_stale_claim_if_needed(
@@ -428,6 +434,26 @@ async def _expire_stale_claim_if_needed(
         actor_user_id=previous_owner_id,
     )
     return True
+
+
+async def _expire_stale_claim_and_ensure_active_owner(
+    session: AsyncSession,
+    *,
+    request: UniversityRegistrationRequest,
+    actor_user_id: int,
+    ip_address: str,
+    request_trace_id: str | None = None,
+) -> None:
+    claim_expired = await _expire_stale_claim_if_needed(
+        session,
+        request=request,
+        ip_address=ip_address,
+        request_trace_id=request_trace_id,
+    )
+    if claim_expired:
+        # Persist claim expiry before ownership validation raises and exits the request.
+        await session.commit()
+    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
 
 
 def _ensure_active_claim_owner(
@@ -522,13 +548,13 @@ async def heartbeat_claim(
     request_trace_id: str | None = None,
 ) -> dict[str, Any]:
     request = await _load_request_for_update(session, request_id)
-    await _expire_stale_claim_if_needed(
+    await _expire_stale_claim_and_ensure_active_owner(
         session,
         request=request,
+        actor_user_id=actor_user_id,
         ip_address=ip_address,
         request_trace_id=request_trace_id,
     )
-    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
 
     request.claim_last_active_at = now()
     await session.commit()
@@ -549,13 +575,13 @@ async def unclaim_request(
     request_trace_id: str | None = None,
 ) -> dict[str, Any]:
     request = await _load_request_for_update(session, request_id)
-    await _expire_stale_claim_if_needed(
+    await _expire_stale_claim_and_ensure_active_owner(
         session,
         request=request,
+        actor_user_id=actor_user_id,
         ip_address=ip_address,
         request_trace_id=request_trace_id,
     )
-    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
 
     request.claim_status = RegistrationClaimStatus.UNCLAIMED.value
     request.claimed_by_user_id = None
@@ -659,13 +685,13 @@ async def mark_request_pending_contract(
     request_trace_id: str | None = None,
 ) -> dict[str, Any]:
     request = await _load_request_for_update(session, request_id)
-    await _expire_stale_claim_if_needed(
+    await _expire_stale_claim_and_ensure_active_owner(
         session,
         request=request,
+        actor_user_id=actor_user_id,
         ip_address=ip_address,
         request_trace_id=request_trace_id,
     )
-    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
     _ensure_status(
         request,
         allowed={RegistrationRequestStatus.PENDING_REVIEW},
@@ -703,13 +729,13 @@ async def approve_request(
     )
 
     request = await _load_request_for_update(session, request_id)
-    await _expire_stale_claim_if_needed(
+    await _expire_stale_claim_and_ensure_active_owner(
         session,
         request=request,
+        actor_user_id=actor_user_id,
         ip_address=ip_address,
         request_trace_id=request_trace_id,
     )
-    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
     _ensure_status(
         request,
         allowed={
@@ -840,13 +866,13 @@ async def reject_request(
     )
 
     request = await _load_request_for_update(session, request_id)
-    await _expire_stale_claim_if_needed(
+    await _expire_stale_claim_and_ensure_active_owner(
         session,
         request=request,
+        actor_user_id=actor_user_id,
         ip_address=ip_address,
         request_trace_id=request_trace_id,
     )
-    _ensure_active_claim_owner(request, actor_user_id=actor_user_id)
     _ensure_status(
         request,
         allowed={

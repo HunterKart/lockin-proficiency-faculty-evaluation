@@ -245,7 +245,9 @@ export default function SuperAdminDashboard(): JSX.Element {
       <Card className="gap-0 border-border/80 py-0 shadow-sm">
         <div className="flex flex-col gap-4 border-b border-border/70 px-5 py-5 sm:flex-row sm:items-start sm:justify-between sm:px-6">
           <div className="space-y-1">
-            <h3 className="text-xl font-semibold tracking-tight text-foreground">University Growth</h3>
+            <h3 className="text-xl font-semibold tracking-tight text-foreground">
+              University Growth
+            </h3>
             <p className="text-sm leading-6 text-muted-foreground">
               New institutional registrations over the selected month window.
             </p>
@@ -288,9 +290,7 @@ export default function SuperAdminDashboard(): JSX.Element {
             <SuperAdminUniversityGrowthChart points={universityGrowthPoints} />
           ) : null}
 
-          {!showGrowthLoading &&
-          !universityGrowthQuery.isError &&
-          !hasGrowthData ? (
+          {!showGrowthLoading && !universityGrowthQuery.isError && !hasGrowthData ? (
             <p className="text-sm text-muted-foreground">
               No university registration data for the selected window.
             </p>
@@ -364,10 +364,7 @@ export default function SuperAdminDashboard(): JSX.Element {
         {!dashboardQuery.isLoading && !dashboardQuery.isError && activityTotalItems > 0 ? (
           <div className="divide-y divide-border/70">
             {pagedActivities.map((item) => (
-              <div
-                key={item.id}
-                className="flex w-full flex-col gap-2 px-5 py-4 sm:px-6"
-              >
+              <div key={item.id} className="flex w-full flex-col gap-2 px-5 py-4 sm:px-6">
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
                     <p className="text-sm font-semibold text-foreground">{item.title}</p>

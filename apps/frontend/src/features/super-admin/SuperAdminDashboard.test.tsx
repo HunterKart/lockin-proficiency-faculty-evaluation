@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { getSuperAdminDashboardSummaryMock, getSuperAdminUniversityGrowthMock, navigateMock } =
   vi.hoisted(() => ({
-  getSuperAdminDashboardSummaryMock: vi.fn(),
-  getSuperAdminUniversityGrowthMock: vi.fn(),
-  navigateMock: vi.fn(() => Promise.resolve()),
+    getSuperAdminDashboardSummaryMock: vi.fn(),
+    getSuperAdminUniversityGrowthMock: vi.fn(),
+    navigateMock: vi.fn(() => Promise.resolve()),
   }))
 
 vi.mock('@/api/admin/dashboard', () => ({
@@ -419,8 +419,11 @@ describe('SuperAdminDashboard', () => {
     expect(await screen.findByText('Jun')).toBeInTheDocument()
     expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(1)
 
-    await waitFor(() => {
-      expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(2)
-    }, { timeout: 7_000 })
+    await waitFor(
+      () => {
+        expect(getSuperAdminUniversityGrowthMock).toHaveBeenCalledTimes(2)
+      },
+      { timeout: 7_000 },
+    )
   })
 })
