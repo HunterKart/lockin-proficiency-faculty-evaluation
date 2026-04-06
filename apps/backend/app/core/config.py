@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     redis_password: str | None = None
     redis_db: int = 0
     redis_url: str | None = 'redis://localhost:6379/0'
+    rq_worker_redis_url: str | None = None
+    rq_worker_socket_timeout_seconds: int = Field(default=900, ge=1)
+    rq_worker_health_check_interval_seconds: int = Field(default=60, ge=1)
+    rq_worker_socket_keepalive: bool = True
     secret_key: str = 'change-me'
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
@@ -165,8 +169,10 @@ class Settings(BaseSettings):
     evaluation_history_min_aggregation_count: int = 5
     analysis_pipeline_enabled: bool = False
     analysis_pipeline_queue_name: str = 'analysis'
+    analysis_pipeline_ml_queue_name: str = 'analysis-ml'
     analysis_pipeline_batch_size: int = Field(default=100, ge=10, le=500)
     analysis_pipeline_retry_limit: int = Field(default=3, ge=0)
+    analysis_pipeline_ml_job_timeout_seconds: int = Field(default=600, ge=120, le=1800)
     # This threshold is analysis-pipeline-specific and must remain distinct from the
     # existing evaluation_low_confidence_threshold submission heuristic.
     analysis_pipeline_primary_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
@@ -301,6 +307,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         'analysis_pipeline_queue_name',
+        'analysis_pipeline_ml_queue_name',
         'analysis_pipeline_model_release_name',
         'analysis_pipeline_model_root',
         'analysis_pipeline_gemini_model',
@@ -312,6 +319,16 @@ class Settings(BaseSettings):
         candidate = value.strip()
         if not candidate:
             raise ValueError('analysis pipeline string settings must not be blank')
+        return candidate
+
+    @field_validator('rq_worker_redis_url')
+    @classmethod
+    def validate_rq_worker_redis_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        candidate = value.strip()
+        if not candidate:
+            raise ValueError('rq_worker_redis_url must not be blank')
         return candidate
 
     @field_validator('analysis_pipeline_reconciliation_cutover_at', mode='before')
@@ -384,6 +401,12 @@ class Settings(BaseSettings):
             return self.redis_url
         password_part = f':{self.redis_password}@' if self.redis_password else ''
         return f'redis://{password_part}{self.redis_host}:{self.redis_port}/{self.redis_db}'
+
+    @property
+    def rq_worker_redis_dsn(self) -> str:
+        if self.rq_worker_redis_url:
+            return self.rq_worker_redis_url
+        return self.redis_dsn
 
 
 @lru_cache(1)

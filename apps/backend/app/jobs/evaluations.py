@@ -535,6 +535,7 @@ async def _run_lifecycle_job(
             await mark_analysis_run_enqueue_failure(
                 period_id=analysis_run_period_id,
                 error=exc,
+                session=session,
             )
     if started_dispatch is not None:
         notification_service.enqueue_email_deliveries(

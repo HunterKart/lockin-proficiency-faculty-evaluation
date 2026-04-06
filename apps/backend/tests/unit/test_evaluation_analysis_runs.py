@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import app.jobs.evaluation_analysis as analysis_jobs
+from app.core.config import settings
 from app.jobs.evaluation_analysis import analysis_retry_intervals
+from app.models.evaluations import EvaluationPeriod
 from app.models.evaluations_analysis import AnalysisRunStatus, EvaluationAnalysisRun
 from app.services.evaluations.analysis_runs import (
     AnalysisFailureSeverity,
@@ -58,11 +62,21 @@ def test_terminal_status_derivation_keeps_completed_and_partial_distinct() -> No
 
 
 def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None:
+    triggered_at = datetime(2026, 4, 6, 12, 0, tzinfo=UTC)
+    period = EvaluationPeriod(
+        assessment_period='midterm',
+        summary_snapshot={
+            'school_year_label': 'AY 2025 - 2026',
+            'semester': '1st Semester',
+        },
+    )
     run = EvaluationAnalysisRun(
         id=99,
         period_id=55,
         status=AnalysisRunStatus.COMPLETED_PARTIAL,
         batch_size=100,
+        triggered_at=triggered_at,
+        period=period,
     )
     detail = EvaluationAnalysisRunService.build_run_detail(run=run)
 
@@ -70,8 +84,33 @@ def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None
         'run_id': 99,
         'period_id': 55,
         'status': 'completed_partial',
+        'triggered_at': triggered_at.isoformat(),
+        'completed_at': None,
+        'assessment_period': 'midterm',
+        'form_config_type': None,
+        'score_composition': None,
         'no_responses': False,
         'has_incomplete_results_warning': True,
+        'batch_counts': {
+            'total': 0,
+            'pending': 0,
+            'in_progress': 0,
+            'completed': 0,
+            'skipped': 0,
+            'failed': 0,
+        },
+        'fallback_counts': {
+            'response_gemini_count': 0,
+            'response_primary_fallback_count': 0,
+            'keyphrase_gemini_count': 0,
+            'keyphrase_primary_fallback_count': 0,
+            'total_fallback_count': 0,
+        },
+        'error_count': 0,
+        'error_summary': [],
+        'period_label': 'Midterm evaluation for AY 2025 - 2026 · 1st Semester',
+        'school_year_label': 'AY 2025 - 2026',
+        'semester': '1st Semester',
     }
 
 
@@ -92,3 +131,69 @@ def test_batch_error_classification_uses_explicit_failure_taxonomy() -> None:
     assert transient.severity is AnalysisFailureSeverity.MEDIUM
     assert permanent.tier is AnalysisFailureTier.PERMANENT
     assert permanent.severity is AnalysisFailureSeverity.HIGH
+
+
+def test_queue_period_analysis_job_targets_analysis_queue(monkeypatch) -> None:
+    patched_settings = settings.model_copy(
+        update={
+            'redis_url': 'memory://',
+            'analysis_pipeline_queue_name': 'analysis',
+        }
+    )
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    analysis_jobs._MEMORY_ANALYSIS_ENQUEUE_MARKERS.clear()
+
+    captured: dict[str, object] = {}
+
+    def _capture_enqueue(job_func, **kwargs):
+        captured['job_func'] = job_func
+        captured.update(kwargs)
+        return str(kwargs['job_id'])
+
+    monkeypatch.setattr(analysis_jobs, 'enqueue_delayed_job', _capture_enqueue)
+
+    job_id = analysis_jobs.queue_period_analysis_job(period_id=41, request_id='req-1')
+
+    assert job_id == 'evaluation-period-41-analysis'
+    assert captured['job_func'] is analysis_jobs.evaluation_analysis_job
+    assert captured['queue_name'] == 'analysis'
+    assert captured['kwargs'] == {'period_id': 41}
+    assert captured['flow'] == 'evaluation.analysis.run'
+    assert captured['job_timeout_seconds'] == 120
+    analysis_jobs._MEMORY_ANALYSIS_ENQUEUE_MARKERS.clear()
+
+
+def test_queue_analysis_batch_job_targets_analysis_ml_queue(monkeypatch) -> None:
+    patched_settings = settings.model_copy(
+        update={
+            'redis_url': 'memory://',
+            'analysis_pipeline_ml_queue_name': 'analysis-ml',
+            'analysis_pipeline_ml_job_timeout_seconds': 900,
+        }
+    )
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    analysis_jobs._MEMORY_ANALYSIS_BATCH_ENQUEUE_MARKERS.clear()
+
+    captured: dict[str, object] = {}
+
+    def _capture_enqueue(job_func, **kwargs):
+        captured['job_func'] = job_func
+        captured.update(kwargs)
+        return str(kwargs['job_id'])
+
+    monkeypatch.setattr(analysis_jobs, 'enqueue_delayed_job', _capture_enqueue)
+
+    job_id = analysis_jobs.queue_analysis_batch_job(
+        run_id=7,
+        batch_id=11,
+        batch_index=0,
+        request_id='req-2',
+    )
+
+    assert job_id == 'evaluation-analysis-run-7-batch-11'
+    assert captured['job_func'] is analysis_jobs.evaluation_analysis_batch_job
+    assert captured['queue_name'] == 'analysis-ml'
+    assert captured['kwargs'] == {'run_id': 7, 'batch_id': 11}
+    assert captured['flow'] == 'evaluation.analysis.batch'
+    assert captured['job_timeout_seconds'] == 900
+    analysis_jobs._MEMORY_ANALYSIS_BATCH_ENQUEUE_MARKERS.clear()

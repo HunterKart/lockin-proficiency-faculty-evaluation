@@ -88,7 +88,12 @@ One-liner alternative (build + up + migrate): `make dc-start`
 
 The backend and worker Docker images now install the locked spaCy pipeline during requirements sync and preload the remaining keyphrase cache during `make build`, so fresh containers fail fast only when the image itself is stale and needs a rebuild.
 
-The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
+The checked-in Docker worker topology now has three RQ services:
+
+- `worker` runs `python scripts/run_rq_worker.py --with-scheduler email default` for Evaluation Assignment lifecycle automation and existing email/default jobs.
+- `analysis-worker` runs `python scripts/run_rq_worker.py analysis` for analysis orchestration and startup reconciliation follow-up jobs.
+- `analysis-ml-worker` runs `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`, which keeps the fail-fast staged-sentiment plus KeyBERT/spaCy asset check in the startup path.
+- Worker-only Redis hardening is configured through `RQ_WORKER_*` env vars so long-lived RQ connections can be tuned without changing app-side Redis behavior.
 
 Default ports (Docker dev stack):
 
@@ -121,7 +126,7 @@ Run `make help` for the full list.
 | `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier directly or the frontend integration tier through the repo's batched runner for whole-suite execution; pass explicit test files when you need a focused direct integration run.              |
 | `make build-frontend`                                                                          | Build the frontend from the repo root (equivalent to `npm --prefix apps/frontend run build`).                                                                                                                           |
 | `make alembic-check`                                                                           | Ensure the Alembic graph has a single head revision.                                                                                                                                                                    |
-| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker`                        | Tail logs from Docker services.                                                                                                                                                                                         |
+| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` / `make logs-analysis-worker` / `make logs-analysis-ml-worker` | Tail logs from Docker services, including the split analysis workers.                                                                                                                                                   |
 | `make infra-check`                                                                             | Validate the supported infra env examples, Dokploy service mappings, and compose files.                                                                                                                                 |
 | `make db-tz-load` / `make db-tz-check`                                                         | Load/verify MySQL timezone tables in Docker.                                                                                                                                                                            |
 | `make geo-import` / `make geo-verify`                                                          | Geo reference helpers (SQL import hints + sanity checks).                                                                                                                                                               |

@@ -1,6 +1,6 @@
 # Analysis Pipeline Seed And Checklist
 
-This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-7`.
+This guide is the reusable manual-QA workflow for the current analysis-pipeline surface through `IP-8`, the split-worker recovery bundle, and the shared RQ worker Redis hardening bundle.
 
 It extends the existing evaluator-execution QA seed family with an analysis-specific slice and a rerunnable verification script.
 
@@ -10,9 +10,15 @@ It extends the existing evaluator-execution QA seed family with an analysis-spec
 - On a fresh Docker stack, wait for `docker compose -f infra/docker-compose.dev.yml exec backend /opt/venv/bin/alembic -c alembic.ini current` to report the Alembic head before seeding or running the analysis QA scripts. Running the seed or verifier against a partially migrated database is expected to fail.
 - The backend is pointed at the database you want to validate.
 - `analysis_pipeline_enabled=true` in the backend environment.
+- Queue-backed validations now use the checked-in split worker topology:
+  - `worker` handles `python scripts/run_rq_worker.py --with-scheduler email default`
+  - `analysis-worker` handles `python scripts/run_rq_worker.py analysis`
+  - `analysis-ml-worker` handles `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`
+- The seeded verifier below runs the analysis pipeline in-process and does not itself require the queue workers, but startup-reconciliation and rollout checks should verify the split workers are up via `docker compose -f infra/docker-compose.dev.yml ps`.
 - The staged sentiment-model release exists at `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.
 - Before local backend QA, run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` at least once so backend dependency sync installs the locked spaCy pipeline and bootstrap can cache the remaining keyphrase assets.
 - Before Docker-backed QA after dependency or Dockerfile changes, rebuild the backend and worker images with `make build` so the image contains the same keyphrase assets.
+- When using Docker for queue-backed phases, confirm `analysis-ml-worker` prints `analysis-ml worker assets verified (...)` and that each worker prints its `rq worker bootstrap (...)` line before relying on queue processing.
 
 ## Seed The QA Data
 

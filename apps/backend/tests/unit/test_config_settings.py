@@ -72,13 +72,22 @@ def test_settings_exposes_evaluation_assignment_phase_one_defaults() -> None:
     assert settings.evaluation_assignment_reminder_lead_days == 3
 
 
-def test_settings_exposes_analysis_pipeline_foundation_defaults() -> None:
+def test_settings_exposes_analysis_pipeline_foundation_defaults(monkeypatch) -> None:
+    monkeypatch.delenv('RQ_WORKER_REDIS_URL', raising=False)
+    monkeypatch.delenv('REDIS_URL', raising=False)
     settings = Settings(_env_file=None)
 
+    assert settings.rq_worker_redis_url is None
+    assert settings.rq_worker_redis_dsn == 'redis://localhost:6379/0'
+    assert settings.rq_worker_socket_timeout_seconds == 900
+    assert settings.rq_worker_health_check_interval_seconds == 60
+    assert settings.rq_worker_socket_keepalive is True
     assert settings.analysis_pipeline_enabled is False
     assert settings.analysis_pipeline_queue_name == 'analysis'
+    assert settings.analysis_pipeline_ml_queue_name == 'analysis-ml'
     assert settings.analysis_pipeline_batch_size == 100
     assert settings.analysis_pipeline_retry_limit == 3
+    assert settings.analysis_pipeline_ml_job_timeout_seconds == 600
     assert settings.analysis_pipeline_primary_confidence_threshold == pytest.approx(0.55)
     assert (
         settings.analysis_pipeline_model_release_name
@@ -116,6 +125,11 @@ def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_indepen
         ('ANALYSIS_PIPELINE_BATCH_SIZE', '501', 'less than or equal to 500'),
         ('ANALYSIS_PIPELINE_RETRY_LIMIT', '-1', 'greater than or equal to 0'),
         (
+            'ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS',
+            '119',
+            'greater than or equal to 120',
+        ),
+        (
             'ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD',
             '1.1',
             'less than or equal to 1',
@@ -130,6 +144,26 @@ def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_indepen
             'ANALYSIS_PIPELINE_QUEUE_NAME',
             '   ',
             'analysis pipeline string settings must not be blank',
+        ),
+        (
+            'ANALYSIS_PIPELINE_ML_QUEUE_NAME',
+            '   ',
+            'analysis pipeline string settings must not be blank',
+        ),
+        (
+            'RQ_WORKER_REDIS_URL',
+            '   ',
+            'rq_worker_redis_url must not be blank',
+        ),
+        (
+            'RQ_WORKER_SOCKET_TIMEOUT_SECONDS',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'RQ_WORKER_HEALTH_CHECK_INTERVAL_SECONDS',
+            '0',
+            'greater than or equal to 1',
         ),
     ],
 )

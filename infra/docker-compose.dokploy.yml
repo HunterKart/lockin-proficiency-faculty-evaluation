@@ -6,6 +6,10 @@ x-backend-env: &backend_env
   REDIS_DB: ${REDIS_DB}
   REDIS_PASSWORD: ${REDIS_PASSWORD}
   REDIS_URL: ${REDIS_URL}
+  RQ_WORKER_REDIS_URL: ${RQ_WORKER_REDIS_URL}
+  RQ_WORKER_SOCKET_TIMEOUT_SECONDS: ${RQ_WORKER_SOCKET_TIMEOUT_SECONDS}
+  RQ_WORKER_HEALTH_CHECK_INTERVAL_SECONDS: ${RQ_WORKER_HEALTH_CHECK_INTERVAL_SECONDS}
+  RQ_WORKER_SOCKET_KEEPALIVE: ${RQ_WORKER_SOCKET_KEEPALIVE}
   SECRET_KEY: ${SECRET_KEY}
   ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES}
   FRONTEND_BASE_URL: ${FRONTEND_BASE_URL}
@@ -100,8 +104,10 @@ x-backend-env: &backend_env
   GEMINI_DEFAULT_MODEL: ${GEMINI_DEFAULT_MODEL}
   ANALYSIS_PIPELINE_ENABLED: ${ANALYSIS_PIPELINE_ENABLED}
   ANALYSIS_PIPELINE_QUEUE_NAME: ${ANALYSIS_PIPELINE_QUEUE_NAME}
+  ANALYSIS_PIPELINE_ML_QUEUE_NAME: ${ANALYSIS_PIPELINE_ML_QUEUE_NAME}
   ANALYSIS_PIPELINE_BATCH_SIZE: ${ANALYSIS_PIPELINE_BATCH_SIZE}
   ANALYSIS_PIPELINE_RETRY_LIMIT: ${ANALYSIS_PIPELINE_RETRY_LIMIT}
+  ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS: ${ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS}
   ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD: ${ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD}
   ANALYSIS_PIPELINE_MODEL_RELEASE_NAME: ${ANALYSIS_PIPELINE_MODEL_RELEASE_NAME}
   ANALYSIS_PIPELINE_MODEL_ROOT: ${ANALYSIS_PIPELINE_MODEL_ROOT}
@@ -252,7 +258,38 @@ services:
       <<: *backend_env
     restart: unless-stopped
     stop_grace_period: 1m
-    command: rq worker --with-scheduler email default
+    command: sh -lc "exec python scripts/run_rq_worker.py --with-scheduler email default"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - dokploy-network
+
+  analysis-worker:
+    build:
+      context: ../apps/backend
+      dockerfile: Dockerfile
+    environment:
+      <<: *backend_env
+    restart: unless-stopped
+    stop_grace_period: 1m
+    command: sh -lc "exec python scripts/run_rq_worker.py analysis"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - dokploy-network
+
+  analysis-ml-worker:
+    build:
+      context: ../apps/backend
+      dockerfile: Dockerfile
+    environment:
+      <<: *backend_env
+    restart: unless-stopped
+    stop_grace_period: 1m
+    command: >-
+      sh -lc "exec python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml"
     depends_on:
       redis:
         condition: service_healthy

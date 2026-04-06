@@ -26,6 +26,7 @@ from app.models.evaluations import (
 from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.execution import EvaluationSubmitRequest
+from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.execution import (
     EvaluationConflictError,
     EvaluationExecutionService,
@@ -633,9 +634,13 @@ async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
         user_factory=user_factory,
     )
 
-    task.started_at = datetime(2026, 4, 4, 5, 0, 0)
+    started_at_utc = normalize_assignment_record_datetime(task.due_at).astimezone(UTC) - timedelta(
+        days=1
+    )
+    naive_started_at = started_at_utc.replace(tzinfo=None)
+    task.started_at = naive_started_at
     await db_session.flush()
-    submitted_at = datetime(2026, 4, 4, 5, 0, 5, tzinfo=UTC)
+    submitted_at = started_at_utc + timedelta(seconds=5)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
     result = await service.submit(
@@ -653,7 +658,7 @@ async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
 
     submission = await db_session.get(EvaluationSubmission, result.submission_id)
     assert submission is not None
-    assert task.started_at == ensure_timezone(datetime(2026, 4, 4, 5, 0, 0))
+    assert task.started_at == ensure_timezone(naive_started_at)
     assert submission.nudges_triggered == {
         'version': 1,
         'codes': ['fast_completion'],

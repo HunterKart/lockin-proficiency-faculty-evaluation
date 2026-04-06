@@ -458,6 +458,60 @@ async def test_zero_response_period_finishes_with_terminal_success_and_no_batche
 
 
 @pytest.mark.asyncio
+async def test_coordinator_queues_first_batch_with_persisted_batch_id(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings()
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
+
+    queued_batches: list[tuple[int, int | None, int]] = []
+
+    def _capture_queue_batch(
+        *,
+        run_id: int,
+        batch_id: int,
+        batch_index: int,
+        request_id: str | None = None,
+        delay_seconds: int | None = None,
+    ) -> str:
+        _ = (request_id, delay_seconds)
+        queued_batches.append((run_id, batch_id, batch_index))
+        return f'batch-job-{run_id}-{batch_id}'
+
+    monkeypatch.setattr(analysis_jobs, 'queue_analysis_batch_job', _capture_queue_batch)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+
+    result = await analysis_jobs.run_evaluation_analysis_coordinator_job(
+        session=db_session,
+        period_id=period.id,
+        queue_follow_up=True,
+    )
+
+    assert result.action == 'queued'
+    assert result.run_id is not None
+    assert result.queued_batch_id is not None
+    assert queued_batches == [(result.run_id, result.queued_batch_id, 0)]
+
+
+@pytest.mark.asyncio
 async def test_preflight_failure_stores_actionable_error_summary_before_batch_creation(
     db_session: AsyncSession,
     evaluation_template_factory,

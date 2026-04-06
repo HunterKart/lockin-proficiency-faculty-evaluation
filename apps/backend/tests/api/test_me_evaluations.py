@@ -20,6 +20,7 @@ from app.models.evaluations import (
 )
 from app.models.role import Role, RoleName
 from app.models.university import University
+from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -490,11 +491,14 @@ async def test_submit_succeeds_with_naive_persisted_started_at(
         evaluation_template_factory=evaluation_template_factory,
         roles=roles,
     )
-    fixture.task.started_at = datetime(2026, 4, 4, 5, 0, 0)
+    started_at_utc = normalize_assignment_record_datetime(fixture.task.due_at).astimezone(
+        UTC
+    ) - timedelta(days=1)
+    fixture.task.started_at = started_at_utc.replace(tzinfo=None)
     await db_session.commit()
     await login_context(api_client, fixture.owner)
 
-    submitted_at = datetime(2026, 4, 4, 5, 0, 5, tzinfo=UTC)
+    submitted_at = started_at_utc + timedelta(seconds=5)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
     response = await api_client.post(
