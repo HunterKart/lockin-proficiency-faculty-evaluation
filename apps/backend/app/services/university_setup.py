@@ -104,7 +104,10 @@ from app.schemas.university_setup import (
     SubjectUpdateRequest,
 )
 
+DEPARTMENT_NAME_DUPLICATE_MESSAGE = 'This department name already exists for your university.'
+DEPARTMENT_CODE_DUPLICATE_MESSAGE = 'This department code already exists for your university.'
 PROGRAM_DUPLICATE_MESSAGE = 'This program code already exists for your university.'
+PROGRAM_NAME_DUPLICATE_MESSAGE = 'This program name already exists for your university.'
 MAJOR_DEPARTMENT_NAME_DUPLICATE_MESSAGE = (
     'This major department name already exists for your university.'
 )
@@ -1705,6 +1708,18 @@ class UniversitySetupService:
         modality = await self._ensure_modality(modality_id=payload.modality_id)
         subject_type = _parse_subject_type(payload.subject_type)
         start_time, end_time = _validate_time_range(payload.start_time, payload.end_time)
+        await self._ensure_unique_subject_offering_details(
+            university_id=university_id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=school_term.id,
+            modality_id=modality.id,
+            subject_type=subject_type,
+            days=payload.days,
+            start_time=start_time,
+            end_time=end_time,
+            room=_normalize_optional(payload.room),
+        )
 
         offering = SubjectOffering(
             university_id=university_id,
@@ -1746,6 +1761,19 @@ class UniversitySetupService:
         modality = await self._ensure_modality(modality_id=payload.modality_id)
         subject_type = _parse_subject_type(payload.subject_type)
         start_time, end_time = _validate_time_range(payload.start_time, payload.end_time)
+        await self._ensure_unique_subject_offering_details(
+            university_id=university_id,
+            subject_id=payload.subject_id,
+            faculty_id=faculty.id,
+            school_term_id=school_term.id,
+            modality_id=modality.id,
+            subject_type=subject_type,
+            days=payload.days,
+            start_time=start_time,
+            end_time=end_time,
+            room=_normalize_optional(payload.room),
+            exclude_offering_id=offering.id,
+        )
 
         offering.edp_code = payload.edp_code
         offering.subject_id = payload.subject_id
@@ -1805,6 +1833,48 @@ class UniversitySetupService:
             )
         await self._session.delete(offering)
         await self._session.commit()
+
+    async def _ensure_unique_subject_offering_details(
+        self,
+        *,
+        university_id: int,
+        subject_id: int,
+        faculty_id: int,
+        school_term_id: int,
+        modality_id: int,
+        subject_type: SubjectType,
+        days: str,
+        start_time: time,
+        end_time: time,
+        room: str | None,
+        exclude_offering_id: int | None = None,
+    ) -> None:
+        statement = select(SubjectOffering.id).where(
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.subject_id == subject_id,
+            SubjectOffering.faculty_id == faculty_id,
+            SubjectOffering.school_term_id == school_term_id,
+            SubjectOffering.modality_id == modality_id,
+            SubjectOffering.subject_type == subject_type,
+            SubjectOffering.days == days,
+            SubjectOffering.start_time == start_time,
+            SubjectOffering.end_time == end_time,
+            SubjectOffering.room == room,
+        )
+        if exclude_offering_id is not None:
+            statement = statement.where(SubjectOffering.id != exclude_offering_id)
+
+        existing_offering_id = await self._session.scalar(statement.limit(1))
+        if existing_offering_id is not None:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='SUBJECT_OFFERING_DUPLICATE_DETAILS',
+                message=(
+                    'Another subject offering already uses the same course, instructor, '
+                    'academic term, modality, schedule, room, and subject type. '
+                    'Change at least one value other than the EDP code.'
+                ),
+            )
 
     async def create_subject(
         self,
@@ -2050,6 +2120,11 @@ class UniversitySetupService:
         university_id: int,
         payload: DepartmentCreateRequest,
     ) -> DepartmentRead:
+        await self._ensure_unique_department(
+            university_id=university_id,
+            name=payload.name,
+            short_name=payload.short_name,
+        )
         major_department = await self._ensure_major_department(
             university_id=university_id,
             major_department_id=payload.major_department_id,
@@ -2079,6 +2154,12 @@ class UniversitySetupService:
         department_id: int,
         payload: DepartmentUpdateRequest,
     ) -> DepartmentRead:
+        await self._ensure_unique_department(
+            university_id=university_id,
+            name=payload.name,
+            short_name=payload.short_name,
+            exclude_department_id=department_id,
+        )
         department = await self._load_department(
             university_id=university_id,
             department_id=department_id,
@@ -2125,6 +2206,11 @@ class UniversitySetupService:
         department_id: int,
         payload: ProgramCreateRequest,
     ) -> ProgramRead:
+        await self._ensure_unique_program(
+            university_id=university_id,
+            name=payload.name,
+            program_code=payload.program_code,
+        )
         department = await self._load_department(
             university_id=university_id,
             department_id=department_id,
@@ -2151,6 +2237,12 @@ class UniversitySetupService:
         program_id: int,
         payload: ProgramUpdateRequest,
     ) -> ProgramRead:
+        await self._ensure_unique_program(
+            university_id=university_id,
+            name=payload.name,
+            program_code=payload.program_code,
+            exclude_program_id=program_id,
+        )
         program = await self._load_program(university_id=university_id, program_id=program_id)
         program.name = payload.name
         program.program_code = payload.program_code
@@ -2402,8 +2494,94 @@ class UniversitySetupService:
         await self._load_department(
             university_id=university_id,
             department_id=program.department_id,
-        )
+            )
         return program
+
+    async def _ensure_unique_department(
+        self,
+        *,
+        university_id: int,
+        name: str,
+        short_name: str | None,
+        exclude_department_id: int | None = None,
+    ) -> None:
+        normalized_name = _normalize_optional(name)
+        if normalized_name is not None:
+            duplicate_name_query = select(Department.id).where(
+                Department.university_id == university_id,
+                func.lower(Department.name) == normalized_name.lower(),
+            )
+            if exclude_department_id is not None:
+                duplicate_name_query = duplicate_name_query.where(
+                    Department.id != exclude_department_id
+                )
+            duplicate_name = await self._session.scalar(duplicate_name_query.limit(1))
+            if duplicate_name is not None:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='DEPARTMENT_CONFLICT',
+                    message=DEPARTMENT_NAME_DUPLICATE_MESSAGE,
+                )
+
+        normalized_short_name = _normalize_optional(short_name)
+        if normalized_short_name is None:
+            return
+
+        duplicate_code_query = select(Department.id).where(
+            Department.university_id == university_id,
+            func.lower(Department.short_name) == normalized_short_name.lower(),
+        )
+        if exclude_department_id is not None:
+            duplicate_code_query = duplicate_code_query.where(Department.id != exclude_department_id)
+        duplicate_code = await self._session.scalar(duplicate_code_query.limit(1))
+        if duplicate_code is not None:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='DEPARTMENT_CODE_CONFLICT',
+                message=DEPARTMENT_CODE_DUPLICATE_MESSAGE,
+            )
+
+    async def _ensure_unique_program(
+        self,
+        *,
+        university_id: int,
+        name: str,
+        program_code: str,
+        exclude_program_id: int | None = None,
+    ) -> None:
+        normalized_name = _normalize_optional(name)
+        if normalized_name is not None:
+            duplicate_name_query = select(Program.id).where(
+                Program.university_id == university_id,
+                func.lower(Program.name) == normalized_name.lower(),
+            )
+            if exclude_program_id is not None:
+                duplicate_name_query = duplicate_name_query.where(Program.id != exclude_program_id)
+            duplicate_name = await self._session.scalar(duplicate_name_query.limit(1))
+            if duplicate_name is not None:
+                raise UniversitySetupServiceError(
+                    status_code=409,
+                    code='PROGRAM_NAME_CONFLICT',
+                    message=PROGRAM_NAME_DUPLICATE_MESSAGE,
+                )
+
+        normalized_program_code = _normalize_optional(program_code)
+        if normalized_program_code is None:
+            return
+
+        duplicate_code_query = select(Program.id).where(
+            Program.university_id == university_id,
+            func.lower(Program.program_code) == normalized_program_code.lower(),
+        )
+        if exclude_program_id is not None:
+            duplicate_code_query = duplicate_code_query.where(Program.id != exclude_program_id)
+        duplicate_code = await self._session.scalar(duplicate_code_query.limit(1))
+        if duplicate_code is not None:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='PROGRAM_CONFLICT',
+                message=PROGRAM_DUPLICATE_MESSAGE,
+            )
 
     async def _load_subject(self, *, university_id: int, subject_id: int) -> Subject:
         result = await self._session.execute(

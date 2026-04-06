@@ -221,6 +221,89 @@ function buildDepartmentOptions(departments: UniversitySetupDepartment[]): Selec
   }))
 }
 
+function normalizedKey(value: string | null | undefined): string {
+  return value?.trim().toLowerCase() ?? ''
+}
+
+function findDepartmentDuplicateMessage(args: {
+  departments: UniversitySetupDepartment[]
+  departmentId: number | null
+  name: string
+  shortName: string
+}): string | null {
+  const departmentNameKey = normalizedKey(args.name)
+  if (departmentNameKey) {
+    const duplicateByName = args.departments.find(
+      (department) =>
+        department.id !== args.departmentId && normalizedKey(department.name) === departmentNameKey,
+    )
+    if (duplicateByName) {
+      return 'This department name already exists in your university.'
+    }
+  }
+
+  const departmentCodeKey = normalizedKey(args.shortName)
+  if (departmentCodeKey) {
+    const duplicateByCode = args.departments.find(
+      (department) =>
+        department.id !== args.departmentId &&
+        normalizedKey(department.shortName) === departmentCodeKey,
+    )
+    if (duplicateByCode) {
+      return 'This department code already exists in your university.'
+    }
+  }
+
+  return null
+}
+
+function findProgramDuplicateMessage(args: {
+  departments: UniversitySetupDepartment[]
+  drafts: ProgramDraft[]
+}): string | null {
+  const activeDrafts = args.drafts.filter((draft) => !draft.removed)
+  const seenProgramNames = new Set<string>()
+  const seenProgramCodes = new Set<string>()
+
+  for (const draft of activeDrafts) {
+    const programNameKey = normalizedKey(draft.name)
+    if (programNameKey) {
+      if (seenProgramNames.has(programNameKey)) {
+        return 'Program names must be unique within your university.'
+      }
+      seenProgramNames.add(programNameKey)
+    }
+
+    const programCodeKey = normalizedKey(draft.programCode)
+    if (programCodeKey) {
+      if (seenProgramCodes.has(programCodeKey)) {
+        return 'Program codes must be unique within your university.'
+      }
+      seenProgramCodes.add(programCodeKey)
+    }
+  }
+
+  const existingPrograms = args.departments.flatMap((department) => department.programs)
+  for (const draft of activeDrafts) {
+    const duplicateByName = existingPrograms.find(
+      (program) => program.id !== draft.id && normalizedKey(program.name) === normalizedKey(draft.name),
+    )
+    if (duplicateByName) {
+      return 'This program name already exists in your university.'
+    }
+
+    const duplicateByCode = existingPrograms.find(
+      (program) =>
+        program.id !== draft.id && normalizedKey(program.programCode) === normalizedKey(draft.programCode),
+    )
+    if (duplicateByCode) {
+      return 'This program code already exists in your university.'
+    }
+  }
+
+  return null
+}
+
 async function syncProgramsForDepartment(args: {
   departmentId: number
   original: ProgramDraft[]
@@ -340,6 +423,13 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         if (drafts.length === 0) {
           throw new Error('Add at least one program.')
         }
+        const duplicateProgramMessage = findProgramDuplicateMessage({
+          departments,
+          drafts: dialogState.programs,
+        })
+        if (duplicateProgramMessage) {
+          throw new Error(duplicateProgramMessage)
+        }
         for (const draft of drafts) {
           await createProgram(departmentId, {
             name: draft.name.trim(),
@@ -366,6 +456,24 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       }
       if (!payload.name) {
         throw new Error('Department name is required.')
+      }
+      const duplicateDepartmentMessage = findDepartmentDuplicateMessage({
+        departments,
+        departmentId: dialogState.departmentId,
+        name: payload.name,
+        shortName: payload.shortName ?? '',
+      })
+      if (duplicateDepartmentMessage) {
+        throw new Error(duplicateDepartmentMessage)
+      }
+      if (setupType === 'departments_and_programs') {
+        const duplicateProgramMessage = findProgramDuplicateMessage({
+          departments,
+          drafts: dialogState.programs,
+        })
+        if (duplicateProgramMessage) {
+          throw new Error(duplicateProgramMessage)
+        }
       }
 
       let departmentId = dialogState.departmentId

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import time
+
 import pytest
 from app.models.academic import (
     Enrollment,
@@ -316,6 +318,104 @@ async def test_subject_offering_conflicts_and_cross_tenant_references_are_reject
     assert cross_tenant_response.status_code == status.HTTP_404_NOT_FOUND, (
         cross_tenant_response.text
     )
+
+
+@pytest.mark.asyncio
+async def test_subject_offering_rejects_duplicate_details_even_with_different_edp_code(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='subject-offering-same-details',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CC-NETWORK21',
+        descriptive_title='Networking 1',
+    )
+    next_subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CC-OS21',
+        descriptive_title='Operating Systems',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    existing = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='61001',
+        subject_type=SubjectType.STANDARD,
+        days='MW',
+        start_time=time(8, 0),
+        end_time=time(9, 30),
+        room='Room 210',
+    )
+    db_session.add(existing)
+    await db_session.flush()
+    other = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=next_subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='61002',
+        subject_type=SubjectType.LAB,
+        days='TTH',
+        start_time=time(10, 0),
+        end_time=time(11, 30),
+        room='Lab 2',
+    )
+    db_session.add(other)
+    await db_session.commit()
+
+    create_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings',
+        json={
+            'edpCode': '61003',
+            'subjectId': subject.id,
+            'facultyId': faculty.id,
+            'schoolTermId': term_id,
+            'modalityId': modality_id,
+            'subjectType': 'Standard',
+            'days': 'MW',
+            'startTime': '08:00',
+            'endTime': '09:30',
+            'room': 'Room 210',
+        },
+    )
+    assert create_response.status_code == status.HTTP_409_CONFLICT, create_response.text
+    assert create_response.json()['error']['code'] == 'SUBJECT_OFFERING_DUPLICATE_DETAILS'
+
+    update_response = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/subject-offerings/{other.id}',
+        json={
+            'edpCode': '61099',
+            'subjectId': subject.id,
+            'facultyId': faculty.id,
+            'schoolTermId': term_id,
+            'modalityId': modality_id,
+            'subjectType': 'Standard',
+            'days': 'MW',
+            'startTime': '08:00',
+            'endTime': '09:30',
+            'room': 'Room 210',
+        },
+    )
+    assert update_response.status_code == status.HTTP_409_CONFLICT, update_response.text
+    assert update_response.json()['error']['code'] == 'SUBJECT_OFFERING_DUPLICATE_DETAILS'
 
 
 @pytest.mark.asyncio

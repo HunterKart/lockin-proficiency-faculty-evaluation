@@ -657,16 +657,35 @@ async def test_department_and_program_conflicts_return_user_safe_errors(
             'majorDepartmentId': major.id,
         },
     )
-    assert duplicate_department.status_code == status.HTTP_201_CREATED, duplicate_department.text
-    assert duplicate_department.json()['name'] == 'College of Computer Science'
-    assert duplicate_department.json()['shortName'] == 'CCS2'
+    assert duplicate_department.status_code == status.HTTP_409_CONFLICT, duplicate_department.text
+    assert duplicate_department.json()['error']['code'] == 'DEPARTMENT_CONFLICT'
+
+    duplicate_department_code = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments',
+        json={
+            'name': 'College of Computing',
+            'shortName': 'CCS',
+            'majorDepartmentId': major.id,
+        },
+    )
+    assert (
+        duplicate_department_code.status_code == status.HTTP_409_CONFLICT
+    ), duplicate_department_code.text
+    assert duplicate_department_code.json()['error']['code'] == 'DEPARTMENT_CODE_CONFLICT'
 
     duplicate_program = await api_client.post(
         f'/api/v1/university-admin/university-setup/departments/{department.id}/programs',
-        json={'name': 'BSIT Evening', 'programCode': 'BSIT'},
+        json={'name': 'BS Information Technology', 'programCode': 'BSIT-EVE'},
     )
     assert duplicate_program.status_code == status.HTTP_409_CONFLICT, duplicate_program.text
-    assert duplicate_program.json()['error']['code'] == 'PROGRAM_CONFLICT'
+    assert duplicate_program.json()['error']['code'] == 'PROGRAM_NAME_CONFLICT'
+
+    duplicate_program_code = await api_client.post(
+        f'/api/v1/university-admin/university-setup/departments/{department.id}/programs',
+        json={'name': 'BSIT Evening', 'programCode': 'BSIT'},
+    )
+    assert duplicate_program_code.status_code == status.HTTP_409_CONFLICT, duplicate_program_code.text
+    assert duplicate_program_code.json()['error']['code'] == 'PROGRAM_CONFLICT'
 
 
 @pytest.mark.asyncio

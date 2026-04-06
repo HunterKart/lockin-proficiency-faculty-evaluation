@@ -1117,6 +1117,9 @@ export default function UsersPage(): JSX.Element {
                   setUserForm((current) => ({ ...current, schoolId: event.target.value }))
                 }
               />
+              <p className="text-xs text-muted-foreground">
+                Letters, numbers, <code>_</code>, and <code>-</code> are allowed.
+              </p>
               {showValidation && requiredErrors.schoolId ? (
                 <p className="text-xs text-destructive">{requiredErrors.schoolId}</p>
               ) : null}

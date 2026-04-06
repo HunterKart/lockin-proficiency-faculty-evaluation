@@ -181,6 +181,34 @@ async def test_create_user_derives_username_sets_initial_password_and_persists_r
 
 
 @pytest.mark.asyncio
+async def test_create_user_accepts_school_id_with_underscore_and_hyphen(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users',
+        json={
+            'schoolId': '2024_AB-12',
+            'role': 'student',
+            'departmentId': department.id,
+            'programId': program.id,
+            'firstName': 'Mika',
+            'lastName': 'Lopez',
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    assert response.json()['schoolId'] == '2024_AB-12'
+
+
+@pytest.mark.asyncio
 async def test_create_department_head_replaces_existing_department_head_assignment(
     api_client: AsyncClient,
     admin_context: AdminContext,
