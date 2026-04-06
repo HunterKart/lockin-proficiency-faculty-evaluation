@@ -26,21 +26,42 @@ from app.schemas.super_admin_dashboard import (
 )
 
 _RECENT_ACTIVITY_LIMIT = 20
+PLATFORM_RECENT_ACTIVITY_ACTIONS: tuple[str, ...] = (
+    'REGISTRATION_SUBMITTED',
+    'REGISTRATION_CLAIMED',
+    'REGISTRATION_UNCLAIMED',
+    'REGISTRATION_CLAIM_EXPIRED',
+    'REGISTRATION_PENDING_CONTRACT',
+    'REGISTRATION_APPROVED',
+    'REGISTRATION_REJECTED',
+    'REGISTRATION_ARCHIVED',
+    'REGISTRATION_ACTIVATION_COMPLETED',
+    'UNIVERSITY_ADMIN_INVITED',
+    'UNIVERSITY_ADMIN_INVITATION_RESENT',
+    'UNIVERSITY_ADMIN_INVITATION_COMPLETED',
+    'UNIVERSITY_ADMIN_REACTIVATED',
+    'UNIVERSITY_ADMIN_DEACTIVATED',
+    'UNIVERSITY_REACTIVATED',
+    'UNIVERSITY_DEACTIVATED',
+)
 
 _ACTION_TITLES: dict[str, str] = {
-    'REGISTRATION_SUBMITTED': 'University registration submitted',
-    'REGISTRATION_PENDING_CONTRACT': 'Registration request moved to pending contract',
-    'REGISTRATION_APPROVED': 'Registration request approved',
-    'REGISTRATION_REJECTED': 'Registration request rejected',
-    'REGISTRATION_CONFIRMATION_EMAIL_SENT': 'Registration confirmation email sent',
-    'REGISTRATION_CONFIRMATION_EMAIL_FAILED': 'Registration confirmation email failed',
-    'REGISTRATION_APPROVAL_EMAIL_SENT': 'Registration approval email sent',
-    'REGISTRATION_APPROVAL_EMAIL_FAILED': 'Registration approval email failed',
-    'REGISTRATION_APPROVAL_EMAIL_RESENT': 'Registration approval email resent',
-    'REGISTRATION_APPROVAL_EMAIL_RESEND_FAILED': 'Registration approval email resend failed',
-    'REGISTRATION_REJECTION_EMAIL_SENT': 'Registration rejection email sent',
-    'REGISTRATION_REJECTION_EMAIL_FAILED': 'Registration rejection email failed',
-    'REGISTRATION_ACTIVATION_COMPLETED': 'Registration activation completed',
+    'REGISTRATION_SUBMITTED': 'University Registration Submitted',
+    'REGISTRATION_CLAIMED': 'Registration Request Claimed',
+    'REGISTRATION_UNCLAIMED': 'Registration Request Returned To Queue',
+    'REGISTRATION_CLAIM_EXPIRED': 'Registration Request Claim Expired',
+    'REGISTRATION_PENDING_CONTRACT': 'Registration Request Moved To Pending Contract',
+    'REGISTRATION_APPROVED': 'Registration Request Approved',
+    'REGISTRATION_REJECTED': 'Registration Request Rejected',
+    'REGISTRATION_ARCHIVED': 'Registration Request Archived',
+    'REGISTRATION_ACTIVATION_COMPLETED': 'Registration Activation Completed',
+    'UNIVERSITY_ADMIN_INVITED': 'University Admin Invited',
+    'UNIVERSITY_ADMIN_INVITATION_RESENT': 'University Admin Invitation Resent',
+    'UNIVERSITY_ADMIN_INVITATION_COMPLETED': 'University Admin Invitation Completed',
+    'UNIVERSITY_ADMIN_REACTIVATED': 'University Admin Reactivated',
+    'UNIVERSITY_ADMIN_DEACTIVATED': 'University Admin Deactivated',
+    'UNIVERSITY_REACTIVATED': 'University Reactivated',
+    'UNIVERSITY_DEACTIVATED': 'University Deactivated',
 }
 
 
@@ -48,7 +69,7 @@ def _humanize_action(action: str) -> str:
     mapped = _ACTION_TITLES.get(action)
     if mapped:
         return mapped
-    return action.replace('_', ' ').strip().capitalize()
+    return action.replace('_', ' ').strip().title()
 
 
 def _actor_name(record: AuditLog) -> str:
@@ -176,6 +197,7 @@ async def get_super_admin_dashboard_summary(
     activity_result = await session.execute(
         select(AuditLog)
         .options(selectinload(AuditLog.user), selectinload(AuditLog.university))
+        .where(AuditLog.action.in_(PLATFORM_RECENT_ACTIVITY_ACTIONS))
         .order_by(AuditLog.timestamp.desc(), AuditLog.id.desc())
         .limit(_RECENT_ACTIVITY_LIMIT)
     )

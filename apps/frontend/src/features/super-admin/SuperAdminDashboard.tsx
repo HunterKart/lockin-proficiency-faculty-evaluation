@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { Activity, Building2, FileClock, Users } from 'lucide-react'
+import { Activity, Building2, Eye, FileClock, Users } from 'lucide-react'
 
 import {
   getSuperAdminDashboardSummary,
@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import SuperAdminMetricCard, {
   type SuperAdminMetricCardDefinition,
 } from '@/features/super-admin/SuperAdminMetricCard'
+import SuperAdminRecentActivityDetailModal from '@/features/super-admin/SuperAdminRecentActivityDetailModal'
 import SuperAdminUniversityGrowthChart from '@/features/super-admin/SuperAdminUniversityGrowthChart'
 
 const DASHBOARD_POLL_INTERVAL = 15_000
@@ -125,6 +126,8 @@ export default function SuperAdminDashboard(): JSX.Element {
   const [activityPage, setActivityPage] = useState(1)
   const [activityPageSize, setActivityPageSize] = useState(5)
   const [growthWindowMonths, setGrowthWindowMonths] = useState<GrowthWindowMonths>(6)
+  const [isActivityDetailOpen, setIsActivityDetailOpen] = useState(false)
+  const [selectedActivity, setSelectedActivity] = useState<RecentActivityItem | null>(null)
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (state) => state.location.pathname })
   const search = useRouterState({ select: (state) => state.location.search })
@@ -155,6 +158,14 @@ export default function SuperAdminDashboard(): JSX.Element {
       to: pathname,
       search: { ...currentSearch, view: 'university_registration_requests' },
     }).catch(() => {})
+  }
+  const openActivityDetail = (item: RecentActivityItem) => {
+    setSelectedActivity(item)
+    setIsActivityDetailOpen(true)
+  }
+  const closeActivityDetail = () => {
+    setIsActivityDetailOpen(false)
+    setSelectedActivity(null)
   }
 
   const totals = dashboardQuery.data?.totals
@@ -238,7 +249,6 @@ export default function SuperAdminDashboard(): JSX.Element {
             <p className="text-sm leading-6 text-muted-foreground">
               New institutional registrations over the selected month window.
             </p>
-            <p className="text-xs text-emerald-600">Live · updates when data changes</p>
           </div>
           <Select
             value={String(growthWindowMonths)}
@@ -319,7 +329,7 @@ export default function SuperAdminDashboard(): JSX.Element {
               Recent Activity
             </h3>
             <p className="text-sm leading-6 text-muted-foreground">
-              Latest 20 platform-level events.
+              Latest 20 platform-management events.
             </p>
           </div>
           <span className="inline-flex size-10 items-center justify-center rounded-lg border border-border/80 bg-muted/30 text-muted-foreground">
@@ -363,12 +373,24 @@ export default function SuperAdminDashboard(): JSX.Element {
                     <p className="text-sm font-semibold text-foreground">{item.title}</p>
                     <p className="text-sm text-muted-foreground">{formatActivityMeta(item)}</p>
                   </div>
-                  <time
-                    className="shrink-0 text-xs font-medium text-muted-foreground"
-                    dateTime={item.occurredAt}
-                  >
-                    {formatRelativeTime(item.occurredAt)}
-                  </time>
+                  <div className="flex items-start gap-2">
+                    <time
+                      className="shrink-0 pt-1 text-xs font-medium text-muted-foreground"
+                      dateTime={item.occurredAt}
+                    >
+                      {formatRelativeTime(item.occurredAt)}
+                    </time>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`View details for ${item.title}`}
+                      className="size-8 cursor-pointer text-primary hover:bg-primary/10 hover:text-primary"
+                      onClick={() => openActivityDetail(item)}
+                    >
+                      <Eye className="size-4" aria-hidden="true" />
+                    </Button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -395,6 +417,12 @@ export default function SuperAdminDashboard(): JSX.Element {
           </div>
         ) : null}
       </Card>
+
+      <SuperAdminRecentActivityDetailModal
+        open={isActivityDetailOpen}
+        item={selectedActivity}
+        onClose={closeActivityDetail}
+      />
     </section>
   )
 }

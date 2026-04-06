@@ -279,10 +279,188 @@ async def test_dashboard_summary_returns_expected_counts_and_latest_activity(
     }
     assert len(payload['recentActivity']) == 20
     assert payload['recentActivity'][0]['action'] == 'REGISTRATION_SUBMITTED'
-    assert payload['recentActivity'][0]['title'].startswith('University registration submitted:')
+    assert payload['recentActivity'][0]['title'].startswith('University Registration Submitted:')
     assert payload['recentActivity'][0]['requestId'] is not None
     assert payload['recentActivity'][0]['universityName'] == 'Summary University 0'
     assert payload['recentActivity'][-1]['universityName'] == 'Summary University 19'
+
+
+@pytest.mark.asyncio
+async def test_dashboard_summary_recent_activity_excludes_noise_and_failures(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+    lifecycle_request = await _create_registration_request(
+        db_session,
+        suffix='platform',
+        created_at=now(),
+    )
+
+    db_session.add_all(
+        [
+            AuditLog(
+                action='AUTH_LOGIN_SUCCESS',
+                actor_user_id=super_admin.id,
+                target_entity='AuthSession',
+                target_id=1,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=1),
+                details={'universityName': university.name},
+            ),
+            AuditLog(
+                action='PIN_SUCCESS',
+                actor_user_id=super_admin.id,
+                target_entity='AuthSession',
+                target_id=2,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=2),
+                details={'universityName': university.name},
+            ),
+            AuditLog(
+                action='UNIVERSITY_ADMIN_INVITE_FAILED',
+                actor_user_id=super_admin.id,
+                target_entity='User',
+                target_id=3,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=3),
+                details={'universityName': university.name},
+            ),
+            AuditLog(
+                action='REGISTRATION_APPROVAL_EMAIL_FAILED',
+                actor_user_id=super_admin.id,
+                target_entity='UniversityRegistrationRequest',
+                target_id=lifecycle_request.id,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=4),
+                details={'registration_request_id': lifecycle_request.id},
+            ),
+            AuditLog(
+                action='REGISTRATION_SUBMITTED',
+                actor_user_id=super_admin.id,
+                target_entity='UniversityRegistrationRequest',
+                target_id=lifecycle_request.id,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=5),
+                details={'registration_request_id': lifecycle_request.id},
+            ),
+            AuditLog(
+                action='UNIVERSITY_ADMIN_INVITED',
+                actor_user_id=super_admin.id,
+                target_entity='User',
+                target_id=9,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=6),
+                details={'universityName': lifecycle_request.university_name},
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get('/api/v1/super-admin/dashboard/summary')
+    assert response.status_code == status.HTTP_200_OK
+
+    payload = response.json()
+    actions = [item['action'] for item in payload['recentActivity']]
+    assert actions == ['REGISTRATION_SUBMITTED', 'UNIVERSITY_ADMIN_INVITED']
+    assert 'AUTH_LOGIN_SUCCESS' not in actions
+    assert 'PIN_SUCCESS' not in actions
+    assert 'UNIVERSITY_ADMIN_INVITE_FAILED' not in actions
+    assert 'REGISTRATION_APPROVAL_EMAIL_FAILED' not in actions
+
+
+@pytest.mark.asyncio
+async def test_dashboard_summary_recent_activity_includes_lifecycle_events_from_non_super_admin(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university: University,
+    roles,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+
+    lifecycle_actor = User(
+        university_id=university.id,
+        school_id='SCH-lifecycle.actor',
+        first_name='Lifecycle',
+        last_name='Actor',
+        username='lifecycle.actor',
+        email='lifecycle.actor@example.edu',
+        hashed_password=password_helper.hash('StrongPass!2'),
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(lifecycle_actor)
+    await db_session.flush()
+    db_session.add(
+        UserRole(user_id=lifecycle_actor.id, role_id=roles[RoleName.UNIVERSITY_ADMIN].id)
+    )
+
+    submitted_request = await _create_registration_request(
+        db_session,
+        suffix='submitted',
+        created_at=now() - timedelta(minutes=3),
+    )
+    completion_request = await _create_registration_request(
+        db_session,
+        suffix='completed',
+        created_at=now() - timedelta(minutes=2),
+    )
+
+    db_session.add_all(
+        [
+            AuditLog(
+                action='REGISTRATION_SUBMITTED',
+                actor_user_id=None,
+                target_entity='UniversityRegistrationRequest',
+                target_id=submitted_request.id,
+                ip_address='127.0.0.1',
+                timestamp=now() - timedelta(minutes=1),
+                details={'registration_request_id': submitted_request.id},
+            ),
+            AuditLog(
+                action='UNIVERSITY_ADMIN_INVITATION_COMPLETED',
+                actor_user_id=lifecycle_actor.id,
+                target_entity='UniversityRegistrationRequest',
+                target_id=completion_request.id,
+                ip_address='127.0.0.1',
+                timestamp=now(),
+                details={
+                    'registration_request_id': completion_request.id,
+                    'universityName': completion_request.university_name,
+                },
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get('/api/v1/super-admin/dashboard/summary')
+    assert response.status_code == status.HTTP_200_OK
+
+    payload = response.json()
+    actions = [item['action'] for item in payload['recentActivity']]
+    assert actions == ['UNIVERSITY_ADMIN_INVITATION_COMPLETED', 'REGISTRATION_SUBMITTED']
+
+    submitted_item = next(
+        item for item in payload['recentActivity'] if item['action'] == 'REGISTRATION_SUBMITTED'
+    )
+    completed_item = next(
+        item
+        for item in payload['recentActivity']
+        if item['action'] == 'UNIVERSITY_ADMIN_INVITATION_COMPLETED'
+    )
+    assert submitted_item['actorName'] == 'System'
+    assert completed_item['actorName'] == 'Lifecycle Actor'
+    assert submitted_item['requestId'] == submitted_request.id
+    assert completed_item['requestId'] == completion_request.id
 
 
 @pytest.mark.asyncio

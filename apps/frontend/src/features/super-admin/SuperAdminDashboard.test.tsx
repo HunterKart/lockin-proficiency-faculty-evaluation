@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -85,7 +85,14 @@ describe('SuperAdminDashboard', () => {
           universityName: 'Northfield State University',
           universityAcronym: 'NSU',
           requestId: 41,
-          details: { universityName: 'Northfield State University' },
+          details: {
+            universityName: 'Northfield State University',
+            requestId: 41,
+            registration_request_id: 41,
+            retryCount: 2,
+            successful: true,
+            payload: { challengeId: 'abc' },
+          },
         },
       ],
     })
@@ -110,11 +117,15 @@ describe('SuperAdminDashboard', () => {
     expect(screen.getByText('Total Users')).toBeInTheDocument()
     expect(screen.queryByText('Platform Admins')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Recent Activity' })).toBeInTheDocument()
+    expect(screen.getByText('Latest 20 platform-management events.')).toBeInTheDocument()
     expect(
       await screen.findByText(/University registration submitted: Northfield State University/i),
     ).toBeInTheDocument()
+    const viewDetailsButton = screen.getByRole('button', {
+      name: /View details for University registration submitted: Northfield State University/i,
+    })
+    expect(viewDetailsButton).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'University Growth' })).toBeInTheDocument()
-    expect(screen.getByText('Live · updates when data changes')).toBeInTheDocument()
     expect(screen.getByLabelText('University growth chart')).toBeInTheDocument()
     expect(screen.getByText('Jun')).toBeInTheDocument()
     expect(screen.getByText('16')).toBeInTheDocument()
@@ -130,6 +141,20 @@ describe('SuperAdminDashboard', () => {
     ).toBeTruthy()
 
     const user = userEvent.setup()
+    await user.click(viewDetailsButton)
+    const detailsDialog = await screen.findByRole('dialog', { name: /Activity Details/i })
+    expect(within(detailsDialog).getByText('Activity Details')).toBeInTheDocument()
+    expect(within(detailsDialog).getByText('Actor')).toBeInTheDocument()
+    expect(within(detailsDialog).getByText('Request ID')).toBeInTheDocument()
+    expect(within(detailsDialog).getByText('Retry Count')).toBeInTheDocument()
+    expect(within(detailsDialog).getByText('2')).toBeInTheDocument()
+    expect(within(detailsDialog).queryByText('Payload')).not.toBeInTheDocument()
+    expect(within(detailsDialog).queryByText('University Name')).not.toBeInTheDocument()
+    await user.click(within(detailsDialog).getByRole('button', { name: /Close/i }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /Activity Details/i })).not.toBeInTheDocument()
+    })
+
     await user.click(
       screen.getByRole('button', { name: /Open pending registrations review page/i }),
     )
@@ -191,6 +216,7 @@ describe('SuperAdminDashboard', () => {
     expect(await screen.findByText(/Activity 1/i)).toBeInTheDocument()
     expect(screen.getByText(/Activity 5/i)).toBeInTheDocument()
     expect(screen.queryByText(/Activity 6/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /View details for Activity/i })).toHaveLength(5)
     expect(screen.queryByText(/Showing .*activities/i)).not.toBeInTheDocument()
     expect(screen.getByText('Page 1 of 2 (6 total)')).toBeInTheDocument()
 
