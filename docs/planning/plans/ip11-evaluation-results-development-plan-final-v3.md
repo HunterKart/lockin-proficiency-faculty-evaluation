@@ -127,9 +127,16 @@ implemented in Phase 3.
 Left card: **Student Feedback** — top 3 positive, neutral, and negative feedback items
 from student responses. Paginated to maintain consistent card height. Shows what is
 available when fewer than 3 exist in a sentiment category (no minimum enforced).
+Text bodies use the original submission text stored on
+`EvaluationSubmissionItem.text_value` after the repository's existing submit-time
+trim behavior, rendered as escaped plain text with line breaks preserved.
 
 Right card: **Department Head Remark** — department head remarks, paginated, not
-categorized by sentiment. Supports multiple department heads if applicable.
+categorized by sentiment. Supports multiple department heads if applicable. Text
+bodies use the original submission text stored on
+`EvaluationSubmissionItem.text_value` after the repository's existing submit-time
+trim behavior, rendered as escaped plain text with line breaks preserved. Do not
+display author names, initials, avatars, user ids, or equivalent identity fields.
 
 #### Department Head — Screen 2 layout
 
@@ -157,7 +164,8 @@ by default, department head criteria on the next page.
   Student Feedback aggregates student feedback across all faculty in the department
   for the selected period. Department Head Remark aggregates department-head remarks
   across all faculty in the department for the selected period. Only the data scope
-  changes; the card structure and behavior remain the same.
+  changes; the card structure and behavior remain the same. These aggregated text
+  collections remain anonymous even when full original submission text is shown.
 
 #### University Admin — Screen 2 layout
 
@@ -275,6 +283,7 @@ controls that are not yet present.
 
 ### 2.5 Skills required throughout
 
+`$intent-guard` must be used for the shared audit and artifact-review pass.
 `$frontend-design` and `$uncodixfy` must be leveraged for all frontend work, code
 quality assessment, and resolution of any issues found during development or
 validation.
@@ -298,7 +307,9 @@ validation.
 - Reports Center — awaits dedicated backend report/export contracts
 - AI Suggestions — awaits separate contract and implementation planning
 - Cross-period aggregated scores (full academic year or semester rollups)
-- Any backend contract changes — all work uses existing IP-10 result-query endpoints
+- Analysis-pipeline core runtime behavior changes from IP-1 through IP-10 remain out
+  of scope, but the shared backend prerequisite tranche defined in Section 4.2 is
+  required and must be completed before Screen 1 through Screen 3 live wiring begins
 
 ### Must not be touched
 - Backend pipeline logic from IP-1 through IP-10
@@ -315,6 +326,7 @@ The agent must read these files before taking any action in any phase:
 - `AGENTS.md`
 - `apps/backend/AGENTS.md`
 - `apps/frontend/AGENTS.md`
+- `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`
 - `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`
 - `docs/planning/plans/analysis_pipeline_feature_spec.md`
 - `docs/planning/plans/analysis-pipeline/analysis-pipeline-development-plan.md`
@@ -335,6 +347,11 @@ The agent must read these files before taking any action in any phase:
   provides the broader analysis-pipeline development plan and the implementation
   context for why these dashboard-facing modules re-enter IP-11 work after the
   regression.
+- `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md` is the
+  shared Phase 1 audit authority for this plan and the paired Dashboard plan. It
+  compares the approved frontend baseline against the regressed frontend
+  implementation commit and reconciles those findings against the current branch
+  head.
 - `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`
   provides the current execution/progress context for the analysis pipeline and must
   be checked before making assumptions about completed or pending work.
@@ -346,17 +363,58 @@ The agent must read these files before taking any action in any phase:
   earlier IP-11 implementation pass but also caused the major regressions by deleting
   or replacing the approved frontend implementations for these two modules. Audit it
   as the regressed comparison point, not as the visual or interaction baseline.
+- Commit `a9d417aeb31376cf0f275c837a72944651aa2c0d` is the current branch head. It
+  adds this plan, the paired Dashboard plan, and package-lock churn on top of the
+  regressed frontend implementation. Treat it as current branch truth, not as the
+  regression comparison point.
+
+### 4.2 Shared audit and contract dependency note
+
+- Phase 1 for this plan consumes the shared audit in
+  `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`.
+  Do not recreate a conflicting standalone audit.
+- The shared audit is authoritative on which IP-11 wiring changes are safe to carry
+  forward, which are entangled with the regressed UI, and which backend contracts are
+  still missing.
+- The shared backend prerequisite tranche is mandatory before any Phase 3 live wiring
+  begins. It adds additive `records`, `dashboard`, `overview`, and `template-detail`
+  contracts under the existing analysis-results route family while keeping the
+  current `summary` and `detail` endpoints stable.
+- Screen 1 through Screen 3 development must not assume the current IP-10/IP-11
+  contracts already provide period-record listings, original-submission-text-backed
+  feedback and anonymous remark collections, or template-structured Screen 3 payloads
+  unless that shared backend prerequisite tranche says they now exist.
+- Screen 1 must wire against the shared `records` contract family, Screen 2 against
+  the shared `overview` contract family, and Screen 3 against the shared
+  `template-detail` contract family. Do not stretch the current IP-10 `summary` and
+  `detail` endpoints to impersonate those newer contracts.
+
+### 4.3 Original Submission Text Policy
+
+- Any feedback or remark text rendered on Screen 2 or Screen 3 must source its body
+  text from `EvaluationSubmissionItem.text_value` as persisted by the submission
+  workflow after the repository's existing submit-time trim behavior.
+- Render that text as escaped plain text and preserve author-entered line breaks.
+- Do not source UI text bodies from analysis `raw_text`.
+- Do not expose author names, initials, avatars, user ids, or equivalent identity
+  fields in any feedback or remark surface.
+- Department-scope and university-scope feedback/remark collections remain anonymous
+  even when they display full original submission text.
 
 ---
 
 ## 5. Constraints
 
 - **No subagents.** Execute entirely within the session.
-- **Required skills:** `$frontend-design` and `$uncodixfy` throughout all phases.
+- **Required skills:** `$intent-guard`, `$frontend-design`, and `$uncodixfy`
+  throughout the full audit and delivery cycle.
 - **Dashboard module must be complete and human-signed-off** before this plan begins.
 - **Human-in-the-loop:** Hard stops are mandatory at every marked point. Do not
   proceed without explicit continuation instruction.
 - **Read-only phases are strictly read-only.** No file changes during audit.
+- **No live wiring before the shared backend prerequisite tranche is ready.**
+  Restoration may proceed first, but Screen 1 through Screen 3 live implementation
+  may not begin until that tranche is landed and validated.
 - **Screen-by-screen development.** Each screen is completed, validated, and
   human-reviewed before the next screen begins.
 - **Do not enable production** under any circumstance.
@@ -367,9 +425,12 @@ The agent must read these files before taking any action in any phase:
 
 ### Objective
 Produce a structured, read-only diff report comparing the Evaluation Results module
-files at commit `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc` against the current HEAD
-at `d2989c2802da6b3f62b9011d82c80ce85fd4507b`. Scope strictly to Evaluation Results
-frontend files across all three roles and all three screens.
+files at commit `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc` against the regressed
+frontend implementation commit
+`d2989c2802da6b3f62b9011d82c80ce85fd4507b`, then interpret those findings against the
+current branch head `a9d417aeb31376cf0f275c837a72944651aa2c0d` through the shared
+codebase audit. Scope strictly to Evaluation Results frontend files across all three
+roles and all three screens.
 
 ### What to audit
 For each changed file, produce a structured finding covering:
@@ -384,11 +445,13 @@ For each changed file, produce a structured finding covering:
    must be discarded or re-implemented cleanly
 
 Additionally, for each of the three screens, note which role variants exist in the
-current HEAD versus `da5e390` and whether the third screen's mock scaffold is intact
-per role.
+current branch head versus `da5e390` and whether the third screen's mock scaffold is
+intact per role.
 
 ### Output required
-Structured audit report per file with all four finding categories. Concludes with:
+Structured audit report per file with all four finding categories. The shared audit
+document at `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`
+is the authoritative artifact. It concludes with:
 - Complete list of files to restore from `da5e390`
 - Complete list of IP-11 wiring changes confirmed safe to re-apply
 - Complete list of IP-11 wiring changes to discard or re-implement
@@ -437,6 +500,11 @@ Restore all Evaluation Results frontend files to the approved design state from
 Development proceeds screen by screen. Each screen has a hard stop before the next
 begins. Within each screen, all three roles are completed together.
 
+**Precondition:** The shared backend prerequisite tranche defined in Section 4.2 is
+already implemented and validated. Screen 1 consumes the shared `records`
+contracts, Screen 2 consumes the shared `overview` contracts, and Screen 3 consumes
+the shared `template-detail` contracts.
+
 ### Screen 1 — Search, filters, and data table
 
 **Objective:** Apply confirmed UI changes and wire the data table and filters to
@@ -448,8 +516,8 @@ live data.
 - Replace "View Details" button with eye icon in Actions column
 
 **Wiring tasks:**
-- Populate the data table with live evaluation period records for each role from
-  the appropriate scoped endpoint
+- Populate the data table with live evaluation period records for each role from the
+  shared `records` contract family
 - Wire the search field to filter records by academic year, semester, and assessment
   period text
 - Wire the assessment period filter control to the locked values `Midterm` and
@@ -501,8 +569,11 @@ the admin link.
   (combined / students / department head); separate paginated lists for
   separate-form periods (student default, department head second page)
 - Student Feedback: top 3 per sentiment from live data, paginated, shows available
-  items when fewer than 3
-- Department Head Remark: live remarks, paginated
+  items when fewer than 3; text bodies come from original submission
+  `text_value`, rendered as escaped plain text with line breaks preserved
+- Department Head Remark: live remarks, paginated, anonymous text only; text bodies
+  come from original submission `text_value`, rendered as escaped plain text with
+  line breaks preserved
 - Render the incomplete-results warning indicator when the period's `pipeline_run`
   is not `COMPLETED`
 
@@ -538,6 +609,8 @@ the admin link.
 - Criteria Breakdown filter implemented and functional for shared and separate-form
   periods, including University Admin university and department scopes
 - Student Feedback pagination works, shows available items when fewer than 3
+- Student Feedback and Department Head Remark text uses original submission
+  `text_value`, preserves line breaks, and exposes no author identity fields
 - Role scope controls enforce correct data visibility
 - View Detailed Results button navigates correctly to Screen 3
 - Empty and error states render correctly
@@ -595,6 +668,8 @@ source filter. No subject filter.
   keep Qualitative Summary and Overall Evaluation Score visible in overall-only
   context with a compact `Overall` label; do not derive subject-level qualitative or
   composite scores
+- Any text-bearing collections on this screen follow the original submission text
+  policy in Section 4.3
 
 **Shared-form periods:**
 Single template structure, evaluator source filter changes data scope only.

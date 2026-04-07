@@ -1,240 +1,453 @@
 # Analysis Pipeline Codebase Audit
 
-## 1. Executive summary
+## 1. Audit posture and evidence base
 
-The repository already has the upstream evaluation workflow needed to feed an analysis pipeline: period lifecycle management, evaluator task creation, submission persistence, background job helpers, notification plumbing, and staged local sentiment-model assets. It does not yet have any analysis-specific runtime, schema, background jobs, startup reconciliation, admin run-management surface, or API contracts for results.
+This document is now an implementation-review audit, not an implementation-readiness
+snapshot.
 
-The implementation baseline has materially changed from older assumptions that the sentiment model lived elsewhere. The approved model release is now staged inside this repository under `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`, but the staging/runtime note explicitly says that backend loading, inference jobs, Gemini fallback execution, schema changes, and frontend consumers are not active yet. The plan therefore has to bridge a real gap between the v2.1 target state and the current codebase, not treat staging as proof of integration.
+It is grounded in the current repository state:
 
-## 2. Relevant existing modules and ownership boundaries
+- Current branch head: `a9d417aeb31376cf0f275c837a72944651aa2c0d`
+- Approved frontend baseline for the dashboard and evaluation results modules:
+  `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc`
+- Regressed frontend implementation commit:
+  `d2989c2802da6b3f62b9011d82c80ce85fd4507b`
+- Governance docs: `.specify/memory/constitution.md`, `AGENTS.md`,
+  `apps/frontend/AGENTS.md`, `apps/backend/AGENTS.md`
+- Current planning artifacts:
+  `analysis-pipeline-development-plan.md`,
+  `analysis-pipeline-implementation-progress.md`,
+  `analysis_pipeline_feature_spec_v2.md`,
+  `ip11-dashboard-development-plan-final-v3.md`, and
+  `ip11-evaluation-results-development-plan-final-v3.md`
+- Current backend and frontend code plus the current unit and integration tests
 
-- `apps/backend/app/models/evaluations.py`
-  Current evaluation domain ownership lives here: period state (`PeriodState`), template mode (`TemplateMode`), Likert scale support (`LikertScale`), evaluator roles, tasks, submissions, submission items, drafts, and flags. `EvaluationSubmission` already contains `overall_score` and a submission-level `low_confidence` flag, but that existing field is separate from the planned v2.1 qualitative-analysis fallback contract and should not be repurposed.
-- `apps/backend/app/services/evaluations/assignments.py`
-  Owns period validation, template pinning, schedule normalization, and summary snapshot construction for evaluation periods. This is the closest existing service boundary for period-end analysis triggering and run metadata reuse.
-- `apps/backend/app/jobs/evaluations.py`
-  Owns existing period lifecycle and notification jobs using delayed RQ jobs with deterministic job IDs. This is the strongest existing orchestration pattern to reuse for analysis scheduling and period-end triggering.
-- `apps/backend/app/services/queue/core.py`
-  Owns generic delayed-job enqueue and cancel helpers and is the current queue integration surface. Analysis work should use this instead of introducing a parallel queue abstraction.
-- `apps/backend/app/services/evaluations/execution.py`
-  Owns evaluator-side submission validation and persistence. It already enforces 4/5/7-point Likert limits and open-ended response bounds, and `EvaluationSubmissionItem` rows are the most direct source for later qualitative analysis inputs.
-- `apps/backend/app/api/v1/endpoints/evaluations_periods.py`
-  Owns university-admin period CRUD and the current lifecycle scheduling boundary. It is the most natural existing admin-side place to hook automatic analysis-run creation when a period ends.
-- `apps/backend/app/api/v1/endpoints/me_evaluations.py`
-  Owns evaluator pending/detail/draft/submit/history APIs. It is not a good home for analysis run-management or results administration; those will need separate admin/result surfaces.
-- `apps/backend/app/services/notifications/inbox.py`
-  Provides reusable in-system notification plumbing that can support failed or partial run alerts required by v2.1.
-- `apps/frontend/src/api/evaluations/execution.ts` and `apps/frontend/src/hooks/useEvaluationExecution.ts`
-  Own current evaluator-task client contracts. They confirm the frontend today is wired for evaluation execution, not post-period analysis.
+Use this audit as the shared Phase 1 authority for both:
+
+- `docs/planning/plans/ip11-dashboard-development-plan-final-v3.md`
+- `docs/planning/plans/ip11-evaluation-results-development-plan-final-v3.md`
+
+This refresh was completed through an `intent-guard` style implementation review.
+No Context7 or web lookup was required because the repository itself resolved the
+material claims.
+
+## 2. Executive summary
+
+The backend analysis pipeline is no longer a planned gap. It is implemented across
+schema, jobs, reconciliation, admin APIs, result-query APIs, frontend contract
+plumbing, and automated validation. The previous version of this audit is therefore
+materially stale on core repo facts.
+
+The main remaining problem on this branch is not pipeline absence. It is frontend
+regression and planning drift:
+
+- The six role-facing dashboard and evaluation results screens were largely replaced
+  in `d2989c2` by normalized-contract readers that no longer preserve the approved
+  `da5e390` UI, flows, drilldowns, and page-level tests.
+- The two new v3 recovery plans are directionally correct about restoring
+  `da5e390`, but they currently need explicit linkage to this audit, corrected commit
+  anchors, and explicit treatment of backend contracts that do not exist yet.
+
+The recovery work should therefore be treated as two coordinated tracks:
+
+1. Restore the approved frontend structure from `da5e390`
+2. Add or revise only the backend contracts that are actually missing for that
+   restored UX, instead of assuming IP-10/IP-11 already shipped them
+
+## 3. Current branch snapshot
+
+| Concern | Repo truth | Evidence |
+| --- | --- | --- |
+| Approved frontend baseline | `da5e390` is the last known commit with the desired dashboard and evaluation results UI/UX | frontend page files in that commit |
+| Regressed implementation commit | `d2989c2` is the commit that rewired the six pages to normalized analysis contracts and removed their dedicated page tests | `git show --stat d2989c2` |
+| Current branch head | `a9d417a` is current truth; compared to `d2989c2` it adds the two new v3 plans and a package-lock change only | `git diff --stat d2989c2 a9d417a` |
+| Analysis pipeline status | IP-1 through IP-11 are marked `Completed`; IP-12 remains `Planned` | `analysis-pipeline-implementation-progress.md` |
+| Frontend recovery planning status | The new dashboard and evaluation-results v3 plans were added after `d2989c2` and therefore must not describe that commit as current HEAD | `a9d417a` diff |
+
+Practical implication:
+
+- Use `da5e390` vs `d2989c2` as the audit diff basis for the frontend regression
+- Use `a9d417a` as the current branch truth for all planning statements and links
+
+## 4. Implemented analysis pipeline surfaces
+
+The following pipeline surfaces are already real on this branch and must not be
+described as missing:
+
+- Persistence and schema:
+  `apps/backend/app/models/evaluations_analysis.py` defines analysis runs, batches,
+  quantitative accumulators, qualitative response rows, keyphrase rows, and the
+  materialized faculty/subject/department/university result tables. The persisted
+  qualitative row model includes `raw_text`, dual sentiment storage, fallback source
+  tracking, truncation, and skip metadata.
+- Migrations:
+  the analysis pipeline schema is backed by checked-in Alembic revisions including
+  `0035_analysis_pipeline_foundation.py`,
+  `0036_analysis_quantitative_ingestion.py`, and
+  `0037_analysis_subject_quantitative_intermediates.py`.
+- Runtime configuration:
+  `apps/backend/app/core/config.py` already carries the analysis flag, queue names,
+  batch size, retry limit, primary confidence threshold, model release name,
+  KeyBERT/spaCy settings, Gemini toggle, and reconciliation settings.
+- Orchestration and recovery:
+  `apps/backend/app/jobs/evaluations.py` creates and enqueues period-end analysis
+  runs, `apps/backend/app/jobs/evaluation_analysis.py` owns run and batch execution,
+  and `apps/backend/app/main.py` calls `reconcile_analysis_runs_on_startup(...)`
+  during FastAPI startup.
+- Admin run management:
+  `apps/backend/app/api/v1/endpoints/evaluations_analysis.py` ships list/detail,
+  rerun, and explicit escalation endpoints for analysis runs.
+- Result-query APIs:
+  `apps/backend/app/api/v1/endpoints/evaluations_analysis_results.py` ships six
+  normalized result endpoints: `summary` and `detail` for `faculty`, `department`,
+  and `university` scopes.
+- Frontend contract plumbing:
+  `apps/frontend/src/api/evaluations/analysis.ts` and
+  `apps/frontend/src/hooks/useEvaluationAnalysis.ts` already wrap the current run and
+  result APIs, and
+  `apps/frontend/src/features/evaluations/admin/AnalysisRunManagementPage.tsx`
+  already consumes the admin run-management contract.
+- Test coverage:
+  backend analysis tests exist under
+  `apps/backend/tests/unit/test_analysis_*.py`,
+  `apps/backend/tests/unit/test_evaluation_analysis_runs.py`, and the integration
+  suite under `apps/backend/tests/integration/test_evaluation_analysis_*.py`.
+  Frontend contract-consumption coverage exists under
+  `apps/frontend/src/test/evaluations/analysis-results-pages.test.tsx` and
+  `apps/frontend/src/test/evaluations/analysis-admin-run-management.test.tsx`.
+
+This section supersedes the older audit claims that no analysis schema, jobs,
+reconciliation, admin APIs, result APIs, or frontend wiring existed.
+
+## 5. Frontend regression evidence on the current branch
+
+The current branch content for the six affected role screens still matches the
+regressed `d2989c2` implementation. The recovery plans added in `a9d417a` did not
+change those six files.
+
+### 5.1 Quantitative evidence
+
+| Surface | `da5e390` LOC | current LOC | Primary finding |
+| --- | ---: | ---: | --- |
+| `FacultyEvaluationResultsDashboard.tsx` | 1099 | 145 | Bespoke dashboard replaced by generic summary cards, criterion table, sentiment list, and keyword list |
+| `DepartmentHeadEvaluationResultsDashboard.tsx` | 1357 | 252 | Role-specific dashboard replaced by self/department contract reader |
+| `UniversityAdminEvaluationResultsDashboard.tsx` | 1618 | 204 | University dashboard replaced by generic summary plus department rollups |
+| `FacultyEvaluationInsightsPage.tsx` | 2412 | 190 | Three-step results workflow collapsed into one detail reader |
+| `DepartmentHeadEvaluationInsightsPage.tsx` | 2639 | 289 | Department/self drilldown workflow collapsed into contract-based detail views |
+| `UniversityAdminEvaluationInsightsPage.tsx` | 2672 | 248 | University/department results workflow collapsed into aggregate department rows |
+
+Across those six files, the approved baseline contained 11,797 lines of role-specific
+screen logic. The current branch contains 1,328 lines across the same six files.
+
+### 5.2 Test regression evidence
+
+`d2989c2` deleted the dedicated page tests for all six restored surfaces:
+
+- `FacultyEvaluationResultsDashboard.test.tsx`
+- `FacultyEvaluationInsightsPage.test.tsx`
+- `DepartmentHeadEvaluationResultsDashboard.test.tsx`
+- `DepartmentHeadEvaluationInsightsPage.test.tsx`
+- `UniversityAdminEvaluationResultsDashboard.test.tsx`
+- `UniversityAdminEvaluationInsightsPage.test.tsx`
+
+The new integration tests verify API-state handling, evaluator-source mapping,
+partial-run warnings, and admin run-management behavior. They do not preserve the
+approved dashboard/results UI structure as the acceptance source of truth.
+
+## 6. Module-specific regression audit
+
+### 6.1 Dashboard module
+
+Destroyed or replaced:
+
+- Layer 1 role-specific control bars were removed or reduced to generic selectors.
+  The approved current/select period flow, cascading time filters, and richer scope
+  controls are not preserved in the current pages.
+- Layer 2 KPI semantics were replaced. The current pages show overall,
+  quantitative, qualitative, and low-confidence cards instead of:
+  overall score, change from previous term, feedback tone, and response count.
+- Layer 3 chart surfaces were removed. The approved `Performance Trends` and
+  `Sentiment Breakdown` tabbed chart center built on ECharts is gone.
+- Layer 4 bottom surfaces were removed. The approved `Strengths & Concerns` card and
+  `Sentiment Word Cloud` no longer exist on the current pages.
+
+Structurally changed:
+
+- The current pages are built around generic `AnalysisMetricGrid`,
+  `AnalysisSectionCard`, table/list sections, and one resolved-period envelope per
+  scope. That is a different information architecture from the approved dashboards.
+- `formatAnalysisNormalizedScore(...)` in
+  `apps/frontend/src/features/evaluations/shared/analysis-contract.ts` currently
+  renders normalized scores as percentages, which conflicts with the new dashboard
+  plan's required 0-100 numeric display contract.
+- Department-head and university-admin dashboards now mirror the backend envelope
+  shape instead of preserving the approved role-specific layout.
+
+Wiring added and safe to carry forward:
+
+- `apps/frontend/src/api/evaluations/analysis.ts`
+- `apps/frontend/src/hooks/useEvaluationAnalysis.ts`
+- evaluator-source token mapping, request-error parsing, and run-status helpers in
+  `apps/frontend/src/features/evaluations/shared/analysis-contract.ts`
+- explicit loading, empty, error, and partial-run state handling patterns
+
+Wiring entangled with the regressed UI:
+
+- `apps/frontend/src/features/evaluations/shared/AnalysisResultSections.tsx`
+- page-level direct rendering of the current summary/detail envelopes
+- current percentage-based score formatting helpers and current placeholder copy
+- the current simplified page-level acceptance logic in
+  `apps/frontend/src/test/evaluations/analysis-results-pages.test.tsx`
+
+### 6.2 Evaluation Results module
+
+Destroyed or replaced:
+
+- Screen 1 period-record tables were removed from all three roles.
+- Screen 2 period-summary drilldowns were removed from all three roles.
+- Screen 3 template-based detailed results/report views were removed from all three
+  roles.
+- Search, pagination, comments modal, export/report scaffolds, and the period-driven
+  drilldown flow were removed.
+
+Structurally changed:
+
+- The current "insights" pages are single-screen contract readers, not the approved
+  three-screen workflow.
+- Faculty, department-head, and university-admin pages now expose backend-native
+  subject/faculty/department rows instead of the approved template-structured result
+  presentation.
+- Reports Center prefill on the current pages is driven by the simplified envelope
+  flow, not by the approved multi-screen navigation model.
+
+Wiring added and safe to carry forward:
+
+- the same API client and query-hook layer identified above
+- the explicit loading/empty/error/partial-run state pattern
+- `apps/frontend/src/test/evaluations/analysis-pages.helpers.tsx` for MSW fixtures
+  and current-contract response builders
+
+Wiring entangled with the regressed UI:
+
+- all three current `*EvaluationInsightsPage.tsx` bodies
+- the current `analysis-results-pages.test.tsx` assumptions for those pages
+- current report-center prefill behavior as the accepted navigation model
+
+## 7. Safe carry-forward inventory
+
+### 7.1 Keep and reuse
+
+- `apps/frontend/src/api/evaluations/analysis.ts`
+  Keep as the current API client and type surface for shipped run/result endpoints.
+- `apps/frontend/src/hooks/useEvaluationAnalysis.ts`
+  Keep as the React Query wrapper layer for those endpoints.
+- `apps/frontend/src/features/evaluations/admin/AnalysisRunManagementPage.tsx`
+  Keep. It is a real admin surface and is outside the dashboard/results visual
+  regression itself.
+- `apps/frontend/src/routes/role-menu.ts`,
+  `apps/frontend/src/routes/app/dashboard-view-switch.tsx`, and
+  `apps/frontend/src/components/layout/RoleSidebar.tsx`
+  Keep the `analysis_runs` integration and any unrelated menu plumbing.
+- `apps/frontend/src/test/evaluations/analysis-pages.helpers.tsx` and
+  `apps/frontend/src/test/evaluations/analysis-admin-run-management.test.tsx`
+  Reuse selectively for MSW scaffolding and run-management validation.
+
+### 7.2 Reuse selectively
+
+- `apps/frontend/src/features/evaluations/shared/analysis-contract.ts`
+  Reuse mapping and error helpers, but do not blindly keep the current score-format
+  helpers or current user-facing copy.
+- `apps/frontend/src/features/evaluations/shared/AnalysisSurfaceState.tsx`
+  The explicit state-handling pattern is useful, but the restored screens should not
+  treat this component as the layout source of truth.
+
+### 7.3 Reimplement cleanly after restoration
+
+- `apps/frontend/src/features/evaluations/shared/AnalysisResultSections.tsx`
+- the six current role screen bodies
+- the current percentage-based score display helpers
+- the current simplified page-level assertions in
+  `apps/frontend/src/test/evaluations/analysis-results-pages.test.tsx`
+
+## 8. Current stable result contracts
+
+The current IP-10 result-query layer is stable, but intentionally narrower than the
+new v3 recovery plans.
+
+- Faculty `summary`
+  - one resolved-period envelope
+  - summary: overall, quantitative, qualitative, score composition, dominant
+    sentiment, low-confidence response count, partial fallback
+  - collections: `criterion_scores`, `sentiment_distribution`, `keyword_summary`
+- Faculty `detail`
+  - one resolved-period envelope
+  - collections: `subject_results`, `qualitative_responses`
+  - qualitative rows expose analysis metadata and keyphrases, but neither original
+    submission `text_value` nor analysis `raw_text`
+- Department `summary`
+  - one resolved-period envelope
+  - summary: overall score, faculty counts, dominant sentiment, score composition
+  - collections: `criterion_scores`, `faculty_results_preview`
+- Department `detail`
+  - one resolved-period envelope
+  - collections: `faculty_results`
+- University `summary`
+  - one resolved-period envelope
+  - summary: university score, department counts, faculty evaluated count,
+    dominant sentiment, score composition
+  - collections: `criterion_scores`, `department_results_preview`
+- University `detail`
+  - one resolved-period envelope
+  - collections: `department_results`
+
+Important boundary:
+
+- All six current result endpoints resolve one latest-or-selected completed run via
+  `period_id`.
+- None of them is a multi-period list endpoint, a trend-history endpoint, or a
+  template-structured report endpoint.
+
+## 9. Contract gaps versus the new v3 recovery plans
+
+### 9.1 Dashboard plan: already supportable
+
+- Top/bottom criterion ranking for `Strengths & Concerns` is supportable from
+  `criterion_scores` once a target period is resolved.
+- Faculty-scope `Feedback Tone` is derivable from the faculty summary
+  `sentiment_distribution`.
+- University-scope department comparison charts are partially supportable from the
+  current university detail `department_results` rows.
+
+### 9.2 Dashboard plan: missing or partial contracts
+
+- No multi-period history/list contract for the approved current/select period flow
+  or the 2-to-8-point performance trend window
+- No previous-term delta contract
+- No response-count KPI contract
+- No department-level or university-level `sentiment_distribution` collection
+- No department-level or university-level keyword summary / word-cloud source
+- No current API that supplies all dashboard layers from one resolved filter state;
+  the restored dashboard will need either composed queries or follow-on contracts
+
+### 9.3 Evaluation Results plan: already supportable in part
+
+- Some Screen 2 comparative cards can be built by composing the current summary
+  endpoints:
+  faculty plus department, or department plus university.
+- Faculty subject-level quantitative slices can be derived from current
+  `subject_results` for one resolved period.
+
+### 9.4 Evaluation Results plan: missing or partial contracts
+
+- No Screen 1 results-period listing endpoint per role
+- No Screen 1 contract for academic-year/semester/assessment-period record browsing
+- No current result contract that exposes original submission text from
+  `EvaluationSubmissionItem.text_value` for feedback or remark surfaces
+- No dedicated text-bearing feedback / remark collections for Screen 2 or Screen 3
+- No template-structured question/section payload for Screen 3
+- No question-level aggregate or report-section contract for shared vs separate
+  forms
+- No current result contract that directly exposes the approved Screen 2 Student
+  Feedback / Department Head Remark cards
+- Subject filter options for one resolved faculty period can be approximated from
+  `subject_results`, but not from the approved Screen 1 -> Screen 2 -> Screen 3
+  workflow because the period-record listing contract does not exist yet
+
+## 10. Locked follow-up decisions
+
+### 10.1 Original submission text exposure
+
+Current repo truth:
+
+- original submission text is persisted on `EvaluationSubmissionItem.text_value`
+  after the repository's existing submit-time trim behavior
+- analysis rows persist a separate derived `raw_text` copy after preprocessing for
+  sentiment and keyphrase work
+- the shipped result APIs intentionally expose neither text body today
+- the evaluation-results plan assumes visible student feedback and department-head
+  remarks
+
+Locked decision:
+
+- Student Feedback, Department Head Remark, Department Remarks, and any later
+  text-bearing Evaluation Results surfaces must source their body text from
+  `EvaluationSubmissionItem.text_value` as persisted by the submission workflow.
+- Render that text as escaped plain text and preserve author-entered line breaks.
+- Do not source UI text bodies from analysis `raw_text`.
+- Do not expose author names, initials, avatars, user ids, or equivalent identity
+  fields. Department-level and university-level remarks remain anonymous text
+  collections even when full text is shown.
+- Accept that displayed original submission text can differ from the text variant
+  used during sentiment analysis because the analysis pipeline preprocesses its own
+  copy independently.
+
+### 10.2 Shared backend prerequisite tranche
+
+Locked decision:
+
+- Add the missing dashboard and evaluation-results contracts in one shared backend
+  prerequisite tranche before Layer 2-4 or Screen 1-3 live implementation proceeds.
+- Keep the current `summary` and `detail` endpoints stable; add the new capability as
+  additive contract groups under the existing analysis-results route family:
+  `records`, `dashboard`, `overview`, and `template-detail`.
+- Dashboard work must wire against the shared `dashboard` contract family rather than
+  stretching the current `summary`/`detail` endpoints to cover history, deltas,
+  response counts, or non-faculty sentiment and keyword gaps.
+- Evaluation Results work must wire Screen 1 against `records`, Screen 2 against
+  `overview`, and Screen 3 against `template-detail`.
+- Text-bearing collections inside `overview` and `template-detail` must carry
+  original submission text plus the analysis metadata needed by the UI, without any
+  author identity fields.
+- Do not solve these gaps as ad hoc one-screen exceptions; that would recreate the
+  same UI/backend drift this audit is trying to eliminate.
+
+## 11. Restoration inventories for the two v3 plans
+
+### 11.1 Restore from `da5e390`
+
+Dashboard module:
+
 - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.tsx`
-  Provides a faculty-facing results shell, but it is currently static/mock data rather than backend-driven analysis output.
+- `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.tsx`
+- `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.tsx`
+- `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx`
+- `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.test.tsx`
+- `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.test.tsx`
 
-## 3. Current request / event / data flows related to the pipeline
+Evaluation Results module:
 
-1. University admins configure periods and pin templates through `apps/backend/app/api/v1/endpoints/evaluations_periods.py` and `apps/backend/app/services/evaluations/assignments.py`.
-2. Period lifecycle jobs are scheduled by `apps/backend/app/jobs/evaluations.py` through delayed RQ enqueue helpers in `apps/backend/app/services/queue/core.py`.
-3. When a period activates, tasks are materialized through `AssignmentTaskService`; evaluators then interact only with pending/detail/draft/submit/history flows.
-4. Submitted evaluator data is stored in `EvaluationSubmission` plus `EvaluationSubmissionItem` rows in `apps/backend/app/models/evaluations.py`.
-5. The current flow stops there. No period-end analysis trigger, no analysis run table, no intermediate accumulation, no sentiment inference, no result materialization, and no result APIs were found.
+- `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationInsightsPage.tsx`
+- `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.tsx`
+- `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.tsx`
+- `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationInsightsPage.test.tsx`
+- `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.test.tsx`
+- `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.test.tsx`
 
-## 4. Reusable models, services, jobs, helpers, UI surfaces, and tests
+### 11.2 Keep after restoration
 
-- `EvaluationPeriod`, `EvaluationSubmission`, and `EvaluationSubmissionItem`
-  These are the primary source entities for period scoping, quantitative responses, and qualitative answer text.
-- `AssignmentTaskService`, `AssignmentLifecycleService`, `AssignmentNotificationService`
-  These provide established evaluation-domain patterns for service composition, state transitions, and notification preparation.
-- `ensure_period_lifecycle_jobs`, `_run_lifecycle_job`
-  These provide the current job orchestration pattern and a clear place to attach an analysis trigger after the period reaches `ended`.
-- `enqueue_delayed_job` and `cancel_queued_job`
-  These are the queue primitives to preserve. Analysis work should not introduce a second queueing style.
-- `build_summary_snapshot`
-  This gives a current pattern for run metadata snapshots attached to period-scoped work.
-- `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-  Existing coverage for lifecycle and idempotent-ish period transitions can be extended for analysis-run trigger behavior.
-- `apps/backend/tests/integration/test_evaluation_assignment_notifications.py`
-  Existing coverage for admin notifications can be adapted for `FAILED` and `COMPLETED/PARTIAL` run alerts.
-- `apps/backend/tests/unit/test_config_settings.py`
-  Existing config tests are the right place to extend for pipeline-specific settings and Gemini/model-path validation.
-- `apps/backend/tests/unit/test_bootstrap_git_lfs.py`
-  Already covers staged-model LFS bootstrap behavior. This is directly relevant because runtime activation will rely on the staged model being present locally.
-- `apps/frontend/src/routes/app/dashboard-view-switch.tsx` and current evaluation results/insights pages
-  These are reusable route surfaces for later frontend integration, but their current state is placeholder-heavy and should not drive backend contracts.
+- `apps/frontend/src/api/evaluations/analysis.ts`
+- `apps/frontend/src/hooks/useEvaluationAnalysis.ts`
+- `apps/frontend/src/features/evaluations/admin/AnalysisRunManagementPage.tsx`
+- analysis-run route/menu integration
+- selected non-visual helpers and MSW scaffolding from the current branch
 
-## 5. Staged sentiment model asset state and integration implications
+### 11.3 Reimplement cleanly against the restored UI
 
-- The staged release exists at `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.
-- The staging/runtime note confirms the release is repo-owned, tracked through Git LFS, and not runtime-active yet.
-- The staged payload matches the approved packaging set: `model.safetensors`, `config.json`, `tokenizer.json`, `tokenizer_config.json`, `special_tokens_map.json`, `label_map.json`, `artifact-manifest.json`, `metrics.json`, and `training_config.yaml`.
-- `config.json` confirms `XLMRobertaForSequenceClassification`, `transformers_version` `4.55.4`, and label mapping `0=negative`, `1=neutral`, `2=positive`.
-- `label_map.json` repeats the same fixed mapping and is the only safe inference-time source of index alignment.
-- `artifact-manifest.json` defines the raw output schema as `label`, `score`, and `probabilities.{negative, neutral, positive}` and confirms the hyphenated local release name as the repo artifact identity.
-- There is a planning-relevant metadata discrepancy: the model config exposes `max_position_embeddings = 514`, `tokenizer_config.json` exposes `max_length = 128`, and `artifact-manifest.json` training config records `max_length = 256`. Runtime activation should treat this as an explicit validation checkpoint, not as a silent default.
-- The note treats the slash-form identifier as provenance only. Planning should use the hyphenated local artifact name as the runtime locator unless later repository code proves otherwise.
-- Repo dependency truth already includes `keybert`, `sentence-transformers`, `transformers`, and `torch`, and the backend already carries Hugging Face cache env precedent in `.env.example`. It does not currently include `spacy`, so the aligned plan supplies the missing bootstrap and fail-fast rule for keyphrase runtime assets.
+- the six current role screen bodies
+- `apps/frontend/src/features/evaluations/shared/AnalysisResultSections.tsx`
+- current percentage-based score display assumptions
+- current simplified page-level test expectations for the replaced screens
 
-## 6. v2.1 qualitative-analysis storage and source-attribution implications
+## 12. Required corrections to the two v3 recovery plans
 
-- The qualitative analysis unit should be the open-ended `EvaluationSubmissionItem` row, not the whole submission, because `response_type`, `likert_value`, and `text_value` are already stored per question.
-- v2.1 requires dual storage, so each analyzed answer must retain:
-  - `primary_sentiment_label`
-  - `primary_sentiment_distribution`
-  - `primary_confidence_score`
-  - `sentiment_label`
-  - `sentiment_distribution`
-  - `confidence_score`
-  - `analysis_source`
-  - `low_confidence`
-- `analysis_source` should be interpreted as the source of the authoritative final output. This is an implementation inference from the field naming plus decisions 24-27: the raw primary output is always retained separately in `primary_*`, while the final authoritative output may come from `primary`, `gemini`, or `primary_fallback`.
-- For successful Gemini fallback, the authoritative final fields are sufficient to represent Gemini's accepted output; v2.1 does not require a parallel `gemini_*` column family as long as the primary raw output remains retained in `primary_*`.
-- `low_confidence` must remain `true` only for `analysis_source = primary_fallback`; it must remain `false` for `primary` and `gemini`.
-- Multi-word keyphrases need their own two-stage analysis path and retained lineage; single-word keyphrases should inherit the parent answer's authoritative sentiment and not invoke model inference again.
-- Query-time evaluator-source derivation requires permanent retention of role-scoped intermediate data. The pipeline cannot rely on final dashboard tables alone if later queries need to separate student-only, department-head-only, and combined views.
-
-## 7. Gaps versus v2.1 spec
-
-- No `pipeline_run` or equivalent analysis run-state table exists.
-- No durable batch-tracking table exists.
-- No response-level qualitative analysis storage exists.
-- No keyphrase analysis storage exists.
-- No quantitative accumulation or aggregation storage exists for post-period results.
-- No analysis-specific service layer exists.
-- No runtime model loader exists for the staged local artifact.
-- No Gemini-backed qualitative fallback path exists.
-- No startup reconciliation hook exists in `apps/backend/app/main.py`.
-- No admin run-management API or UI exists.
-- No result-query API exists for faculty, department-head, or university-admin analysis views.
-- No query-time evaluator-source derivation implementation exists.
-- Existing frontend results dashboards and insights pages are still placeholder or static data surfaces.
-
-## 8. Architectural constraints and conventions to preserve
-
-- Keep analysis work inside the existing evaluations domain instead of introducing a separate cross-cutting subsystem.
-- Reuse RQ and `services/queue/core.py` for long-running processing; do not run analysis inline inside request handlers.
-- Reuse the existing delayed-RQ lifecycle seam for period-end triggering and startup reconciliation; do not introduce APScheduler for this module.
-- Preserve thin async routes and keep workflow logic in services/jobs.
-- Use Alembic append-only migrations and preserve the current migration conventions.
-- Preserve MySQL timezone handling through `app/db/session.py` and `DateTime(timezone=True)` fields.
-- Keep user-safe/admin-safe error handling with `requestId` on new APIs.
-- Do not repurpose `evaluation_submissions.low_confidence` for sentiment fallback semantics.
-- Treat the staged model as the default runtime source only after explicit loader, dependency, and metadata validation are implemented.
-- Preserve the fixed sentiment label contract `negative`, `neutral`, `positive` and align inference-time mapping to `label_map.json`.
-- Treat `256` as the settled runtime truncation cap.
-- Treat `analysis_pipeline_retry_limit` as the settled retry-control setting.
-- Treat keyphrase runtime assets as bootstrap-cached and fail-fast; no first-request downloads are allowed.
-
-## 9. Integration risks and likely regression surfaces
-
-- Period-end trigger duplication if automatic analysis scheduling is added without a run-state uniqueness guard.
-- Semantic collision if submission-level `overall_score` or `low_confidence` is confused with post-period analysis fields.
-- Startup-loss behavior because the repo currently has no reconciliation hook for missing or stranded jobs.
-- Silent truncation drift because the staged model metadata disagrees on effective max length.
-- Retry and partial-run drift if run-state ownership stays implicit instead of living in run-management code.
-- Wrong probability mapping if runtime code trusts prose ordering rather than `label_map.json`.
-- Query-time evaluator-source filters becoming too expensive if role-scoped intermediates are not retained at the right level.
-- Result overwrite or mixed-state corruption if rerun rules are implemented as queue behavior instead of explicit run-state transitions.
-- Frontend contract churn if backend results APIs are shaped around current mock dashboards instead of stable analysis data models.
-- Multilingual keyword normalization quality can vary because v1 uses `en_core_web_sm` with lowercase fallback rather than a fully multilingual lemmatization pipeline.
-
-## 10. Recommended implementation entry points
-
-- `apps/backend/app/core/config.py`
-  Add explicit analysis-pipeline settings rather than reusing the existing submission-quality threshold field.
-- `apps/backend/app/models/evaluations_analysis.py`
-  Add analysis enums and tables in a companion model module imported into the existing evaluations model package.
-- `apps/backend/alembic/versions/`
-  Add a new append-only migration after `0033_eval_execution_foundation.py`.
-- `apps/backend/app/services/evaluations/`
-  Add analysis-specific services for run orchestration, ingestion, aggregation, sentiment loading/inference, and result querying.
-- `apps/backend/app/jobs/`
-  Add an analysis job module that reuses current queue helpers and plugs into existing period-end lifecycle flow.
-- `apps/backend/app/api/v1/endpoints/`
-  Add admin analysis run-management endpoints and result-query endpoints; do not overload `me_evaluations.py`.
-- `apps/backend/app/main.py`
-  Add startup reconciliation for missing or stranded analysis runs before enabling runtime activation.
-- `apps/frontend/src/api/evaluations/`
-  Add dedicated analysis/run-management clients later, after backend contracts stabilize.
-- `apps/frontend/src/features/evaluations/`
-  Wire existing faculty/department/university result shells only after backend APIs and run state are real.
-
-## 11. Settled implementation-readiness decisions and remaining unknowns
-
-Settled by repo truth plus the aligned planning package:
-
-- The authoritative runtime truncation cap is `256`.
-- Analysis ORM additions belong in `apps/backend/app/models/evaluations_analysis.py`, not directly in `apps/backend/app/models/evaluations.py`.
-- The execution topology reuses delayed RQ with the dedicated `analysis` and `analysis-ml` queues.
-- `low_confidence = true` is reserved for `analysis_source = primary_fallback`.
-- Retry taxonomy, retry scheduling, batch-skip summaries, and `COMPLETED/PARTIAL` terminal-state derivation belong to the run-management and analysis job layer, not to the ingestion or aggregation services.
-- Keyphrase runtime uses:
-  - KeyBERT embedder `sentence-transformers/paraphrase-xlm-r-multilingual-v1`
-  - spaCy model `en_core_web_sm`
-  - bootstrap-cached local assets with no runtime downloads
-  - lowercase fallback normalization when lemma output is not reliable
-- Result-query APIs will use normalized backend-native contracts; the current dashboard and insights shells remain placeholder consumers that IP-11 must adapt explicitly.
-- Evaluator-source derivation stays on-demand at query time in v1; helper views, cache tables, and extra persisted derived result rows are deferred unless later performance evidence justifies them without changing the external contract.
-- Gemini observability is metadata-only in v1; raw Gemini request bodies, raw Gemini responses, and raw evaluation text are not retained in structured logs.
-- Existing admin inbox and email channels are sufficient for v1 run-failure visibility; analysis-specific wording may be added within the existing flows, but no dedicated analysis-only template family is planned.
-- The currently routed faculty and department-head AI Suggestions pages remain explicitly out of scope for this planning package; they stay placeholder-only until a separate contract is planned.
-
-No remaining blocking implementation-readiness unknowns remain in the scoped planning package after those decisions.
-
-## 12. Appendix: key file paths, symbols, migrations, schema references, staged-model files, and decisions-log references
-
-- Specs and planning references
-  - `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`
-  - `docs/planning/plans/analysis_pipeline_feature_spec.md`
-  - `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
-- Required v2.1 decisions-log anchors
-  - Decision 23: local staged model identity
-  - Decision 24: Gemini fallback trigger at `0.55`
-  - Decision 25: Gemini full probability distribution
-  - Decision 26: dual storage plus `analysis_source`
-  - Decision 27: `primary_fallback` and `low_confidence`
-  - Decision 28: multi-word keyphrase fallback scope
-- Existing backend ownership and symbols
-  - `apps/backend/app/models/evaluations.py`
-    - `PeriodState`
-    - `TemplateMode`
-    - `LikertScale`
-    - `EvaluationSubmission`
-    - `EvaluationSubmissionItem`
-  - `apps/backend/app/services/evaluations/assignments.py`
-    - `build_summary_snapshot`
-  - `apps/backend/app/services/evaluations/execution.py`
-    - `OPEN_ENDED_MIN_LENGTH`
-    - `OPEN_ENDED_MAX_LENGTH`
-    - `LIKERT_SCALE_LIMITS`
-  - `apps/backend/app/jobs/evaluations.py`
-    - `ensure_period_lifecycle_jobs`
-    - `_run_lifecycle_job`
-  - `apps/backend/app/services/queue/core.py`
-    - `enqueue_delayed_job`
-    - `cancel_queued_job`
-  - `apps/backend/app/services/notifications/inbox.py`
-- Existing frontend consumption surfaces
-  - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.tsx`
-  - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.tsx`
-  - `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.tsx`
-  - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationInsightsPage.tsx`
-  - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.tsx`
-  - `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.tsx`
-  - `apps/frontend/src/features/evaluations/faculty/FacultyAISuggestionsPage.tsx`
-  - `apps/frontend/src/features/evaluations/department-head/DepartmentHeadAISuggestionsPage.tsx`
-- Existing migrations and schema docs
-  - `apps/backend/alembic/versions/0030_eval_assignment_module.py`
-  - `apps/backend/alembic/versions/0033_eval_execution_foundation.py`
-  - `docs/database-schema.md`
-- Staged model files
-  - `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/config.json`
-  - `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/tokenizer_config.json`
-  - `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/label_map.json`
-  - `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/artifact-manifest.json`
-  - `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/metrics.json`
-  - `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/training_config.yaml`
-- Relevant tests
-  - `apps/backend/tests/integration/test_evaluation_assignment_module.py`
-  - `apps/backend/tests/integration/test_evaluation_assignment_notifications.py`
-  - `apps/backend/tests/integration/test_evaluations_migrations.py`
-  - `apps/backend/tests/unit/test_config_settings.py`
-  - `apps/backend/tests/unit/test_bootstrap_git_lfs.py`
-  - `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx`
+- Add explicit links to this audit and name it as the shared Phase 1 authority
+- Refer to `d2989c2` as the regressed comparison commit, not as current HEAD
+- Refer to `a9d417a` as the current branch head while those plans remain current
+- Add `intent-guard` alongside `frontend-design` and `uncodixfy` for the shared
+  audit pass
+- Update the dashboard plan so Layer 2-4 work does not assume trend, response-count,
+  or non-faculty sentiment/keyword contracts already exist
+- Update the evaluation-results plan so it locks original submission text to
+  `EvaluationSubmissionItem.text_value`, forbids UI fallback to analysis `raw_text`,
+  and routes live work through the shared backend prerequisite tranche instead of the
+  current IP-10 endpoints alone

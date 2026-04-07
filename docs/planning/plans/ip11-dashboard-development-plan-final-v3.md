@@ -179,6 +179,7 @@ department.
 
 ### 2.7 Skills required throughout
 
+`$intent-guard` must be used for the shared audit and artifact-review pass.
 `$frontend-design` and `$uncodixfy` must be leveraged for all frontend work,
 code quality assessment, and resolution of any issues found during development
 or validation.
@@ -218,6 +219,7 @@ The agent must read these files before taking any action in any phase:
 - `AGENTS.md`
 - `apps/backend/AGENTS.md`
 - `apps/frontend/AGENTS.md`
+- `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`
 - `docs/planning/plans/analysis_pipeline_feature_spec_v2.md`
 - `docs/planning/plans/analysis_pipeline_feature_spec.md`
 - `docs/planning/plans/analysis-pipeline/analysis-pipeline-development-plan.md`
@@ -238,6 +240,11 @@ The agent must read these files before taking any action in any phase:
   provides the broader analysis-pipeline development plan and the implementation
   context for why these dashboard-facing modules re-enter IP-11 work after the
   regression.
+- `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md` is the
+  shared Phase 1 audit authority for this plan and the paired Evaluation Results
+  plan. It compares the approved frontend baseline against the regressed frontend
+  implementation commit and reconciles those findings against the current branch
+  head.
 - `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`
   provides the current execution/progress context for the analysis pipeline and must
   be checked before making assumptions about completed or pending work.
@@ -249,19 +256,46 @@ The agent must read these files before taking any action in any phase:
   earlier IP-11 implementation pass but also caused the major regressions by deleting
   or replacing the approved frontend implementations for these two modules. Audit it
   as the regressed comparison point, not as the visual or interaction baseline.
+- Commit `a9d417aeb31376cf0f275c837a72944651aa2c0d` is the current branch head. It
+  adds this plan, the paired Evaluation Results plan, and package-lock churn on top
+  of the regressed frontend implementation. Treat it as current branch truth, not as
+  the regression comparison point.
+
+### 4.2 Shared audit and contract dependency note
+
+- Phase 1 for this plan consumes the shared audit in
+  `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`.
+  Do not recreate a conflicting standalone audit.
+- The shared audit is authoritative on which IP-11 wiring changes are safe to carry
+  forward, which are entangled with the regressed UI, and which backend contracts are
+  still missing.
+- The shared backend prerequisite tranche is mandatory before any Phase 3 live wiring
+  begins. It adds additive `records`, `dashboard`, `overview`, and `template-detail`
+  contracts under the existing analysis-results route family while keeping the
+  current `summary` and `detail` endpoints stable.
+- Layer 2 through Layer 4 must not assume the current IP-10/IP-11 contracts already
+  provide multi-period trend history, previous-term deltas, response-count KPIs, or
+  department/university sentiment and keyword collections unless that shared backend
+  prerequisite tranche says they now exist.
+- Dashboard live wiring must use the shared `dashboard` contract family for the
+  resolved scope/filter state rather than stretching the current `summary` or
+  `detail` endpoints to cover missing trend, delta, response-count, or non-faculty
+  sentiment and keyword behavior.
 
 ---
 
 ## 5. Constraints
 
 - **No subagents.** Execute entirely within the session.
-- **Required skills:** `$frontend-design` and `$uncodixfy` throughout all phases.
+- **Required skills:** `$intent-guard`, `$frontend-design`, and `$uncodixfy`
+  throughout the full audit and delivery cycle.
 - **Human-in-the-loop:** Hard stops are mandatory. Do not proceed past a stop point
   without explicit continuation instruction from the human.
 - **Read-only phases are strictly read-only.** The audit phase produces a report only.
   No file changes of any kind during audit.
 - **Restoration before wiring.** No live data wiring begins until the restoration is
-  confirmed stable and human-reviewed.
+  confirmed stable and human-reviewed, and the shared backend prerequisite tranche is
+  landed and validated.
 - **Layer-by-layer development.** Each layer is completed, validated, and
   human-reviewed before the next layer begins.
 - **Do not enable production** under any circumstance during this work.
@@ -273,7 +307,10 @@ The agent must read these files before taking any action in any phase:
 ### Objective
 Produce a structured, read-only diff report comparing the Dashboard module files at
 commit `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc` (approved design, mock data) against
-the current HEAD at `d2989c2802da6b3f62b9011d82c80ce85fd4507b` (IP-11 regressed state).
+the regressed frontend implementation commit
+`d2989c2802da6b3f62b9011d82c80ce85fd4507b`, then interpret those findings against the
+current branch head `a9d417aeb31376cf0f275c837a72944651aa2c0d` through the shared
+codebase audit.
 
 ### What to audit
 Scope the diff strictly to Dashboard-related frontend files across all three roles.
@@ -292,7 +329,9 @@ For each changed file, produce a structured finding covering:
    changes and cannot be carried forward without untangling
 
 ### Output required
-A structured audit report covering all four finding categories per file. The report
+A structured audit report covering all four finding categories per file. The shared
+audit document at `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`
+is the authoritative artifact. The report
 must conclude with:
 - A complete list of files to be restored from `da5e390`
 - A complete list of IP-11 wiring changes confirmed safe to re-apply after restoration
@@ -345,10 +384,15 @@ the Phase 1 audit report.
 Development proceeds layer by layer. Each layer has a hard stop before the next
 begins. Within each layer, all three roles are wired together before the stop.
 
+**Precondition:** The shared backend prerequisite tranche defined in Section 4.2 is
+already implemented and validated. Dashboard live work in this phase consumes that
+shared `dashboard` contract family plus any associated selector data it exposes.
+
 ### Layer 1 — Data controls
 
-**Objective:** Wire all scope and time filter controls to live backend data and
-ensure filter state correctly propagates to all downstream components in the dashboard.
+**Objective:** Wire all scope and time filter controls to the shared backend
+prerequisite tranche and ensure filter state correctly propagates to all downstream
+components in the dashboard.
 
 **Cross-cutting requirement for all roles:** If the selected/displayed period's
 `pipeline_run` state is anything other than `COMPLETED`, render the visible
@@ -402,7 +446,8 @@ the admin link.
 threshold logic and Change from Previous Term absolute delta on the frontend.
 
 **Overall Evaluation Score:**
-- Connected to live composite score from the appropriate scoped endpoint
+- Connected to live composite score from the shared dashboard contract for the active
+  scope and filter state
 - Displays on 0–100 scale, never as a percentage
 
 **Change from Previous Term:**
@@ -429,7 +474,8 @@ threshold logic and Change from Previous Term absolute delta on the frontend.
 - Logic is encapsulated in a shared utility function usable across all roles
 
 **Response Count:**
-- Connected to live response count from the appropriate scoped endpoint
+- Connected to live response count from the shared dashboard contract for the active
+  scope and filter state
 - Department scope = total responses across all faculty in the department for the
   selected period
 - University scope = total responses across all departments in the institution for
@@ -478,7 +524,8 @@ time window logic and single-point insufficient history message.
 **Sentiment Breakdown (bar chart):**
 - Three bars: Positive, Neutral, Negative — in fixed left-to-right order
 - Y-axis shows response counts
-- Connected to live sentiment distribution from the appropriate scoped endpoint
+- Connected to live sentiment distribution from the shared dashboard contract for the
+  active scope and filter state
 - Department scope aggregates counts across all faculty in the department
 - University scope aggregates counts across all departments in the institution
 - Updates when scope or time filters change
