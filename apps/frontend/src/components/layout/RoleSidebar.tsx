@@ -7,7 +7,6 @@ import {
   History,
   Bot,
   FileText,
-  Flag,
   Users,
   Building,
   Building2,
@@ -80,7 +79,6 @@ function iconForView(view: string) {
   if (view === 'evaluation_form') return FileText
   if (view === 'evaluation_assignment') return FileText
   if (view === 'analysis_runs') return BarChart3
-  if (view === 'flagged_evaluations') return Flag
   if (view === 'university_setup') return SettingsIcon
   if (view === 'registration_management') return KeySquareIconFallback
   if (view === 'university_registration_requests') return ClipboardCheck
