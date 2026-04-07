@@ -286,7 +286,8 @@ function findProgramDuplicateMessage(args: {
   const existingPrograms = args.departments.flatMap((department) => department.programs)
   for (const draft of activeDrafts) {
     const duplicateByName = existingPrograms.find(
-      (program) => program.id !== draft.id && normalizedKey(program.name) === normalizedKey(draft.name),
+      (program) =>
+        program.id !== draft.id && normalizedKey(program.name) === normalizedKey(draft.name),
     )
     if (duplicateByName) {
       return 'This program name already exists in your university.'
@@ -294,7 +295,8 @@ function findProgramDuplicateMessage(args: {
 
     const duplicateByCode = existingPrograms.find(
       (program) =>
-        program.id !== draft.id && normalizedKey(program.programCode) === normalizedKey(draft.programCode),
+        program.id !== draft.id &&
+        normalizedKey(program.programCode) === normalizedKey(draft.programCode),
     )
     if (duplicateByCode) {
       return 'This program code already exists in your university.'

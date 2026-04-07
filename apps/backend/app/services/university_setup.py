@@ -2494,7 +2494,7 @@ class UniversitySetupService:
         await self._load_department(
             university_id=university_id,
             department_id=program.department_id,
-            )
+        )
         return program
 
     async def _ensure_unique_department(
@@ -2532,7 +2532,9 @@ class UniversitySetupService:
             func.lower(Department.short_name) == normalized_short_name.lower(),
         )
         if exclude_department_id is not None:
-            duplicate_code_query = duplicate_code_query.where(Department.id != exclude_department_id)
+            duplicate_code_query = duplicate_code_query.where(
+                Department.id != exclude_department_id
+            )
         duplicate_code = await self._session.scalar(duplicate_code_query.limit(1))
         if duplicate_code is not None:
             raise UniversitySetupServiceError(

@@ -101,14 +101,39 @@ describe(
 
       const schoolIdField = screen.getByLabelText(/University\/School ID/i)
       await user.clear(schoolIdField)
-      await user.type(schoolIdField, 'invalid-001')
+      await user.type(schoolIdField, 'invalid/001')
 
       await user.click(screen.getByRole('button', { name: /Review details/i }))
 
       expect(await screen.findByText(/Enter a valid email address/i)).toBeInTheDocument()
       expect(
-        screen.getByText(/University\/School ID must contain letters and numbers only/i),
+        screen.getByText(
+          /University\/School ID may contain letters, numbers, underscores, and hyphens only/i,
+        ),
       ).toBeInTheDocument()
+    })
+
+    it('accepts school IDs with underscores and hyphens during public registration', async () => {
+      const user = userEvent.setup()
+      renderRegisterUniversityRoute()
+
+      await waitForWizardReady()
+      await fillStepOne(user)
+      await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
+      await fillStepTwo(user)
+
+      const schoolIdField = screen.getByLabelText(/University\/School ID/i)
+      await user.clear(schoolIdField)
+      await user.type(schoolIdField, 'ADM-2025_A')
+
+      await user.click(screen.getByRole('button', { name: /Review details/i }))
+
+      expect(await screen.findByText(/Preview/i)).toBeInTheDocument()
+      expect(
+        screen.queryByText(
+          /University\/School ID may contain letters, numbers, underscores, and hyphens only/i,
+        ),
+      ).not.toBeInTheDocument()
     })
 
     it('keeps partial contact phone input non-blocking and allows clearing it', async () => {

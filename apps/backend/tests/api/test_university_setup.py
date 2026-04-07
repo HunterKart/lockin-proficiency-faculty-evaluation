@@ -668,9 +668,9 @@ async def test_department_and_program_conflicts_return_user_safe_errors(
             'majorDepartmentId': major.id,
         },
     )
-    assert (
-        duplicate_department_code.status_code == status.HTTP_409_CONFLICT
-    ), duplicate_department_code.text
+    assert duplicate_department_code.status_code == status.HTTP_409_CONFLICT, (
+        duplicate_department_code.text
+    )
     assert duplicate_department_code.json()['error']['code'] == 'DEPARTMENT_CODE_CONFLICT'
 
     duplicate_program = await api_client.post(
@@ -684,7 +684,9 @@ async def test_department_and_program_conflicts_return_user_safe_errors(
         f'/api/v1/university-admin/university-setup/departments/{department.id}/programs',
         json={'name': 'BSIT Evening', 'programCode': 'BSIT'},
     )
-    assert duplicate_program_code.status_code == status.HTTP_409_CONFLICT, duplicate_program_code.text
+    assert duplicate_program_code.status_code == status.HTTP_409_CONFLICT, (
+        duplicate_program_code.text
+    )
     assert duplicate_program_code.json()['error']['code'] == 'PROGRAM_CONFLICT'
 
 

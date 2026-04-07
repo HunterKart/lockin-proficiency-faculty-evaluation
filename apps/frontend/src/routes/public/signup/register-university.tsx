@@ -66,6 +66,8 @@ import {
   normalizePersonName,
   optionalTextField,
   requiredTextField,
+  SCHOOL_ID_MESSAGE,
+  SCHOOL_ID_PATTERN,
 } from '@/lib/validation'
 import { toast } from 'sonner'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
@@ -101,8 +103,6 @@ const IS_TEST_ENV =
   isNodeTestEnv ||
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
-
-const schoolIdPattern = /^[A-Za-z0-9]+$/
 
 type AddressSegment = {
   original: string
@@ -244,8 +244,8 @@ const registrationSchema = z.object({
     fieldLabel: 'University/School ID',
     minLength: 1,
     maxLength: 100,
-  }).refine((value) => schoolIdPattern.test(value), {
-    message: 'University/School ID must contain letters and numbers only.',
+  }).refine((value) => SCHOOL_ID_PATTERN.test(value), {
+    message: SCHOOL_ID_MESSAGE,
   }),
   registrantFirstName: requiredTextField({
     fieldLabel: 'First name',
@@ -720,7 +720,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
         code === 'SCHOOL_ID_TOO_LONG' ||
         code === 'SCHOOL_ID_INVALID'
       ) {
-        const nextMessage = message ?? 'University/School ID must contain letters and numbers only.'
+        const nextMessage = message ?? SCHOOL_ID_MESSAGE
         form.setError('registrantSchoolId', { type: 'server', message: nextMessage })
         setStep(2)
         setFormError(nextMessage)

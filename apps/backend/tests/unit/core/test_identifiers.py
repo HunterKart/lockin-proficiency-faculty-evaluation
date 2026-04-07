@@ -1,6 +1,8 @@
 import pytest
-
-from app.core.identifiers import derive_username_from_acronym_school_id, normalize_school_id
+from app.core.identifiers import (
+    derive_username_from_acronym_school_id,
+    normalize_school_id,
+)
 
 
 def test_derive_username_from_acronym_school_id_with_full_school_id() -> None:
@@ -14,6 +16,10 @@ def test_derive_username_from_acronym_school_id_with_short_numeric_school_id() -
 
 def test_normalize_school_id_allows_underscores_and_hyphens() -> None:
     assert normalize_school_id('2024_AB-12') == '2024_AB-12'
+
+
+def test_derive_username_from_school_id_with_underscores_and_hyphens() -> None:
+    assert derive_username_from_acronym_school_id('UCLM', '2024_AB-12') == 'uclm-2024ab12'
 
 
 def test_normalize_school_id_rejects_other_special_characters() -> None:
