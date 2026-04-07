@@ -959,6 +959,45 @@ async def test_submit_leaves_nudges_null_for_balanced_submission(
 
 
 @pytest.mark.asyncio
+async def test_submit_does_not_warn_when_completion_time_reaches_30_seconds(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=30)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=30)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[3, 4, 5],
+            )
+        ),
+    )
+
+    assert result.outcome == 'submitted'
+    assert result.validation.outcome == 'allow'
+    assert all(rule.code != 'too_fast_completion' for rule in result.validation.triggered_rules)
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    assert submission.nudges_triggered is None
+
+
+@pytest.mark.asyncio
 async def test_submit_warns_for_fast_completion_and_straight_lining_together(
     db_session: AsyncSession,
     evaluation_template_factory,
@@ -1248,6 +1287,57 @@ async def test_submit_warns_for_low_information_and_duplicate_response(
 
 
 @pytest.mark.asyncio
+async def test_submit_warn_only_rules_do_not_escalate_to_block_at_high_score(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+    duplicate_text = 'good good good good good good good good'
+    await _create_historical_submission(
+        db_session,
+        task=task,
+        question_ids=question_ids,
+        user_factory=user_factory,
+        username='exec.similarity.faculty.high-score',
+        open_text=duplicate_text,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=5)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=5)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 5, 4],
+                open_text=duplicate_text,
+            )
+        ),
+    )
+
+    assert result.outcome == 'warn'
+    assert result.validation.outcome == 'warn'
+    assert result.validation.total_score == 6
+    assert {rule.code for rule in result.validation.triggered_rules} >= {
+        'too_fast_completion',
+        'low_information',
+        'exact_duplicate',
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('open_text', 'expected_rule_code', 'expected_issue_code', 'expected_outcome'),
     [
@@ -1255,13 +1345,25 @@ async def test_submit_warns_for_low_information_and_duplicate_response(
             'asdf qwerty zxcv asdf qwerty zxcv',
             'gibberish',
             'invalid_text_detected',
-            'warn',
+            'block',
         ),
         (
             'dsadsadassdadasdasda asdsadasdad',
             'gibberish',
             'invalid_text_detected',
+            'block',
+        ),
+        (
+            'asdasdasdasd but the teacher explains well',
+            'gibberish',
+            'invalid_text_detected',
             'warn',
+        ),
+        (
+            '@#@!#@$@#$@#$@skajhskjahslaksa',
+            'gibberish',
+            'invalid_text_detected',
+            'block',
         ),
         (
             '!!! 1234 !!! 5678 ### 9999 @@@ ###',
@@ -1270,7 +1372,43 @@ async def test_submit_warns_for_low_information_and_duplicate_response(
             'block',
         ),
         (
+            '123123123123123123123123123',
+            'symbols_only',
+            'avoid_symbols_only',
+            'block',
+        ),
+        (
             'This faculty is a fucking asshole and completely useless.',
+            'profanity',
+            'inappropriate_language_warning',
+            'block',
+        ),
+        (
+            'This teacher is dumb and unhelpful.',
+            'profanity',
+            'inappropriate_language_warning',
+            'block',
+        ),
+        (
+            'f*ck this teacher this class is useless and bad',
+            'profanity',
+            'inappropriate_language_warning',
+            'block',
+        ),
+        (
+            'f@ck this subject',
+            'profanity',
+            'inappropriate_language_warning',
+            'block',
+        ),
+        (
+            'f.u.c.k this class',
+            'profanity',
+            'inappropriate_language_warning',
+            'block',
+        ),
+        (
+            'f u c k this instructor',
             'profanity',
             'inappropriate_language_warning',
             'block',

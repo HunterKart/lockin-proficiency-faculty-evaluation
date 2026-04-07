@@ -17,7 +17,7 @@ export default function ContactRoute(): JSX.Element {
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-16 sm:px-6 lg:px-8">
       <header className="space-y-3">
-        <p className="text-sm font-medium text-primary">Contact us</p>
+        <p className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">Contact Us</p>
         <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
           Let’s start a conversation about smarter evaluations.
         </h1>

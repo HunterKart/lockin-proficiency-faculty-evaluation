@@ -5,8 +5,6 @@ type OpenEndedCharacterCounterProps = {
   minCharacters: number
   maxCharacters: number
   statusId: string
-  errorId: string
-  showBlockingError: boolean
   inlineInField?: boolean
 }
 
@@ -19,8 +17,6 @@ export function OpenEndedCharacterCounter({
   minCharacters,
   maxCharacters,
   statusId,
-  errorId,
-  showBlockingError,
   inlineInField = false,
 }: OpenEndedCharacterCounterProps) {
   const characterCount = value.length
@@ -59,17 +55,11 @@ export function OpenEndedCharacterCounter({
       ? 'stroke-destructive'
       : 'stroke-emerald-600 dark:stroke-emerald-400'
 
-  const errorText = isOverMaximum
-    ? `Maximum ${maxCharacters} characters exceeded`
-    : `Minimum ${minCharacters} characters required`
-  const shouldShowError = showBlockingError && (isBelowMinimum || isOverMaximum)
-
   const counterNode = (
     <div
       className={cn(
         'inline-flex items-center',
-        inlineInField &&
-          'pointer-events-none absolute right-3.5 bottom-3.5',
+        inlineInField && 'pointer-events-none absolute right-3.5 bottom-3.5 z-10',
       )}
     >
       <div className="relative h-7 w-7 shrink-0">
@@ -126,29 +116,14 @@ export function OpenEndedCharacterCounter({
   )
 
   if (inlineInField) {
-    return (
-      <>
-        {counterNode}
-        {shouldShowError ? (
-          <p id={errorId} className="text-xs font-medium text-destructive">
-            {errorText}
-          </p>
-        ) : null}
-      </>
-    )
+    return counterNode
   }
 
   return (
     <div className="flex items-center gap-3">
-      {shouldShowError ? (
-        <p id={errorId} className="text-xs font-medium text-destructive">
-          {errorText}
-        </p>
-      ) : (
-        <span aria-hidden="true" className="text-xs">
-          &nbsp;
-        </span>
-      )}
+      <span aria-hidden="true" className="text-xs">
+        &nbsp;
+      </span>
       <div className="ml-auto">{counterNode}</div>
     </div>
   )

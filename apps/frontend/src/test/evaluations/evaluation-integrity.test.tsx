@@ -173,12 +173,13 @@ function buildSubmittedResult(
 }
 
 function renderEvaluationForm(options?: {
+  detail?: EvaluationPendingDetail
   onSubmitEvaluation?: (payload: EvaluationSubmitRequest) => Promise<EvaluationSubmitResult>
   onSubmitSuccess?: () => void
 }) {
   render(
     <EvaluateFacultyForm
-      detail={buildPendingDetail()}
+      detail={options?.detail ?? buildPendingDetail()}
       onBack={() => {}}
       onSubmitSuccess={options?.onSubmitSuccess ?? (() => {})}
       onSaveDraft={async (payload) => createDraftState(payload)}
@@ -305,16 +306,36 @@ describe('faculty evaluation submission validation', () => {
     const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
     expect(within(dialog).getByText(/completed much faster than expected/i)).toBeVisible()
     expect(within(dialog).getByText(/more specific, meaningful feedback/i)).toBeVisible()
+    expect(
+      within(dialog).queryByText(/this is a warning\. you may review it or submit anyway\./i),
+    ).not.toBeInTheDocument()
 
     await user.click(within(dialog).getByRole('button', { name: 'Review Responses' }))
 
     expect(
       await screen.findByText('Some responses may need review before submitting.'),
     ).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Next' })).toBeVisible()
+    const dismissButton = screen.getByRole('button', { name: 'Dismiss' })
+    expect(dismissButton).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await screen.findByText(/open-ended questions/i)
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'Updated draft after review banner was opened.',
+      },
+    })
+    expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
+    await user.click(dismissButton)
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Some responses may need review before submitting.'),
+      ).not.toBeInTheDocument()
+    })
     expect(onSubmitEvaluation).toHaveBeenCalledTimes(1)
   })
 
-  it('disables submit anyway when the warning includes gibberish', async () => {
+  it('keeps submit anyway enabled when the warning includes mixed-quality gibberish', async () => {
     const user = userEvent.setup()
     const warningValidation = buildValidationSummary({
       outcome: 'warn',
@@ -337,7 +358,8 @@ describe('faculty evaluation submission validation', () => {
         17: [
           buildQuestionIssue({
             code: 'invalid_text_detected',
-            message: 'Invalid or meaningless text was detected. Please rewrite this response clearly.',
+            message:
+              'Invalid or meaningless text was detected. Please rewrite this response clearly.',
             severity: 'warn',
             rule_code: 'gibberish',
           }),
@@ -358,15 +380,300 @@ describe('faculty evaluation submission validation', () => {
 
     fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
       target: {
-        value: 'dsadsadassdadasdasda asdsadasdad',
+        value: 'asdasdasdasd but the teacher explains well',
       },
     })
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
 
     const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
-    expect(within(dialog).getByRole('button', { name: 'Submit Anyway' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Submit Anyway' })).toBeEnabled()
     expect(onSubmitEvaluation).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats profanity as a blocking issue in the shared review modal', async () => {
+    const user = userEvent.setup()
+    const blockValidation = buildValidationSummary({
+      outcome: 'block',
+      total_score: 3,
+      submission_flags: ['SUSPICIOUS_RESPONSE_DETECTED'],
+      triggered_rules: [
+        buildTriggeredRule({
+          code: 'profanity',
+          scope: 'response',
+          action: 'block',
+          score: 3,
+          override: true,
+          question_id: 17,
+          message: 'Please remove inappropriate language before submitting.',
+          acknowledgement_code: null,
+          metadata: {
+            severity: 'block',
+            matches: ['dumb'],
+          },
+        }),
+      ],
+      question_issues: {
+        17: [
+          buildQuestionIssue({
+            code: 'inappropriate_language_warning',
+            message: 'Please remove inappropriate language from this response.',
+            severity: 'block',
+            rule_code: 'profanity',
+          }),
+        ],
+      },
+    })
+    const onSubmitEvaluation = vi.fn(async () => ({
+      outcome: 'block',
+      evaluation_id: 501,
+      confirmation_required: false,
+      validation: blockValidation,
+    }))
+
+    renderEvaluationForm({ onSubmitEvaluation })
+
+    selectRatingForAll(4)
+    await goToOpenEndedPage(user)
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'This teacher is dumb and unhelpful.',
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
+    expect(within(dialog).getByText(/remove inappropriate language/i)).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Submit Anyway' })).toBeDisabled()
+  })
+
+  it('removes the repetitive-rating warning from the banner once the ratings are fixed', async () => {
+    const user = userEvent.setup()
+    const repetitiveRatingsDetail = buildPendingDetail()
+    repetitiveRatingsDetail.template = {
+      ...TEST_TEMPLATE,
+      questions: [
+        ...TEST_TEMPLATE.questions.slice(0, 3),
+        {
+          id: 14,
+          criterion_id: 2,
+          criterion_title: 'Student Support',
+          type: 'likert' as const,
+          prompt: 'Maintains professionalism in class discussions.',
+          placeholder: null,
+          is_required: true,
+          order_index: 3,
+        },
+        {
+          ...TEST_TEMPLATE.questions[3],
+          order_index: 4,
+        },
+      ],
+    }
+    const warningValidation = buildValidationSummary({
+      outcome: 'warn',
+      total_score: 2,
+      submission_flags: ['STRAIGHT_LINING_DETECTED'],
+      triggered_rules: [
+        buildTriggeredRule({
+          code: 'straight_lining',
+          scope: 'submission',
+          action: 'warn',
+          score: 2,
+          override: false,
+          question_id: null,
+          message: 'Your ratings follow a very repetitive pattern.',
+          acknowledgement_code: 'straight_lining',
+          metadata: {
+            answered_likert_count: 4,
+            distinct_rating_count: 1,
+            dominant_share: 1,
+            trigger_reason: 'global_uniform',
+            target: 'ratings',
+          },
+        }),
+      ],
+      question_issues: {},
+    })
+    const onSubmitEvaluation = vi.fn(async () => ({
+      outcome: 'warn',
+      evaluation_id: 501,
+      confirmation_required: true,
+      validation: warningValidation,
+    }))
+
+    renderEvaluationForm({ detail: repetitiveRatingsDetail, onSubmitEvaluation })
+
+    selectRatingForAll(1)
+    await goToOpenEndedPage(user)
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value:
+          'The teacher explains difficult topics clearly and gives helpful examples during discussions.',
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
+    await user.click(within(dialog).getByRole('button', { name: 'Review Responses' }))
+
+    expect(await screen.findByText('Your ratings follow a very repetitive pattern.')).toBeVisible()
+
+    fireEvent.click(
+      document.querySelector<HTMLInputElement>(
+        'input[type="radio"][name="question-12"][value="2"]',
+      )!,
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Your ratings follow a very repetitive pattern.'),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.queryByText('Some responses may need review before submitting.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the must-correct banner visible until dismiss is clicked and jumps to exact issues', async () => {
+    const user = userEvent.setup()
+    const mixedValidation = buildValidationSummary({
+      outcome: 'block',
+      total_score: 6,
+      submission_flags: ['TOO_FAST_COMPLETION', 'SUSPICIOUS_RESPONSE_DETECTED'],
+      triggered_rules: [
+        buildTriggeredRule({}),
+        buildTriggeredRule({
+          code: 'low_information',
+          scope: 'response',
+          question_id: 17,
+          message: 'Please provide more specific, meaningful feedback.',
+          acknowledgement_code: 'low_information:17',
+          metadata: {},
+        }),
+        buildTriggeredRule({
+          code: 'symbols_only',
+          scope: 'response',
+          action: 'block',
+          score: 4,
+          override: true,
+          question_id: 17,
+          message: 'Responses made only of symbols or numbers are not allowed.',
+          acknowledgement_code: null,
+          metadata: {},
+        }),
+      ],
+      question_issues: {
+        17: [
+          buildQuestionIssue({
+            code: 'avoid_symbols_only',
+            message: 'Avoid using symbols or numbers only. Please enter meaningful text.',
+            severity: 'block',
+            rule_code: 'symbols_only',
+          }),
+        ],
+      },
+    })
+    const onSubmitEvaluation = vi.fn(async () => ({
+      outcome: 'block',
+      evaluation_id: 501,
+      confirmation_required: false,
+      validation: mixedValidation,
+    }))
+
+    renderEvaluationForm({ onSubmitEvaluation })
+
+    selectRatingForAll(4)
+    await goToOpenEndedPage(user)
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: '!!! 1234 !!! 5678 ### 9999 @@@ ###',
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
+    expect(within(dialog).getByText(/completed much faster than expected/i)).toBeVisible()
+    expect(within(dialog).getByText(/symbols or numbers are not allowed/i)).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Submit Anyway' })).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Review Responses' }))
+
+    const bannerText = await screen.findByText(
+      'Some responses must be corrected before submitting.',
+    )
+    expect(bannerText).toBeVisible()
+    const dismissButton = screen.getByRole('button', { name: 'Dismiss' })
+    expect(dismissButton).toBeDisabled()
+
+    const symbolsIssue = screen.getByText(
+      'Responses made only of symbols or numbers are not allowed.',
+    )
+    const symbolsRow = symbolsIssue.closest('li')
+    expect(symbolsRow).not.toBeNull()
+    expect(
+      within(symbolsRow as HTMLElement).queryByRole('button', { name: /dismiss/i }),
+    ).not.toBeInTheDocument()
+
+    const blockIssueRow = symbolsIssue.closest('li')
+    expect(blockIssueRow).not.toBeNull()
+
+    await user.click(
+      within(blockIssueRow as HTMLElement).getByRole('button', {
+        name: /go to issue: responses made only of symbols or numbers are not allowed/i,
+      }),
+    )
+
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText(/what are your general comments to the teacher\?/i),
+      ).toHaveFocus()
+    })
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'I think the eval',
+      },
+    })
+    expect(screen.getByText('Some responses must be corrected before submitting.')).toBeVisible()
+    expect(
+      screen.getByText('Responses made only of symbols or numbers are not allowed.'),
+    ).toBeVisible()
+    expect(screen.getByText('Minimum 30 characters required')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'This was revised after the blocking review banner opened.',
+      },
+    })
+    expect(screen.getByText('Some responses may need review before submitting.')).toBeVisible()
+    expect(
+      screen.queryByText('Responses made only of symbols or numbers are not allowed.'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Please provide more specific, meaningful feedback.'),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText('This evaluation was completed much faster than expected.'),
+    ).toBeVisible()
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled()
+    })
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => {
+      expect(
+        screen.queryByText('Some responses must be corrected before submitting.'),
+      ).not.toBeInTheDocument()
+    })
+    expect(
+      screen.queryByText('Responses made only of symbols or numbers are not allowed.'),
+    ).not.toBeInTheDocument()
   })
 
   it('resubmits warning cases with acknowledgement codes when submit anyway is chosen', async () => {
@@ -424,7 +731,7 @@ describe('faculty evaluation submission validation', () => {
     ])
   })
 
-  it('shows a submission blocked dialog and inline server issue messages for blocked responses', async () => {
+  it('uses the shared review modal for blocked responses and disables submit anyway', async () => {
     const user = userEvent.setup()
     const blockValidation = buildValidationSummary({
       outcome: 'block',
@@ -474,12 +781,17 @@ describe('faculty evaluation submission validation', () => {
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
 
-    const dialog = await screen.findByRole('dialog', { name: /submission blocked/i })
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
     expect(within(dialog).getByText(/symbols or numbers are not allowed/i)).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: 'Submit Anyway' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Review Responses' })).toBeEnabled()
 
-    await user.click(within(dialog).getByRole('button', { name: 'Go Back and Edit' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Review Responses' }))
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /submission blocked/i })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('dialog', { name: /review your responses/i }),
+      ).not.toBeInTheDocument()
     })
+    expect(screen.getByRole('button', { name: 'Next' })).toBeVisible()
   })
 })

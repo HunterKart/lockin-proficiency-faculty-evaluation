@@ -1,25 +1,54 @@
 import type { EvaluationQuestionIssue, EvaluationTriggeredRule } from '@/api/evaluations/execution'
 
+export function getValidationRuleSeverity(rule: EvaluationTriggeredRule): 'warn' | 'block' {
+  return rule.action === 'block' ? 'block' : 'warn'
+}
+
+export function getValidationRuleHeadline(rule: EvaluationTriggeredRule): string {
+  return rule.message
+}
+
 export function getValidationRuleHelperText(rule: EvaluationTriggeredRule): string {
   switch (rule.code) {
     case 'too_fast_completion':
-      return 'Review the completion timing and make sure the answers reflect a careful evaluation.'
+      return 'The form was finished unusually quickly, so it is worth checking that the answers reflect a careful evaluation.'
     case 'straight_lining':
-      return 'Check whether the same rating was applied too broadly across different criteria.'
+      return 'The same rating was used repeatedly across criteria, so review whether each rating still matches the specific item.'
     case 'low_information':
-      return 'Add specific examples or details that are useful to the faculty member.'
+      switch (rule.metadata.classification_reason) {
+        case 'generic_feedback':
+          return 'The response is understandable but too generic and needs more specific detail.'
+        case 'repetitive_content':
+          return 'The response is understandable, but it repeats the same words or sentences too much.'
+        default:
+          return 'The response is understandable, but it needs more specific and meaningful detail.'
+      }
     case 'exact_duplicate':
     case 'high_similarity':
-      return 'Tailor this answer to the current faculty member instead of reusing previous wording.'
+      return 'The response is too similar to earlier feedback and should be tailored to this faculty member.'
     case 'profanity':
-      return 'Remove inappropriate language before sending this evaluation.'
+      return 'Offensive or abusive language must be removed before the evaluation can be submitted.'
     case 'gibberish':
-      return 'Rewrite unreadable or meaningless text as clear, understandable feedback.'
+      return rule.action === 'block' || rule.metadata.classification === 'block'
+        ? 'The response is not understandable yet and must be rewritten using clear, readable feedback.'
+        : 'The response includes some meaningless text, but there is still enough context to review and improve it.'
     case 'symbols_only':
-      return 'Replace symbols-only or number-only text with meaningful written feedback.'
+      return 'The response uses only symbols or numbers without meaningful written feedback and must be replaced.'
     default:
       return 'Review this response before continuing.'
   }
+}
+
+export function getValidationRuleOutcomeExplanation(rule: EvaluationTriggeredRule): string {
+  return getValidationRuleSeverity(rule) === 'block'
+    ? 'This must be changed before you can submit.'
+    : 'This is a warning. You may review it or submit anyway.'
+}
+
+export function getValidationBannerHeadline(rules: EvaluationTriggeredRule[]): string {
+  return rules.some((rule) => getValidationRuleSeverity(rule) === 'block')
+    ? 'Some responses must be corrected before submitting.'
+    : 'Some responses may need review before submitting.'
 }
 
 export function getQuestionIssueDisplayMessage(issue: EvaluationQuestionIssue): string {

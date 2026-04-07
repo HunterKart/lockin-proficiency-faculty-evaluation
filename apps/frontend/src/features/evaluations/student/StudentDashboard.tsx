@@ -85,10 +85,11 @@ export default function StudentDashboard() {
   const [selectedEvaluationId, setSelectedEvaluationId] = useState<number | null>(null)
   const [viewingEvaluation, setViewingEvaluation] = useState<StudentDashboardRow | null>(null)
   const [showUnsavedDialog, setShowUnsavedDialog] = useState(false)
-  const [evaluationHasPendingChanges, setEvaluationHasPendingChanges] = useState(false)
+  const [hasStartedEvaluationInputs, setHasStartedEvaluationInputs] = useState(false)
   const pendingLeaveActionRef = useRef<(() => void) | null>(null)
+  const shouldWarnBeforeLeaving = selectedEvaluationId != null && hasStartedEvaluationInputs
   const evaluationNavigationGuard = useNavigationGuard({
-    isDirty: selectedEvaluationId != null && evaluationHasPendingChanges,
+    isDirty: shouldWarnBeforeLeaving,
   })
 
   const profileQuery = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
@@ -177,11 +178,11 @@ export default function StudentDashboard() {
     const pendingLeaveAction = pendingLeaveActionRef.current
     pendingLeaveActionRef.current = null
 
-    if (selectedEvaluationId != null && evaluationHasPendingChanges) {
+    if (selectedEvaluationId != null && hasStartedEvaluationInputs) {
       try {
         await executionMutations.discardDraft({ evaluationId: selectedEvaluationId })
         clearDraftShadow('student', selectedEvaluationId)
-        setEvaluationHasPendingChanges(false)
+        setHasStartedEvaluationInputs(false)
       } catch (error) {
         pendingLeaveActionRef.current = pendingLeaveAction
         toast.error(
@@ -200,9 +201,9 @@ export default function StudentDashboard() {
     setShowUnsavedDialog(false)
     pendingLeaveAction?.()
   }, [
-    evaluationHasPendingChanges,
     evaluationNavigationGuard,
     executionMutations,
+    hasStartedEvaluationInputs,
     selectedEvaluationId,
   ])
 
@@ -219,7 +220,7 @@ export default function StudentDashboard() {
 
   const requestLeaveEvaluation = useCallback(
     (leaveAction: () => void) => {
-      if (!evaluationHasPendingChanges) {
+      if (!shouldWarnBeforeLeaving) {
         leaveAction()
         return
       }
@@ -227,7 +228,7 @@ export default function StudentDashboard() {
       pendingLeaveActionRef.current = leaveAction
       setShowUnsavedDialog(true)
     },
-    [evaluationHasPendingChanges],
+    [shouldWarnBeforeLeaving],
   )
 
   useEffect(() => {
@@ -238,11 +239,17 @@ export default function StudentDashboard() {
 
   useEffect(() => {
     if (!selectedEvaluationId) {
-      setEvaluationHasPendingChanges(false)
+      setHasStartedEvaluationInputs(false)
       setShowUnsavedDialog(false)
       pendingLeaveActionRef.current = null
     }
   }, [selectedEvaluationId])
+
+  const handlePendingChangesChange = useCallback((hasPendingChanges: boolean) => {
+    if (hasPendingChanges) {
+      setHasStartedEvaluationInputs(true)
+    }
+  }, [])
 
   if (selectedEvaluationId) {
     if (selectedDetailQuery.isLoading) {
@@ -285,7 +292,7 @@ export default function StudentDashboard() {
           detail={selectedDetailQuery.data}
           onBack={() => requestLeaveEvaluation(() => setSelectedEvaluationId(null))}
           onSubmitSuccess={() => {
-            setEvaluationHasPendingChanges(false)
+            setHasStartedEvaluationInputs(false)
             setSelectedEvaluationId(null)
           }}
           onSaveDraft={(payload) =>
@@ -300,7 +307,7 @@ export default function StudentDashboard() {
               payload,
             })
           }}
-          onPendingChangesChange={setEvaluationHasPendingChanges}
+          onPendingChangesChange={handlePendingChangesChange}
         />
         <EvaluationUnsavedChangesDialog
           open={showUnsavedDialog || evaluationNavigationGuard.isBlocked}

@@ -187,7 +187,7 @@ export function EvaluatorActiveWindowBanner({
           onClick={() => setIsHidden(false)}
         >
           <Eye className="mr-2 size-4" />
-          Show active evaluation period
+          Show Active Evaluation Period
         </Button>
       </div>
     )

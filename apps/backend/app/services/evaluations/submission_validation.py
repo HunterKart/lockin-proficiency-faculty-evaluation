@@ -26,7 +26,6 @@ from app.schemas.evaluations.execution import (
 )
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.integrity import (
-    compute_fast_completion_threshold_seconds,
     normalize_execution_datetime,
     normalize_optional_execution_datetime,
 )
@@ -74,6 +73,8 @@ NON_SPACE_PATTERN = re.compile(r'\S')
 REPEATED_CHARACTER_PATTERN = re.compile(r'(.)\1{3,}')
 SPACE_PATTERN = re.compile(r'\s+')
 PUNCTUATION_PATTERN = re.compile(r'[^a-z0-9\s]+')
+SENTENCE_SPLIT_PATTERN = re.compile(r'[.!?]+')
+PROFANITY_NON_LETTER_PATTERN = re.compile(r'[^a-z]+')
 
 COMMON_WORDS = {
     'a',
@@ -151,6 +152,7 @@ COMMON_WORDS = {
     'support',
     'supportive',
     'teaching',
+    'teacher',
     'term',
     'than',
     'that',
@@ -167,10 +169,34 @@ COMMON_WORDS = {
     'used',
     'very',
     'was',
+    'well',
     'were',
     'what',
     'when',
     'with',
+    'explains',
+    'okay',
+    'fine',
+    'classes',
+    'clearly',
+}
+
+GENERIC_FEEDBACK_TOKENS = {
+    'and',
+    'class',
+    'classes',
+    'explains',
+    'fine',
+    'good',
+    'great',
+    'instructor',
+    'is',
+    'nice',
+    'okay',
+    'ok',
+    'teacher',
+    'the',
+    'well',
 }
 
 
@@ -347,26 +373,7 @@ class SubmissionValidationService(BaseEvaluationService):
             return None
         if normalized_started_at >= normalized_submitted_at:
             return None
-        rating_question_count = sum(
-            1 for question in template.questions if question.type == 'likert'
-        )
-        required_open_question_count = sum(
-            1
-            for question in template.questions
-            if question.type == 'open_ended' and question.is_required
-        )
-        optional_open_question_count = sum(
-            1
-            for question in template.questions
-            if question.type == 'open_ended' and not question.is_required
-        )
-        threshold_seconds = compute_fast_completion_threshold_seconds(
-            rating_question_count=rating_question_count,
-            required_open_question_count=required_open_question_count,
-            optional_open_question_count=optional_open_question_count,
-            minimum_seconds=self.settings.evaluation_validation_min_completion_seconds,
-            maximum_seconds=self.settings.evaluation_validation_max_completion_seconds,
-        )
+        threshold_seconds = self.settings.evaluation_validation_min_completion_seconds
         elapsed_seconds = max(
             0,
             int(
@@ -466,6 +473,19 @@ class SubmissionValidationService(BaseEvaluationService):
         rules: list[EvaluationTriggeredRule] = []
 
         if self._is_symbols_only(text_variants):
+            content_mode = (
+                'numeric_only'
+                if (
+                    text_variants.digit_character_count > 0
+                    and text_variants.symbol_character_count == 0
+                )
+                else 'symbols_only'
+                if (
+                    text_variants.symbol_character_count > 0
+                    and text_variants.digit_character_count == 0
+                )
+                else 'symbols_or_numeric_only'
+            )
             rules.append(
                 self._build_rule(
                     code=RULE_SYMBOLS_ONLY,
@@ -476,6 +496,7 @@ class SubmissionValidationService(BaseEvaluationService):
                     question_id=question_id,
                     message='Responses made only of symbols or numbers are not allowed.',
                     metadata={
+                        'content_mode': content_mode,
                         'symbol_ratio': self._symbol_ratio(text_variants),
                     },
                 )
@@ -515,6 +536,12 @@ class SubmissionValidationService(BaseEvaluationService):
         question_id: int,
         text_variants: _NormalizedTextVariants,
     ) -> EvaluationTriggeredRule | None:
+        symbol_ratio = self._symbol_ratio(text_variants)
+        mixed_symbol_noise_threshold = min(
+            self.settings.evaluation_validation_symbol_ratio_threshold,
+            0.3,
+        )
+        noisy_token_present = self._has_noisy_token(text_variants.tokens)
         low_dictionary_ratio = (
             text_variants.dictionary_ratio
             < self.settings.evaluation_validation_word_ratio_threshold
@@ -522,27 +549,50 @@ class SubmissionValidationService(BaseEvaluationService):
         repeated_patterns = text_variants.repeated_patterns
         keyboard_patterns = text_variants.keyboard_patterns
         no_sentence_structure = text_variants.no_sentence_structure
-        triggered = (
+        mixed_quality_content = (
+            noisy_token_present
+            and len(text_variants.tokens) >= 4
+            and text_variants.dictionary_ratio >= max(
+                self.settings.evaluation_validation_word_ratio_threshold,
+                0.4,
+            )
+        )
+        symbol_heavy_noise = (
+            text_variants.alphabetic_character_count > 0
+            and symbol_ratio >= mixed_symbol_noise_threshold
+            and low_dictionary_ratio
+            and (repeated_patterns or len(text_variants.tokens) <= 2 or keyboard_patterns)
+        )
+        unreadable_text = (
             keyboard_patterns
             or (low_dictionary_ratio and repeated_patterns)
             or (low_dictionary_ratio and no_sentence_structure)
+            or symbol_heavy_noise
         )
-        if not triggered:
+        if not unreadable_text and not mixed_quality_content:
             return None
+        classification = 'block' if unreadable_text and not mixed_quality_content else 'warn'
         return self._build_rule(
             code=RULE_GIBBERISH,
             scope='response',
-            action='warn',
-            score=2,
-            override=False,
+            action='block' if classification == 'block' else 'warn',
+            score=4 if classification == 'block' else 2,
+            override=classification == 'block',
             question_id=question_id,
             message='Please replace this response with clear, meaningful feedback.',
             metadata={
+                'classification': classification,
+                'unreadable_text': unreadable_text,
+                'mixed_quality_content': mixed_quality_content,
                 'low_dictionary_ratio': low_dictionary_ratio,
                 'dictionary_ratio': round(text_variants.dictionary_ratio, 4),
+                'symbol_ratio': symbol_ratio,
+                'mixed_symbol_noise_threshold': mixed_symbol_noise_threshold,
+                'noisy_token_present': noisy_token_present,
                 'repeated_patterns': repeated_patterns,
                 'keyboard_patterns': keyboard_patterns,
                 'no_sentence_structure': no_sentence_structure,
+                'symbol_heavy_noise': symbol_heavy_noise,
             },
         )
 
@@ -552,46 +602,53 @@ class SubmissionValidationService(BaseEvaluationService):
         question_id: int,
         text_variants: _NormalizedTextVariants,
     ) -> EvaluationTriggeredRule | None:
-        severe_matches = [
-            term
-            for term in self.settings.evaluation_validation_severe_profanity_terms
-            if term and term in text_variants.profanity_text
-        ]
-        if severe_matches:
-            return self._build_rule(
-                code=RULE_PROFANITY,
-                scope='response',
-                action='block',
-                score=3,
-                override=True,
-                question_id=question_id,
-                message='Please remove inappropriate language before submitting.',
-                metadata={
-                    'severity': 'severe',
-                    'matches': severe_matches,
-                },
-            )
-
-        mild_matches = [
-            term
-            for term in self.settings.evaluation_validation_mild_profanity_terms
-            if term and term in text_variants.profanity_text
-        ]
-        if not mild_matches:
+        matches = sorted(
+            {
+                term
+                for term in (
+                    *self.settings.evaluation_validation_mild_profanity_terms,
+                    *self.settings.evaluation_validation_severe_profanity_terms,
+                )
+                if term and self._contains_masked_profanity(
+                    text_variants.profanity_text,
+                    term,
+                )
+            }
+        )
+        if not matches:
             return None
         return self._build_rule(
             code=RULE_PROFANITY,
             scope='response',
-            action='warn',
-            score=2,
-            override=False,
+            action='block',
+            score=3,
+            override=True,
             question_id=question_id,
-            message='This response contains language that should be revised.',
+            message='Please remove inappropriate language before submitting.',
             metadata={
-                'severity': 'mild',
-                'matches': mild_matches,
+                'severity': 'block',
+                'matches': matches,
             },
         )
+
+    def _contains_masked_profanity(self, text: str, term: str) -> bool:
+        normalized_term = PROFANITY_NON_LETTER_PATTERN.sub('', term.lower())
+        if len(normalized_term) < 3:
+            return False
+
+        patterns = [self._build_profanity_pattern(normalized_term)]
+        if len(normalized_term) >= 4:
+            patterns.extend(
+                self._build_profanity_pattern(
+                    normalized_term[:index] + normalized_term[index + 1 :]
+                )
+                for index in range(1, len(normalized_term) - 1)
+            )
+
+        return any(re.search(pattern, text) for pattern in patterns)
+
+    def _build_profanity_pattern(self, normalized_term: str) -> str:
+        return r'[\W_]*'.join(re.escape(character) for character in normalized_term)
 
     def _detect_low_information(
         self,
@@ -603,10 +660,19 @@ class SubmissionValidationService(BaseEvaluationService):
         tokens = text_variants.tokens
         token_counts = Counter(tokens)
         unique_token_count = len(set(tokens))
+        repeated_sentence = self._has_repeated_sentence(general_text)
         # Avoid false positives from repeated short function words (e.g. "is", "the").
         repeated_short_token = any(
             count >= 3 and len(token) <= 3 and token not in COMMON_WORDS
             for token, count in token_counts.items()
+        )
+        repetitive_token_pattern = len(tokens) >= 6 and (
+            unique_token_count <= max(2, len(tokens) // 4)
+            or max(token_counts.values(), default=0) / len(tokens) >= 0.5
+        )
+        generic_feedback = self._is_generic_feedback(
+            tokens=tokens,
+            dictionary_ratio=text_variants.dictionary_ratio,
         )
         normalized_low_information_phrases = {
             self._normalize_text_variants(phrase).general_text
@@ -615,10 +681,21 @@ class SubmissionValidationService(BaseEvaluationService):
         }
         matches_phrase = general_text in normalized_low_information_phrases
         low_information = (
-            matches_phrase or (len(tokens) >= 3 and unique_token_count <= 2) or repeated_short_token
+            matches_phrase
+            or (len(tokens) >= 3 and unique_token_count <= 2)
+            or repeated_short_token
+            or repetitive_token_pattern
+            or repeated_sentence
+            or generic_feedback
         )
         if not low_information:
             return None
+        if generic_feedback:
+            classification_reason = 'generic_feedback'
+        elif repeated_sentence or repetitive_token_pattern or repeated_short_token:
+            classification_reason = 'repetitive_content'
+        else:
+            classification_reason = 'low_information'
         return self._build_rule(
             code=RULE_LOW_INFORMATION,
             scope='response',
@@ -632,6 +709,10 @@ class SubmissionValidationService(BaseEvaluationService):
                 'token_count': len(tokens),
                 'unique_token_count': unique_token_count,
                 'repeated_short_token': repeated_short_token,
+                'repeated_sentence': repeated_sentence,
+                'repetitive_token_pattern': repetitive_token_pattern,
+                'generic_feedback': generic_feedback,
+                'classification_reason': classification_reason,
             },
         )
 
@@ -777,13 +858,16 @@ class SubmissionValidationService(BaseEvaluationService):
             return EvaluationQuestionIssue(
                 code=QUESTION_ISSUE_PROFANITY,
                 message='Please remove inappropriate language from this response.',
-                severity='block' if rule.override else 'warn',
+                severity='block',
                 rule_code=rule.code,
             )
         if rule.code == RULE_LOW_INFORMATION:
             return EvaluationQuestionIssue(
                 code=QUESTION_ISSUE_GENERIC,
-                message='Generic feedback is not very helpful. Please add specific details.',
+                message=(
+                    'Generic or repetitive feedback is not very helpful. '
+                    'Please add specific details.'
+                ),
                 severity='warn',
                 rule_code=rule.code,
             )
@@ -866,9 +950,7 @@ class SubmissionValidationService(BaseEvaluationService):
     ) -> str:
         if any(rule.action == 'block' for rule in triggered_rules):
             return 'block'
-        if total_score >= 5:
-            return 'block'
-        if any(rule.action == 'warn' for rule in triggered_rules) or total_score >= 3:
+        if any(rule.action == 'warn' for rule in triggered_rules):
             return 'warn'
         return 'allow'
 
@@ -982,6 +1064,30 @@ class SubmissionValidationService(BaseEvaluationService):
                 return True
         token_counter = Counter(tokens)
         return any(count >= 3 for count in token_counter.values())
+
+    def _has_noisy_token(self, tokens: list[str]) -> bool:
+        for token in tokens:
+            if len(token) < 10:
+                continue
+            unique_character_ratio = len(set(token)) / len(token)
+            if unique_character_ratio <= 0.45:
+                return True
+        return False
+
+    def _has_repeated_sentence(self, general_text: str) -> bool:
+        sentence_parts = [
+            sentence.strip()
+            for sentence in SENTENCE_SPLIT_PATTERN.split(general_text)
+            if sentence.strip()
+        ]
+        return len(sentence_parts) >= 2 and len(set(sentence_parts)) == 1
+
+    def _is_generic_feedback(self, *, tokens: list[str], dictionary_ratio: float) -> bool:
+        if not 4 <= len(tokens) <= 10:
+            return False
+        if dictionary_ratio < 0.6:
+            return False
+        return set(tokens).issubset(GENERIC_FEEDBACK_TOKENS)
 
     def _is_symbols_only(self, text_variants: _NormalizedTextVariants) -> bool:
         if text_variants.alphabetic_character_count > 0:

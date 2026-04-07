@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections import Counter
 from datetime import datetime
 from typing import Any
@@ -43,14 +42,7 @@ def compute_fast_completion_threshold_seconds(
     minimum_seconds: int = MIN_FAST_COMPLETION_SECONDS,
     maximum_seconds: int = MAX_FAST_COMPLETION_SECONDS,
 ) -> int:
-    threshold = 10 + rating_question_count * 0.9
-    threshold += required_open_question_count * 7
-    threshold += optional_open_question_count * 4
-    rounded_threshold = int(math.floor(threshold + 0.5))
-    return max(
-        minimum_seconds,
-        min(maximum_seconds, rounded_threshold),
-    )
+    return minimum_seconds
 
 
 def detect_submission_nudges(

@@ -11,9 +11,9 @@ export default function ContactView(): JSX.Element {
   const initialEmail = profile?.email
 
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="w-full max-w-3xl">
       <header className="space-y-3">
-        <p className="text-sm font-medium text-primary">Contact us</p>
+        <p className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">Contact Us</p>
         <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
           We’d love to hear from you.
         </h1>
