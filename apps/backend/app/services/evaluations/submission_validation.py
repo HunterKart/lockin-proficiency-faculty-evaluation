@@ -376,9 +376,7 @@ class SubmissionValidationService(BaseEvaluationService):
         threshold_seconds = self.settings.evaluation_validation_min_completion_seconds
         elapsed_seconds = max(
             0,
-            int(
-                (normalized_submitted_at - normalized_started_at).total_seconds()
-            ),
+            int((normalized_submitted_at - normalized_started_at).total_seconds()),
         )
         if elapsed_seconds >= threshold_seconds:
             return None
@@ -552,7 +550,8 @@ class SubmissionValidationService(BaseEvaluationService):
         mixed_quality_content = (
             noisy_token_present
             and len(text_variants.tokens) >= 4
-            and text_variants.dictionary_ratio >= max(
+            and text_variants.dictionary_ratio
+            >= max(
                 self.settings.evaluation_validation_word_ratio_threshold,
                 0.4,
             )
@@ -609,7 +608,8 @@ class SubmissionValidationService(BaseEvaluationService):
                     *self.settings.evaluation_validation_mild_profanity_terms,
                     *self.settings.evaluation_validation_severe_profanity_terms,
                 )
-                if term and self._contains_masked_profanity(
+                if term
+                and self._contains_masked_profanity(
                     text_variants.profanity_text,
                     term,
                 )

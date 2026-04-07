@@ -62,9 +62,7 @@ export function EvaluationPageHeader({
         <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
           {title}
         </h1>
-        <p className="max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg">
-          {subtitle}
-        </p>
+        <p className="max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg">{subtitle}</p>
       </div>
 
       {showProgress ? (

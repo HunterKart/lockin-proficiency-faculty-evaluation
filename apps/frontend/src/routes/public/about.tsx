@@ -139,7 +139,9 @@ export default function AboutRoute(): JSX.Element {
       <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
         <div className="mx-auto max-w-3xl">
           <header className="space-y-3">
-            <p className="text-sm font-medium text-primary">About us</p>
+            <p className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">
+              About us
+            </p>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
               Empower every campus to deliver meaningful, data-driven faculty evaluations.
             </h1>

@@ -1457,7 +1457,7 @@ async def test_submit_handles_invalid_open_ended_responses_and_persists_draft_va
     assert (
         await db_session.scalar(
             select(EvaluationSubmission.id).where(EvaluationSubmission.task_id == task.id)
-    )
+        )
         is None
     )
     assert task.draft is not None
