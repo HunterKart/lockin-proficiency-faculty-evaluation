@@ -11,13 +11,27 @@ from app.db.session import get_session
 from app.models.role import RoleName
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
+    AnalysisResultDepartmentScope,
     AnalysisResultEvaluatorSource,
+    AnalysisResultUniversityScope,
+    DepartmentDashboardResponse,
     DepartmentDetailResponse,
+    DepartmentOverviewResponse,
+    DepartmentRecordsResponse,
     DepartmentSummaryResponse,
+    DepartmentTemplateDetailResponse,
+    FacultyDashboardResponse,
     FacultyDetailResponse,
+    FacultyOverviewResponse,
+    FacultyRecordsResponse,
     FacultySummaryResponse,
+    FacultyTemplateDetailResponse,
+    UniversityDashboardResponse,
     UniversityDetailResponse,
+    UniversityOverviewResponse,
+    UniversityRecordsResponse,
     UniversitySummaryResponse,
+    UniversityTemplateDetailResponse,
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
@@ -43,6 +57,24 @@ def _analysis_disabled_response(request: Request) -> Response:
         status_code=status.HTTP_404_NOT_FOUND,
         code='ANALYSIS_PIPELINE_DISABLED',
         message='Evaluation analysis APIs are unavailable while the analysis pipeline flag is off.',
+        request_id=_request_id(request),
+    )
+
+
+def _validation_error_response(request: Request, *, message: str) -> Response:
+    return error_response(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        code='INVALID_ANALYSIS_RESULTS_QUERY',
+        message=message,
+        request_id=_request_id(request),
+    )
+
+
+def _not_found_response(request: Request, *, message: str) -> Response:
+    return error_response(
+        status_code=status.HTTP_404_NOT_FOUND,
+        code='ANALYSIS_SCOPE_UNAVAILABLE',
+        message=message,
         request_id=_request_id(request),
     )
 
@@ -125,6 +157,103 @@ async def get_faculty_result_detail(
     )
 
 
+@router.get('/faculty/records', response_model=FacultyRecordsResponse)
+async def get_faculty_result_records(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+) -> FacultyRecordsResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.FACULTY, RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view faculty evaluation analysis records.',
+    )
+    if access_denied is not None:
+        return access_denied
+
+    return await service.get_faculty_records(user=user)
+
+
+@router.get('/faculty/dashboard', response_model=FacultyDashboardResponse)
+async def get_faculty_result_dashboard(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int | None = Query(default=None, ge=1),
+) -> FacultyDashboardResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.FACULTY, RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view faculty dashboard analysis results.',
+    )
+    if access_denied is not None:
+        return access_denied
+
+    return await service.get_faculty_dashboard(user=user, period_id=period_id)
+
+
+@router.get('/faculty/overview', response_model=FacultyOverviewResponse)
+async def get_faculty_result_overview(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int = Query(..., ge=1),
+) -> FacultyOverviewResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.FACULTY, RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view faculty evaluation analysis overview.',
+    )
+    if access_denied is not None:
+        return access_denied
+
+    return await service.get_faculty_overview(user=user, period_id=period_id)
+
+
+@router.get('/faculty/template-detail', response_model=FacultyTemplateDetailResponse)
+async def get_faculty_template_detail(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int = Query(..., ge=1),
+    evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
+        default=AnalysisResultEvaluatorSource.COMBINED
+    ),
+    subject_id: int | None = Query(default=None, ge=1),
+) -> FacultyTemplateDetailResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.FACULTY, RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view faculty template-based analysis details.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if subject_id is not None and evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+        return _validation_error_response(
+            request,
+            message='Subject filtering is only available for combined or student template detail.',
+        )
+
+    return await service.get_faculty_template_detail(
+        user=user,
+        period_id=period_id,
+        evaluator_source=evaluator_source,
+        subject_id=subject_id,
+    )
+
+
 @router.get('/department/summary', response_model=DepartmentSummaryResponse)
 async def get_department_result_summary(
     request: Request,
@@ -195,6 +324,150 @@ async def get_department_result_detail(
     )
 
 
+@router.get('/department/records', response_model=DepartmentRecordsResponse)
+async def get_department_result_records(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+) -> DepartmentRecordsResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view department evaluation analysis records.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if user.department_id is None:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='ANALYSIS_SCOPE_UNAVAILABLE',
+            message='Your account is not assigned to a department analysis scope.',
+            request_id=_request_id(request),
+        )
+
+    return await service.get_department_records(user=user)
+
+
+@router.get('/department/dashboard', response_model=DepartmentDashboardResponse)
+async def get_department_result_dashboard(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int | None = Query(default=None, ge=1),
+    scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
+        default=AnalysisResultDepartmentScope.DEPARTMENT
+    ),
+) -> DepartmentDashboardResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view department dashboard analysis results.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if user.department_id is None:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='ANALYSIS_SCOPE_UNAVAILABLE',
+            message='Your account is not assigned to a department analysis scope.',
+            request_id=_request_id(request),
+        )
+
+    return await service.get_department_dashboard(user=user, period_id=period_id, scope=scope)
+
+
+@router.get('/department/overview', response_model=DepartmentOverviewResponse)
+async def get_department_result_overview(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int = Query(..., ge=1),
+    scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
+        default=AnalysisResultDepartmentScope.DEPARTMENT
+    ),
+) -> DepartmentOverviewResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view department evaluation analysis overview.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if user.department_id is None:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='ANALYSIS_SCOPE_UNAVAILABLE',
+            message='Your account is not assigned to a department analysis scope.',
+            request_id=_request_id(request),
+        )
+
+    return await service.get_department_overview(user=user, period_id=period_id, scope=scope)
+
+
+@router.get('/department/template-detail', response_model=DepartmentTemplateDetailResponse)
+async def get_department_template_detail(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int = Query(..., ge=1),
+    scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
+        default=AnalysisResultDepartmentScope.DEPARTMENT
+    ),
+    evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
+        default=AnalysisResultEvaluatorSource.COMBINED
+    ),
+    subject_id: int | None = Query(default=None, ge=1),
+) -> DepartmentTemplateDetailResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.DEPARTMENT_HEAD},
+        message='You are not allowed to view department template-based analysis details.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if user.department_id is None:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code='ANALYSIS_SCOPE_UNAVAILABLE',
+            message='Your account is not assigned to a department analysis scope.',
+            request_id=_request_id(request),
+        )
+    if scope is AnalysisResultDepartmentScope.DEPARTMENT and subject_id is not None:
+        return _validation_error_response(
+            request,
+            message='Subject filtering is only available for self scope template detail.',
+        )
+    if (
+        scope is AnalysisResultDepartmentScope.SELF
+        and subject_id is not None
+        and evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD
+    ):
+        return _validation_error_response(
+            request,
+            message='Subject filtering is only available for combined or student template detail.',
+        )
+
+    return await service.get_department_template_detail(
+        user=user,
+        period_id=period_id,
+        scope=scope,
+        evaluator_source=evaluator_source,
+        subject_id=subject_id,
+    )
+
+
 @router.get('/university/summary', response_model=UniversitySummaryResponse)
 async def get_university_result_summary(
     request: Request,
@@ -249,3 +522,157 @@ async def get_university_result_detail(
         period_id=period_id,
         evaluator_source=evaluator_source,
     )
+
+
+@router.get('/university/records', response_model=UniversityRecordsResponse)
+async def get_university_result_records(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+) -> UniversityRecordsResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.UNIVERSITY_ADMIN},
+        message='You are not allowed to view university evaluation analysis records.',
+    )
+    if access_denied is not None:
+        return access_denied
+
+    return await service.get_university_records(user=user)
+
+
+@router.get('/university/dashboard', response_model=UniversityDashboardResponse)
+async def get_university_result_dashboard(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int | None = Query(default=None, ge=1),
+    scope: AnalysisResultUniversityScope = Query(  # noqa: B008
+        default=AnalysisResultUniversityScope.UNIVERSITY
+    ),
+    department_id: int | None = Query(default=None, ge=1),
+) -> UniversityDashboardResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.UNIVERSITY_ADMIN},
+        message='You are not allowed to view university dashboard analysis results.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if scope is AnalysisResultUniversityScope.DEPARTMENT and department_id is None:
+        return _validation_error_response(
+            request,
+            message='Department scope requires a department_id query parameter.',
+        )
+
+    response = await service.get_university_dashboard(
+        user=user,
+        period_id=period_id,
+        scope=scope,
+        department_id=department_id,
+    )
+    if response is None:
+        return _not_found_response(
+            request,
+            message='The selected department is not available in your university analysis scope.',
+        )
+    return response
+
+
+@router.get('/university/overview', response_model=UniversityOverviewResponse)
+async def get_university_result_overview(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int = Query(..., ge=1),
+    scope: AnalysisResultUniversityScope = Query(  # noqa: B008
+        default=AnalysisResultUniversityScope.UNIVERSITY
+    ),
+    department_id: int | None = Query(default=None, ge=1),
+) -> UniversityOverviewResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.UNIVERSITY_ADMIN},
+        message='You are not allowed to view university evaluation analysis overview.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if scope is AnalysisResultUniversityScope.DEPARTMENT and department_id is None:
+        return _validation_error_response(
+            request,
+            message='Department scope requires a department_id query parameter.',
+        )
+
+    response = await service.get_university_overview(
+        user=user,
+        period_id=period_id,
+        scope=scope,
+        department_id=department_id,
+    )
+    if response is None:
+        return _not_found_response(
+            request,
+            message='The selected department is not available in your university analysis scope.',
+        )
+    return response
+
+
+@router.get('/university/template-detail', response_model=UniversityTemplateDetailResponse)
+async def get_university_template_detail(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
+    period_id: int = Query(..., ge=1),
+    scope: AnalysisResultUniversityScope = Query(  # noqa: B008
+        default=AnalysisResultUniversityScope.UNIVERSITY
+    ),
+    department_id: int | None = Query(default=None, ge=1),
+    evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
+        default=AnalysisResultEvaluatorSource.COMBINED
+    ),
+) -> UniversityTemplateDetailResponse | Response:
+    access_denied = await _ensure_scope_access(
+        request=request,
+        session=session,
+        user=user,
+        allowed_roles={RoleName.UNIVERSITY_ADMIN},
+        message='You are not allowed to view university template-based analysis details.',
+    )
+    if access_denied is not None:
+        return access_denied
+    if scope is AnalysisResultUniversityScope.DEPARTMENT and department_id is None:
+        return _validation_error_response(
+            request,
+            message='Department scope requires a department_id query parameter.',
+        )
+    if scope is AnalysisResultUniversityScope.UNIVERSITY and (
+        evaluator_source is not AnalysisResultEvaluatorSource.COMBINED
+    ):
+        return _validation_error_response(
+            request,
+            message='University template detail only supports the combined evaluator source.',
+        )
+
+    response = await service.get_university_template_detail(
+        user=user,
+        period_id=period_id,
+        scope=scope,
+        department_id=department_id,
+        evaluator_source=evaluator_source,
+    )
+    if response is None:
+        return _not_found_response(
+            request,
+            message='The selected department is not available in your university analysis scope.',
+        )
+    return response

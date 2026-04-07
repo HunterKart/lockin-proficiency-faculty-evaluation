@@ -188,6 +188,14 @@ async def _seed_shared_result_period(
         db_session,
         submission_id=int(department_submission.id),
     )
+    student_item = await db_session.get(EvaluationSubmissionItem, student_item_id)
+    department_item = await db_session.get(EvaluationSubmissionItem, department_item_id)
+    assert student_item is not None
+    assert department_item is not None
+    student_item.text_value = f'Student kept line 1 for period {period.id}\nStudent kept line 2'
+    department_item.text_value = (
+        f'Department kept line 1 for period {period.id}\nDepartment kept line 2'
+    )
 
     weight_payload = {
         'student': {
@@ -516,6 +524,9 @@ async def _seed_single_source_result_period(
         db_session,
         submission_id=int(student_submission.id),
     )
+    student_item = await db_session.get(EvaluationSubmissionItem, student_item_id)
+    assert student_item is not None
+    student_item.text_value = f'Single source kept line 1 for period {period.id}\nLine 2'
 
     weight_payload = {
         'student': {
@@ -1030,6 +1041,216 @@ async def test_partial_warning_and_valid_empty_envelopes_are_explicit(
         'reason': 'no_results_for_filter',
     }
     assert university_empty_body['collections'] == {'department_results': []}
+
+
+@pytest.mark.asyncio
+async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    faculty_records = await api_client.get('/api/v1/evaluations/analysis/results/faculty/records')
+    assert faculty_records.status_code == 200, faculty_records.text
+    faculty_records_body = faculty_records.json()
+    assert list(faculty_records_body.keys()) == ['scope', 'empty_state', 'records']
+    assert faculty_records_body['empty_state'] == {'is_empty': False, 'reason': None}
+    assert [record['period']['period_id'] for record in faculty_records_body['records']] == [
+        analysis_result_seed.single_source_period_id,
+        analysis_result_seed.partial_period_id,
+        analysis_result_seed.completed_period_id,
+    ]
+    assert faculty_records_body['records'][0]['department_head_overall_score'] is None
+
+    faculty_dashboard = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/dashboard',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert faculty_dashboard.status_code == 200, faculty_dashboard.text
+    faculty_dashboard_body = faculty_dashboard.json()
+    assert faculty_dashboard_body['summary']['response_count'] == 2
+    assert len(faculty_dashboard_body['collections']['comparison_chart']['items']) == 2
+    assert len(faculty_dashboard_body['collections']['trend_points']) == 1
+    assert (
+        faculty_dashboard_body['collections']['trend_points'][0]['period']['period_id']
+        == analysis_result_seed.completed_period_id
+    )
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    department_records = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/records'
+    )
+    assert department_records.status_code == 200, department_records.text
+    department_records_body = department_records.json()
+    assert list(department_records_body.keys()) == ['scope', 'empty_state', 'records']
+    assert len(department_records_body['records']) == 3
+
+    department_dashboard = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/dashboard',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'scope': 'self',
+        },
+    )
+    assert department_dashboard.status_code == 200, department_dashboard.text
+    department_dashboard_body = department_dashboard.json()
+    assert department_dashboard_body['self_available'] is False
+    assert department_dashboard_body['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_scope_results',
+    }
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    university_records = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/records'
+    )
+    assert university_records.status_code == 200, university_records.text
+    university_records_body = university_records.json()
+    assert list(university_records_body.keys()) == ['scope', 'empty_state', 'records']
+    assert len(university_records_body['records']) == 3
+
+    university_dashboard = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/dashboard',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert university_dashboard.status_code == 200, university_dashboard.text
+    university_dashboard_body = university_dashboard.json()
+    assert len(university_dashboard_body['available_departments']) == 1
+    assert university_dashboard_body['summary']['response_count'] == 2
+
+
+@pytest.mark.asyncio
+async def test_overview_and_template_detail_use_text_value_and_hide_author_identity(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    overview = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/overview',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert overview.status_code == 200, overview.text
+    overview_body = overview.json()
+    feedback_item = overview_body['collections']['student_feedback']['positive'][0]
+    remark_item = overview_body['collections']['department_head_remarks'][0]
+    assert feedback_item['text'].startswith('Student kept line 1')
+    assert '\n' in feedback_item['text']
+    assert feedback_item['text'] != (
+        f'Student result feedback for period {analysis_result_seed.completed_period_id}'
+    )
+    assert remark_item['text'].startswith('Department kept line 1')
+    assert '\n' in remark_item['text']
+    for forbidden_key in (
+        'author_name',
+        'author_id',
+        'user_id',
+        'avatar',
+        'initials',
+        'faculty_name',
+    ):
+        assert forbidden_key not in feedback_item
+        assert forbidden_key not in remark_item
+
+    template_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/template-detail',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'student',
+        },
+    )
+    assert template_detail.status_code == 200, template_detail.text
+    template_detail_body = template_detail.json()
+    subject_id = template_detail_body['subject_options'][0]['subject_id']
+    open_ended_response = template_detail_body['collections']['sections'][0][
+        'open_ended_questions'
+    ][0]['responses'][0]
+    assert open_ended_response['text'].startswith('Student kept line 1')
+
+    subject_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/template-detail',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'student',
+            'subject_id': subject_id,
+        },
+    )
+    assert subject_detail.status_code == 200, subject_detail.text
+    subject_detail_body = subject_detail.json()
+    assert subject_detail_body['selected_subject_id'] == subject_id
+    assert subject_detail_body['summary']['overall_numerical_score_context'] == 'selected_subject'
+    assert subject_detail_body['summary']['qualitative_score_context'] == 'overall'
+    assert subject_detail_body['summary']['overall_evaluation_score_context'] == 'overall'
+    assert subject_detail_body['collections']['sections'][0]['context_label'] == 'selected_subject'
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    university_overview = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/overview',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert university_overview.status_code == 200, university_overview.text
+    university_overview_body = university_overview.json()
+    combined_feedback = university_overview_body['collections']['feedback']['positive']
+    assert len(combined_feedback) == 2
+    for item in combined_feedback:
+        assert 'author_name' not in item
+        assert 'user_id' not in item
+
+
+@pytest.mark.asyncio
+async def test_new_endpoint_scope_and_validation_failures_are_explicit(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    forbidden = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/dashboard',
+        params={'period_id': analysis_result_seed.completed_period_id},
+    )
+    assert forbidden.status_code == 403, forbidden.text
+    assert forbidden.json()['error']['code'] == 'FORBIDDEN'
+
+    invalid_faculty_subject = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/template-detail',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'department_head',
+            'subject_id': 1,
+        },
+    )
+    assert invalid_faculty_subject.status_code == 422, invalid_faculty_subject.text
+    assert invalid_faculty_subject.json()['error']['code'] == 'INVALID_ANALYSIS_RESULTS_QUERY'
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    invalid_department_subject = await api_client.get(
+        '/api/v1/evaluations/analysis/results/department/template-detail',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'scope': 'department',
+            'subject_id': 1,
+        },
+    )
+    assert invalid_department_subject.status_code == 422, invalid_department_subject.text
+    assert invalid_department_subject.json()['error']['code'] == 'INVALID_ANALYSIS_RESULTS_QUERY'
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    missing_department_id = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/dashboard',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'scope': 'department',
+        },
+    )
+    assert missing_department_id.status_code == 422, missing_department_id.text
+    assert missing_department_id.json()['error']['code'] == 'INVALID_ANALYSIS_RESULTS_QUERY'
+
+    invalid_university_source = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/template-detail',
+        params={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'student',
+        },
+    )
+    assert invalid_university_source.status_code == 422, invalid_university_source.text
+    assert invalid_university_source.json()['error']['code'] == 'INVALID_ANALYSIS_RESULTS_QUERY'
 
 
 @pytest.mark.asyncio
