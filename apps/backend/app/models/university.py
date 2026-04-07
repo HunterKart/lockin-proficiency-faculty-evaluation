@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from app.models.audit_log import AuditLog
     from app.models.department import Department
     from app.models.document import Document
+    from app.models.major_department import MajorDepartment
     from app.models.notification import Notification
     from app.models.program import Program
     from app.models.registration_code import RegistrationCode
@@ -233,6 +234,10 @@ class University(Base):
         back_populates='university',
     )
     users: Mapped[list[User]] = relationship(back_populates='university')
+    major_departments: Mapped[list[MajorDepartment]] = relationship(
+        back_populates='university',
+        cascade='all, delete-orphan',
+    )
     departments: Mapped[list[Department]] = relationship(
         back_populates='university',
         cascade='all, delete-orphan',

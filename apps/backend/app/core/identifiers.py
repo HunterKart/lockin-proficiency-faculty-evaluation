@@ -9,7 +9,7 @@ _PLUS = '+'
 USERNAME_MIN_LENGTH = 8
 USERNAME_MAX_LENGTH = 25
 USERNAME_PATTERN = re.compile(r'^[a-z0-9](?:[a-z0-9.-]{6,23})[a-z0-9]$')
-SCHOOL_ID_PATTERN = re.compile(r'^[A-Za-z0-9]+$')
+SCHOOL_ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]+$')
 NUMERIC_TOKEN_PATTERN = re.compile(r'^[0-9]+$')
 
 
@@ -60,7 +60,9 @@ def normalize_school_id(raw: str, *, max_length: int = 100) -> str:
     if len(normalized) > max_length:
         raise ValueError(f'University/School ID must be {max_length} characters or fewer.')
     if not SCHOOL_ID_PATTERN.fullmatch(normalized):
-        raise ValueError('University/School ID must contain letters and numbers only.')
+        raise ValueError(
+            'University/School ID may contain letters, numbers, underscores, and hyphens only.'
+        )
     return normalized
 
 

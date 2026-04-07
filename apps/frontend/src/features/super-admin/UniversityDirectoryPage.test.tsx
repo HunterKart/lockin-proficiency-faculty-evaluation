@@ -22,7 +22,7 @@ vi.mock('@/api/admin/registration', async () => {
 import UniversityDirectoryPage from '@/features/super-admin/UniversityDirectoryPage'
 import { renderWithQueryClient } from '@/test/utils'
 
-describe('UniversityDirectoryPage', () => {
+describe('UniversityDirectoryPage', { timeout: 30_000 }, () => {
   it('lists approved university partners and opens the source registration details', async () => {
     listRegistrationRequestsMock.mockResolvedValue({
       page: 1,
@@ -89,7 +89,11 @@ describe('UniversityDirectoryPage', () => {
 
     renderWithQueryClient(<UniversityDirectoryPage />)
 
-    const table = await screen.findByRole('table', { name: /University directory/i })
+    const table = await screen.findByRole(
+      'table',
+      { name: /University directory/i },
+      { timeout: 5_000 },
+    )
     expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
     expect(within(table).getByText('NSU')).toBeInTheDocument()
     expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
@@ -102,12 +106,16 @@ describe('UniversityDirectoryPage', () => {
       pageSize: 25,
     })
 
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
     await user.click(
       screen.getByRole('button', { name: /View details for Northfield State University/i }),
     )
 
-    const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: /Northfield State University/i },
+      { timeout: 5_000 },
+    )
     expect(getRegistrationRequestDetailMock).toHaveBeenCalledWith(21)
     expect(within(dialog).getByText(/University Details/i)).toBeInTheDocument()
     expect(

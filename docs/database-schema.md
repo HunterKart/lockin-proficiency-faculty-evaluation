@@ -292,22 +292,38 @@ Important live rules:
 -- =================================================================
 
 -- -----------------------------------------------------------------
+-- Table: major_departments
+-- Purpose: Represents tenant-scoped top-level academic categories.
+-- -----------------------------------------------------------------
+CREATE TABLE `major_departments` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `university_id` INT NOT NULL,
+    `name` VARCHAR(255) NOT NULL,
+    `code` VARCHAR(50) NOT NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_major_departments_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
+    UNIQUE KEY `uk_major_departments_university_name` (`university_id`, `name`),
+    UNIQUE KEY `uk_major_departments_university_code` (`university_id`, `code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------
 -- Table: departments
--- Purpose: Represents a major academic division within a university.
+-- Purpose: Represents a tenant-scoped academic department within a major department.
 -- -----------------------------------------------------------------
 CREATE TABLE `departments` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `university_id` INT NOT NULL,
-    `parent_department_id` INT NULL,
+    `major_department_id` INT NOT NULL,
     `name` VARCHAR(255) NOT NULL,
     `short_name` VARCHAR(50),
     `head_user_id` INT NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_departments_university_id` FOREIGN KEY (`university_id`) REFERENCES `universities` (`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_departments_parent_id` FOREIGN KEY (`parent_department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL,
+    CONSTRAINT `fk_departments_major_department_id` FOREIGN KEY (`major_department_id`) REFERENCES `major_departments` (`id`) ON DELETE RESTRICT,
     CONSTRAINT `fk_departments_head_user_id` FOREIGN KEY (`head_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL,
-    UNIQUE KEY `uk_university_department_name` (`university_id`, `name`)
+    KEY `ix_departments_major_department_id` (`major_department_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------

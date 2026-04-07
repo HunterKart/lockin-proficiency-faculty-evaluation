@@ -38,6 +38,7 @@ type DashboardSearch = Record<string, unknown> & {
   view?: string
   notice?: string
   registrationMode?: 'generate'
+  manageSchoolYears?: 'open'
   assignmentStatus?: 'all' | 'scheduled' | 'active' | 'ended' | 'archived'
   assignmentRole?: 'all' | 'student' | 'department_head'
   assignmentSchoolYearId?: string
@@ -88,6 +89,7 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     typeof next.registrationMode === 'string' && next.registrationMode.length > 0
       ? next.registrationMode
       : undefined
+  const manageSchoolYears = next.manageSchoolYears === 'open' ? 'open' : undefined
   const assignmentStatus =
     next.assignmentStatus === 'all' ||
     next.assignmentStatus === 'scheduled' ||
@@ -139,6 +141,12 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.registrationMode = 'generate'
   } else {
     delete next.registrationMode
+  }
+
+  if (manageSchoolYears === 'open') {
+    next.manageSchoolYears = 'open'
+  } else {
+    delete next.manageSchoolYears
   }
 
   if (assignmentStatus) {

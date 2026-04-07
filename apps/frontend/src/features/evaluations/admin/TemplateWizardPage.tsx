@@ -75,7 +75,9 @@ function TemplateWizardPage({
     <section className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-medium leading-5 text-muted-foreground">Evaluations</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+            EVALUATION FORM
+          </p>
           <h2 className="text-3xl font-semibold tracking-tight">
             {mode === 'create'
               ? 'New Evaluation Template'

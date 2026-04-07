@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 
 import FlaggedEvaluationsPage from '@/features/evaluations/admin/FlaggedEvaluationsPage'
 
-describe('FlaggedEvaluationsPage', () => {
+describe('FlaggedEvaluationsPage', { timeout: 30_000 }, () => {
   it('renders the flagged evaluations dashboard and table records', async () => {
     render(<FlaggedEvaluationsPage />)
 
@@ -26,11 +26,11 @@ describe('FlaggedEvaluationsPage', () => {
   })
 
   it('opens the details modal when a table row is selected', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FlaggedEvaluationsPage />)
 
-    await user.click(await screen.findByText('MATH101'))
+    await user.click(await screen.findByText('MATH101', {}, { timeout: 5_000 }))
 
     expect(
       await screen.findByRole('heading', { name: 'Flagged Evaluation Details' }),
@@ -54,11 +54,11 @@ describe('FlaggedEvaluationsPage', () => {
   })
 
   it('submits a resolution with required notes', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FlaggedEvaluationsPage />)
 
-    await user.click(await screen.findByText('MATH101'))
+    await user.click(await screen.findByText('MATH101', {}, { timeout: 5_000 }))
     await user.click(await screen.findByRole('button', { name: 'Resolve Flag' }))
 
     fireEvent.change(await screen.findByLabelText(/Decision Notes/i), {

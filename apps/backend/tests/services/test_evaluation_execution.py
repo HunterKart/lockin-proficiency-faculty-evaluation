@@ -17,6 +17,7 @@ from app.models.evaluations import (
     PeriodState,
     TaskStatus,
 )
+from app.models.major_department import MajorDepartment
 from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.execution import EvaluationSubmitRequest
@@ -39,8 +40,17 @@ async def _create_department(
     *,
     university: University,
 ) -> Department:
+    major_department = MajorDepartment(
+        university_id=university.id,
+        name='College',
+        code='COL',
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+
     department = Department(
         university_id=university.id,
+        major_department_id=major_department.id,
         name='Evaluation Execution Department',
         short_name='EED',
     )

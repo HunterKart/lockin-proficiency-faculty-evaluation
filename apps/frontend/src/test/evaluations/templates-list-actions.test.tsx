@@ -49,7 +49,7 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
 
     const table = await screen.findByRole('table', undefined, { timeout: 5000 })
     const rows = within(table).getAllByRole('row')
@@ -166,9 +166,9 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
 
-    const table = await screen.findByRole('table', { name: /evaluation templates/i })
+    const table = await screen.findByRole('table', { name: /evaluation form/i })
     const row = within(table)
       .getAllByRole('row')
       .find((candidate) => within(candidate).queryByText('Assigned Student Evaluation'))
@@ -299,7 +299,7 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await user.click(await screen.findByLabelText('Select Archivable Active Template'))
     await user.click(await screen.findByLabelText('Select Locked Assigned Template'))
 
@@ -323,7 +323,7 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
 
     const table = await screen.findByRole('table', undefined, { timeout: 5000 })
     const rows = within(table).getAllByRole('row')
@@ -422,7 +422,7 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await user.click(await screen.findByLabelText('Select Student Faculty Evaluation'))
     await user.click(await screen.findByLabelText('Select Department Head Evaluation'))
     expect(await screen.findByText(/Selected 2 templates/)).toBeVisible()
@@ -576,9 +576,9 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
 
-    const table = await screen.findByRole('table', { name: /evaluation templates/i })
+    const table = await screen.findByRole('table', { name: /evaluation form/i })
     const row = within(table)
       .getAllByRole('row')
       .find((candidate) => within(candidate).queryByText('Student Faculty Evaluation'))
@@ -617,7 +617,7 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await user.click(await screen.findByLabelText('Select Student Faculty Evaluation'))
     await user.click(await screen.findByLabelText('Select Department Head Evaluation'))
 
@@ -646,7 +646,7 @@ describe('TemplatesPage actions layout', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await user.click(await screen.findByLabelText('Select Archived Evaluation'))
     const bulkUnarchive = await screen.findByRole('button', { name: /bulk unarchive/i })
     await user.click(bulkUnarchive)

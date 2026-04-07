@@ -2,7 +2,6 @@ import { describe, it } from 'vitest'
 
 import {
   API_BASE_URL,
-  ROUTING_STARTUP_TIMEOUT_MS,
   buildAssignmentSummary,
   expect,
   fillAcademicSlice,
@@ -16,6 +15,7 @@ import {
   server,
   userEvent,
   waitFor,
+  waitForAssignmentPageReady,
   within,
   setupAssignmentPageSuite,
 } from './assignment-page.helpers'
@@ -147,13 +147,11 @@ describe(
         }),
       )
 
-      renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-      await screen.findByRole(
-        'heading',
-        { name: /evaluation assignment/i },
-        { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+      const { router } = renderAssignmentRoute(
+        '/university-admin/dashboard?view=evaluation_assignment',
       )
+
+      await waitForAssignmentPageReady(router)
 
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -248,13 +246,11 @@ describe(
         ),
       )
 
-      renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-      await screen.findByRole(
-        'heading',
-        { name: /evaluation assignment/i },
-        { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+      const { router } = renderAssignmentRoute(
+        '/university-admin/dashboard?view=evaluation_assignment',
       )
+
+      await waitForAssignmentPageReady(router)
 
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -356,13 +352,11 @@ describe(
         }),
       )
 
-      renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-      await screen.findByRole(
-        'heading',
-        { name: /evaluation assignment/i },
-        { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+      const { router } = renderAssignmentRoute(
+        '/university-admin/dashboard?view=evaluation_assignment',
       )
+
+      await waitForAssignmentPageReady(router)
 
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: /new assignment/i }))
@@ -441,13 +435,11 @@ describe(
         ),
       )
 
-      renderAssignmentRoute('/university-admin/dashboard?view=evaluation_assignment')
-
-      await screen.findByRole(
-        'heading',
-        { name: /evaluation assignment/i },
-        { timeout: ROUTING_STARTUP_TIMEOUT_MS },
+      const { router } = renderAssignmentRoute(
+        '/university-admin/dashboard?view=evaluation_assignment',
       )
+
+      await waitForAssignmentPageReady(router)
 
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: /new assignment/i }))

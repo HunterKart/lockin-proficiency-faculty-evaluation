@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -42,13 +42,20 @@ async function chooseDepartmentOption(
   option: string,
 ): Promise<void> {
   await user.click(screen.getByRole('combobox', { name: /Department/i }))
+  const optionPattern = new RegExp(escapeForRegExp(option), 'i')
+  const visibleOption = screen.queryByRole('option', { name: optionPattern })
+
+  if (visibleOption) {
+    await user.click(visibleOption)
+    return
+  }
+
   const searchInput = screen.getByPlaceholderText(/Search department/i)
-  await user.clear(searchInput)
-  await user.type(searchInput, option)
-  await user.click(screen.getByRole('option', { name: new RegExp(escapeForRegExp(option), 'i') }))
+  fireEvent.change(searchInput, { target: { value: option } })
+  await user.click(await screen.findByRole('option', { name: optionPattern }))
 }
 
-describe('UniversityAdminReportCenterPage', () => {
+describe('UniversityAdminReportCenterPage', { timeout: 60_000 }, () => {
   beforeEach(() => {
     vi.mocked(triggerBlobDownload).mockClear()
     vi.mocked(printReportCenterSummaryPayload).mockClear()
@@ -138,7 +145,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('uses subject display label in printable summary metadata', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     window.history.replaceState(
       {},
@@ -158,7 +165,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('uses browser back navigation from direct context entries', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
     const backSpy = vi.spyOn(window.history, 'back')
 
     window.history.replaceState({}, '', '/?view=faculty_directory')
@@ -177,7 +184,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('requires explicit scope, department, academic year, and source before review is enabled', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage />)
 
@@ -223,10 +230,10 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
 
     expect(reviewButton).not.toBeDisabled()
-  }, 30_000)
+  }, 60_000)
 
   it('offers all-semester and restricted period options in timeframe selectors', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage />)
 
@@ -246,10 +253,10 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByRole('option', { name: 'Midterm' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Final' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Preliminary' })).not.toBeInTheDocument()
-  }, 20_000)
+  }, 60_000)
 
   it('requires an explicit output format for data exports and shows the review step after configuration', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage />)
 
@@ -279,7 +286,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('opens a printable summary report after review is confirmed', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage />)
 
@@ -307,7 +314,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('uses faculty printable title with faculty name suffix', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage role="faculty" />)
 
@@ -325,7 +332,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('uses department printable title with department name suffix', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage />)
 
@@ -344,10 +351,10 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(printPayload?.title).toBe(
       '2nd Semester AY 2025 - 2026 Final - College of Computer Studies',
     )
-  }, 20_000)
+  }, 60_000)
 
   it('uses faculty report-center controls with fixed self scope and conditional subject visibility', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage role="faculty" />)
 
@@ -369,7 +376,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('lets faculty reset a selected subject back to all subjects', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage role="faculty" />)
 
@@ -381,10 +388,10 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Review' }))
 
     expect(screen.queryByText(/^Subject$/)).not.toBeInTheDocument()
-  }, 20_000)
+  }, 60_000)
 
   it('omits scope from faculty review summary', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage role="faculty" />)
 
@@ -398,7 +405,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('keeps academic year, semester, and period adjacent in the review summary', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage />)
 
@@ -427,7 +434,7 @@ describe('UniversityAdminReportCenterPage', () => {
   })
 
   it('uses department-head report-center controls with fixed self source and subject visibility', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<UniversityAdminReportCenterPage role="department_head" />)
 

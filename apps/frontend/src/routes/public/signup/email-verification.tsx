@@ -42,7 +42,12 @@ import {
   shouldShowChangeEmailTurnstile,
 } from '@/lib/manual-signup/captcha-rules'
 import { generateUsernameSuggestion } from '@/lib/strings/acronym'
-import { isValidPersonName, normalizePersonName } from '@/lib/validation'
+import {
+  isValidPersonName,
+  isValidSchoolId,
+  normalizePersonName,
+  SCHOOL_ID_MESSAGE,
+} from '@/lib/validation'
 import { publicPaths } from '@/routes/paths'
 
 const rawSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined
@@ -59,8 +64,6 @@ const IS_TEST_ENV =
   isNodeTestEnv ||
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
-
-const SCHOOL_ID_PATTERN = /^[A-Za-z0-9]+$/
 
 export default function EmailVerificationRoute(): JSX.Element {
   const navigate = useNavigate()
@@ -466,7 +469,7 @@ export default function EmailVerificationRoute(): JSX.Element {
   const canSaveEditedDetails = useMemo(() => {
     if (!pendingDetailsQuery.data) return false
     const normalizedSchoolId = editSchoolId.trim()
-    if (normalizedSchoolId.length === 0 || !SCHOOL_ID_PATTERN.test(normalizedSchoolId)) return false
+    if (!isValidSchoolId(normalizedSchoolId)) return false
     if (!isValidPersonName(normalizedEditFirstName)) return false
     if (!isValidPersonName(normalizedEditLastName)) return false
     if (typeof editDepartmentId !== 'number') return false
@@ -486,9 +489,7 @@ export default function EmailVerificationRoute(): JSX.Element {
 
   const editSchoolIdError =
     editFieldErrors.schoolId ??
-    (editSchoolId.trim().length > 0 && !SCHOOL_ID_PATTERN.test(editSchoolId.trim())
-      ? 'University/School ID must contain letters and numbers only.'
-      : null)
+    (editSchoolId.trim().length > 0 && !isValidSchoolId(editSchoolId) ? SCHOOL_ID_MESSAGE : null)
   const editFirstNameError =
     editFieldErrors.firstName ??
     (normalizedEditFirstName.length > 0 && !isValidPersonName(normalizedEditFirstName)

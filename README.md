@@ -86,6 +86,8 @@ For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guid
 
 One-liner alternative (build + up + migrate): `make dc-start`
 
+When a migration renames or otherwise alters a MySQL column, Alembic `alter_column` calls must include the current `existing_type`. Omitting it causes clean Docker and CI upgrades to fail with `All MySQL CHANGE/MODIFY COLUMN operations require the existing type.`
+
 The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
 
 Default ports (Docker dev stack):

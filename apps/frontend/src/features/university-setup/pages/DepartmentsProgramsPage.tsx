@@ -1,12 +1,15 @@
-import type { JSX } from 'react'
-import { useCallback, useMemo, useState } from 'react'
+import { Fragment, type JSX, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
+import axios from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Check,
+  ChevronLeft,
   ChevronDown,
   ChevronRight,
   Download,
   FileSpreadsheet,
+  Layers3,
   Loader2,
   Pencil,
   Plus,
@@ -14,12 +17,33 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
+import {
+  analyzeDepartmentsProgramsImport,
+  applyDepartmentsProgramsImport,
+  createDepartment,
+  createMajorDepartment,
+  createProgram,
+  deleteDepartment,
+  deleteMajorDepartment,
+  deleteProgram,
+  downloadDepartmentsProgramsTemplate,
+  type DepartmentsProgramsImportAnalyzeResponse,
+  listDepartmentsPrograms,
+  updateDepartment,
+  updateMajorDepartment,
+  updateProgram,
+  type DepartmentsProgramsResponse,
+  type HeadUserOption,
+  type MajorDepartmentOption,
+  type UniversitySetupDepartment,
+} from '@/api/university-admin/university-setup'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -30,8 +54,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Progress } from '@/components/ui/progress'
-import { SelectField as SharedSelectField } from '@/components/ui/select-field'
+import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import {
   Table,
   TableBody,
@@ -40,1675 +63,2060 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-
 import { useDebouncedValue } from '@/hooks/use-debounce'
-import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
+import { cn } from '@/lib/utils'
 
-type ProgramRow = {
-  id: string
+const QUERY_KEY = ['university-setup', 'departments-programs']
+const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const UNASSIGNED_HEAD_USER_VALUE = '__none__'
+const EMPTY_DEPARTMENTS: UniversitySetupDepartment[] = []
+const EMPTY_MAJOR_DEPARTMENTS: MajorDepartmentOption[] = []
+const EMPTY_HEAD_USERS: HeadUserOption[] = []
+
+type SetupType = 'departments' | 'programs' | 'departments_and_programs'
+type DialogMode = 'add' | 'edit'
+
+type ProgramDraft = {
+  localId: string
+  id?: number
   name: string
-  code: string
-  linked?: boolean
-}
-
-type DepartmentRow = {
-  id: string
-  name: string
-  code: string
-  head: string
-  linked?: boolean
-  programs: ProgramRow[]
-}
-
-type DepartmentModalMode = 'add' | 'edit'
-
-type ImportKind = 'departments' | 'programs' | 'combined'
-
-type ImportStep = 'select' | 'upload' | 'review' | 'complete'
-
-type ImportValidationState =
-  | { status: 'idle' }
-  | { status: 'upload_error'; message: string }
-  | { status: 'validating'; progress: number }
-  | {
-      status: 'validated'
-      progress: 100
-      totalRows: number
-      validRows: number
-      invalidRows: number
-    }
-
-type ImportPreviewRow = {
-  index: number
-  isValid: boolean
-  error?: string
-  departmentName?: string
-  departmentCode?: string
-  departmentHead?: string
-  programName?: string
-  programCode?: string
-  targetDepartment?: string
+  programCode: string
+  removed?: boolean
 }
 
 type DepartmentFormState = {
+  majorDepartmentId: string
   name: string
-  code: string
-  head: string
-  programs: ProgramRow[]
+  shortName: string
+  headUserId: string
+}
+
+type DepartmentDialogState = {
+  open: boolean
+  mode: DialogMode
+  setupType: SetupType | null
+  departmentId: number | null
+  selectedDepartmentId: string
+  form: DepartmentFormState
+  programs: ProgramDraft[]
 }
 
 type DeleteTarget =
-  | { kind: 'department'; departmentId: string }
-  | { kind: 'draft_program'; programId: string }
+  | { kind: 'department'; id: number; label: string }
+  | { kind: 'major_department'; id: number; label: string }
+  | { kind: 'program'; id: number; label: string }
+  | null
 
-const DEPARTMENT_HEAD_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '', label: 'Select a Faculty Head' },
-  { value: 'Dr. Janette Tanquis', label: 'Dr. Janette Tanquis' },
-  { value: 'Engr. Roland B. Fernandez', label: 'Engr. Roland B. Fernandez' },
-  { value: 'Ms. Elna Ballista Sabornido', label: 'Ms. Elna Ballista Sabornido' },
-  { value: 'Dr. Danielita Patindol', label: 'Dr. Danielita Patindol' },
-  { value: 'Dr. Carmen P. Villarante', label: 'Dr. Carmen P. Villarante' },
-]
-
-const BASE_DEPARTMENTS: DepartmentRow[] = [
-  {
-    id: 'dept-ccs',
-    name: 'College of Computer Science',
-    code: 'CCS',
-    head: 'Dr. Janette Tanquis',
-    programs: [
-      { id: 'prog-bsit', name: 'BS Information Technology', code: 'BSIT' },
-      { id: 'prog-bscs', name: 'BS in Computer Science', code: 'BSCS' },
-    ],
-  },
-  {
-    id: 'dept-coe',
-    name: 'College of Engineering',
-    code: 'COE',
-    head: 'Engr. Roland B. Fernandez',
-    programs: [],
-  },
-  {
-    id: 'dept-cte',
-    name: 'College of Teacher Education',
-    code: 'CTE',
-    head: 'Ms. Elna Ballista Sabornido',
-    programs: [],
-  },
-  {
-    id: 'dept-shs',
-    name: 'Senior High School Department',
-    code: 'SHS',
-    head: 'Dr. Danielita Patindol',
-    linked: true,
-    programs: [],
-  },
-  {
-    id: 'dept-be',
-    name: 'College of Nursing',
-    code: 'BE',
-    head: 'Dr. Carmen P. Villarante',
-    programs: [],
-  },
-]
-
-function newId(prefix: string): string {
-  return `${prefix}-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`
+type MajorDepartmentFormState = {
+  id: number | null
+  name: string
+  shortName: string
 }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
-  const value = bytes / Math.pow(1024, idx)
-  return `${value.toFixed(value >= 10 || idx === 0 ? 0 : 1)} ${units[idx]}`
+type MajorDepartmentManagementState = {
+  open: boolean
+  formOpen: boolean
+  form: MajorDepartmentFormState
+}
+
+type ImportStep = 'select' | 'analyze'
+type ImportDuplicateMode = 'replace' | 'skip'
+
+type ImportState = {
+  open: boolean
+  step: ImportStep
+  file: File | null
+  duplicateMode: ImportDuplicateMode
+  analysis: DepartmentsProgramsImportAnalyzeResponse | null
+  error: string | null
+}
+
+function emptyMajorDepartmentForm(): MajorDepartmentFormState {
+  return {
+    id: null,
+    name: '',
+    shortName: '',
+  }
+}
+
+function emptyDepartmentForm(): DepartmentFormState {
+  return {
+    majorDepartmentId: '',
+    name: '',
+    shortName: '',
+    headUserId: UNASSIGNED_HEAD_USER_VALUE,
+  }
+}
+
+function emptyImportState(): ImportState {
+  return {
+    open: false,
+    step: 'select',
+    file: null,
+    duplicateMode: 'replace',
+    analysis: null,
+    error: null,
+  }
+}
+
+function emptyDialogState(): DepartmentDialogState {
+  return {
+    open: false,
+    mode: 'add',
+    setupType: null,
+    departmentId: null,
+    selectedDepartmentId: '',
+    form: emptyDepartmentForm(),
+    programs: [],
+  }
+}
+
+function makeDraft(program?: { id?: number; name: string; programCode: string }): ProgramDraft {
+  return {
+    localId:
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random()}`,
+    id: program?.id,
+    name: program?.name ?? '',
+    programCode: program?.programCode ?? '',
+  }
+}
+
+function resolveApiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) return fallback
+  const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
+  const message = payload?.error?.message
+  if (typeof message === 'string' && message.trim().length > 0) return message.trim()
+  return fallback
 }
 
 function isAllowedImportFile(file: File): boolean {
-  const allowed = ['.csv', '.xls', '.xlsx']
-  const name = file.name.toLowerCase()
-  const okExt = allowed.some((ext) => name.endsWith(ext))
-  const maxBytes = 10 * 1024 * 1024
-  return okExt && file.size <= maxBytes
+  return file.name.toLowerCase().endsWith('.csv')
 }
 
-function downloadTextFile(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 500)
+function buildHeadUserOptions(headUsers: HeadUserOption[]): SelectFieldOption[] {
+  return [
+    { value: UNASSIGNED_HEAD_USER_VALUE, label: 'Unassigned' },
+    ...headUsers.map((user) => ({
+      value: String(user.id),
+      label: user.assignedDepartmentName
+        ? `${user.fullName} (${user.assignedDepartmentName})`
+        : user.fullName,
+    })),
+  ]
 }
 
-const IMPORT_KIND_OPTIONS: Array<{
-  kind: ImportKind
-  title: string
-  description: string
-}> = [
-  {
-    kind: 'departments',
-    title: 'Departments Only',
-    description: 'Perfect for setting up high-level academic units without adding programs yet.',
-  },
-  {
-    kind: 'programs',
-    title: 'Programs Only',
-    description:
-      'Use this to add specific degree programs to your existing departments already in the system.',
-  },
-  {
-    kind: 'combined',
-    title: 'Departments & Programs',
-    description: 'Bulk import your complete academic hierarchy in a single process.',
-  },
-]
-
-const IMPORT_TEMPLATES: Record<ImportKind, { filename: string; headers: string }> = {
-  departments: {
-    filename: 'departments_template.csv',
-    headers: 'department_name,department_code,department_head\n',
-  },
-  programs: {
-    filename: 'programs_template.csv',
-    headers: 'program_name,program_code,target_department\n',
-  },
-  combined: {
-    filename: 'department_programs_template.csv',
-    headers: 'department_name,department_code,program_name,program_code,department_head\n',
-  },
+function buildMajorDepartmentOptions(options: MajorDepartmentOption[]): SelectFieldOption[] {
+  return options.map((option) => ({
+    value: String(option.id),
+    label: option.shortName ? `${option.name} (${option.shortName})` : option.name,
+  }))
 }
 
-const IMPORT_PREVIEW_ROWS: Record<ImportKind, ImportPreviewRow[]> = {
-  departments: [
-    {
-      index: 1,
-      isValid: true,
-      departmentName: 'College of Computer Studies',
-      departmentCode: 'CCS',
-      departmentHead: 'Dr. Janette Tanquis',
-    },
-    {
-      index: 2,
-      isValid: true,
-      departmentName: 'College of Engineering',
-      departmentCode: 'COE',
-      departmentHead: 'Engr. Roland B. Fernandez',
-    },
-    {
-      index: 3,
-      isValid: false,
-      departmentName: 'College of Engineering',
-      departmentCode: 'COE',
-      departmentHead: 'Engr. Roland B. Fernandez',
-      error: 'Department code already exists.',
-    },
-    {
-      index: 4,
-      isValid: true,
-      departmentName: 'College of Nursing',
-      departmentCode: 'CON',
-      departmentHead: 'Dr. Carmen P. Villarante',
-    },
-    {
-      index: 5,
-      isValid: true,
-      departmentName: 'College of Arts and Sciences',
-      departmentCode: 'CAS',
-      departmentHead: '',
-    },
-  ],
-  programs: [
-    {
-      index: 1,
-      isValid: true,
-      programName: 'BS in Computer Science',
-      programCode: 'BSCS',
-      targetDepartment: 'College of Computer Studies',
-    },
-    {
-      index: 2,
-      isValid: false,
-      programName: 'BS in Civil Engineering',
-      programCode: 'BSCE',
-      targetDepartment: 'Engineering Dept.',
-      error: 'Target department not found.',
-    },
-    {
-      index: 3,
-      isValid: true,
-      programName: 'BS in Information Technology',
-      programCode: 'BSIT',
-      targetDepartment: 'College of Computer Studies',
-    },
-    {
-      index: 4,
-      isValid: true,
-      programName: 'Bachelor of Elementary Education',
-      programCode: 'BEED',
-      targetDepartment: 'College of Teacher Education',
-    },
-    {
-      index: 5,
-      isValid: true,
-      programName: 'BS in Nursing',
-      programCode: 'BSN',
-      targetDepartment: 'College of Nursing',
-    },
-  ],
-  combined: [
-    {
-      index: 1,
-      isValid: true,
-      departmentName: 'College of Computer Studies',
-      departmentCode: 'CCS',
-      programName: 'BSIT',
-      programCode: 'BSIT',
-      departmentHead: 'Dr. Janette Tanquis',
-    },
-    {
-      index: 2,
-      isValid: true,
-      departmentName: 'Senior High School Department',
-      departmentCode: 'SHS',
-      programName: 'ABM',
-      programCode: 'ABM',
-      departmentHead: 'Dr. Danielita Patindol',
-    },
-    {
-      index: 3,
-      isValid: false,
-      departmentName: 'College of Teacher Education',
-      departmentCode: 'CTE',
-      programName: 'BEED',
-      programCode: 'BEED',
-      departmentHead: 'Ms. Elna Ballista Sabornido',
-      error: 'Duplicate program code detected.',
-    },
-    {
-      index: 4,
-      isValid: true,
-      departmentName: 'College of Nursing',
-      departmentCode: 'CON',
-      programName: 'BSN',
-      programCode: 'BSN',
-      departmentHead: 'Dr. Carmen P. Villarante',
-    },
-    {
-      index: 5,
-      isValid: true,
-      departmentName: 'College of Engineering',
-      departmentCode: 'COE',
-      programName: 'BSCHE',
-      programCode: 'BSCHE',
-      departmentHead: 'Engr. Roland B. Fernandez',
-    },
-  ],
+function buildDepartmentOptions(departments: UniversitySetupDepartment[]): SelectFieldOption[] {
+  return departments.map((department) => ({
+    value: String(department.id),
+    label: department.shortName ? `${department.name} (${department.shortName})` : department.name,
+  }))
 }
 
-function isBlank(value: string): boolean {
-  return value.trim().length === 0
+function normalizedKey(value: string | null | undefined): string {
+  return value?.trim().toLowerCase() ?? ''
 }
 
-function rowIdForDepartment(deptId: string): string {
-  return `d:${deptId}`
+function findDepartmentDuplicateMessage(args: {
+  departments: UniversitySetupDepartment[]
+  departmentId: number | null
+  name: string
+  shortName: string
+}): string | null {
+  const departmentNameKey = normalizedKey(args.name)
+  if (departmentNameKey) {
+    const duplicateByName = args.departments.find(
+      (department) =>
+        department.id !== args.departmentId && normalizedKey(department.name) === departmentNameKey,
+    )
+    if (duplicateByName) {
+      return 'This department name already exists in your university.'
+    }
+  }
+
+  const departmentCodeKey = normalizedKey(args.shortName)
+  if (departmentCodeKey) {
+    const duplicateByCode = args.departments.find(
+      (department) =>
+        department.id !== args.departmentId &&
+        normalizedKey(department.shortName) === departmentCodeKey,
+    )
+    if (duplicateByCode) {
+      return 'This department code already exists in your university.'
+    }
+  }
+
+  return null
 }
 
-function SelectField(props: {
-  id: string
-  value: string
-  onChange: (next: string) => void
-  options: Array<{ value: string; label: string }>
-  disabled?: boolean
-}): JSX.Element {
-  const { id, value, onChange, options, disabled } = props
-  const placeholder = options[0]?.label ?? 'Select an option'
-  const selectOptions = options.filter((option) => option.value !== '')
-  return (
-    <SharedSelectField
-      id={id}
-      value={value}
-      onValueChange={onChange}
-      options={selectOptions}
-      disabled={disabled}
-      placeholder={placeholder}
-    />
+function findProgramDuplicateMessage(args: {
+  departments: UniversitySetupDepartment[]
+  drafts: ProgramDraft[]
+}): string | null {
+  const activeDrafts = args.drafts.filter((draft) => !draft.removed)
+  const seenProgramNames = new Set<string>()
+  const seenProgramCodes = new Set<string>()
+
+  for (const draft of activeDrafts) {
+    const programNameKey = normalizedKey(draft.name)
+    if (programNameKey) {
+      if (seenProgramNames.has(programNameKey)) {
+        return 'Program names must be unique within your university.'
+      }
+      seenProgramNames.add(programNameKey)
+    }
+
+    const programCodeKey = normalizedKey(draft.programCode)
+    if (programCodeKey) {
+      if (seenProgramCodes.has(programCodeKey)) {
+        return 'Program codes must be unique within your university.'
+      }
+      seenProgramCodes.add(programCodeKey)
+    }
+  }
+
+  const existingPrograms = args.departments.flatMap((department) => department.programs)
+  for (const draft of activeDrafts) {
+    const duplicateByName = existingPrograms.find(
+      (program) =>
+        program.id !== draft.id && normalizedKey(program.name) === normalizedKey(draft.name),
+    )
+    if (duplicateByName) {
+      return 'This program name already exists in your university.'
+    }
+
+    const duplicateByCode = existingPrograms.find(
+      (program) =>
+        program.id !== draft.id &&
+        normalizedKey(program.programCode) === normalizedKey(draft.programCode),
+    )
+    if (duplicateByCode) {
+      return 'This program code already exists in your university.'
+    }
+  }
+
+  return null
+}
+
+async function syncProgramsForDepartment(args: {
+  departmentId: number
+  original: ProgramDraft[]
+  next: ProgramDraft[]
+}): Promise<void> {
+  const originalById = new Map(
+    args.original.filter((item) => item.id != null).map((item) => [item.id!, item]),
   )
+
+  for (const draft of args.next) {
+    if (draft.removed) continue
+    const payload = {
+      name: draft.name.trim(),
+      programCode: draft.programCode.trim(),
+    }
+    if (draft.id == null) {
+      await createProgram(args.departmentId, payload)
+      continue
+    }
+    const before = originalById.get(draft.id)
+    if (
+      before == null ||
+      before.name.trim() !== payload.name ||
+      before.programCode.trim() !== payload.programCode
+    ) {
+      await updateProgram(draft.id, payload)
+    }
+  }
+
+  for (const draft of args.next) {
+    if (draft.id != null && draft.removed) {
+      await deleteProgram(draft.id)
+    }
+  }
 }
 
 export default function DepartmentsProgramsPage(): JSX.Element {
-  const [search, setSearch] = useState('')
-  const [departments, setDepartments] = useState<DepartmentRow[]>(() => BASE_DEPARTMENTS)
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
-  const [currentPage, setCurrentPage] = useState(1)
+  const queryClient = useQueryClient()
+  const [searchTerm, setSearchTerm] = useState('')
+  const debouncedSearch = useDebouncedValue(searchTerm, 250)
+  const [majorDepartmentFilter, setMajorDepartmentFilter] = useState('all')
+  const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const debouncedSearch = useDebouncedValue(search, 250)
-
-  const [importOpen, setImportOpen] = useState(false)
-  const [importStep, setImportStep] = useState<ImportStep>('select')
-  const [importKind, setImportKind] = useState<ImportKind | null>(null)
-  const [importFile, setImportFile] = useState<File | null>(null)
+  const [expandedDepartmentIds, setExpandedDepartmentIds] = useState<number[]>([])
+  const [dialogState, setDialogState] = useState<DepartmentDialogState>(emptyDialogState)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null)
+  const [majorDepartmentManagement, setMajorDepartmentManagement] =
+    useState<MajorDepartmentManagementState>({
+      open: false,
+      formOpen: false,
+      form: emptyMajorDepartmentForm(),
+    })
+  const [majorDepartmentSearch, setMajorDepartmentSearch] = useState('')
+  const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
-  const [importPending, setImportPending] = useState(false)
-  const [importValidation, setImportValidation] = useState<ImportValidationState>({
-    status: 'idle',
+  const [expandedImportDepartmentCodes, setExpandedImportDepartmentCodes] = useState<string[]>([])
+
+  const setupQuery = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: listDepartmentsPrograms,
+    retry: false,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
 
-  const [deptModalOpen, setDeptModalOpen] = useState(false)
-  const [deptModalMode, setDeptModalMode] = useState<DepartmentModalMode>('add')
-  const [editingDepartmentId, setEditingDepartmentId] = useState<string | null>(null)
-  const [deptForm, setDeptForm] = useState<DepartmentFormState>({
-    name: '',
-    code: '',
-    head: '',
-    programs: [],
-  })
-  const [showValidation, setShowValidation] = useState(false)
-
-  const [programsOpen, setProgramsOpen] = useState(false)
-  const [programDraft, setProgramDraft] = useState({ name: '', code: '' })
-  const [programErrors, setProgramErrors] = useState<{ name?: string; code?: string }>({})
-  const [editingProgramId, setEditingProgramId] = useState<string | null>(null)
-
-  const modalProgramIds = useMemo(() => deptForm.programs.map((p) => p.id), [deptForm.programs])
-  const modalProgramSelection = usePageBulkSelection(modalProgramIds)
-
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null)
-
-  const query = debouncedSearch.trim().toLowerCase()
+  const departments = setupQuery.data?.departments ?? EMPTY_DEPARTMENTS
+  const majorDepartments = setupQuery.data?.majorDepartments ?? EMPTY_MAJOR_DEPARTMENTS
+  const headUsers = setupQuery.data?.headUsers ?? EMPTY_HEAD_USERS
 
   const filteredDepartments = useMemo(() => {
-    if (!query) return departments
-    return departments.filter((d) => {
-      if (d.name.toLowerCase().includes(query)) return true
-      if (d.code.toLowerCase().includes(query)) return true
-      return d.programs.some(
-        (p) => p.name.toLowerCase().includes(query) || p.code.toLowerCase().includes(query),
-      )
+    const term = debouncedSearch.trim().toLowerCase()
+    return departments.filter((department) => {
+      const matchesMajor =
+        majorDepartmentFilter === 'all' ||
+        String(department.majorDepartmentId) === majorDepartmentFilter
+      if (!matchesMajor) return false
+      if (!term) return true
+      const haystacks = [
+        department.name,
+        department.shortName ?? '',
+        department.majorDepartmentName,
+        department.headDisplayName ?? '',
+        ...department.programs.flatMap((program) => [program.name, program.programCode]),
+      ]
+      return haystacks.some((value) => value.toLowerCase().includes(term))
     })
-  }, [departments, query])
+  }, [debouncedSearch, departments, majorDepartmentFilter])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, majorDepartmentFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredDepartments.length / pageSize))
-  const safePage = Math.min(Math.max(1, currentPage), totalPages)
+  const safePage = Math.min(page, totalPages)
+  const pagedDepartments = filteredDepartments.slice((safePage - 1) * pageSize, safePage * pageSize)
 
-  const pagedDepartments = useMemo(() => {
-    const start = (safePage - 1) * pageSize
-    return filteredDepartments.slice(start, start + pageSize)
-  }, [filteredDepartments, pageSize, safePage])
-
-  const effectiveExpanded = useMemo(() => {
-    const next = new Set(expanded)
-    if (!query) return next
-    for (const d of pagedDepartments) {
-      const matchesProgram = d.programs.some(
-        (p) => p.name.toLowerCase().includes(query) || p.code.toLowerCase().includes(query),
-      )
-      if (matchesProgram) next.add(d.id)
-    }
-    return next
-  }, [expanded, pagedDepartments, query])
-
-  const pageRowIds = useMemo(() => {
-    return pagedDepartments.map((d) => rowIdForDepartment(d.id))
-  }, [pagedDepartments])
-
-  const bulkSelection = usePageBulkSelection(pageRowIds)
-
-  const toggleExpand = useCallback((deptId: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev)
-      if (next.has(deptId)) next.delete(deptId)
-      else next.add(deptId)
-      return next
-    })
-  }, [])
-
-  const openAddDepartment = () => {
-    setDeptModalMode('add')
-    setEditingDepartmentId(null)
-    setDeptForm({ name: '', code: '', head: '', programs: [] })
-    setShowValidation(false)
-    setProgramsOpen(false)
-    setProgramDraft({ name: '', code: '' })
-    setEditingProgramId(null)
-    setProgramErrors({})
-    modalProgramSelection.setSelectedIds(new Set())
-    setDeptModalOpen(true)
+  const refreshData = async (): Promise<DepartmentsProgramsResponse> => {
+    const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+    void result
+    return queryClient.fetchQuery({ queryKey: QUERY_KEY, queryFn: listDepartmentsPrograms })
   }
 
-  const openEditDepartment = (dept: DepartmentRow) => {
-    setDeptModalMode('edit')
-    setEditingDepartmentId(dept.id)
-    setDeptForm({
-      name: dept.name,
-      code: dept.code,
-      head: dept.head,
-      programs: dept.programs.map((p) => ({ ...p })),
-    })
-    setShowValidation(false)
-    setProgramsOpen(dept.programs.length > 0)
-    setProgramDraft({ name: '', code: '' })
-    setEditingProgramId(null)
-    setProgramErrors({})
-    modalProgramSelection.setSelectedIds(new Set())
-    setDeptModalOpen(true)
-  }
+  const saveDialogMutation = useMutation({
+    mutationFn: async () => {
+      const setupType = dialogState.setupType
+      if (setupType == null) {
+        throw new Error('Choose a setup type.')
+      }
 
-  const validateDepartmentForm = useCallback((): { name?: string; code?: string } => {
-    const errors: { name?: string; code?: string } = {}
-    if (isBlank(deptForm.name)) errors.name = 'Department name is required.'
-    if (isBlank(deptForm.code)) errors.code = 'Department code is required.'
-    const normalizedCode = deptForm.code.trim().toUpperCase()
-    const duplicate = departments.some(
-      (d) => d.code.toUpperCase() === normalizedCode && d.id !== editingDepartmentId,
-    )
-    if (!errors.code && normalizedCode && duplicate) errors.code = 'Department code must be unique.'
-    return errors
-  }, [departments, deptForm.code, deptForm.name, editingDepartmentId])
+      if (setupType === 'programs') {
+        const departmentId = Number(dialogState.selectedDepartmentId)
+        if (!Number.isInteger(departmentId) || departmentId <= 0) {
+          throw new Error('Select a department.')
+        }
+        const drafts = dialogState.programs.filter((draft) => !draft.removed)
+        if (drafts.length === 0) {
+          throw new Error('Add at least one program.')
+        }
+        const duplicateProgramMessage = findProgramDuplicateMessage({
+          departments,
+          drafts: dialogState.programs,
+        })
+        if (duplicateProgramMessage) {
+          throw new Error(duplicateProgramMessage)
+        }
+        for (const draft of drafts) {
+          await createProgram(departmentId, {
+            name: draft.name.trim(),
+            programCode: draft.programCode.trim(),
+          })
+        }
+        return
+      }
 
-  const validateProgramDraft = useCallback((): { name?: string; code?: string } => {
-    const errors: { name?: string; code?: string } = {}
-    if (isBlank(programDraft.name)) errors.name = 'Program name is required.'
-    if (isBlank(programDraft.code)) errors.code = 'Program code is required.'
-    const normalizedCode = programDraft.code.trim().toUpperCase()
-    const duplicate = deptForm.programs.some(
-      (p) => p.code.toUpperCase() === normalizedCode && p.id !== editingProgramId,
-    )
-    if (!errors.code && normalizedCode && duplicate) errors.code = 'Program code must be unique.'
-    return errors
-  }, [deptForm.programs, editingProgramId, programDraft.code, programDraft.name])
-
-  const clearProgramDraft = () => {
-    setEditingProgramId(null)
-    setProgramDraft({ name: '', code: '' })
-    setProgramErrors({})
-  }
-
-  const startEditProgram = (p: ProgramRow) => {
-    setProgramsOpen(true)
-    setEditingProgramId(p.id)
-    setProgramDraft({ name: p.name, code: p.code })
-    setProgramErrors({})
-  }
-
-  const saveProgramDraft = () => {
-    const errors = validateProgramDraft()
-    setProgramErrors(errors)
-    if (Object.keys(errors).length > 0) return
-
-    const nextName = programDraft.name.trim()
-    const nextCode = programDraft.code.trim().toUpperCase()
-
-    setDeptForm((prev) => {
-      if (editingProgramId) {
-        return {
-          ...prev,
-          programs: prev.programs.map((p) =>
-            p.id === editingProgramId ? { ...p, name: nextName, code: nextCode } : p,
-          ),
+      const majorDepartmentId = Number(dialogState.form.majorDepartmentId)
+      if (!Number.isInteger(majorDepartmentId) || majorDepartmentId <= 0) {
+        throw new Error('Select a major department.')
+      }
+      const payload = {
+        name: dialogState.form.name.trim(),
+        shortName: dialogState.form.shortName.trim() || null,
+        majorDepartmentId,
+        headUserId:
+          dialogState.form.headUserId === UNASSIGNED_HEAD_USER_VALUE
+            ? null
+            : dialogState.form.headUserId
+              ? Number(dialogState.form.headUserId)
+              : null,
+      }
+      if (!payload.name) {
+        throw new Error('Department name is required.')
+      }
+      const duplicateDepartmentMessage = findDepartmentDuplicateMessage({
+        departments,
+        departmentId: dialogState.departmentId,
+        name: payload.name,
+        shortName: payload.shortName ?? '',
+      })
+      if (duplicateDepartmentMessage) {
+        throw new Error(duplicateDepartmentMessage)
+      }
+      if (setupType === 'departments_and_programs') {
+        const duplicateProgramMessage = findProgramDuplicateMessage({
+          departments,
+          drafts: dialogState.programs,
+        })
+        if (duplicateProgramMessage) {
+          throw new Error(duplicateProgramMessage)
         }
       }
-      return {
-        ...prev,
-        programs: [...prev.programs, { id: newId('prog'), name: nextName, code: nextCode }],
+
+      let departmentId = dialogState.departmentId
+      if (dialogState.mode === 'edit' && departmentId != null) {
+        await updateDepartment(departmentId, payload)
+      } else {
+        const department = await createDepartment(payload)
+        departmentId = department.id
       }
-    })
-    clearProgramDraft()
-  }
 
-  const requestDeleteDepartment = (dept: DepartmentRow) => {
-    setDeleteTarget({ kind: 'department', departmentId: dept.id })
-    setDeleteOpen(true)
-  }
+      if (setupType === 'departments_and_programs') {
+        const activeDrafts = dialogState.programs.filter((draft) => !draft.removed)
+        if (activeDrafts.length === 0) {
+          throw new Error('Add at least one program.')
+        }
+        if (dialogState.mode === 'edit' && departmentId != null) {
+          const originalDepartment = departments.find((item) => item.id === departmentId)
+          await syncProgramsForDepartment({
+            departmentId,
+            original: (originalDepartment?.programs ?? []).map((program) =>
+              makeDraft({ id: program.id, name: program.name, programCode: program.programCode }),
+            ),
+            next: dialogState.programs,
+          })
+        } else if (departmentId != null) {
+          for (const draft of activeDrafts) {
+            await createProgram(departmentId, {
+              name: draft.name.trim(),
+              programCode: draft.programCode.trim(),
+            })
+          }
+        }
+      }
+    },
+    onSuccess: async () => {
+      await refreshData()
+      toast.success('Departments and programs updated.')
+      setDialogState(emptyDialogState())
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to save changes.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
 
-  const requestDeleteDraftProgram = (programId: string) => {
-    setDeleteTarget({ kind: 'draft_program', programId })
-    setDeleteOpen(true)
-  }
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      if (deleteTarget == null) return
+      if (deleteTarget.kind === 'department') {
+        await deleteDepartment(deleteTarget.id)
+        return
+      }
+      if (deleteTarget.kind === 'major_department') {
+        await deleteMajorDepartment(deleteTarget.id)
+        return
+      }
+      await deleteProgram(deleteTarget.id)
+    },
+    onSuccess: async () => {
+      await refreshData()
+      toast.success('Record deleted.')
+      setDeleteTarget(null)
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to delete the selected record.'))
+    },
+  })
 
-  const resetImportState = () => {
-    setImportStep('select')
-    setImportKind(null)
-    setImportFile(null)
-    setImportDragging(false)
-    setImportPending(false)
-    setImportValidation({ status: 'idle' })
-  }
+  const saveMajorDepartmentMutation = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        name: majorDepartmentManagement.form.name.trim(),
+        shortName: majorDepartmentManagement.form.shortName.trim(),
+      }
+      if (!payload.name) {
+        throw new Error('Major department name is required.')
+      }
+      if (!payload.shortName) {
+        throw new Error('Major department code is required.')
+      }
+      if (majorDepartmentManagement.form.id != null) {
+        return updateMajorDepartment(majorDepartmentManagement.form.id, payload)
+      }
+      return createMajorDepartment(payload)
+    },
+    onSuccess: async () => {
+      await refreshData()
+      toast.success(
+        majorDepartmentManagement.form.id != null
+          ? 'Major department updated.'
+          : 'Major department created.',
+      )
+      setMajorDepartmentManagement((current) => ({
+        ...current,
+        formOpen: false,
+        form: emptyMajorDepartmentForm(),
+      }))
+    },
+    onError: (error) => {
+      const fallback =
+        error instanceof Error ? error.message : 'Unable to save the major department.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
 
-  const openImportFlow = () => {
-    resetImportState()
-    setImportOpen(true)
-  }
+  const analyzeImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.file == null) {
+        throw new Error('Choose a CSV file to analyze.')
+      }
+      if (!isAllowedImportFile(importState.file)) {
+        throw new Error('Upload a CSV file that matches the departments and programs template.')
+      }
+      return analyzeDepartmentsProgramsImport(importState.file)
+    },
+    onSuccess: (analysis) => {
+      setImportState((current) => ({
+        ...current,
+        step: 'analyze',
+        analysis,
+        error: null,
+      }))
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
+      setImportState((current) => ({
+        ...current,
+        error: resolveApiErrorMessage(error, fallback),
+      }))
+    },
+  })
 
-  const clearImportFile = () => {
-    setImportFile(null)
-    setImportValidation({ status: 'idle' })
-  }
-
-  const selectImportFile = (file: File) => {
-    if (!isAllowedImportFile(file)) {
-      setImportFile(null)
-      setImportValidation({
-        status: 'upload_error',
-        message: 'Invalid file. Please upload a CSV, XLS, or XLSX file (Max. 10MB).',
+  const applyImportMutation = useMutation({
+    mutationFn: async () => {
+      const analysis = importState.analysis
+      if (analysis == null) {
+        throw new Error('Analyze the CSV file before importing.')
+      }
+      return applyDepartmentsProgramsImport({
+        duplicateMode: importState.duplicateMode,
+        rows: analysis.rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          rowType: row.rowType,
+          entityCode: row.entityCode,
+          entityName: row.entityName,
+          majorDepartmentAlias: row.majorDepartmentAlias,
+          departmentAlias: row.departmentAlias,
+        })),
       })
+    },
+    onSuccess: async (summary) => {
+      await refreshData()
+      toast.success(
+        [
+          `${summary.departmentsCreated} departments created`,
+          `${summary.departmentsUpdated} updated`,
+          `${summary.departmentsSkipped} skipped`,
+          `${summary.programsCreated} programs created`,
+          `${summary.programsUpdated} updated`,
+          `${summary.programsSkipped} skipped`,
+        ].join(' • '),
+      )
+      setImportState(emptyImportState())
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
+
+  const majorDepartmentFilterOptions: SelectFieldOption[] = [
+    { value: 'all', label: 'All major departments' },
+    ...majorDepartments.map((department) => ({
+      value: String(department.id),
+      label: department.name,
+    })),
+  ]
+  const majorDepartmentOptions = buildMajorDepartmentOptions(majorDepartments)
+  const headUserOptions = buildHeadUserOptions(headUsers)
+  const departmentOptions = buildDepartmentOptions(departments)
+  const filteredMajorDepartments = useMemo(() => {
+    const query = majorDepartmentSearch.trim().toLowerCase()
+    if (!query) return majorDepartments
+    return majorDepartments.filter((item) =>
+      [item.name, item.shortName ?? ''].some((value) => value.toLowerCase().includes(query)),
+    )
+  }, [majorDepartmentSearch, majorDepartments])
+  const importAnalysis = importState.analysis
+  const importHasBlockingErrors =
+    importAnalysis != null &&
+    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+  const importDepartmentNameByAlias = useMemo(() => {
+    const entries = new Map<string, string>()
+    for (const row of importAnalysis?.rows ?? []) {
+      if (row.rowType !== 'department') continue
+      const alias = row.entityCode.trim().toLowerCase()
+      if (!alias) continue
+      entries.set(alias, row.entityName)
+    }
+    return entries
+  }, [importAnalysis])
+  const importRowsGroupedForDisplay = useMemo(() => {
+    const rows = importAnalysis?.rows ?? []
+    const grouped: Array<
+      | {
+          kind: 'department'
+          key: string
+          row: (typeof rows)[number]
+          programs: (typeof rows)[number][]
+        }
+      | {
+          kind: 'program'
+          key: string
+          row: (typeof rows)[number]
+        }
+    > = []
+    const departmentIndexes = new Map<string, number>()
+
+    for (const row of rows) {
+      if (row.rowType === 'department') {
+        const key = row.entityCode.trim().toLowerCase()
+        departmentIndexes.set(key, grouped.length)
+        grouped.push({
+          kind: 'department',
+          key,
+          row,
+          programs: [],
+        })
+        continue
+      }
+
+      const parentKey = row.departmentAlias?.trim().toLowerCase() ?? ''
+      const parentIndex = departmentIndexes.get(parentKey)
+      if (parentIndex != null) {
+        const parent = grouped[parentIndex]
+        if (parent?.kind === 'department') {
+          parent.programs.push(row)
+          continue
+        }
+      }
+
+      grouped.push({
+        kind: 'program',
+        key: `${row.rowNumber}-${row.entityCode}`,
+        row,
+      })
+    }
+
+    return grouped
+  }, [importAnalysis])
+
+  useEffect(() => {
+    if (!importAnalysis) {
+      setExpandedImportDepartmentCodes([])
       return
     }
-    setImportFile(file)
-    setImportValidation({ status: 'idle' })
-  }
+    setExpandedImportDepartmentCodes(
+      importAnalysis.rows
+        .filter((row) => row.rowType === 'department')
+        .map((row) => row.entityCode.trim().toLowerCase()),
+    )
+  }, [importAnalysis])
 
-  const startValidation = () => {
-    if (!importFile || !importKind) return
-    setImportPending(true)
-    setImportStep('review')
-    setImportValidation({ status: 'validating', progress: 35 })
-    window.setTimeout(() => {
-      const rows = IMPORT_PREVIEW_ROWS[importKind]
-      const validRows = rows.filter((r) => r.isValid).length
-      const invalidRows = rows.length - validRows
-      setImportValidation({
-        status: 'validated',
-        progress: 100,
-        totalRows: rows.length,
-        validRows,
-        invalidRows,
-      })
-      setImportPending(false)
-    }, 650)
-  }
-
-  const finishImport = () => {
-    setImportStep('complete')
-  }
-
-  const importTitle = useMemo(() => {
-    if (importKind === 'departments') return 'Import Departments'
-    if (importKind === 'programs') return 'Import Programs'
-    if (importKind === 'combined') return 'Import Departments & Programs'
-    return 'Import'
-  }, [importKind])
-
-  const deleteInfo = (() => {
-    if (!deleteTarget) return null
-
-    if (deleteTarget.kind === 'draft_program') {
-      const prog = deptForm.programs.find((p) => p.id === deleteTarget.programId)
-      if (!prog) return null
-      return {
-        title: 'Delete program?',
-        name: prog.name,
-        description:
-          'This will remove the program from the department draft. This action cannot be undone.',
-        cannotDelete: false,
-        onConfirm: () => {
-          setDeptForm((prev) => ({
-            ...prev,
-            programs: prev.programs.filter((p) => p.id !== prog.id),
-          }))
-          modalProgramSelection.setSelectedIds((prev) => {
-            const next = new Set(prev)
-            next.delete(prog.id)
-            return next
-          })
-          if (editingProgramId === prog.id) clearProgramDraft()
-          setDeleteOpen(false)
-          setDeleteTarget(null)
-        },
-      }
-    }
-
-    const dept = departments.find((d) => d.id === deleteTarget.departmentId)
-    if (!dept) return null
-
-    if (deleteTarget.kind === 'department') {
-      const cannotDelete = !!dept.linked || dept.programs.some((p) => p.linked)
-      return {
-        title: 'Delete department?',
-        name: dept.name,
-        description: cannotDelete
-          ? 'This department is linked to existing data and cannot be deleted.'
-          : 'This will remove the department and its programs. This action cannot be undone.',
-        cannotDelete,
-        onConfirm: () => {
-          setDepartments((prev) => prev.filter((d) => d.id !== dept.id))
-          setDeleteOpen(false)
-          setDeleteTarget(null)
-        },
-      }
-    }
-
-    return null
-  })()
-
-  const submitDepartment = () => {
-    setShowValidation(true)
-    const errors = validateDepartmentForm()
-    if (Object.keys(errors).length > 0) return
-
-    const nextName = deptForm.name.trim()
-    const nextCode = deptForm.code.trim().toUpperCase()
-    const nextPrograms = deptForm.programs.map((p) => ({
-      ...p,
-      name: p.name.trim(),
-      code: p.code.trim().toUpperCase(),
-    }))
-
-    setDepartments((prev) => {
-      if (deptModalMode === 'edit' && editingDepartmentId) {
-        return prev.map((d) =>
-          d.id === editingDepartmentId
-            ? { ...d, name: nextName, code: nextCode, head: deptForm.head, programs: nextPrograms }
-            : d,
-        )
-      }
-      return [
-        {
-          id: newId('dept'),
-          name: nextName,
-          code: nextCode,
-          head: deptForm.head,
-          programs: nextPrograms,
-        },
-        ...prev,
-      ]
+  function openCreateDialog(): void {
+    setDialogState(emptyDialogState())
+    setDialogState({
+      ...emptyDialogState(),
+      open: true,
+      mode: 'add',
     })
-    setDeptModalOpen(false)
   }
 
-  const deptErrors = validateDepartmentForm()
-  const canSubmit = Object.keys(deptErrors).length === 0
+  function openCreateMajorDepartmentDialog(): void {
+    setMajorDepartmentManagement((current) => ({
+      ...current,
+      formOpen: true,
+      form: emptyMajorDepartmentForm(),
+    }))
+  }
+
+  function openEditMajorDepartmentDialog(majorDepartment: MajorDepartmentOption): void {
+    setMajorDepartmentManagement((current) => ({
+      ...current,
+      formOpen: true,
+      form: {
+        id: majorDepartment.id,
+        name: majorDepartment.name,
+        shortName: majorDepartment.shortName ?? '',
+      },
+    }))
+  }
+
+  function openEditDialog(department: UniversitySetupDepartment): void {
+    setDialogState({
+      open: true,
+      mode: 'edit',
+      setupType: 'departments_and_programs',
+      departmentId: department.id,
+      selectedDepartmentId: String(department.id),
+      form: {
+        majorDepartmentId: String(department.majorDepartmentId),
+        name: department.name,
+        shortName: department.shortName ?? '',
+        headUserId:
+          department.headUserId != null
+            ? String(department.headUserId)
+            : UNASSIGNED_HEAD_USER_VALUE,
+      },
+      programs: department.programs.map((program) =>
+        makeDraft({ id: program.id, name: program.name, programCode: program.programCode }),
+      ),
+    })
+  }
+
+  function toggleExpanded(departmentId: number): void {
+    setExpandedDepartmentIds((current) =>
+      current.includes(departmentId)
+        ? current.filter((id) => id !== departmentId)
+        : [...current, departmentId],
+    )
+  }
+
+  function toggleImportDepartment(code: string): void {
+    setExpandedImportDepartmentCodes((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    )
+  }
+
+  function updateProgramDraft(localId: string, field: 'name' | 'programCode', value: string): void {
+    setDialogState((current) => ({
+      ...current,
+      programs: current.programs.map((draft) =>
+        draft.localId === localId ? { ...draft, [field]: value } : draft,
+      ),
+    }))
+  }
+
+  function addProgramDraft(): void {
+    setDialogState((current) => ({
+      ...current,
+      programs: [...current.programs, makeDraft()],
+    }))
+  }
+
+  function removeProgramDraft(localId: string): void {
+    setDialogState((current) => ({
+      ...current,
+      programs: current.programs
+        .map((draft) =>
+          draft.localId === localId
+            ? draft.id != null
+              ? { ...draft, removed: true }
+              : null
+            : draft,
+        )
+        .filter(Boolean) as ProgramDraft[],
+    }))
+  }
+
+  function selectImportFile(file: File | null): void {
+    setImportDragging(false)
+    if (file == null) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: null,
+      }))
+      return
+    }
+    if (!isAllowedImportFile(file)) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: 'Upload a CSV file that matches the departments and programs template.',
+      }))
+      return
+    }
+    setImportState((current) => ({
+      ...current,
+      file,
+      analysis: null,
+      step: 'select',
+      error: null,
+    }))
+  }
+
+  function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    ;(
+      document.getElementById('departments-programs-import-file') as HTMLInputElement | null
+    )?.click()
+  }
+
+  const visibleProgramDrafts = dialogState.programs.filter((draft) => !draft.removed)
 
   return (
-    <section aria-label="University setup departments and programs" className="space-y-6">
+    <div className="space-y-6">
       <PageSectionIntro
-        eyebrow="University Setup"
+        eyebrow="University setup"
         title="Departments & Programs"
-        description="Maintain the academic hierarchy that downstream user, subject, and offering records depend on."
-        actions={
-          <>
-            <Button variant="outline" onClick={openImportFlow}>
-              <Upload className="mr-2 size-4" />
-              Import
-            </Button>
-            <Button onClick={openAddDepartment}>
-              <Plus className="mr-2 size-4" />
-              Add department
-            </Button>
-          </>
-        }
+        description="Manage your live academic structure using departments, programs, and parent-department major labels from the database."
       />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm text-muted-foreground">
+          {setupQuery.isFetching
+            ? 'Refreshing academic structure...'
+            : `${filteredDepartments.length} departments`}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setImportState((current) => ({ ...current, open: true }))}
+          >
+            <Upload className="mr-2 h-4 w-4" />
+            Import
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              setMajorDepartmentManagement((current) => ({
+                ...current,
+                open: true,
+                formOpen: false,
+                form: emptyMajorDepartmentForm(),
+              }))
+            }
+          >
+            <Layers3 className="mr-2 h-4 w-4" />
+            Manage Major Departments
+          </Button>
+          <Button type="button" onClick={openCreateDialog}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Department
+          </Button>
+        </div>
+      </div>
 
       <FiltersToolbar
         search={
-          <div className="relative w-full max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                setCurrentPage(1)
-              }}
-              placeholder="Search by department or program"
-              aria-label="Search by department or program"
+              aria-label="Search departments and programs"
+              value={searchTerm}
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder="Search department, program, code, or head"
               className="pl-9"
             />
           </div>
         }
         filters={
-          <div className="text-sm text-muted-foreground">
-            Expand a department to inspect its programs.
+          <div className="w-full sm:w-72">
+            <SelectField
+              id="major-department-filter"
+              label="Filter by major department"
+              value={majorDepartmentFilter}
+              onValueChange={setMajorDepartmentFilter}
+              options={majorDepartmentFilterOptions}
+              placeholder="Select major department"
+            />
           </div>
         }
       />
 
-      <div className="overflow-hidden rounded-xl border border-border bg-background">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10">
-                <Checkbox
-                  ref={bulkSelection.selectAllRef}
-                  aria-label="Select all"
-                  checked={bulkSelection.allSelectedOnPage}
-                  disabled={bulkSelection.headerDisabled}
-                  onChange={(e) => bulkSelection.toggleAllOnPage(e.currentTarget.checked)}
-                />
-              </TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead className="w-32">Code</TableHead>
-              <TableHead>Department Head</TableHead>
-              <TableHead className="w-28 text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {pagedDepartments.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="p-8 text-center text-sm text-muted-foreground">
-                  No matching departments found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              pagedDepartments.flatMap((dept) => {
-                const deptRow: JSX.Element = (
-                  <TableRow key={dept.id} className="bg-muted/10">
-                    <TableCell>
-                      <Checkbox
-                        aria-label={`Select department ${dept.name}`}
-                        checked={bulkSelection.selectedIds.has(rowIdForDepartment(dept.id))}
-                        onChange={(e) =>
-                          bulkSelection.toggleOne(
-                            rowIdForDepartment(dept.id),
-                            e.currentTarget.checked,
-                          )
-                        }
-                      />
-                    </TableCell>
-                    <TableCell className="font-medium text-foreground">
-                      <div className="inline-flex items-center gap-2">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7"
-                          aria-label={
-                            effectiveExpanded.has(dept.id)
-                              ? 'Collapse department'
-                              : 'Expand department'
-                          }
-                          onClick={() => {
-                            toggleExpand(dept.id)
-                          }}
-                        >
-                          <ChevronRight
-                            className={
-                              effectiveExpanded.has(dept.id)
-                                ? 'size-4 rotate-90 transition-transform duration-200'
-                                : 'size-4 transition-transform duration-200'
-                            }
-                          />
-                        </Button>
-                        <span>{dept.name}</span>
-                        <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                          DEPT
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-medium text-foreground">{dept.code}</TableCell>
-                    <TableCell className="text-muted-foreground">{dept.head || '—'}</TableCell>
-                    <TableCell className="text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8"
-                          aria-label="Edit department"
-                          onClick={() => openEditDepartment(dept)}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-8 w-8 text-destructive"
-                          aria-label="Delete department"
-                          onClick={() => requestDeleteDepartment(dept)}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )
-
-                if (!effectiveExpanded.has(dept.id) || dept.programs.length === 0) return [deptRow]
-
-                const programRows = dept.programs.map((prog) => (
-                  <TableRow key={prog.id}>
-                    <TableCell>
-                      <div className="h-4 w-4" aria-hidden />
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      <div className="flex items-center gap-2 pl-9">
-                        <span className="text-foreground">{prog.name}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{prog.code}</TableCell>
-                    <TableCell className="text-muted-foreground">—</TableCell>
-                    <TableCell className="text-right">
-                      <div className="h-8" aria-hidden />
-                    </TableCell>
-                  </TableRow>
-                ))
-
-                return [deptRow, ...programRows]
-              })
-            )}
-          </TableBody>
-        </Table>
-
-        <div className="border-t border-border px-4 py-3">
-          <TablePagination
-            pagination={{
-              page: safePage,
-              pageSize,
-              totalItems: filteredDepartments.length,
-              totalPages,
-            }}
-            onPageChange={setCurrentPage}
-            onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize)
-              setCurrentPage(1)
-            }}
-            pageSizeOptions={[5, 10, 25]}
-          />
+      {setupQuery.isLoading ? (
+        <div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-card">
+          <Loader2 className="mr-3 h-5 w-5 animate-spin" />
+          Loading departments and programs...
         </div>
-      </div>
-
-      <Dialog
-        open={deptModalOpen}
-        onOpenChange={(next) => {
-          setDeptModalOpen(next)
-          if (!next) {
-            setShowValidation(false)
-            setProgramsOpen(false)
-            clearProgramDraft()
-            modalProgramSelection.setSelectedIds(new Set())
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {deptModalMode === 'edit' ? 'Edit Department & Program' : 'Add Department & Program'}
-            </DialogTitle>
-            <DialogDescription>
-              Provide the details to {deptModalMode === 'edit' ? 'update' : 'create'} an academic
-              department.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="departmentName">
-                  Department Name <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="departmentName"
-                  value={deptForm.name}
-                  onChange={(e) => setDeptForm((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="e.g., College of Computer Science"
-                />
-                <div className="min-h-4">
-                  {showValidation && deptErrors.name && (
-                    <p className="text-xs text-destructive">{deptErrors.name}</p>
-                  )}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="departmentCode">
-                  Department Code <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="departmentCode"
-                  value={deptForm.code}
-                  onChange={(e) => setDeptForm((p) => ({ ...p, code: e.target.value }))}
-                  placeholder="e.g., CCS"
-                />
-                <div className="min-h-4">
-                  {showValidation && deptErrors.code && (
-                    <p className="text-xs text-destructive">{deptErrors.code}</p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="departmentHead">Head of Department</Label>
-              <SelectField
-                id="departmentHead"
-                value={deptForm.head}
-                onChange={(next) => setDeptForm((p) => ({ ...p, head: next }))}
-                options={DEPARTMENT_HEAD_OPTIONS}
-              />
-            </div>
-
-            <button
-              type="button"
-              className="w-full border-t border-border pt-3 text-center text-sm font-semibold text-primary"
-              onClick={() => setProgramsOpen((v) => !v)}
-            >
-              <span className="inline-flex items-center justify-center gap-2">
-                Add Programs(Optional)
-                <ChevronDown
-                  className={
-                    programsOpen
-                      ? 'size-4 rotate-180 transition-transform duration-200'
-                      : 'size-4 transition-transform duration-200'
-                  }
-                />
-              </span>
-            </button>
-
-            {programsOpen && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_220px_auto] sm:items-end">
-                  <div className="space-y-2">
-                    <Label htmlFor="programName">Programs</Label>
-                    <Input
-                      id="programName"
-                      value={programDraft.name}
-                      onChange={(e) => setProgramDraft((p) => ({ ...p, name: e.target.value }))}
-                      placeholder="Program Name"
-                    />
-                    <div className="min-h-4">
-                      {programErrors.name && (
-                        <p className="text-xs text-destructive">{programErrors.name}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="programCode">Code</Label>
-                    <Input
-                      id="programCode"
-                      value={programDraft.code}
-                      onChange={(e) => setProgramDraft((p) => ({ ...p, code: e.target.value }))}
-                      placeholder="e.g., BSCS"
-                    />
-                    <div className="min-h-4">
-                      {programErrors.code && (
-                        <p className="text-xs text-destructive">{programErrors.code}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="h-5" aria-hidden />
-                    <div className="flex items-center gap-2">
-                      <Button type="button" size="sm" className="h-11" onClick={saveProgramDraft}>
-                        {editingProgramId ? 'Update' : 'Add'}
-                      </Button>
-                      {editingProgramId && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-11"
-                          onClick={clearProgramDraft}
-                        >
-                          Cancel
-                        </Button>
-                      )}
-                    </div>
-                    <div className="min-h-4" aria-hidden />
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead className="w-10">
-                          <input
-                            ref={modalProgramSelection.selectAllRef}
-                            type="checkbox"
-                            aria-label="Select all programs"
-                            className="h-4 w-4 rounded border-border bg-background"
-                            checked={modalProgramSelection.allSelectedOnPage}
-                            disabled={modalProgramSelection.headerDisabled}
-                            onChange={(e) =>
-                              modalProgramSelection.toggleAllOnPage(e.currentTarget.checked)
-                            }
-                          />
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold text-primary">
-                          Program Name
-                        </TableHead>
-                        <TableHead className="text-xs font-semibold text-primary">
-                          Program Code
-                        </TableHead>
-                        <TableHead className="text-right text-xs font-semibold text-primary">
-                          Action
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {deptForm.programs.length === 0 ? (
-                        <TableRow>
-                          <TableCell
-                            colSpan={4}
-                            className="p-4 text-center text-sm text-muted-foreground"
-                          >
-                            No programs added.
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        deptForm.programs.map((p) => (
-                          <TableRow key={p.id}>
-                            <TableCell>
-                              <input
-                                type="checkbox"
-                                aria-label={`Select program ${p.name}`}
-                                className="h-4 w-4 rounded border-border bg-background"
-                                checked={modalProgramSelection.selectedIds.has(p.id)}
-                                onChange={(e) =>
-                                  modalProgramSelection.toggleOne(p.id, e.currentTarget.checked)
-                                }
-                              />
-                            </TableCell>
-                            <TableCell className="text-sm text-foreground">{p.name}</TableCell>
-                            <TableCell className="text-sm text-muted-foreground">
-                              {p.code}
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <div className="inline-flex items-center gap-1">
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8"
-                                  aria-label="Edit program"
-                                  onClick={() => startEditProgram(p)}
-                                >
-                                  <Pencil className="size-4" />
-                                </Button>
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8 text-destructive"
-                                  aria-label="Delete program"
-                                  onClick={() => requestDeleteDraftProgram(p.id)}
-                                >
-                                  <Trash2 className="size-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setDeptModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={submitDepartment} disabled={!canSubmit}>
-              {deptModalMode === 'edit' ? 'Save Changes' : 'Add Department'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={deleteOpen}
-        onOpenChange={(next) => {
-          setDeleteOpen(next)
-          if (!next) setDeleteTarget(null)
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{deleteInfo?.title ?? 'Delete?'}</DialogTitle>
-            <DialogDescription>{deleteInfo?.description ?? ''}</DialogDescription>
-          </DialogHeader>
-          <div className="rounded-xl border border-border bg-muted/10 p-4 text-sm">
-            <p className="font-medium text-foreground">{deleteInfo?.name ?? '—'}</p>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteInfo?.cannotDelete ?? true}
-              onClick={() => deleteInfo?.onConfirm()}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={importOpen}
-        onOpenChange={(next) => {
-          if (!next) resetImportState()
-          setImportOpen(next)
-        }}
-      >
-        <DialogContent
-          className={
-            importStep === 'complete'
-              ? 'sm:max-w-md'
-              : importStep === 'select'
-                ? 'sm:max-w-lg'
-                : 'sm:max-w-3xl'
-          }
-        >
-          {importStep === 'select' ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>What would you like to import?</DialogTitle>
-                <DialogDescription>Choose the type of academic data to onboard.</DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-3">
-                {IMPORT_KIND_OPTIONS.map((opt) => {
-                  const selected = importKind === opt.kind
+      ) : setupQuery.isError ? (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
+          {resolveApiErrorMessage(setupQuery.error, 'Unable to load departments and programs.')}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-border bg-card shadow-sm">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12" />
+                <TableHead>Department</TableHead>
+                <TableHead>Code</TableHead>
+                <TableHead>Major Department</TableHead>
+                <TableHead>Department Head</TableHead>
+                <TableHead>Programs</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pagedDepartments.length === 0 ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={7}
+                    className="py-10 text-center text-sm text-muted-foreground"
+                  >
+                    No departments matched your current filters.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                pagedDepartments.map((department) => {
+                  const expanded = expandedDepartmentIds.includes(department.id)
                   return (
-                    <button
-                      key={opt.kind}
-                      type="button"
-                      onClick={() => setImportKind(opt.kind)}
-                      className={
-                        selected
-                          ? 'flex w-full items-start justify-between gap-4 rounded-xl border border-primary bg-primary/5 p-4 text-left transition'
-                          : 'flex w-full items-start justify-between gap-4 rounded-xl border border-border bg-background p-4 text-left transition hover:bg-muted/10'
-                      }
-                    >
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">{opt.title}</p>
-                        <p className="text-xs text-muted-foreground">{opt.description}</p>
-                      </div>
-                      <div
-                        className={
-                          selected
-                            ? 'grid size-7 place-items-center rounded-full bg-primary text-primary-foreground'
-                            : 'grid size-7 place-items-center rounded-full border border-border text-muted-foreground'
-                        }
-                        aria-hidden
-                      >
-                        {selected && <Check className="size-4" />}
-                      </div>
-                    </button>
+                    <Fragment key={department.id}>
+                      <TableRow>
+                        <TableCell>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${department.name}`}
+                            onClick={() => toggleExpanded(department.id)}
+                          >
+                            {expanded ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" />
+                            )}
+                          </Button>
+                        </TableCell>
+                        <TableCell className="font-medium">{department.name}</TableCell>
+                        <TableCell>{department.shortName ?? '-'}</TableCell>
+                        <TableCell>{department.majorDepartmentName}</TableCell>
+                        <TableCell>{department.headDisplayName ?? 'Unassigned'}</TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">{department.programs.length}</Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              aria-label={`Edit department ${department.name}`}
+                              onClick={() => openEditDialog(department)}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              aria-label={`Delete department ${department.name}`}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: 'department',
+                                  id: department.id,
+                                  label: department.name,
+                                })
+                              }
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                      {expanded
+                        ? department.programs.map((program) => (
+                            <TableRow key={`program-${program.id}`} className="bg-muted/20">
+                              <TableCell />
+                              <TableCell className="pl-10">{program.name}</TableCell>
+                              <TableCell>{program.programCode}</TableCell>
+                              <TableCell colSpan={2} />
+                              <TableCell>
+                                <Badge variant="outline">Program</Badge>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex justify-end gap-2">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    aria-label={`Delete program ${program.name}`}
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        kind: 'program',
+                                        id: program.id,
+                                        label: program.name,
+                                      })
+                                    }
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        : null}
+                    </Fragment>
                   )
-                })}
-              </div>
+                })
+              )}
+            </TableBody>
+          </Table>
 
-              <DialogFooter className="sm:justify-between">
-                <Button variant="outline" onClick={() => setImportOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={() => {
-                    if (!importKind) return
-                    setImportStep('upload')
-                  }}
-                  disabled={!importKind}
-                >
-                  Next
-                  <ChevronRight className="ml-2 size-4" />
-                </Button>
-              </DialogFooter>
-            </>
-          ) : importStep === 'upload' ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={{
+                page: safePage,
+                pageSize,
+                totalItems: filteredDepartments.length,
+                totalPages,
+              }}
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+              isUpdating={setupQuery.isFetching && !setupQuery.isLoading}
+            />
+          </div>
+        </div>
+      )}
+
+      <Dialog
+        open={importState.open}
+        onOpenChange={(open) => {
+          setImportState((current) => (open ? { ...current, open: true } : emptyImportState()))
+          setImportDragging(false)
+        }}
+      >
+        <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-4xl">
+          <DialogHeader>
+            <div className="border-b px-6 py-5">
+              <DialogTitle>Import Departments & Programs</DialogTitle>
+              <DialogDescription className="mt-2">
+                Upload a CSV, review validation results, then import it into your live academic
+                structure.
+              </DialogDescription>
+            </div>
+          </DialogHeader>
+
+          {importState.step === 'select' ? (
             <>
-              <DialogHeader>
-                <DialogTitle>{importTitle}</DialogTitle>
-                <DialogDescription>
-                  Upload your CSV or XLSX file to import academic data.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                {!importFile ? (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return
-                      const input = document.getElementById(
-                        'import-dept-prog-file',
-                      ) as HTMLInputElement | null
-                      input?.click()
-                    }}
-                    onClick={() => {
-                      const input = document.getElementById(
-                        'import-dept-prog-file',
-                      ) as HTMLInputElement | null
-                      input?.click()
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      setImportDragging(true)
-                    }}
-                    onDragLeave={() => setImportDragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      setImportDragging(false)
-                      const dropped = e.dataTransfer.files?.[0]
-                      if (dropped) selectImportFile(dropped)
-                    }}
-                    className={
-                      importDragging
-                        ? 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
-                        : 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
-                    }
-                    aria-label="Upload CSV/XLSX"
-                  >
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-3">
-                      <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-                        <Upload className="size-6" />
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <FileSpreadsheet className="size-5" />
                       </div>
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">
-                          Click to upload or drag and drop
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">CSV import format</p>
+                        <p className="text-sm text-muted-foreground">
+                          Use one row per department or program. The template already includes
+                          sample rows you can copy and replace with your own department and program
+                          names.
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          CSV, XLS, or XLSX files only (Max. 10MB)
+                      </div>
+                    </div>
+                    <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">What each column means</p>
+                        <p>
+                          <span className="font-medium text-foreground">row_type</span>: use
+                          `department` for a department row or `program` for a program row.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">entity_code</span>: the
+                          short code for that department or program, like `COE` or `BSCE`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">entity_name</span>: the full
+                          name that should appear in the system.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">Before you upload</p>
+                        <p>
+                          For department rows, fill in `major_department_alias` with an existing
+                          major department code, like `COL`.
+                        </p>
+                        <p>
+                          For program rows, leave `major_department_alias` blank and put the
+                          department code in `department_alias`, like `COE`.
+                        </p>
+                        <p>
+                          Keep the header row exactly as it is in the template, and save the file as
+                          CSV before uploading.
                         </p>
                       </div>
                     </div>
                   </div>
-                ) : (
-                  <div className="animate-in fade-in-0 slide-in-from-top-1">
-                    <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
-                      <div className="flex items-center gap-3">
-                        <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                          <FileSpreadsheet className="size-5" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatBytes(importFile.size)} · READY TO UPLOAD
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-9 w-9"
-                        aria-label="Remove file"
-                        onClick={clearImportFile}
+
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    {!importState.file ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Upload departments and programs import file"
+                        onClick={() =>
+                          (
+                            document.getElementById(
+                              'departments-programs-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
+                        }
+                        onKeyDown={handleImportDropzoneKeyDown}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          setImportDragging(true)
+                        }}
+                        onDragLeave={() => setImportDragging(false)}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          setImportDragging(false)
+                          const dropped = event.dataTransfer.files?.[0] ?? null
+                          selectImportFile(dropped)
+                        }}
+                        className={cn(
+                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                          importDragging
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                        )}
                       >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
+                          </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importState.file.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Ready to analyze. You can replace the file before continuing.
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() => {
+                              selectImportFile(null)
+                            }}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
 
-                <input
-                  id="import-dept-prog-file"
-                  type="file"
-                  accept=".csv,.xls,.xlsx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) selectImportFile(f)
-                    e.currentTarget.value = ''
-                  }}
-                />
+                    <Label htmlFor="departments-programs-import-file" className="sr-only">
+                      CSV File
+                    </Label>
+                    <Input
+                      id="departments-programs-import-file"
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0] ?? null
+                        selectImportFile(file)
+                      }}
+                    />
 
-                {importValidation.status === 'upload_error' && (
-                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                    {importValidation.message}
+                    {importState.error ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {importState.error}
+                      </div>
+                    ) : null}
                   </div>
-                )}
 
-                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/10 p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Download className="size-5" />
+                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                        <p className="text-xs text-muted-foreground">
+                          Download a beginner-friendly sample CSV with example department and
+                          program rows.
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                      <p className="text-xs text-muted-foreground">
-                        Use our pre-formatted file to ensure correct data mapping.
-                      </p>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadDepartmentsProgramsTemplate}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-primary"
-                    disabled={!importKind}
-                    onClick={() => {
-                      if (!importKind) return
-                      const tpl = IMPORT_TEMPLATES[importKind]
-                      downloadTextFile(tpl.filename, tpl.headers, 'text/csv;charset=utf-8')
-                    }}
-                  >
-                    Download Template
-                    <Download className="ml-2 size-4" />
-                  </Button>
                 </div>
               </div>
 
-              <DialogFooter className="sm:justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setImportStep('select')
-                    setImportFile(null)
-                    setImportValidation({ status: 'idle' })
-                  }}
-                >
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
                   Cancel
                 </Button>
                 <Button
-                  onClick={startValidation}
-                  disabled={
-                    !importFile ||
-                    !importKind ||
-                    importValidation.status === 'upload_error' ||
-                    importPending
-                  }
+                  onClick={() => analyzeImportMutation.mutate()}
+                  disabled={importState.file == null || analyzeImportMutation.isPending}
                 >
-                  {importPending && <Loader2 className="mr-2 size-4 animate-spin" />}
-                  Upload & Preview
-                  <ChevronRight className="ml-2 size-4" />
-                </Button>
-              </DialogFooter>
-            </>
-          ) : importStep === 'review' ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{importTitle}</DialogTitle>
-                <DialogDescription>
-                  Review and validate your data before importing.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                      <FileSpreadsheet className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {importFile?.name ?? '—'}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {importFile ? `${formatBytes(importFile.size)} · ` : ''}
-                        {importValidation.status === 'validated'
-                          ? `${importValidation.totalRows} rows detected`
-                          : 'Analyzing file...'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="w-full max-w-xs space-y-2 sm:text-right">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground sm:justify-end sm:gap-2">
-                      <span className="hidden sm:inline">Analysis</span>
-                      <span className="font-medium text-foreground">
-                        {importValidation.status === 'validated' ? 'Complete' : 'In progress'}
-                      </span>
-                      <span>
-                        {importValidation.status === 'validating'
-                          ? `${importValidation.progress}%`
-                          : importValidation.status === 'validated'
-                            ? '100%'
-                            : '—'}
-                      </span>
-                    </div>
-                    <Progress
-                      value={
-                        importValidation.status === 'validating'
-                          ? importValidation.progress
-                          : importValidation.status === 'validated'
-                            ? 100
-                            : 0
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-semibold text-foreground">Data Preview (Rows 1–5)</p>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 text-muted-foreground">
-                        <span className="size-2 rounded-full bg-muted" /> Valid
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-muted-foreground">
-                        <span className="size-2 rounded-full bg-destructive" /> Invalid
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-10 text-xs font-semibold text-primary">
-                            #
-                          </TableHead>
-                          {importKind === 'departments' && (
-                            <>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                DEPARTMENT NAME
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                DEPARTMENT CODE
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                DEPARTMENT HEAD
-                              </TableHead>
-                            </>
-                          )}
-                          {importKind === 'programs' && (
-                            <>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                PROGRAM NAME
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                PROGRAM CODE
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                TARGET DEPARTMENT
-                              </TableHead>
-                            </>
-                          )}
-                          {importKind === 'combined' && (
-                            <>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                DEPARTMENT NAME
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                DEPARTMENT CODE
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                PROGRAM NAME
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                PROGRAM CODE
-                              </TableHead>
-                              <TableHead className="text-xs font-semibold text-primary">
-                                DEPARTMENT HEAD
-                              </TableHead>
-                            </>
-                          )}
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {(importKind ? IMPORT_PREVIEW_ROWS[importKind] : []).map((r) => (
-                          <TableRow key={r.index} className={r.isValid ? '' : 'bg-destructive/5'}>
-                            <TableCell className="text-xs text-muted-foreground">
-                              {r.index}
-                            </TableCell>
-                            {importKind === 'departments' && (
-                              <>
-                                <TableCell
-                                  className={
-                                    r.isValid
-                                      ? 'font-medium text-foreground'
-                                      : 'font-medium text-destructive'
-                                  }
-                                >
-                                  {r.departmentName}
-                                  {!r.isValid && r.error && (
-                                    <p className="mt-1 text-xs text-destructive">{r.error}</p>
-                                  )}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.departmentCode}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.departmentHead || '—'}
-                                </TableCell>
-                              </>
-                            )}
-                            {importKind === 'programs' && (
-                              <>
-                                <TableCell
-                                  className={
-                                    r.isValid
-                                      ? 'font-medium text-foreground'
-                                      : 'font-medium text-destructive'
-                                  }
-                                >
-                                  {r.programName}
-                                  {!r.isValid && r.error && (
-                                    <p className="mt-1 text-xs text-destructive">{r.error}</p>
-                                  )}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.programCode}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.targetDepartment}
-                                </TableCell>
-                              </>
-                            )}
-                            {importKind === 'combined' && (
-                              <>
-                                <TableCell
-                                  className={
-                                    r.isValid
-                                      ? 'font-medium text-foreground'
-                                      : 'font-medium text-destructive'
-                                  }
-                                >
-                                  {r.departmentName}
-                                  {!r.isValid && r.error && (
-                                    <p className="mt-1 text-xs text-destructive">{r.error}</p>
-                                  )}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.departmentCode}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.programName}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.programCode}
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {r.departmentHead || '—'}
-                                </TableCell>
-                              </>
-                            )}
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              </div>
-
-              <DialogFooter className="sm:justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setImportStep('upload')
-                    setImportValidation({ status: 'idle' })
-                    setImportPending(false)
-                  }}
-                >
-                  Back
-                </Button>
-                <Button
-                  onClick={finishImport}
-                  disabled={
-                    importValidation.status !== 'validated' ||
-                    (importValidation.status === 'validated' && importValidation.validRows === 0)
-                  }
-                >
-                  {importKind === 'departments'
-                    ? 'Import Departments'
-                    : importKind === 'programs'
-                      ? 'Import Programs'
-                      : 'Import Departments'}
+                  {analyzeImportMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : null}
+                  Analyze File
                 </Button>
               </DialogFooter>
             </>
           ) : (
             <>
-              <DialogHeader>
-                <DialogTitle>Import Complete</DialogTitle>
-              </DialogHeader>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review detected rows, duplicates, warnings, and blocking issues before you
+                          apply the import.
+                        </p>
+                      </div>
+                      <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
+                        {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
+                      </Badge>
+                    </div>
 
-              <div className="space-y-4 text-center">
-                <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
-                  <Check className="size-7" />
-                </div>
-
-                <div className="space-y-1">
-                  <p className="text-lg font-semibold text-foreground">Success!</p>
-                  <p className="text-sm text-muted-foreground">
-                    {importValidation.status === 'validated'
-                      ? `${importValidation.validRows} ${
-                          importKind === 'programs'
-                            ? `program${importValidation.validRows === 1 ? '' : 's'}`
-                            : importKind === 'combined'
-                              ? 'records'
-                              : `department${importValidation.validRows === 1 ? '' : 's'}`
-                        } successfully imported.`
-                      : 'Import completed successfully.'}
-                  </p>
-                </div>
-
-                {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
-                  <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
-                    <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                      {importValidation.invalidRows} invalid row
-                      {importValidation.invalidRows === 1 ? '' : 's'} were skipped
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      You can download an error report to review these records and fix any issues
-                      for a future import.
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-3"
-                      onClick={() =>
-                        downloadTextFile(
-                          importKind === 'programs'
-                            ? 'import_programs_error_report.csv'
-                            : importKind === 'combined'
-                              ? 'import_departments_programs_error_report.csv'
-                              : 'import_departments_error_report.csv',
-                          'row,error\n3,Invalid row\n',
-                          'text/csv;charset=utf-8',
-                        )
-                      }
-                    >
-                      Download Error Report (CSV)
-                      <Download className="ml-2 size-4" />
-                    </Button>
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                )}
+
+                  {importAnalysis?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importAnalysis.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Duplicate handling</p>
+                        <p className="text-sm text-muted-foreground">
+                          Existing departments or programs matched by code will follow one global
+                          action.
+                        </p>
+                      </div>
+                      <div className="w-full lg:w-72">
+                        <SelectField
+                          id="import-duplicate-mode"
+                          label="Duplicate mode"
+                          value={importState.duplicateMode}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              duplicateMode: value as ImportDuplicateMode,
+                            }))
+                          }
+                          options={[
+                            { value: 'replace', label: 'Replace existing' },
+                            { value: 'skip', label: 'Skip duplicates' },
+                          ]}
+                          placeholder="Select duplicate mode"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                      {importAnalysis?.duplicateMatches.length ? (
+                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                          <p className="font-medium text-foreground">
+                            {importAnalysis.duplicateMatches.length} duplicate match
+                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                          </p>
+                          {importAnalysis.duplicateMatches.map((match) => (
+                            <p key={`${match.rowType}-${match.rowNumber}-${match.entityCode}`}>
+                              Row {match.rowNumber}: {match.entityCode} matches existing{' '}
+                              {match.rowType === 'department' ? 'department' : 'program'} "
+                              {match.existingName}".
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No duplicate department or program codes were found.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card shadow-sm">
+                    <div className="max-h-[38vh] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="w-12" />
+                            <TableHead>Row</TableHead>
+                            <TableHead>Type</TableHead>
+                            <TableHead>Code</TableHead>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Notes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {importRowsGroupedForDisplay.map((entry) => {
+                            if (entry.kind === 'program') {
+                              const row = entry.row
+                              const parentDepartmentName =
+                                row.departmentAlias != null
+                                  ? (importDepartmentNameByAlias.get(
+                                      row.departmentAlias.trim().toLowerCase(),
+                                    ) ?? row.departmentAlias)
+                                  : null
+                              return (
+                                <TableRow key={entry.key} className="bg-muted/20">
+                                  <TableCell />
+                                  <TableCell>{row.rowNumber}</TableCell>
+                                  <TableCell>
+                                    <Badge variant="outline">Program</Badge>
+                                  </TableCell>
+                                  <TableCell>{row.entityCode}</TableCell>
+                                  <TableCell>
+                                    <div className="pl-6">
+                                      <p className="font-medium text-foreground">
+                                        {row.entityName}
+                                      </p>
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        Under {parentDepartmentName}
+                                      </p>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge
+                                      variant={
+                                        row.status === 'error'
+                                          ? 'destructive'
+                                          : row.status === 'warning'
+                                            ? 'secondary'
+                                            : 'outline'
+                                      }
+                                    >
+                                      {row.status}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">
+                                    {row.messages.length
+                                      ? row.messages.join(' ')
+                                      : 'Ready to import.'}
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            }
+
+                            const expanded = expandedImportDepartmentCodes.includes(entry.key)
+                            return (
+                              <Fragment key={entry.key}>
+                                <TableRow>
+                                  <TableCell>
+                                    {entry.programs.length > 0 ? (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${entry.row.entityName}`}
+                                        onClick={() => toggleImportDepartment(entry.key)}
+                                      >
+                                        {expanded ? (
+                                          <ChevronDown className="h-4 w-4" />
+                                        ) : (
+                                          <ChevronRight className="h-4 w-4" />
+                                        )}
+                                      </Button>
+                                    ) : null}
+                                  </TableCell>
+                                  <TableCell>{entry.row.rowNumber}</TableCell>
+                                  <TableCell>
+                                    <Badge variant="secondary">Department</Badge>
+                                  </TableCell>
+                                  <TableCell>{entry.row.entityCode}</TableCell>
+                                  <TableCell>
+                                    <div>
+                                      <p className="font-medium text-foreground">
+                                        {entry.row.entityName}
+                                      </p>
+                                      <p className="mt-1 text-xs text-muted-foreground">
+                                        {entry.programs.length} linked program
+                                        {entry.programs.length === 1 ? '' : 's'}
+                                      </p>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell>
+                                    <Badge
+                                      variant={
+                                        entry.row.status === 'error'
+                                          ? 'destructive'
+                                          : entry.row.status === 'warning'
+                                            ? 'secondary'
+                                            : 'outline'
+                                      }
+                                    >
+                                      {entry.row.status}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">
+                                    {entry.row.messages.length
+                                      ? entry.row.messages.join(' ')
+                                      : 'Ready to import.'}
+                                  </TableCell>
+                                </TableRow>
+                                {expanded
+                                  ? entry.programs.map((row) => (
+                                      <TableRow
+                                        key={`${row.rowType}-${row.rowNumber}-${row.entityCode}`}
+                                        className="bg-muted/20"
+                                      >
+                                        <TableCell />
+                                        <TableCell>{row.rowNumber}</TableCell>
+                                        <TableCell>
+                                          <Badge variant="outline">Program</Badge>
+                                        </TableCell>
+                                        <TableCell>{row.entityCode}</TableCell>
+                                        <TableCell>
+                                          <div className="pl-6">
+                                            <p className="font-medium text-foreground">
+                                              {row.entityName}
+                                            </p>
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                              Under {entry.row.entityName}
+                                            </p>
+                                          </div>
+                                        </TableCell>
+                                        <TableCell>
+                                          <Badge
+                                            variant={
+                                              row.status === 'error'
+                                                ? 'destructive'
+                                                : row.status === 'warning'
+                                                  ? 'secondary'
+                                                  : 'outline'
+                                            }
+                                          >
+                                            {row.status}
+                                          </Badge>
+                                        </TableCell>
+                                        <TableCell className="text-sm text-muted-foreground">
+                                          {row.messages.length
+                                            ? row.messages.join(' ')
+                                            : 'Ready to import.'}
+                                        </TableCell>
+                                      </TableRow>
+                                    ))
+                                  : null}
+                              </Fragment>
+                            )
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <DialogFooter>
-                <Button className="w-full" onClick={() => setImportOpen(false)}>
-                  {importKind === 'programs' ? 'Go to Program List' : 'Go to Department List'}
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      step: 'select',
+                    }))
+                  }
+                >
+                  <ChevronLeft className="mr-2 h-4 w-4" />
+                  Back
+                </Button>
+                <Button
+                  onClick={() => applyImportMutation.mutate()}
+                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                >
+                  {applyImportMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : null}
+                  Import Rows
                 </Button>
               </DialogFooter>
             </>
           )}
         </DialogContent>
       </Dialog>
-    </section>
+
+      <Dialog
+        open={majorDepartmentManagement.open}
+        onOpenChange={(open) =>
+          setMajorDepartmentManagement((current) => ({
+            ...current,
+            open,
+            formOpen: open ? current.formOpen : false,
+            form: open ? current.form : emptyMajorDepartmentForm(),
+          }))
+        }
+      >
+        <DialogContent className="overflow-hidden p-0 sm:max-w-5xl">
+          <DialogHeader>
+            <div className="border-b px-6 py-5">
+              <DialogTitle>Manage Major Departments</DialogTitle>
+              <DialogDescription className="mt-2">
+                Manage top-level academic categories used to group departments.
+              </DialogDescription>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-5 px-6 py-5">
+            <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="relative w-full max-w-xl">
+                  <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    aria-label="Search major department"
+                    value={majorDepartmentSearch}
+                    onChange={(event) => setMajorDepartmentSearch(event.target.value)}
+                    placeholder="Search major department"
+                    className="h-12 pl-11"
+                  />
+                </div>
+                <Button type="button" onClick={openCreateMajorDepartmentDialog}>
+                  <Plus className="mr-2 h-4 w-4" />
+                  Add Major Department
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-border bg-card shadow-sm">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Code</TableHead>
+                    <TableHead>Linked Departments</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredMajorDepartments.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={4}
+                        className="py-8 text-center text-sm text-muted-foreground"
+                      >
+                        No major departments found.
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredMajorDepartments.map((majorDepartment) => {
+                      const linkedDepartments = departments.filter(
+                        (department) => department.majorDepartmentId === majorDepartment.id,
+                      ).length
+
+                      return (
+                        <TableRow key={majorDepartment.id}>
+                          <TableCell className="font-medium">{majorDepartment.name}</TableCell>
+                          <TableCell>{majorDepartment.shortName ?? '-'}</TableCell>
+                          <TableCell>{linkedDepartments}</TableCell>
+                          <TableCell>
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Edit major department ${majorDepartment.name}`}
+                                onClick={() => openEditMajorDepartmentDialog(majorDepartment)}
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Delete major department ${majorDepartment.name}`}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'major_department',
+                                    id: majorDepartment.id,
+                                    label: majorDepartment.name,
+                                  })
+                                }
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })
+                  )}
+                </TableBody>
+              </Table>
+
+              <div className="border-t border-border px-4 py-3">
+                <TablePagination
+                  pagination={{
+                    page: 1,
+                    pageSize: 5,
+                    totalItems: filteredMajorDepartments.length,
+                    totalPages: Math.max(1, Math.ceil(filteredMajorDepartments.length / 5)),
+                  }}
+                  onPageChange={() => undefined}
+                  onPageSizeChange={() => undefined}
+                  pageSizeOptions={[5]}
+                  showFirstLastButtons={false}
+                  disabled
+                />
+              </div>
+            </div>
+
+            <p className="text-sm text-muted-foreground">
+              Changes here affect department forms, imports, filters, and tags shown on this page.
+            </p>
+          </div>
+
+          <DialogFooter className="border-t px-6 py-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setMajorDepartmentManagement({
+                  open: false,
+                  formOpen: false,
+                  form: emptyMajorDepartmentForm(),
+                })
+              }
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={majorDepartmentManagement.formOpen}
+        onOpenChange={(open) =>
+          setMajorDepartmentManagement((current) => ({
+            ...current,
+            formOpen: open,
+            form: open ? current.form : emptyMajorDepartmentForm(),
+          }))
+        }
+      >
+        <DialogContent className="overflow-hidden p-0 sm:max-w-lg">
+          <DialogHeader>
+            <div className="border-b px-6 py-5">
+              <DialogTitle>
+                {majorDepartmentManagement.form.id != null
+                  ? 'Edit Major Department'
+                  : 'Add Major Department'}
+              </DialogTitle>
+            </div>
+          </DialogHeader>
+
+          <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="major-department-name">Major Department Name *</Label>
+              <Input
+                id="major-department-name"
+                placeholder="e.g., Graduate School"
+                value={majorDepartmentManagement.form.name}
+                onChange={(event) =>
+                  setMajorDepartmentManagement((current) => ({
+                    ...current,
+                    form: { ...current.form, name: event.target.value },
+                  }))
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="major-department-code">Code *</Label>
+              <Input
+                id="major-department-code"
+                placeholder="e.g., GS"
+                value={majorDepartmentManagement.form.shortName}
+                onChange={(event) =>
+                  setMajorDepartmentManagement((current) => ({
+                    ...current,
+                    form: { ...current.form, shortName: event.target.value },
+                  }))
+                }
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="border-t px-6 py-4">
+            <div className="flex w-full justify-end gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  setMajorDepartmentManagement((current) => ({
+                    ...current,
+                    formOpen: false,
+                    form: emptyMajorDepartmentForm(),
+                  }))
+                }
+                disabled={saveMajorDepartmentMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => saveMajorDepartmentMutation.mutate()}
+                disabled={saveMajorDepartmentMutation.isPending}
+              >
+                {saveMajorDepartmentMutation.isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving
+                  </>
+                ) : (
+                  'Save'
+                )}
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={dialogState.open}
+        onOpenChange={(open) => {
+          if (!saveDialogMutation.isPending) {
+            setDialogState(open ? dialogState : emptyDialogState())
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              {dialogState.mode === 'edit'
+                ? 'Edit Department & Programs'
+                : 'Add Academic Structure'}
+            </DialogTitle>
+            <DialogDescription>
+              {dialogState.mode === 'edit'
+                ? 'Update the department details and keep its programs aligned with the database.'
+                : 'Create departments and programs using the live university-setup API.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {dialogState.mode === 'add' && dialogState.setupType == null ? (
+            <div className="grid gap-3 md:grid-cols-3">
+              {[
+                {
+                  value: 'departments' as const,
+                  label: 'Departments',
+                  description: 'Create a child department under an existing major department.',
+                },
+                {
+                  value: 'programs' as const,
+                  label: 'Programs',
+                  description: 'Add one or more programs under an existing department.',
+                },
+                {
+                  value: 'departments_and_programs' as const,
+                  label: 'Departments & Programs',
+                  description: 'Create a department and its programs together.',
+                },
+              ].map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="rounded-xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-primary"
+                  onClick={() =>
+                    setDialogState((current) => ({
+                      ...current,
+                      setupType: option.value,
+                      programs:
+                        option.value === 'programs' || option.value === 'departments_and_programs'
+                          ? [makeDraft()]
+                          : [],
+                    }))
+                  }
+                >
+                  <div className="font-medium">{option.label}</div>
+                  <p className="mt-2 text-sm text-muted-foreground">{option.description}</p>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {dialogState.setupType === 'programs' && dialogState.mode === 'add' ? (
+                <SelectField
+                  id="department-selection"
+                  label="Department"
+                  value={dialogState.selectedDepartmentId}
+                  onValueChange={(value) =>
+                    setDialogState((current) => ({ ...current, selectedDepartmentId: value }))
+                  }
+                  options={departmentOptions}
+                  placeholder="Select department"
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <SelectField
+                    id="major-department"
+                    label="Major Department"
+                    value={dialogState.form.majorDepartmentId}
+                    onValueChange={(value) =>
+                      setDialogState((current) => ({
+                        ...current,
+                        form: { ...current.form, majorDepartmentId: value },
+                      }))
+                    }
+                    options={majorDepartmentOptions}
+                    placeholder="Select major department"
+                  />
+                  <SelectField
+                    id="department-head"
+                    label="Department Head"
+                    value={dialogState.form.headUserId}
+                    onValueChange={(value) =>
+                      setDialogState((current) => ({
+                        ...current,
+                        form: { ...current.form, headUserId: value },
+                      }))
+                    }
+                    options={headUserOptions}
+                    placeholder="Select department head"
+                  />
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor="department-name">Department Name</Label>
+                    <Input
+                      id="department-name"
+                      value={dialogState.form.name}
+                      onChange={(event) =>
+                        setDialogState((current) => ({
+                          ...current,
+                          form: { ...current.form, name: event.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor="department-code">Code</Label>
+                    <Input
+                      id="department-code"
+                      value={dialogState.form.shortName}
+                      onChange={(event) =>
+                        setDialogState((current) => ({
+                          ...current,
+                          form: { ...current.form, shortName: event.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(dialogState.setupType === 'programs' ||
+                dialogState.setupType === 'departments_and_programs') && (
+                <div className="space-y-4 rounded-xl border border-border p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-medium">Programs</h3>
+                      <p className="text-sm text-muted-foreground">
+                        Add, revise, or remove program rows before saving.
+                      </p>
+                    </div>
+                    <Button type="button" variant="outline" onClick={addProgramDraft}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Add Program
+                    </Button>
+                  </div>
+
+                  {visibleProgramDrafts.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+                      No programs queued yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {visibleProgramDrafts.map((draft, index) => (
+                        <div
+                          key={draft.localId}
+                          className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-[minmax(0,1fr)_12rem_auto]"
+                        >
+                          <div className="space-y-1.5">
+                            <Label htmlFor={`program-name-${draft.localId}`}>Program Name</Label>
+                            <Input
+                              id={`program-name-${draft.localId}`}
+                              value={draft.name}
+                              onChange={(event) =>
+                                updateProgramDraft(draft.localId, 'name', event.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor={`program-code-${draft.localId}`}>Program Code</Label>
+                            <Input
+                              id={`program-code-${draft.localId}`}
+                              value={draft.programCode}
+                              onChange={(event) =>
+                                updateProgramDraft(draft.localId, 'programCode', event.target.value)
+                              }
+                            />
+                          </div>
+                          <div className="flex items-end justify-end">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              aria-label={`Remove program draft ${index + 1}`}
+                              onClick={() => removeProgramDraft(draft.localId)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Remove
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDialogState(emptyDialogState())}
+              disabled={saveDialogMutation.isPending}
+            >
+              Cancel
+            </Button>
+            {dialogState.mode === 'add' && dialogState.setupType == null ? null : (
+              <Button
+                type="button"
+                onClick={() => saveDialogMutation.mutate()}
+                disabled={saveDialogMutation.isPending}
+              >
+                {saveDialogMutation.isPending ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving
+                  </>
+                ) : dialogState.mode === 'edit' ? (
+                  'Save Changes'
+                ) : (
+                  'Create'
+                )}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget != null}
+        onOpenChange={(open) => (!open ? setDeleteTarget(null) : null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Record</DialogTitle>
+            <DialogDescription>
+              {deleteTarget == null
+                ? ''
+                : `Delete ${deleteTarget.label}? This change is persisted immediately.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Deleting
+                </>
+              ) : (
+                'Delete'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

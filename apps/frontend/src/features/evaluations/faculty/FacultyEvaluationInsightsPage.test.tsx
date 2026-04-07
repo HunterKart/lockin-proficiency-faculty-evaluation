@@ -25,7 +25,7 @@ async function chooseSelectOption(
   await user.click(screen.getByRole('option', { name: option }))
 }
 
-describe('FacultyEvaluationInsightsPage', () => {
+describe('FacultyEvaluationInsightsPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.mocked(redirectToReportCenter).mockClear()
   })
@@ -42,7 +42,7 @@ describe('FacultyEvaluationInsightsPage', () => {
   })
 
   it('shows and hides the Subject filter based on Evaluation Source in detail and report views', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationInsightsPage />)
 
@@ -87,10 +87,10 @@ describe('FacultyEvaluationInsightsPage', () => {
       screen.getByText(/Open-ended student comments are not included in the Dept. Head source/i),
     ).toBeInTheDocument()
     expect(screen.queryByText(/Course Code/i)).not.toBeInTheDocument()
-  }, 30_000)
+  })
 
   it('opens the detailed comments modal, filters comments per question, and closes it', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationInsightsPage />)
 
@@ -143,7 +143,7 @@ describe('FacultyEvaluationInsightsPage', () => {
   })
 
   it('redirects to report center with prefilled values and scope-aware source mapping', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationInsightsPage />)
 

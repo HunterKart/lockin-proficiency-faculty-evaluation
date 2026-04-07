@@ -1,0 +1,1101 @@
+import type { ChangeEvent, DragEvent, JSX, KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+
+import axios from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Archive,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileSpreadsheet,
+  Search,
+  Trash2,
+  Upload,
+} from 'lucide-react'
+import { toast } from 'sonner'
+
+import {
+  analyzeUniversitySetupEnrollmentImport,
+  applyUniversitySetupEnrollmentImport,
+  downloadEnrollmentImportTemplate,
+  downloadUniversitySetupEnrollmentBatch,
+  listUniversitySetupEnrollmentImportBatches,
+  type UniversitySetupEnrollmentImportAnalyzeResponse,
+  type UniversitySetupEnrollmentImportBatchesResponse,
+} from '@/api/university-admin/enrollments'
+import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { TablePagination } from '@/components/common/TablePagination'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Progress } from '@/components/ui/progress'
+import {
+  SelectField as SharedSelectField,
+  type SelectFieldOption,
+} from '@/components/ui/select-field'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useDebouncedValue } from '@/hooks/use-debounce'
+import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
+import { cn } from '@/lib/utils'
+
+const QUERY_KEY = ['university-setup', 'enrollment-import-batches']
+const PAGE_SIZE_OPTIONS = [5, 10, 25]
+
+type ImportStep = 'select' | 'upload' | 'analyze'
+type ImportDuplicateMode = 'replace' | 'skip'
+
+type ImportState = {
+  open: boolean
+  step: ImportStep
+  file: File | null
+  error: string | null
+  duplicateMode: ImportDuplicateMode
+  analysis: UniversitySetupEnrollmentImportAnalyzeResponse | null
+}
+
+function emptyImportState(): ImportState {
+  return {
+    open: false,
+    step: 'select',
+    file: null,
+    error: null,
+    duplicateMode: 'skip',
+    analysis: null,
+  }
+}
+
+function resolveApiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) return fallback
+  const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
+  const message = payload?.error?.message
+  if (typeof message === 'string' && message.trim().length > 0) return message.trim()
+  if (typeof error.message === 'string' && error.message.trim().length > 0) {
+    if (error.message.trim().toLowerCase() === fallback.trim().toLowerCase()) {
+      return fallback
+    }
+    return `${fallback} ${error.message.trim()}`
+  }
+  return fallback
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
+  const value = bytes / 1024 ** idx
+  return `${value.toFixed(idx === 0 ? 0 : value >= 10 ? 1 : 2)} ${units[idx]}`
+}
+
+function formatUploadDate(value: string): string {
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return value
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(parsed)
+}
+
+function isAllowedImportFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.csv')
+}
+
+function stepLabel(step: ImportStep): string {
+  if (step === 'select') return 'Fill Up'
+  if (step === 'upload') return 'Upload File'
+  return 'Analyze File'
+}
+
+function StepIndicator({ currentStep }: { currentStep: ImportStep }): JSX.Element {
+  const steps: ImportStep[] = ['select', 'upload', 'analyze']
+  const currentIndex = steps.indexOf(currentStep)
+
+  return (
+    <ol className="grid gap-2 border-b border-border px-6 py-4 sm:grid-cols-3">
+      {steps.map((step, index) => {
+        const isCurrent = step === currentStep
+        const isComplete = index < currentIndex
+        return (
+          <li
+            key={step}
+            className={cn(
+              'flex items-center gap-3 rounded-lg border px-3 py-3 text-sm',
+              isCurrent
+                ? 'border-primary/40 bg-primary/5 text-foreground'
+                : isComplete
+                  ? 'border-border bg-muted/20 text-foreground'
+                  : 'border-border/80 bg-background text-muted-foreground',
+            )}
+          >
+            <span
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded-md border text-xs font-semibold',
+                isCurrent
+                  ? 'border-primary/40 bg-primary text-primary-foreground'
+                  : isComplete
+                    ? 'border-border bg-background'
+                    : 'border-border bg-muted/30',
+              )}
+            >
+              {isComplete ? <Check className="size-4" /> : index + 1}
+            </span>
+            <span className="font-medium">{stepLabel(step)}</span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function SkeletonRows({ count }: { count: number }): JSX.Element {
+  return (
+    <>
+      {Array.from({ length: count }, (_, index) => (
+        <TableRow key={`enrollment-skeleton-${index}`}>
+          <TableCell>
+            <Skeleton className="h-[18px] w-[18px]" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-4 w-28" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-4 w-24" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-4 w-32" />
+          </TableCell>
+          <TableCell className="text-right">
+            <div className="ml-auto flex w-fit gap-2">
+              <Skeleton className="h-8 w-8 rounded-md" />
+              <Skeleton className="h-8 w-8 rounded-md" />
+            </div>
+          </TableCell>
+        </TableRow>
+      ))}
+    </>
+  )
+}
+
+export default function EnrollmentsPage(): JSX.Element {
+  const queryClient = useQueryClient()
+  const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 250)
+  const [academicYearFilter, setAcademicYearFilter] = useState('all')
+  const [semesterFilter, setSemesterFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(5)
+  const [importState, setImportState] = useState<ImportState>(emptyImportState)
+  const [isDragging, setIsDragging] = useState(false)
+  const [downloadingBatchId, setDownloadingBatchId] = useState<number | null>(null)
+
+  const batchesQuery = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: listUniversitySetupEnrollmentImportBatches,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+  })
+
+  const batches = useMemo(() => batchesQuery.data?.batches ?? [], [batchesQuery.data?.batches])
+
+  const refreshBatches = async (): Promise<UniversitySetupEnrollmentImportBatchesResponse> => {
+    const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+    void result
+    return queryClient.fetchQuery({
+      queryKey: QUERY_KEY,
+      queryFn: listUniversitySetupEnrollmentImportBatches,
+    })
+  }
+
+  const academicYearOptions = useMemo(() => {
+    const values = Array.from(new Set(batches.map((batch) => batch.academicYear))).sort((a, b) =>
+      b.localeCompare(a),
+    )
+    return [
+      { value: 'all', label: 'All academic years' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
+  }, [batches])
+
+  const semesterOptions: SelectFieldOption[] = useMemo(() => {
+    const values = Array.from(new Set(batches.map((batch) => batch.semester))).sort((a, b) =>
+      a.localeCompare(b),
+    )
+    return [
+      { value: 'all', label: 'All semesters' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
+  }, [batches])
+
+  const filteredBatches = useMemo(() => {
+    const term = debouncedSearch.trim().toLowerCase()
+    return batches.filter((batch) => {
+      if (academicYearFilter !== 'all' && batch.academicYear !== academicYearFilter) return false
+      if (semesterFilter !== 'all' && batch.semester !== semesterFilter) return false
+      if (!term) return true
+      return (
+        batch.academicYear.toLowerCase().includes(term) ||
+        batch.semester.toLowerCase().includes(term)
+      )
+    })
+  }, [academicYearFilter, batches, debouncedSearch, semesterFilter])
+
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, academicYearFilter, semesterFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pageRows = filteredBatches.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const bulkSelection = usePageBulkSelection(
+    pageRows.map((batch) => String(batch.id)),
+    {
+      disabled: batchesQuery.isLoading || batchesQuery.isError,
+    },
+  )
+
+  const importAnalysis = importState.analysis
+  const importHasBlockingErrors =
+    importAnalysis != null &&
+    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+
+  const analyzeImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.file == null) throw new Error('Choose a CSV file to analyze.')
+      if (!isAllowedImportFile(importState.file)) {
+        throw new Error('Upload a CSV file that matches the enrollments import template.')
+      }
+      return analyzeUniversitySetupEnrollmentImport(importState.file)
+    },
+    onSuccess: (analysis) => {
+      setImportState((current) => ({
+        ...current,
+        step: 'analyze',
+        analysis,
+        error: null,
+      }))
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
+      setImportState((current) => ({
+        ...current,
+        error: resolveApiErrorMessage(error, fallback),
+      }))
+    },
+  })
+
+  const applyImportMutation = useMutation({
+    mutationFn: async () => {
+      const analysis = importState.analysis
+      const file = importState.file
+      if (analysis == null || file == null) {
+        throw new Error('Analyze the CSV file before importing.')
+      }
+      return applyUniversitySetupEnrollmentImport({
+        duplicateMode: importState.duplicateMode,
+        fileName: file.name,
+        fileSizeBytes: file.size,
+        rows: analysis.rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          studentSchoolId: row.studentSchoolId,
+          edpCode: row.edpCode,
+        })),
+      })
+    },
+    onSuccess: async (summary) => {
+      await refreshBatches()
+      toast.success(
+        [
+          `${summary.enrollmentsCreated} enrollments created`,
+          `${summary.enrollmentsSkipped} skipped`,
+        ].join(' • '),
+      )
+      setImportState(emptyImportState())
+      setIsDragging(false)
+      bulkSelection.setSelectedIds(() => new Set())
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
+
+  const downloadBatchMutation = useMutation({
+    mutationFn: async (batchId: number) => {
+      setDownloadingBatchId(batchId)
+      await downloadUniversitySetupEnrollmentBatch(batchId)
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to download enrollment export.'))
+    },
+    onSettled: () => {
+      setDownloadingBatchId(null)
+    },
+  })
+
+  function resetImportFlow(): void {
+    setImportState(emptyImportState())
+    setIsDragging(false)
+  }
+
+  function selectFile(file: File | null): void {
+    setIsDragging(false)
+    if (file == null) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        error: null,
+        analysis: null,
+      }))
+      return
+    }
+    if (!isAllowedImportFile(file)) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        error: 'Unsupported file type. Upload a CSV enrollment file.',
+        analysis: null,
+      }))
+      return
+    }
+    setImportState((current) => ({
+      ...current,
+      file,
+      error: null,
+      analysis: null,
+    }))
+  }
+
+  function handleFileInput(event: ChangeEvent<HTMLInputElement>): void {
+    const file = event.target.files?.[0] ?? null
+    selectFile(file)
+    event.currentTarget.value = ''
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>): void {
+    event.preventDefault()
+    setIsDragging(false)
+    const file = event.dataTransfer.files?.[0] ?? null
+    selectFile(file)
+  }
+
+  function handleDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    ;(document.getElementById('enrollments-import-file') as HTMLInputElement | null)?.click()
+  }
+
+  return (
+    <section aria-label="University setup enrollments" className="space-y-6">
+      <PageSectionIntro
+        eyebrow="UNIVERSITY SETUP"
+        title="Enrollments"
+        description="Manage imported enrollment datasets used to link students with their enrolled subjects for the correct academic term."
+        actions={
+          <Button
+            onClick={() =>
+              setImportState((current) => ({
+                ...current,
+                open: true,
+              }))
+            }
+          >
+            <Upload className="mr-2 size-4" />
+            Import Enrollments
+          </Button>
+        }
+      />
+
+      <FiltersToolbar
+        search={
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by academic year or semester"
+              aria-label="Search by academic year or semester"
+              className="h-11 pl-9"
+            />
+          </div>
+        }
+        filters={
+          <>
+            <div className="w-full sm:w-56">
+              <SharedSelectField
+                id="enrollment-academic-year-filter"
+                label="Academic year filter"
+                labelClassName="sr-only"
+                value={academicYearFilter}
+                onValueChange={setAcademicYearFilter}
+                options={academicYearOptions}
+                placeholder="All academic years"
+                triggerClassName="h-11 px-4"
+              />
+            </div>
+            <div className="w-full sm:w-48">
+              <SharedSelectField
+                id="enrollment-semester-filter"
+                label="Semester filter"
+                labelClassName="sr-only"
+                value={semesterFilter}
+                onValueChange={setSemesterFilter}
+                options={semesterOptions}
+                placeholder="All semesters"
+                triggerClassName="h-11 px-4"
+              />
+            </div>
+          </>
+        }
+      />
+
+      <div className="overflow-hidden rounded-xl border border-border bg-background">
+        <Table aria-label="Enrollment import batches">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-10">
+                <Checkbox
+                  ref={bulkSelection.selectAllRef}
+                  checked={bulkSelection.allSelectedOnPage}
+                  disabled={bulkSelection.headerDisabled}
+                  onChange={(event) => bulkSelection.toggleAllOnPage(event.currentTarget.checked)}
+                  aria-label="Select all"
+                />
+              </TableHead>
+              <TableHead>Academic Year</TableHead>
+              <TableHead>Semester</TableHead>
+              <TableHead>Date Uploaded</TableHead>
+              <TableHead className="w-[88px] text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {batchesQuery.isLoading ? (
+              <SkeletonRows count={5} />
+            ) : batchesQuery.isError ? (
+              <TableRow>
+                <TableCell colSpan={5} className="px-6 py-16 text-center text-sm text-destructive">
+                  Unable to load enrollment import history.
+                </TableCell>
+              </TableRow>
+            ) : filteredBatches.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={5} className="px-6 py-16">
+                  {batches.length === 0 ? (
+                    <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
+                      <div className="grid size-12 place-items-center rounded-lg bg-muted/40 text-muted-foreground">
+                        <FileSpreadsheet className="size-5" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-base font-semibold text-foreground">
+                          No enrollment data uploaded yet
+                        </p>
+                        <p className="text-sm leading-6 text-muted-foreground">
+                          Import enrollment datasets to manage student-to-subject enrollment records
+                          for each academic term.
+                        </p>
+                      </div>
+                      <Button
+                        onClick={() =>
+                          setImportState((current) => ({
+                            ...current,
+                            open: true,
+                          }))
+                        }
+                      >
+                        <Upload className="mr-2 size-4" />
+                        Import Enrollments
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="text-center text-sm text-muted-foreground">
+                      No enrollment batches match the current search or filters.
+                    </div>
+                  )}
+                </TableCell>
+              </TableRow>
+            ) : (
+              pageRows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={
+                    bulkSelection.selectedIds.has(String(row.id)) ? 'selected' : undefined
+                  }
+                >
+                  <TableCell>
+                    <Checkbox
+                      checked={bulkSelection.selectedIds.has(String(row.id))}
+                      onChange={(event) =>
+                        bulkSelection.toggleOne(String(row.id), event.currentTarget.checked)
+                      }
+                      aria-label={`Select ${row.academicYear} ${row.semester}`}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <p className="font-semibold text-foreground">{row.academicYear}</p>
+                  </TableCell>
+                  <TableCell className="text-foreground">{row.semester}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatUploadDate(row.uploadedAt)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8"
+                            aria-label={`Download file for ${row.academicYear} ${row.semester}`}
+                            disabled={
+                              !row.downloadAvailable ||
+                              (downloadBatchMutation.isPending && downloadingBatchId === row.id)
+                            }
+                            onClick={() => downloadBatchMutation.mutate(row.id)}
+                          >
+                            <Download className="size-4" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent sideOffset={6}>
+                          {row.downloadAvailable
+                            ? 'Download exported enrollments for this academic term.'
+                            : 'No enrollment export is available for this academic term yet.'}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8"
+                              aria-label={`Archive record unavailable for ${row.academicYear} ${row.semester}`}
+                              disabled
+                            >
+                              <Archive className="size-4" />
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent sideOffset={6}>
+                          Archiving enrollment history is not available yet.
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+
+        <div className="border-t border-border px-4 py-3">
+          <TablePagination
+            pagination={{
+              page: safePage,
+              pageSize,
+              totalItems: filteredBatches.length,
+              totalPages,
+            }}
+            onPageChange={setPage}
+            onPageSizeChange={(nextPageSize) => {
+              setPageSize(nextPageSize)
+              setPage(1)
+            }}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            showFirstLastButtons={false}
+          />
+        </div>
+      </div>
+
+      <Dialog
+        open={importState.open}
+        onOpenChange={(next) => {
+          if (!next) resetImportFlow()
+          setImportState((current) => ({
+            ...current,
+            open: next,
+          }))
+        }}
+      >
+        <DialogContent className="grid max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b px-6 py-5">
+            <DialogTitle>Import Enrollments</DialogTitle>
+            <DialogDescription>
+              Upload a CSV file to link existing students to existing subject offerings.
+            </DialogDescription>
+          </DialogHeader>
+
+          <StepIndicator currentStep={importState.step} />
+
+          <input
+            id="enrollments-import-file"
+            type="file"
+            accept=".csv"
+            className="hidden"
+            onChange={handleFileInput}
+          />
+
+          {importState.step === 'select' ? (
+            <>
+              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    <div className="mb-4 flex items-start gap-4">
+                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <FileSpreadsheet className="size-5" />
+                      </div>
+                      <div className="space-y-2 text-sm text-muted-foreground">
+                        <p className="font-medium text-foreground">CSV import format</p>
+                        <p>
+                          Use one row for one student enrolled in one subject offering. The template
+                          includes simple sample rows you can replace with your own data.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">What each column means</p>
+                        <p>
+                          <span className="font-medium text-foreground">student_school_id</span>:
+                          the student’s School ID exactly as it appears in the Users page.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">edp_code</span>: the class
+                          offering code exactly as it appears in Subject Offerings.
+                        </p>
+                        <p>One row means one student enrolled in one subject offering.</p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">Before you upload</p>
+                        <p>
+                          If one student is enrolled in 3 offerings, that student should appear on 3
+                          separate rows.
+                        </p>
+                        <p>Both the student and the EDP code must already exist in the system.</p>
+                        <p>
+                          Academic year and semester are filled in automatically from the matched
+                          offering.
+                        </p>
+                        <p>
+                          Keep the first header row exactly as it is in the template and save the
+                          file as CSV before uploading.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      step: 'upload',
+                    }))
+                  }
+                >
+                  Continue
+                  <ChevronRight className="ml-2 size-4" />
+                </Button>
+              </DialogFooter>
+            </>
+          ) : importState.step === 'upload' ? (
+            <>
+              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  <div className="space-y-2">
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium text-foreground">Enrollment File</p>
+                      <p className="text-sm text-muted-foreground">
+                        Upload a CSV file that matches the enrollment import template.
+                      </p>
+                    </div>
+
+                    {!importState.file ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Upload enrollment file"
+                        onClick={() =>
+                          (
+                            document.getElementById(
+                              'enrollments-import-file',
+                            ) as HTMLInputElement | null
+                          )?.click()
+                        }
+                        onKeyDown={handleDropzoneKeyDown}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          setIsDragging(true)
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={handleDrop}
+                        className={cn(
+                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                          isDragging
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                        )}
+                      >
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
+                          </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importState.file.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatBytes(importState.file.size)} · READY TO UPLOAD
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() =>
+                              setImportState((current) => ({
+                                ...current,
+                                file: null,
+                                error: null,
+                              }))
+                            }
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-sm">
+                            <span className="text-muted-foreground">Uploading progress</span>
+                            <span className="font-medium text-foreground">100%</span>
+                          </div>
+                          <Progress value={100} />
+                          <p className="text-sm text-muted-foreground">
+                            Upload complete. You can replace the file before analysis if needed.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {importState.error ? (
+                      <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {importState.error}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-col gap-3 rounded-xl border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="font-medium text-foreground">Need a template?</p>
+                        <p className="text-sm text-muted-foreground">
+                          Download the correct file format before importing.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadEnrollmentImportTemplate}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                  Cancel
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'select',
+                      }))
+                    }
+                  >
+                    <ChevronLeft className="mr-2 size-4" />
+                    Back
+                  </Button>
+                  <Button
+                    onClick={() => analyzeImportMutation.mutate()}
+                    disabled={importState.file == null || analyzeImportMutation.isPending}
+                  >
+                    Analyze File
+                  </Button>
+                </div>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review duplicate rows, missing records, and import readiness before
+                          applying the file.
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
+                          importAnalysis?.errorCount
+                            ? 'bg-destructive/10 text-destructive'
+                            : importAnalysis?.warningCount
+                              ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                              : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                        )}
+                      >
+                        {importAnalysis?.errorCount
+                          ? 'Validation errors'
+                          : importAnalysis?.warningCount
+                            ? 'Warnings detected'
+                            : 'Ready to import'}
+                      </span>
+                    </div>
+
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {importAnalysis?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importAnalysis.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-border bg-background p-4">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Duplicate handling</p>
+                        <p className="text-sm text-muted-foreground">
+                          Existing student-to-offering enrollments will follow one global action.
+                        </p>
+                      </div>
+                      <div className="w-full lg:w-72">
+                        <SharedSelectField
+                          id="enrollment-import-duplicate-mode"
+                          label="Duplicate mode"
+                          value={importState.duplicateMode}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              duplicateMode: value as ImportDuplicateMode,
+                            }))
+                          }
+                          options={[
+                            { value: 'skip', label: 'Skip duplicates' },
+                            { value: 'replace', label: 'Replace existing' },
+                          ]}
+                          placeholder="Select duplicate mode"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
+                      {importAnalysis?.duplicateMatches.length ? (
+                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                          <p className="font-medium text-foreground">
+                            {importAnalysis.duplicateMatches.length} duplicate match
+                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                          </p>
+                          {importAnalysis.duplicateMatches.map((match) => (
+                            <p key={`${match.rowNumber}-${match.studentSchoolId}-${match.edpCode}`}>
+                              Row {match.rowNumber}: {match.studentSchoolId} is already enrolled in
+                              offering {match.edpCode}
+                              {match.existingCourseCode ? ` (${match.existingCourseCode})` : ''}.
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No duplicate student-to-offering enrollments were found.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-background">
+                    <div className="max-h-[38vh] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Row</TableHead>
+                            <TableHead>Student</TableHead>
+                            <TableHead>EDP Code</TableHead>
+                            <TableHead>Offering</TableHead>
+                            <TableHead>Academic Term</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Notes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {importAnalysis?.rows.map((row) => (
+                            <TableRow
+                              key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}
+                            >
+                              <TableCell>{row.rowNumber}</TableCell>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium text-foreground">
+                                    {row.studentName ?? row.studentSchoolId}
+                                  </p>
+                                  {row.studentName ? (
+                                    <p className="text-xs text-muted-foreground">
+                                      {row.studentSchoolId}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </TableCell>
+                              <TableCell className="font-semibold text-foreground tabular-nums">
+                                {row.edpCode}
+                              </TableCell>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium text-foreground">
+                                    {row.courseCode ?? 'Unknown offering'}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {row.descriptiveTitle ?? 'No descriptive title'}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell>{row.academicTermLabel ?? 'Not found'}</TableCell>
+                              <TableCell>
+                                <span
+                                  className={cn(
+                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                                    row.status === 'error'
+                                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                      : row.status === 'warning'
+                                        ? 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                        : 'border-border bg-muted text-foreground',
+                                  )}
+                                >
+                                  {row.status}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground">
+                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      step: 'upload',
+                    }))
+                  }
+                >
+                  <ChevronLeft className="mr-2 size-4" />
+                  Back
+                </Button>
+                <Button
+                  onClick={() => applyImportMutation.mutate()}
+                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                >
+                  Import Enrollments
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </section>
+  )
+}
