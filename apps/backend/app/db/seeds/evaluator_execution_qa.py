@@ -50,6 +50,7 @@ from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.execution import EvaluationSubmitRequest
 from app.services.evaluations.execution import EvaluationExecutionService
+from app.services.evaluations.submission_validation import acknowledged_warning_codes
 from app.services.evaluations.tasks import AssignmentTaskService
 
 UCLM_ACRONYM: Final = 'UCLM'
@@ -822,15 +823,33 @@ async def _submit_seed_history(
     open_ended_text: str,
     add_flags: bool,
 ) -> EvaluationSubmission:
+    submit_payload = EvaluationSubmitRequest(
+        responses=_build_submission_payload(task=task, open_ended_text=open_ended_text),
+    )
     result = await service.submit(
         university_id=university_id,
         evaluator_id=evaluator.id,
         evaluator_role=task.evaluator_role,
         evaluation_id=task.id,
-        payload=EvaluationSubmitRequest(
-            responses=_build_submission_payload(task=task, open_ended_text=open_ended_text),
-        ),
+        payload=submit_payload,
     )
+    if result.outcome == 'warn':
+        result = await service.submit(
+            university_id=university_id,
+            evaluator_id=evaluator.id,
+            evaluator_role=task.evaluator_role,
+            evaluation_id=task.id,
+            payload=EvaluationSubmitRequest(
+                responses=submit_payload.responses,
+                acknowledged_warning_codes=acknowledged_warning_codes(result.validation),
+            ),
+        )
+    if result.outcome != 'submitted':
+        raise RuntimeError(
+            'QA seed submission did not complete. '
+            f'Outcome: {result.outcome}. Triggered rules: '
+            f'{[rule.code for rule in result.validation.triggered_rules]}'
+        )
     submission = await session.get(EvaluationSubmission, result.submission_id)
     if submission is None:
         raise RuntimeError('Expected QA seed submission to exist after submit.')

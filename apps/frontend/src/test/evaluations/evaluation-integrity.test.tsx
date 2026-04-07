@@ -311,7 +311,61 @@ describe('faculty evaluation submission validation', () => {
     expect(
       await screen.findByText('Some responses may need review before submitting.'),
     ).toBeVisible()
-    expect(screen.getByText(/generic response warning\. add specific details\./i)).toBeVisible()
+    expect(onSubmitEvaluation).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables submit anyway when the warning includes gibberish', async () => {
+    const user = userEvent.setup()
+    const warningValidation = buildValidationSummary({
+      outcome: 'warn',
+      total_score: 2,
+      submission_flags: ['SUSPICIOUS_RESPONSE_DETECTED'],
+      triggered_rules: [
+        buildTriggeredRule({
+          code: 'gibberish',
+          scope: 'response',
+          action: 'warn',
+          score: 2,
+          override: false,
+          question_id: 17,
+          message: 'Please replace this response with clear, meaningful feedback.',
+          acknowledgement_code: 'gibberish:17',
+          metadata: {},
+        }),
+      ],
+      question_issues: {
+        17: [
+          buildQuestionIssue({
+            code: 'invalid_text_detected',
+            message: 'Invalid or meaningless text was detected. Please rewrite this response clearly.',
+            severity: 'warn',
+            rule_code: 'gibberish',
+          }),
+        ],
+      },
+    })
+    const onSubmitEvaluation = vi.fn(async () => ({
+      outcome: 'warn',
+      evaluation_id: 501,
+      confirmation_required: true,
+      validation: warningValidation,
+    }))
+
+    renderEvaluationForm({ onSubmitEvaluation })
+
+    selectRatingForAll(4)
+    await goToOpenEndedPage(user)
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'dsadsadassdadasdasda asdsadasdad',
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
+    expect(within(dialog).getByRole('button', { name: 'Submit Anyway' })).toBeDisabled()
     expect(onSubmitEvaluation).toHaveBeenCalledTimes(1)
   })
 
@@ -378,13 +432,13 @@ describe('faculty evaluation submission validation', () => {
       submission_flags: ['SUSPICIOUS_RESPONSE_DETECTED'],
       triggered_rules: [
         buildTriggeredRule({
-          code: 'gibberish',
+          code: 'symbols_only',
           action: 'block',
           score: 4,
           override: true,
           scope: 'response',
           question_id: 17,
-          message: 'Please replace this response with clear, meaningful feedback.',
+          message: 'Responses made only of symbols or numbers are not allowed.',
           acknowledgement_code: null,
           metadata: {},
         }),
@@ -392,11 +446,10 @@ describe('faculty evaluation submission validation', () => {
       question_issues: {
         17: [
           buildQuestionIssue({
-            code: 'invalid_text_detected',
-            message:
-              'Invalid or meaningless text was detected. Please rewrite this response clearly.',
+            code: 'avoid_symbols_only',
+            message: 'Avoid using symbols or numbers only. Please enter meaningful text.',
             severity: 'block',
-            rule_code: 'gibberish',
+            rule_code: 'symbols_only',
           }),
         ],
       },
@@ -415,17 +468,14 @@ describe('faculty evaluation submission validation', () => {
 
     fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
       target: {
-        value: 'asdf qwerty zxcv asdf qwerty zxcv',
+        value: '!!! 1234 !!! 5678 ### 9999 @@@ ###',
       },
     })
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
 
     const dialog = await screen.findByRole('dialog', { name: /submission blocked/i })
-    expect(within(dialog).getByText(/clear, meaningful feedback/i)).toBeVisible()
-    expect(
-      screen.getByText(/invalid text detected\. rewrite this response clearly\./i),
-    ).toBeVisible()
+    expect(within(dialog).getByText(/symbols or numbers are not allowed/i)).toBeVisible()
 
     await user.click(within(dialog).getByRole('button', { name: 'Go Back and Edit' }))
     await waitFor(() => {

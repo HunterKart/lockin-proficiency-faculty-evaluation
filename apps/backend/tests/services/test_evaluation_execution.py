@@ -804,13 +804,50 @@ async def test_submit_returns_warn_for_fast_completion_and_requires_confirmation
         'details': {
             'fast_completion': {
                 'elapsed_seconds': 5,
-                'threshold_seconds': 17,
+                'threshold_seconds': 30,
             }
         },
     }
     assert submission.low_confidence is False
     assert submission.recycled_content is False
     assert submission.flags == []
+
+
+@pytest.mark.asyncio
+async def test_submit_skips_fast_completion_when_started_at_is_unavailable(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.started_at = None
+    await db_session.flush()
+    submitted_at = datetime.now(tz=UTC)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 3],
+            )
+        ),
+    )
+
+    assert result.outcome == 'submitted'
+    assert result.validation.outcome == 'allow'
+    assert all(rule.code != 'too_fast_completion' for rule in result.validation.triggered_rules)
+    assert task.started_at is None
 
 
 @pytest.mark.asyncio
@@ -873,7 +910,7 @@ async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
         'details': {
             'fast_completion': {
                 'elapsed_seconds': 5,
-                'threshold_seconds': 17,
+                'threshold_seconds': 30,
             }
         },
     }
@@ -988,6 +1025,76 @@ async def test_submit_warns_for_fast_completion_and_straight_lining_together(
     assert submission.nudges_triggered['codes'] == ['fast_completion', 'identical_ratings']
     assert submission.validation_summary is not None
     assert submission.validation_summary['total_score'] == 4
+
+
+@pytest.mark.asyncio
+async def test_submit_warns_for_uniform_likert_answers_on_small_template(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = await evaluation_template_factory(intended=IntendedEvaluator.STUDENT)
+    await _extend_template_likert_questions(
+        db_session,
+        template=template,
+        criterion_question_counts=[2, 2],
+    )
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        template=template,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    warning_result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[1, 1, 1, 1],
+            )
+        ),
+    )
+
+    assert warning_result.outcome == 'warn'
+    assert warning_result.validation.submission_flags == ['STRAIGHT_LINING_DETECTED']
+    straight_lining_rule = next(
+        rule for rule in warning_result.validation.triggered_rules if rule.code == 'straight_lining'
+    )
+    assert straight_lining_rule.metadata['trigger_reason'] == 'global_uniform'
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[1, 1, 1, 1],
+            ),
+            acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
+        ),
+    )
+
+    assert result.outcome == 'submitted'
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    assert submission.nudges_triggered is not None
+    assert submission.nudges_triggered['codes'] == ['identical_ratings']
+    assert (
+        submission.nudges_triggered['details']['identical_ratings']['trigger_reason']
+        == 'global_uniform'
+    )
 
 
 @pytest.mark.asyncio
@@ -1142,26 +1249,35 @@ async def test_submit_warns_for_low_information_and_duplicate_response(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ('open_text', 'expected_rule_code', 'expected_issue_code'),
+    ('open_text', 'expected_rule_code', 'expected_issue_code', 'expected_outcome'),
     [
         (
             'asdf qwerty zxcv asdf qwerty zxcv',
             'gibberish',
             'invalid_text_detected',
+            'warn',
+        ),
+        (
+            'dsadsadassdadasdasda asdsadasdad',
+            'gibberish',
+            'invalid_text_detected',
+            'warn',
         ),
         (
             '!!! 1234 !!! 5678 ### 9999 @@@ ###',
             'symbols_only',
             'avoid_symbols_only',
+            'block',
         ),
         (
             'This faculty is a fucking asshole and completely useless.',
             'profanity',
             'inappropriate_language_warning',
+            'block',
         ),
     ],
 )
-async def test_submit_blocks_invalid_open_ended_responses_and_persists_draft_validation_state(
+async def test_submit_handles_invalid_open_ended_responses_and_persists_draft_validation_state(
     db_session: AsyncSession,
     evaluation_template_factory,
     user_factory,
@@ -1169,6 +1285,7 @@ async def test_submit_blocks_invalid_open_ended_responses_and_persists_draft_val
     open_text: str,
     expected_rule_code: str,
     expected_issue_code: str,
+    expected_outcome: str,
 ) -> None:
     service, university_id, student, task, question_ids = await _seed_student_execution_task(
         db_session,
@@ -1195,18 +1312,18 @@ async def test_submit_blocks_invalid_open_ended_responses_and_persists_draft_val
         ),
     )
 
-    assert result.outcome == 'block'
-    assert result.validation.outcome == 'block'
+    assert result.outcome == expected_outcome
+    assert result.validation.outcome == expected_outcome
     assert {rule.code for rule in result.validation.triggered_rules} >= {expected_rule_code}
     assert result.validation.question_issues[question_ids[-1]][0].code == expected_issue_code
     assert (
         await db_session.scalar(
             select(EvaluationSubmission.id).where(EvaluationSubmission.task_id == task.id)
-        )
+    )
         is None
     )
     assert task.draft is not None
-    assert task.draft.draft_payload['validation_state']['outcome'] == 'block'
+    assert task.draft.draft_payload['validation_state']['outcome'] == expected_outcome
 
 
 @pytest.mark.asyncio
@@ -1343,7 +1460,7 @@ def test_compute_fast_completion_threshold_seconds_respects_template_size() -> N
             required_open_question_count=0,
             optional_open_question_count=0,
         )
-        == 15
+        == 30
     )
     assert (
         compute_fast_completion_threshold_seconds(
@@ -1351,7 +1468,7 @@ def test_compute_fast_completion_threshold_seconds_respects_template_size() -> N
             required_open_question_count=1,
             optional_open_question_count=0,
         )
-        == 21
+        == 30
     )
     assert (
         compute_fast_completion_threshold_seconds(
@@ -1359,8 +1476,43 @@ def test_compute_fast_completion_threshold_seconds_respects_template_size() -> N
             required_open_question_count=3,
             optional_open_question_count=2,
         )
-        == 60
+        == 30
     )
+
+
+@pytest.mark.asyncio
+async def test_submit_does_not_warn_low_information_for_meaningful_stopword_repetition(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 5, 4],
+                open_text='the teacher is good is just that the timeliness is not that good',
+            )
+        ),
+    )
+
+    assert result.outcome == 'submitted'
+    assert all(rule.code != 'low_information' for rule in result.validation.triggered_rules)
 
 
 @pytest.mark.asyncio
@@ -1440,3 +1592,37 @@ async def test_save_draft_rejects_inconsistent_identity_key(
                 ]
             },
         )
+
+
+@pytest.mark.asyncio
+async def test_save_draft_allows_short_open_ended_response(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+    open_ended_question_id = question_ids[-1]
+
+    draft = await service.save_draft(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload={
+            'responses': [
+                {'question_id': question_ids[0], 'likert_value': 4},
+                {'question_id': open_ended_question_id, 'text_value': 'too short'},
+            ]
+        },
+    )
+
+    open_ended_response = next(
+        response for response in draft.responses if response.question_id == open_ended_question_id
+    )
+    assert open_ended_response.text_value == 'too short'
+    assert task.draft is not None
+    assert task.draft.draft_payload['responses'][-1]['text_value'] == 'too short'

@@ -134,13 +134,16 @@ def _coerce_execution_started_at(
     *,
     incoming_value: datetime | None,
     fallback_value: datetime,
-) -> datetime:
+    allow_fallback: bool = True,
+) -> datetime | None:
     normalized_current = normalize_optional_execution_datetime(current_value)
     if normalized_current is not None:
         return normalized_current
     if incoming_value is not None:
         return normalize_execution_datetime(incoming_value)
-    return normalize_execution_datetime(fallback_value)
+    if allow_fallback:
+        return normalize_execution_datetime(fallback_value)
+    return None
 
 
 class EvaluationExecutionService(BaseEvaluationService):
@@ -290,6 +293,7 @@ class EvaluationExecutionService(BaseEvaluationService):
             task=task,
             responses=payload.responses,
             require_complete=False,
+            validate_text_bounds=False,
         )
         saved_at = normalize_execution_datetime(now())
         progress_pct = self._derive_progress_pct(task=task, responses=normalized_responses)
@@ -300,6 +304,7 @@ class EvaluationExecutionService(BaseEvaluationService):
             task.started_at,
             incoming_value=payload.started_at,
             fallback_value=saved_at,
+            allow_fallback=True,
         )
 
         draft = task.draft
@@ -379,12 +384,14 @@ class EvaluationExecutionService(BaseEvaluationService):
             task=task,
             responses=payload.responses,
             require_complete=True,
+            validate_text_bounds=True,
         )
         submitted_at = normalize_execution_datetime(now())
         task.started_at = _coerce_execution_started_at(
             task.started_at,
             incoming_value=payload.started_at,
             fallback_value=submitted_at,
+            allow_fallback=False,
         )
         template_snapshot = self._build_template_snapshot(task=task)
         validation_service = SubmissionValidationService(
@@ -1075,6 +1082,7 @@ class EvaluationExecutionService(BaseEvaluationService):
         task: EvaluationTask,
         responses: list[EvaluationDraftResponseInput],
         require_complete: bool,
+        validate_text_bounds: bool,
     ) -> list[EvaluationDraftResponseInput]:
         definitions = self._question_definitions(task)
         if not definitions:
@@ -1096,6 +1104,7 @@ class EvaluationExecutionService(BaseEvaluationService):
                 definition=definition,
                 task=task,
                 require_value=require_complete and definition.is_required,
+                validate_text_bounds=validate_text_bounds,
             )
 
         if require_complete:
@@ -1124,6 +1133,7 @@ class EvaluationExecutionService(BaseEvaluationService):
         definition: _QuestionDefinition,
         task: EvaluationTask,
         require_value: bool,
+        validate_text_bounds: bool,
     ) -> EvaluationDraftResponseInput:
         if definition.type == QuestionType.LIKERT.value:
             if response.text_value not in (None, ''):
@@ -1162,7 +1172,9 @@ class EvaluationExecutionService(BaseEvaluationService):
                     f'Question {response.question_id} requires a text response.'
                 )
             return EvaluationDraftResponseInput(question_id=response.question_id, text_value=None)
-        if len(text_value) < OPEN_ENDED_MIN_LENGTH or len(text_value) > OPEN_ENDED_MAX_LENGTH:
+        if validate_text_bounds and (
+            len(text_value) < OPEN_ENDED_MIN_LENGTH or len(text_value) > OPEN_ENDED_MAX_LENGTH
+        ):
             raise EvaluationValidationError(
                 f'Open-ended response for question {response.question_id} must be between '
                 f'{OPEN_ENDED_MIN_LENGTH} and {OPEN_ENDED_MAX_LENGTH} characters.'

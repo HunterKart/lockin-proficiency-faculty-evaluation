@@ -30,7 +30,7 @@ export function EvaluationReviewSummaryBar({
             className="h-8 cursor-pointer border-amber-300 bg-white/70 px-3 text-amber-900 hover:bg-amber-100/70"
             onClick={onReviewResponses}
           >
-            Review Responses
+            Review Questions
           </Button>
           <Button
             type="button"
@@ -46,7 +46,7 @@ export function EvaluationReviewSummaryBar({
       {rules.length > 0 ? (
         <div className="mt-2 border-t border-amber-200/80 pt-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-amber-900/90">
-            Server validation summary
+            Detected issues
           </p>
           <ul className="mt-1 divide-y divide-amber-200/80">
             {rules.map((rule) => (

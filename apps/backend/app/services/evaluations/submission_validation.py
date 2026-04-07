@@ -343,6 +343,10 @@ class SubmissionValidationService(BaseEvaluationService):
     ) -> EvaluationTriggeredRule | None:
         normalized_started_at = normalize_optional_execution_datetime(started_at)
         normalized_submitted_at = normalize_execution_datetime(submitted_at)
+        if normalized_started_at is None:
+            return None
+        if normalized_started_at >= normalized_submitted_at:
+            return None
         rating_question_count = sum(
             1 for question in template.questions if question.type == 'likert'
         )
@@ -366,9 +370,7 @@ class SubmissionValidationService(BaseEvaluationService):
         elapsed_seconds = max(
             0,
             int(
-                (
-                    normalized_submitted_at - (normalized_started_at or normalized_submitted_at)
-                ).total_seconds()
+                (normalized_submitted_at - normalized_started_at).total_seconds()
             ),
         )
         if elapsed_seconds >= threshold_seconds:
@@ -407,7 +409,7 @@ class SubmissionValidationService(BaseEvaluationService):
         ]
         answered_values = [value for _question, value in answered]
         answered_count = len(answered_values)
-        if answered_count < 6:
+        if answered_count < 4:
             return None
 
         distinct_rating_count = len(set(answered_values))
@@ -426,7 +428,9 @@ class SubmissionValidationService(BaseEvaluationService):
             if len(section_values) >= 3 and len(set(section_values)) == 1
         ]
         trigger_reason: str | None = None
-        if len(uniform_section_keys) >= 2:
+        if distinct_rating_count == 1:
+            trigger_reason = 'global_uniform'
+        elif len(uniform_section_keys) >= 2:
             trigger_reason = 'uniform_sections'
         elif distinct_rating_count <= 2 and dominant_share >= self._uniformity_threshold(
             answered_count
@@ -528,9 +532,9 @@ class SubmissionValidationService(BaseEvaluationService):
         return self._build_rule(
             code=RULE_GIBBERISH,
             scope='response',
-            action='block',
-            score=4,
-            override=True,
+            action='warn',
+            score=2,
+            override=False,
             question_id=question_id,
             message='Please replace this response with clear, meaningful feedback.',
             metadata={
@@ -597,9 +601,12 @@ class SubmissionValidationService(BaseEvaluationService):
     ) -> EvaluationTriggeredRule | None:
         general_text = text_variants.general_text
         tokens = text_variants.tokens
+        token_counts = Counter(tokens)
         unique_token_count = len(set(tokens))
-        repeated_short_token = max(Counter(tokens).values(), default=0) >= 3 and any(
-            len(token) <= 3 for token in tokens
+        # Avoid false positives from repeated short function words (e.g. "is", "the").
+        repeated_short_token = any(
+            count >= 3 and len(token) <= 3 and token not in COMMON_WORDS
+            for token, count in token_counts.items()
         )
         normalized_low_information_phrases = {
             self._normalize_text_variants(phrase).general_text
@@ -624,6 +631,7 @@ class SubmissionValidationService(BaseEvaluationService):
                 'matches_phrase': matches_phrase,
                 'token_count': len(tokens),
                 'unique_token_count': unique_token_count,
+                'repeated_short_token': repeated_short_token,
             },
         )
 
@@ -762,7 +770,7 @@ class SubmissionValidationService(BaseEvaluationService):
                     'Invalid or meaningless text was detected. Please rewrite this response '
                     'clearly.'
                 ),
-                severity='block',
+                severity='block' if rule.action == 'block' else 'warn',
                 rule_code=rule.code,
             )
         if rule.code == RULE_PROFANITY:
@@ -966,6 +974,12 @@ class SubmissionValidationService(BaseEvaluationService):
     def _has_repeated_patterns(self, *, tokens: list[str], general_text: str) -> bool:
         if REPEATED_CHARACTER_PATTERN.search(general_text):
             return True
+        for token in tokens:
+            if len(token) < 12:
+                continue
+            unique_character_ratio = len(set(token)) / len(token)
+            if unique_character_ratio <= 0.35:
+                return True
         token_counter = Counter(tokens)
         return any(count >= 3 for count in token_counter.values())
 

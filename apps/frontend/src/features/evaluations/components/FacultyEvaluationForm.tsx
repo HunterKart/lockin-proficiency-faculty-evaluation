@@ -37,7 +37,6 @@ import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/Ev
 import { OpenEndedCharacterCounter } from '@/features/evaluations/components/OpenEndedCharacterCounter'
 import { formatEvaluationExecutionError } from '@/features/evaluations/components/execution-error'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
-import { getQuestionIssueDisplayMessage } from '@/features/evaluations/components/submission-validation-display'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
 import { cn } from '@/lib/utils'
 
@@ -320,9 +319,8 @@ export function FacultyEvaluationForm({
       ),
     )
 
-    evaluationStartedAtRef.current = nextHydratedDraft.startedAt
-      ? Date.parse(nextHydratedDraft.startedAt)
-      : null
+    const parsedStartedAt = getDraftTimestamp(nextHydratedDraft.startedAt)
+    evaluationStartedAtRef.current = parsedStartedAt ?? Date.now()
     shadowSyncKeyRef.current = null
   }, [evaluationId])
 
@@ -368,6 +366,10 @@ export function FacultyEvaluationForm({
     () => getDisplayableValidationRules(serverValidation),
     [serverValidation],
   )
+  const disableSubmitAnyway = useMemo(
+    () => displayableValidationRules.some((rule) => rule.code === 'gibberish'),
+    [displayableValidationRules],
+  )
   const validationRuleKeys = useMemo(
     () => displayableValidationRules.map((rule) => getTriggeredRuleKey(rule)),
     [displayableValidationRules],
@@ -382,9 +384,6 @@ export function FacultyEvaluationForm({
   const questionIssueMap = useMemo(
     () => serverValidation?.question_issues ?? {},
     [serverValidation],
-  )
-  const hasHeaderValidationReview = activeReviewRules.some(
-    (rule) => rule.code === 'too_fast_completion',
   )
   const hasRatingsValidationReview = activeReviewRules.some(
     (rule) => rule.code === 'straight_lining',
@@ -821,18 +820,13 @@ export function FacultyEvaluationForm({
     <div className="space-y-6">
       <div
         ref={headerRef}
-        className={cn(
-          'flex scroll-mt-28 flex-col gap-4 border-b border-border/70 pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between',
-          showWarningBanner &&
-            hasHeaderValidationReview &&
-            'rounded-xl border border-amber-300/90 bg-amber-50/20 px-4',
-        )}
+        className="flex scroll-mt-28 flex-col gap-4 border-b border-border/70 pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between"
       >
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+        <div className="space-y-1.5">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Faculty Evaluation
           </h1>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          <p className="max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg">
             Evaluate your faculty&apos;s performance for the current term.
           </p>
         </div>
@@ -980,12 +974,9 @@ export function FacultyEvaluationForm({
                 (openEndedError === 'maximum_characters' ||
                   hasAttemptedOpenEndedSubmit ||
                   touchedOpenEndedIds[question.id])
-              const questionIssueDescriptionId =
-                serverQuestionIssues.length > 0 ? `open-question-issue-${question.id}` : undefined
               const ariaDescribedBy = [
                 `open-question-status-${question.id}`,
                 shouldShowBlockingError ? `open-question-error-${question.id}` : null,
-                questionIssueDescriptionId,
               ]
                 .filter(Boolean)
                 .join(' ')
@@ -1013,58 +1004,43 @@ export function FacultyEvaluationForm({
                       {question.is_required ? 'Required' : 'Optional'}
                     </span>
                   </div>
-                  <Textarea
-                    id={`open-question-${question.id}`}
-                    ref={(element) => {
-                      openEndedTextareaRefs.current[question.id] = element
-                    }}
-                    value={openResponses[question.id] ?? ''}
-                    onChange={(event) => handleOpenResponseChange(question, event.target.value)}
-                    onBlur={() => handleOpenResponseBlur(question)}
-                    placeholder={question.placeholder ?? 'Share your feedback.'}
-                    aria-invalid={
-                      shouldShowBlockingError || hasBlockingServerIssue ? true : undefined
-                    }
-                    aria-describedby={ariaDescribedBy}
-                    className={cn(
-                      'min-h-[120px] w-full resize-none shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
-                      shouldShowBlockingError &&
-                        'border-destructive focus-visible:ring-destructive',
-                      !shouldShowBlockingError &&
-                        hasBlockingServerIssue &&
-                        'border-destructive bg-destructive/5 focus-visible:ring-destructive',
-                      !shouldShowBlockingError &&
-                        !hasBlockingServerIssue &&
-                        hasWarningServerIssue &&
-                        'border-amber-300/80 bg-amber-50/20 focus-visible:ring-amber-500/70',
-                    )}
-                  />
-                  <OpenEndedCharacterCounter
-                    value={openResponses[question.id] ?? ''}
-                    minCharacters={question.is_required ? MIN_REQUIRED_OPEN_ENDED_CHARACTERS : 0}
-                    maxCharacters={MAX_OPEN_ENDED_CHARACTERS}
-                    statusId={`open-question-status-${question.id}`}
-                    errorId={`open-question-error-${question.id}`}
-                    showBlockingError={shouldShowBlockingError}
-                  />
-                  {serverQuestionIssues.length > 0 ? (
-                    <ul
-                      id={questionIssueDescriptionId}
-                      className="space-y-1.5 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2"
-                    >
-                      {serverQuestionIssues.map((issue, index) => (
-                        <li
-                          key={`${issue.code}:${index}`}
-                          className={cn(
-                            'text-xs font-medium',
-                            issue.severity === 'block' ? 'text-destructive' : 'text-amber-900',
-                          )}
-                        >
-                          {getQuestionIssueDisplayMessage(issue)}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
+                  <div className="relative">
+                    <Textarea
+                      id={`open-question-${question.id}`}
+                      ref={(element) => {
+                        openEndedTextareaRefs.current[question.id] = element
+                      }}
+                      value={openResponses[question.id] ?? ''}
+                      onChange={(event) => handleOpenResponseChange(question, event.target.value)}
+                      onBlur={() => handleOpenResponseBlur(question)}
+                      placeholder={question.placeholder ?? 'Share your feedback.'}
+                      aria-invalid={
+                        shouldShowBlockingError || hasBlockingServerIssue ? true : undefined
+                      }
+                      aria-describedby={ariaDescribedBy}
+                      className={cn(
+                        'min-h-[120px] w-full resize-none pb-12 pr-16 shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
+                        shouldShowBlockingError &&
+                          'border-destructive focus-visible:ring-destructive',
+                        !shouldShowBlockingError &&
+                          hasBlockingServerIssue &&
+                          'border-destructive bg-destructive/5 focus-visible:ring-destructive',
+                        !shouldShowBlockingError &&
+                          !hasBlockingServerIssue &&
+                          hasWarningServerIssue &&
+                          'border-amber-300/80 bg-amber-50/20 focus-visible:ring-amber-500/70',
+                      )}
+                    />
+                    <OpenEndedCharacterCounter
+                      value={openResponses[question.id] ?? ''}
+                      minCharacters={question.is_required ? MIN_REQUIRED_OPEN_ENDED_CHARACTERS : 0}
+                      maxCharacters={MAX_OPEN_ENDED_CHARACTERS}
+                      statusId={`open-question-status-${question.id}`}
+                      errorId={`open-question-error-${question.id}`}
+                      showBlockingError={shouldShowBlockingError}
+                      inlineInField
+                    />
+                  </div>
                 </div>
               )
             })}
@@ -1110,24 +1086,31 @@ export function FacultyEvaluationForm({
       <Dialog open={showSuccessModal}>
         <DialogContent
           showCloseButton={false}
-          className="flex flex-col items-center justify-center gap-0 p-6 text-center shadow-xl sm:max-w-[440px] sm:p-7"
+          className="gap-0 overflow-hidden p-0 text-center shadow-xl sm:max-w-[440px]"
           dismissOnInteractOutside={false}
           dismissOnEscapeKeyDown={false}
         >
-          <div className="mb-4 mt-1 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-            <Check className="h-7 w-7" strokeWidth={3} />
+          <div className="flex flex-col items-center border-b border-border/70 px-6 py-5">
+            <div className="mb-4 mt-1 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+              <Check className="h-7 w-7" strokeWidth={3} />
+            </div>
+            <DialogTitle className="text-[19px] font-semibold tracking-tight text-foreground">
+              Evaluation Submitted Successfully
+            </DialogTitle>
           </div>
-          <DialogTitle className="mb-3 text-[19px] font-semibold tracking-tight text-foreground">
-            Evaluation Submitted Successfully
-          </DialogTitle>
-          <DialogDescription className="mx-auto mb-5 max-w-[330px] text-center text-[14.5px] leading-relaxed text-muted-foreground">
-            Your feedback for <span className="font-medium text-foreground">{facultyName}</span> has
-            been recorded. Thank you for helping us improve our academic standards.
-          </DialogDescription>
-          <Button type="button" onClick={onSubmitSuccess} className="min-w-[240px] gap-2">
-            <LayoutDashboard className="h-4 w-4" />
-            <span>Go to Dashboard ({countdown}s)</span>
-          </Button>
+          <div className="px-6 py-5">
+            <DialogDescription className="mx-auto max-w-[330px] text-center text-[14.5px] leading-relaxed text-muted-foreground">
+              Your feedback for{' '}
+              <span className="font-medium text-foreground">{facultyName}</span> has been
+              recorded. Thank you for helping us improve our academic standards.
+            </DialogDescription>
+          </div>
+          <div className="flex justify-center border-t border-border/70 px-6 py-4">
+            <Button type="button" onClick={onSubmitSuccess} className="min-w-[240px] gap-2">
+              <LayoutDashboard className="h-4 w-4" />
+              <span>Go to Dashboard ({countdown}s)</span>
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
@@ -1136,6 +1119,7 @@ export function FacultyEvaluationForm({
         rules={displayableValidationRules}
         onOpenChange={setShowIntegrityWarningModal}
         onReview={handleReviewAnswers}
+        disableSubmitAnyway={disableSubmitAnyway}
         onSubmitAnyway={() => {
           void handleSubmitAnyway()
         }}

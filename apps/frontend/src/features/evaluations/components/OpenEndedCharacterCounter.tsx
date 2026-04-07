@@ -7,10 +7,11 @@ type OpenEndedCharacterCounterProps = {
   statusId: string
   errorId: string
   showBlockingError: boolean
+  inlineInField?: boolean
 }
 
-const INDICATOR_RADIUS = 9
-const INDICATOR_SIZE = 24
+const INDICATOR_RADIUS = 11
+const INDICATOR_SIZE = 28
 const INDICATOR_CIRCUMFERENCE = 2 * Math.PI * INDICATOR_RADIUS
 
 export function OpenEndedCharacterCounter({
@@ -20,6 +21,7 @@ export function OpenEndedCharacterCounter({
   statusId,
   errorId,
   showBlockingError,
+  inlineInField = false,
 }: OpenEndedCharacterCounterProps) {
   const characterCount = value.length
   const isBelowMinimum = characterCount < minCharacters
@@ -27,11 +29,17 @@ export function OpenEndedCharacterCounter({
   const remainingToMinimum = Math.max(minCharacters - characterCount, 0)
   const exceededBy = Math.max(characterCount - maxCharacters, 0)
 
-  const counterText = isOverMaximum
+  const statusText = isOverMaximum
     ? `-${exceededBy}`
     : isBelowMinimum
       ? `${remainingToMinimum} more characters required`
       : `${characterCount} characters`
+  const circleNumber = isOverMaximum
+    ? `-${exceededBy}`
+    : isBelowMinimum
+      ? String(remainingToMinimum)
+      : String(characterCount)
+  const circleNumberLength = circleNumber.length
 
   const progressRatio = isOverMaximum
     ? 1
@@ -56,24 +64,21 @@ export function OpenEndedCharacterCounter({
     : `Minimum ${minCharacters} characters required`
   const shouldShowError = showBlockingError && (isBelowMinimum || isOverMaximum)
 
-  return (
-    <div className="flex items-center gap-3">
-      {shouldShowError ? (
-        <p id={errorId} className="text-xs font-medium text-destructive">
-          {errorText}
-        </p>
-      ) : (
-        <span aria-hidden="true" className="text-xs">
-          &nbsp;
-        </span>
+  const counterNode = (
+    <div
+      className={cn(
+        'inline-flex items-center',
+        inlineInField &&
+          'pointer-events-none absolute right-3.5 bottom-3.5',
       )}
-      <div className="ml-auto flex items-center gap-2">
+    >
+      <div className="relative h-7 w-7 shrink-0">
         <svg
           aria-hidden="true"
           width={INDICATOR_SIZE}
           height={INDICATOR_SIZE}
           viewBox={`0 0 ${INDICATOR_SIZE} ${INDICATOR_SIZE}`}
-          className="shrink-0"
+          className="h-7 w-7"
         >
           <circle
             cx={INDICATOR_SIZE / 2}
@@ -99,17 +104,52 @@ export function OpenEndedCharacterCounter({
             )}
           />
         </svg>
-        <p
-          id={statusId}
+        <span
+          aria-hidden="true"
           className={cn(
-            'text-xs font-medium transition-colors duration-200 motion-reduce:transition-none',
+            'absolute inset-0 flex items-center justify-center font-semibold tabular-nums',
+            circleNumberLength >= 4
+              ? 'text-[7px] tracking-[-0.01em]'
+              : circleNumberLength === 3
+                ? 'text-[8px] tracking-[-0.01em]'
+                : 'text-[9px]',
             statusToneClassName,
           )}
-          aria-live="polite"
         >
-          {counterText}
-        </p>
+          {circleNumber}
+        </span>
       </div>
+      <span id={statusId} className="sr-only" aria-live="polite">
+        {statusText}
+      </span>
+    </div>
+  )
+
+  if (inlineInField) {
+    return (
+      <>
+        {counterNode}
+        {shouldShowError ? (
+          <p id={errorId} className="text-xs font-medium text-destructive">
+            {errorText}
+          </p>
+        ) : null}
+      </>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-3">
+      {shouldShowError ? (
+        <p id={errorId} className="text-xs font-medium text-destructive">
+          {errorText}
+        </p>
+      ) : (
+        <span aria-hidden="true" className="text-xs">
+          &nbsp;
+        </span>
+      )}
+      <div className="ml-auto">{counterNode}</div>
     </div>
   )
 }

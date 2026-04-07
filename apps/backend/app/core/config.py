@@ -195,8 +195,8 @@ class Settings(BaseSettings):
     evaluation_low_confidence_threshold: float = 0.0
     evaluation_low_variance_threshold: float = 0.0
     evaluation_reused_text_min_similarity: float = 0.85
-    evaluation_validation_min_completion_seconds: int = Field(default=15, ge=1, le=300)
-    evaluation_validation_max_completion_seconds: int = Field(default=60, ge=1, le=300)
+    evaluation_validation_min_completion_seconds: int = Field(default=30, ge=1, le=300)
+    evaluation_validation_max_completion_seconds: int = Field(default=30, ge=1, le=300)
     evaluation_validation_uniformity_threshold_short: float = Field(
         default=0.9,
         ge=0.0,
