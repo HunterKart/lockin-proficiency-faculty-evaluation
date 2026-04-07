@@ -1,13 +1,15 @@
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
   RegistrationDetail,
   RegistrationListItem,
   RegistrationStatus,
 } from '@/api/admin/registration'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
 import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
@@ -15,9 +17,17 @@ import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const API_BASE = getTestApiBase()
 
+vi.mock('@/features/evaluations/admin/download-utils', () => ({
+  triggerBlobDownload: vi.fn(),
+}))
+
 vi.mock('@/features/super-admin/registration/use-claim-heartbeat', () => ({
   useClaimHeartbeat: () => ({ isPinging: false }),
 }))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
 
 function buildListItem(
   overrides: Partial<RegistrationListItem> & { id: number; status: RegistrationStatus },
@@ -246,6 +256,175 @@ describe('Platform Admin registration requests workbench', () => {
 
     await user.click(screen.getByRole('button', { name: /Bulk archive/i }))
     await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith({ requestIds: [11] }))
+  })
+
+  it('previews PDF attachments through an authenticated blob fetch', async () => {
+    const previewWindow = {
+      location: { href: '' },
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(previewWindow)
+    const createObjectUrlMock = vi.fn().mockReturnValue('blob:preview-pdf')
+    const revokeObjectUrlMock = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectUrlMock,
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectUrlMock,
+      configurable: true,
+      writable: true,
+    })
+
+    installHandlers({
+      records: [
+        buildListItem({ id: 21, status: 'pending_review', universityName: 'North Coast U' }),
+      ],
+      detailsById: {
+        21: buildDetail({
+          id: 21,
+          status: 'pending_review',
+          attachments: [
+            {
+              id: 2101,
+              originalFilename: 'accreditation.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 4_096,
+              downloadUrl: '/api/v1/super-admin/requests/21/attachments/2101/download',
+            },
+          ],
+        }),
+      },
+    })
+    server.use(
+      http.get(
+        `${API_BASE}/api/v1/super-admin/requests/21/attachments/2101/download`,
+        () =>
+          new HttpResponse(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Disposition': 'attachment; filename="accreditation.pdf"',
+            },
+          }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /^download$/i }))
+
+    await waitFor(() => {
+      expect(previewWindow.location.href).toBe('blob:preview-pdf')
+    })
+    expect(openSpy).toHaveBeenCalledWith('about:blank', '_blank')
+    expect(createObjectUrlMock).toHaveBeenCalled()
+    expect(revokeObjectUrlMock).not.toHaveBeenCalled()
+    expect(triggerBlobDownload).not.toHaveBeenCalled()
+  })
+
+  it('downloads non-preview attachments through the shared blob helper', async () => {
+    const openSpy = vi.spyOn(window, 'open')
+
+    installHandlers({
+      records: [
+        buildListItem({
+          id: 22,
+          status: 'pending_review',
+          universityName: 'South Harbor Institute',
+        }),
+      ],
+      detailsById: {
+        22: buildDetail({
+          id: 22,
+          status: 'pending_review',
+          attachments: [
+            {
+              id: 2201,
+              originalFilename: 'memorandum.docx',
+              mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              fileSize: 8_192,
+              downloadUrl: '/api/v1/super-admin/requests/22/attachments/2201/download',
+            },
+          ],
+        }),
+      },
+    })
+    server.use(
+      http.get(
+        `${API_BASE}/api/v1/super-admin/requests/22/attachments/2201/download`,
+        () =>
+          new HttpResponse(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+            status: 200,
+            headers: {
+              'Content-Type':
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'Content-Disposition': 'attachment; filename="memorandum.docx"',
+            },
+          }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /^download$/i }))
+
+    await waitFor(() => {
+      expect(triggerBlobDownload).toHaveBeenCalled()
+    })
+    expect(vi.mocked(triggerBlobDownload).mock.calls[0]?.[1]).toBe('memorandum.docx')
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+
+  it('shows a safe error toast when attachment download fails', async () => {
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({
+      location: { href: '' },
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window)
+
+    installHandlers({
+      records: [buildListItem({ id: 23, status: 'pending_review', universityName: 'Riverbend U' })],
+      detailsById: {
+        23: buildDetail({
+          id: 23,
+          status: 'pending_review',
+          attachments: [
+            {
+              id: 2301,
+              originalFilename: 'moa.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 4_096,
+              downloadUrl: '/api/v1/super-admin/requests/23/attachments/2301/download',
+            },
+          ],
+        }),
+      },
+    })
+    server.use(
+      http.get(`${API_BASE}/api/v1/super-admin/requests/23/attachments/2301/download`, () =>
+        HttpResponse.text('missing', { status: 404 }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /^download$/i }))
+
+    await waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith('Unable to download attachment right now.')
+    })
+    expect(openSpy).toHaveBeenCalledWith('about:blank', '_blank')
+    expect(triggerBlobDownload).not.toHaveBeenCalled()
   })
 
   it('claims a request, moves to pending contract, approves, and shows success confirmation modal', async () => {

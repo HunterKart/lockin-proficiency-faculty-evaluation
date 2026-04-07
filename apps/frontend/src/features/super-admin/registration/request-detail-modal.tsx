@@ -21,6 +21,7 @@ import { toast } from 'sonner'
 import {
   approveRegistrationRequest,
   claimRegistrationRequest,
+  downloadRegistrationAttachment,
   getRegistrationRequestDetail,
   moveRegistrationRequestToPendingContract,
   rejectRegistrationRequest,
@@ -53,6 +54,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { parseApiError } from '@/lib/api-error'
 import { logger } from '@/lib/logger'
 
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import {
   approvalReasons,
   rejectionReasons,
@@ -146,6 +148,10 @@ function fileKindLabel(attachment: RegistrationAttachment): string {
   return 'Document'
 }
 
+function isPreviewableAttachment(attachment: RegistrationAttachment): boolean {
+  return attachment.mimeType === 'application/pdf' || attachment.mimeType.startsWith('image/')
+}
+
 export default function RequestDetailModal({
   requestId,
   open,
@@ -159,6 +165,7 @@ export default function RequestDetailModal({
   const [claimLost, setClaimLost] = useState(false)
   const [claimExpiresAt, setClaimExpiresAt] = useState<string | null>(null)
   const [countdownNow, setCountdownNow] = useState(() => Date.now())
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<number | null>(null)
   const [approvalSuccess, setApprovalSuccess] = useState<{
     universityName: string
     email: string
@@ -186,6 +193,7 @@ export default function RequestDetailModal({
       setCustomNote('')
       setClaimLost(false)
       setClaimExpiresAt(null)
+      setDownloadingAttachmentId(null)
       setApprovalSuccess(null)
       setRejectionSuccess(null)
       return
@@ -375,6 +383,62 @@ export default function RequestDetailModal({
       !approveMutation.isPending &&
       !rejectMutation.isPending,
   )
+
+  const handleAttachmentAction = async (attachment: RegistrationAttachment) => {
+    if (!attachment.downloadUrl || downloadingAttachmentId !== null) {
+      return
+    }
+
+    const shouldPreview = isPreviewableAttachment(attachment)
+    const previewTab =
+      shouldPreview && typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null
+
+    setDownloadingAttachmentId(attachment.id)
+    try {
+      const { blob, filename } = await downloadRegistrationAttachment(
+        attachment.downloadUrl,
+        attachment.originalFilename,
+      )
+
+      if (shouldPreview && typeof window !== 'undefined') {
+        const objectUrl = window.URL.createObjectURL(blob)
+        if (previewTab) {
+          try {
+            previewTab.location.href = objectUrl
+            window.setTimeout(() => {
+              window.URL.revokeObjectURL(objectUrl)
+            }, 60_000)
+            return
+          } catch (error) {
+            if (!previewTab.closed) {
+              previewTab.close()
+            }
+            logger.warn('attachment preview tab navigation failed; falling back to download', error)
+          }
+        } else {
+          const openedPreview = window.open(objectUrl, '_blank')
+          if (openedPreview) {
+            window.setTimeout(() => {
+              window.URL.revokeObjectURL(objectUrl)
+            }, 60_000)
+            return
+          }
+        }
+        window.URL.revokeObjectURL(objectUrl)
+      }
+
+      triggerBlobDownload(blob, filename)
+    } catch (error) {
+      if (previewTab && !previewTab.closed) {
+        previewTab.close()
+      }
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to download attachment right now.')
+      logger.error('downloadRegistrationAttachment failed', error)
+    } finally {
+      setDownloadingAttachmentId((current) => (current === attachment.id ? null : current))
+    }
+  }
 
   const handleFinalize = () => {
     if (!decisionPath || !reasonCode) {
@@ -890,19 +954,21 @@ export default function RequestDetailModal({
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={!attachment.downloadUrl}
-                            onClick={() =>
-                              attachment.downloadUrl
-                                ? window.open(
-                                    attachment.downloadUrl,
-                                    '_blank',
-                                    'noopener,noreferrer',
-                                  )
-                                : undefined
-                            }
+                            disabled={!attachment.downloadUrl || downloadingAttachmentId !== null}
+                            onClick={() => {
+                              void handleAttachmentAction(attachment)
+                            }}
                           >
-                            <Download className="mr-2 size-4" aria-hidden="true" />
-                            Download
+                            {downloadingAttachmentId === attachment.id ? (
+                              <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="mr-2 size-4" aria-hidden="true" />
+                            )}
+                            {downloadingAttachmentId === attachment.id
+                              ? isPreviewableAttachment(attachment)
+                                ? 'Opening…'
+                                : 'Downloading…'
+                              : 'Download'}
                           </Button>
                         </div>
                       ))}

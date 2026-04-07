@@ -42,6 +42,11 @@ export interface RegistrationAttachment {
   downloadUrl: string | null
 }
 
+export interface RegistrationAttachmentDownloadResult {
+  blob: Blob
+  filename: string
+}
+
 export interface RegistrationDetail {
   id: number
   status: RegistrationStatus
@@ -123,6 +128,26 @@ export async function listRegistrationRequests(
 export async function getRegistrationRequestDetail(id: number): Promise<RegistrationDetail> {
   const response = await apiClient.get<RegistrationDetail>(`/api/v1/super-admin/requests/${id}`)
   return response.data
+}
+
+function resolveFilename(disposition: string | undefined, fallback: string): string {
+  if (!disposition) return fallback
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  return match?.[1] ?? fallback
+}
+
+export async function downloadRegistrationAttachment(
+  downloadUrl: string,
+  fallbackFilename: string,
+): Promise<RegistrationAttachmentDownloadResult> {
+  const response = await apiClient.get(downloadUrl, {
+    responseType: 'blob',
+  })
+  const filename = resolveFilename(response.headers['content-disposition'], fallbackFilename)
+  return {
+    blob: response.data,
+    filename,
+  }
 }
 
 export async function moveRegistrationRequestToPendingContract(
