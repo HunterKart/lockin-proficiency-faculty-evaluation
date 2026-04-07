@@ -443,6 +443,8 @@ async def test_submit_returns_409_when_task_is_already_submitted(
         roles=roles,
     )
     await login_context(api_client, fixture.owner)
+    fixture.task.started_at = datetime.now(UTC) - timedelta(seconds=60)
+    await db_session.commit()
 
     valid_payload = {
         'responses': [
@@ -498,7 +500,7 @@ async def test_submit_succeeds_with_naive_persisted_started_at(
     await db_session.commit()
     await login_context(api_client, fixture.owner)
 
-    submitted_at = started_at_utc + timedelta(seconds=5)
+    submitted_at = started_at_utc + timedelta(seconds=60)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
     response = await api_client.post(
@@ -521,6 +523,84 @@ async def test_submit_succeeds_with_naive_persisted_started_at(
 
     assert response.status_code == status.HTTP_201_CREATED, response.text
     assert response.json()['submitted_at'] == ensure_timezone(submitted_at).isoformat()
+
+
+@pytest.mark.asyncio
+async def test_submit_returns_200_warn_when_confirmation_is_required(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    await login_context(api_client, fixture.owner)
+
+    response = await api_client.post(
+        f'/api/v1/me/evaluations/pending/{fixture.task.id}/submission',
+        json={
+            'responses': [
+                {'question_id': fixture.question_ids[0], 'likert_value': 5},
+                {'question_id': fixture.question_ids[1], 'likert_value': 4},
+                {'question_id': fixture.question_ids[2], 'likert_value': 5},
+            ]
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['outcome'] == 'warn'
+    assert body['confirmation_required'] is True
+    assert body['validation']['outcome'] == 'warn'
+    assert body['validation']['submission_flags'] == ['TOO_FAST_COMPLETION']
+
+
+@pytest.mark.asyncio
+async def test_submit_returns_200_block_for_invalid_open_ended_response(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    fixture.task.started_at = datetime.now(UTC) - timedelta(seconds=60)
+    await db_session.commit()
+    await login_context(api_client, fixture.owner)
+
+    response = await api_client.post(
+        f'/api/v1/me/evaluations/pending/{fixture.task.id}/submission',
+        json={
+            'responses': [
+                {'question_id': fixture.question_ids[0], 'likert_value': 5},
+                {'question_id': fixture.question_ids[1], 'likert_value': 4},
+                {'question_id': fixture.question_ids[2], 'likert_value': 5},
+                {
+                    'question_id': fixture.question_ids[3],
+                    'text_value': 'asdf qwerty zxcv asdf qwerty zxcv',
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['outcome'] == 'block'
+    assert body['confirmation_required'] is False
+    assert body['validation']['outcome'] == 'block'
+    assert body['validation']['question_issues'][str(fixture.question_ids[3])][0]['code'] == (
+        'invalid_text_detected'
+    )
 
 
 @pytest.mark.asyncio

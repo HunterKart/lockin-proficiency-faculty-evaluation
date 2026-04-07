@@ -1,5 +1,6 @@
 import { AlertTriangle, BadgeAlert } from 'lucide-react'
 
+import type { EvaluationTriggeredRule } from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -10,11 +11,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
-import type { EvaluationIntegrityIssue } from './evaluation-integrity'
+import { getValidationRuleHelperText } from './submission-validation-display'
 
 type EvaluationIntegrityWarningDialogProps = {
   open: boolean
-  issues: EvaluationIntegrityIssue[]
+  rules: EvaluationTriggeredRule[]
   onOpenChange: (open: boolean) => void
   onSubmitAnyway: () => void
   onReview: () => void
@@ -22,7 +23,7 @@ type EvaluationIntegrityWarningDialogProps = {
 
 export function EvaluationIntegrityWarningDialog({
   open,
-  issues,
+  rules,
   onOpenChange,
   onSubmitAnyway,
   onReview,
@@ -36,25 +37,31 @@ export function EvaluationIntegrityWarningDialog({
               <AlertTriangle className="h-5 w-5" />
             </span>
             <DialogTitle className="text-2xl font-semibold tracking-tight">
-              Review Your Evaluation
+              Review Your Responses
             </DialogTitle>
           </div>
           <DialogDescription className="max-w-[52ch] text-base leading-relaxed text-muted-foreground">
-            We detected some unusual patterns in your evaluation responses. Please confirm that your
-            answers accurately reflect your evaluation before submitting.
+            Some responses appear generic, repetitive, or similar to previous answers. You may
+            continue, but revising is recommended.
           </DialogDescription>
         </DialogHeader>
 
         <section className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-4 text-amber-950">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
             <BadgeAlert className="h-4 w-4 text-amber-700" />
-            <span>Detected Issues:</span>
+            <span>Detected responses to review</span>
           </div>
           <ul className="space-y-2">
-            {issues.map((issue) => (
-              <li key={issue.code} className="flex items-start gap-2 text-sm leading-relaxed">
+            {rules.map((rule) => (
+              <li
+                key={`${rule.code}:${rule.question_id ?? 'submission'}`}
+                className="flex items-start gap-2 text-sm leading-relaxed"
+              >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-                <span>{issue.message}</span>
+                <div>
+                  <p className="font-medium text-amber-950">{rule.message}</p>
+                  <p className="text-amber-900/85">{getValidationRuleHelperText(rule)}</p>
+                </div>
               </li>
             ))}
           </ul>
@@ -67,7 +74,7 @@ export function EvaluationIntegrityWarningDialog({
             className="w-full cursor-pointer sm:w-auto"
             onClick={onReview}
           >
-            Review My Answers
+            Review Responses
           </Button>
           <Button
             type="button"

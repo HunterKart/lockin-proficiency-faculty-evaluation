@@ -110,9 +110,15 @@ This document is the surviving operational note for assigned-template behavior. 
 
 ## Evaluator Integrity Signals
 
-- Student and department-head evaluation forms still show soft pre-submit integrity nudges.
-- The backend now recomputes and stores the persisted submit-time nudge payload in `evaluation_submissions.nudges_triggered` for future evaluator-review work.
-- Current formulas, thresholds, and payload structure are documented in `docs/evaluations/evaluator-integrity-signals.md`.
+- Student and department-head evaluation forms now use a backend-authoritative suspicious-response validation flow during submit.
+- Submit outcomes are now `allow`, `warn`, or `block`:
+  - `allow` persists immediately
+  - `warn` requires a second explicit confirmation on the same submit endpoint
+  - `block` prevents submission until the evaluator edits the flagged responses
+- Warning and block snapshots are stored in `evaluation_task_drafts.draft_payload.validation_state` plus `last_validated_at` during the submission flow.
+- Successful submissions also persist the legacy compatibility payload in `evaluation_submissions.nudges_triggered`, plus the richer metadata in `evaluation_submissions.validation_summary` and `evaluation_submission_items.validation_metadata`.
+- There is no separate flagged-evaluations page. Suspicious indicators stay inside the Faculty Evaluation workflow and are stored as metadata only.
+- Current rules, scoring, overrides, and stored payload shapes are documented in `docs/evaluations/evaluator-integrity-signals.md`.
 
 ## Current Source Of Truth
 

@@ -6,17 +6,12 @@ import type {
   EvaluationDraftState,
   EvaluationDraftUpsertRequest,
   EvaluationPendingDetail,
+  EvaluationQuestionIssue,
   EvaluationSubmitRequest,
+  EvaluationSubmitResult,
+  EvaluationTriggeredRule,
+  EvaluationValidationSummary,
 } from '@/api/evaluations/execution'
-import {
-  FACULTY_EVALUATION_SECTIONS,
-  REQUIRED_OPEN_ENDED_QUESTION,
-} from '@/features/evaluations/components/faculty-evaluation-content'
-import {
-  detectEvaluationIntegrityIssues,
-  getFastCompletionThresholdSeconds,
-  type EvaluationIntegrityIssueCode,
-} from '@/features/evaluations/components/evaluation-integrity'
 import EvaluateFacultyForm from '@/features/evaluations/student/EvaluateFacultyForm'
 
 const TEST_TEMPLATE = {
@@ -29,9 +24,9 @@ const TEST_TEMPLATE = {
     {
       id: 11,
       criterion_id: 1,
-      criterion_title: 'I. Preparation (15%)',
+      criterion_title: 'Instruction Clarity',
       type: 'likert' as const,
-      prompt: FACULTY_EVALUATION_SECTIONS[0]?.criteria[0] ?? 'Preparation criterion 1',
+      prompt: 'Explains lessons clearly.',
       placeholder: null,
       is_required: true,
       order_index: 0,
@@ -39,65 +34,32 @@ const TEST_TEMPLATE = {
     {
       id: 12,
       criterion_id: 1,
-      criterion_title: 'I. Preparation (15%)',
+      criterion_title: 'Instruction Clarity',
       type: 'likert' as const,
-      prompt: FACULTY_EVALUATION_SECTIONS[0]?.criteria[1] ?? 'Preparation criterion 2',
+      prompt: 'Connects concepts to real examples.',
       placeholder: null,
       is_required: true,
       order_index: 1,
     },
     {
       id: 13,
-      criterion_id: 1,
-      criterion_title: 'I. Preparation (15%)',
+      criterion_id: 2,
+      criterion_title: 'Student Support',
       type: 'likert' as const,
-      prompt: FACULTY_EVALUATION_SECTIONS[0]?.criteria[2] ?? 'Preparation criterion 3',
+      prompt: 'Responds to questions in a helpful way.',
       placeholder: null,
       is_required: true,
       order_index: 2,
-    },
-    {
-      id: 14,
-      criterion_id: 2,
-      criterion_title: 'II. Teaching and Learning Process (35%)',
-      type: 'likert' as const,
-      prompt:
-        FACULTY_EVALUATION_SECTIONS[1]?.criteria[1] ?? 'Teaching and Learning Process criterion 2',
-      placeholder: null,
-      is_required: true,
-      order_index: 3,
-    },
-    {
-      id: 15,
-      criterion_id: 2,
-      criterion_title: 'II. Teaching and Learning Process (35%)',
-      type: 'likert' as const,
-      prompt:
-        FACULTY_EVALUATION_SECTIONS[1]?.criteria[2] ?? 'Teaching and Learning Process criterion 3',
-      placeholder: null,
-      is_required: true,
-      order_index: 4,
-    },
-    {
-      id: 16,
-      criterion_id: 2,
-      criterion_title: 'II. Teaching and Learning Process (35%)',
-      type: 'likert' as const,
-      prompt:
-        FACULTY_EVALUATION_SECTIONS[1]?.criteria[3] ?? 'Teaching and Learning Process criterion 4',
-      placeholder: null,
-      is_required: true,
-      order_index: 5,
     },
     {
       id: 17,
       criterion_id: null,
       criterion_title: null,
       type: 'open_ended' as const,
-      prompt: REQUIRED_OPEN_ENDED_QUESTION,
+      prompt: 'What are your general comments to the teacher?',
       placeholder: 'Share a specific example.',
       is_required: true,
-      order_index: 6,
+      order_index: 3,
     },
   ],
 }
@@ -157,8 +119,61 @@ function createDraftState(payload: EvaluationDraftUpsertRequest): EvaluationDraf
   }
 }
 
+function buildTriggeredRule(overrides: Partial<EvaluationTriggeredRule>): EvaluationTriggeredRule {
+  return {
+    code: 'too_fast_completion',
+    scope: 'submission',
+    action: 'warn',
+    score: 2,
+    override: false,
+    question_id: null,
+    message: 'This evaluation was completed much faster than expected.',
+    acknowledgement_code: 'too_fast_completion',
+    metadata: { target: 'header' },
+    ...overrides,
+  }
+}
+
+function buildQuestionIssue(overrides: Partial<EvaluationQuestionIssue>): EvaluationQuestionIssue {
+  return {
+    code: 'generic_response_warning',
+    message: 'Generic feedback is not very helpful. Please add specific details.',
+    severity: 'warn',
+    rule_code: 'low_information',
+    ...overrides,
+  }
+}
+
+function buildValidationSummary(
+  overrides: Partial<EvaluationValidationSummary>,
+): EvaluationValidationSummary {
+  return {
+    version: 2,
+    outcome: 'allow',
+    total_score: 0,
+    submission_flags: [],
+    triggered_rules: [],
+    question_issues: {},
+    validated_at: '2026-04-07T10:00:00+08:00',
+    ...overrides,
+  }
+}
+
+function buildSubmittedResult(
+  validation: EvaluationValidationSummary = buildValidationSummary({ outcome: 'allow' }),
+): EvaluationSubmitResult {
+  return {
+    outcome: 'submitted',
+    submission_id: 9001,
+    evaluation_id: 501,
+    submitted_at: '2026-04-07T10:01:00+08:00',
+    status: 'submitted',
+    validation,
+  }
+}
+
 function renderEvaluationForm(options?: {
-  onSubmitEvaluation?: (payload: EvaluationSubmitRequest) => Promise<void>
+  onSubmitEvaluation?: (payload: EvaluationSubmitRequest) => Promise<EvaluationSubmitResult>
   onSubmitSuccess?: () => void
 }) {
   render(
@@ -167,7 +182,7 @@ function renderEvaluationForm(options?: {
       onBack={() => {}}
       onSubmitSuccess={options?.onSubmitSuccess ?? (() => {})}
       onSaveDraft={async (payload) => createDraftState(payload)}
-      onSubmitEvaluation={options?.onSubmitEvaluation ?? (async () => {})}
+      onSubmitEvaluation={options?.onSubmitEvaluation ?? (async () => buildSubmittedResult())}
     />,
   )
 }
@@ -182,161 +197,23 @@ function selectRatingForAll(value: number) {
   })
 }
 
-function selectVariedRatings() {
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="radio"]'))
-  const groupNames = Array.from(new Set(inputs.map((input) => input.name)))
-
-  groupNames.forEach((groupName, index) => {
-    const value = String((index % 5) + 1)
-    const target = document.querySelector<HTMLInputElement>(
-      `input[name="${groupName}"][value="${value}"]`,
-    )
-
-    if (target) {
-      fireEvent.click(target)
-    }
-  })
-}
-
 async function goToOpenEndedPage(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'Next' }))
   await screen.findByText(/open-ended questions/i)
 }
 
-describe('evaluation integrity warning', () => {
+describe('faculty evaluation submission validation', () => {
   afterEach(() => {
     window.localStorage.clear()
   })
 
-  it('detects quick completion, identical ratings, and rating-comment mismatch', () => {
-    const issues = detectEvaluationIntegrityIssues({
-      startedAtMs: 0,
-      submittedAtMs: 8_000,
-      ratings: [1, 1, 1, 1, 1, 1],
-      sections: [
-        { key: 'criterion-1', ratings: [1, 1, 1] },
-        { key: 'criterion-2', ratings: [1, 1, 1] },
-      ],
-      comments: ['Great and excellent teaching style.'],
-      ratingQuestionCount: 6,
-      requiredOpenQuestionCount: 1,
-      optionalOpenQuestionCount: 1,
-    })
-
-    const issueCodes = issues.map((issue) => issue.code) as EvaluationIntegrityIssueCode[]
-    expect(issueCodes).toContain('fast_completion')
-    expect(issueCodes).toContain('identical_ratings')
-    expect(issueCodes).toContain('rating_comment_mismatch')
-  })
-
-  it('does not raise warnings for balanced completion and responses', () => {
-    const issues = detectEvaluationIntegrityIssues({
-      startedAtMs: 0,
-      submittedAtMs: 45_000,
-      ratings: [3, 4, 5, 4, 3, 5],
-      comments: ['Good class pacing but sometimes confusing examples.'],
-      ratingQuestionCount: 6,
-      requiredOpenQuestionCount: 1,
-      optionalOpenQuestionCount: 1,
-    })
-
-    expect(issues).toHaveLength(0)
-  })
-
-  it('uses a template-aware fast completion threshold with minimum and maximum clamps', () => {
-    expect(
-      getFastCompletionThresholdSeconds({
-        ratingQuestionCount: 1,
-        requiredOpenQuestionCount: 0,
-        optionalOpenQuestionCount: 0,
-      }),
-    ).toBe(15)
-    expect(
-      getFastCompletionThresholdSeconds({
-        ratingQuestionCount: 4,
-        requiredOpenQuestionCount: 1,
-        optionalOpenQuestionCount: 0,
-      }),
-    ).toBe(21)
-    expect(
-      getFastCompletionThresholdSeconds({
-        ratingQuestionCount: 40,
-        requiredOpenQuestionCount: 3,
-        optionalOpenQuestionCount: 2,
-      }),
-    ).toBe(60)
-  })
-
-  it('skips the repetitive-rating warning when fewer than six ratings were answered', () => {
-    const issues = detectEvaluationIntegrityIssues({
-      startedAtMs: 0,
-      submittedAtMs: 30_000,
-      ratings: [2, 2, 2, 2, 2],
-      sections: [{ key: 'criterion-1', ratings: [2, 2, 2, 2, 2] }],
-      comments: ['Feedback is fair and mostly balanced.'],
-      ratingQuestionCount: 5,
-      requiredOpenQuestionCount: 1,
-      optionalOpenQuestionCount: 0,
-    })
-
-    expect(issues.map((issue) => issue.code)).not.toContain('identical_ratings')
-  })
-
-  it('does not flag one uniform section by itself as a repetitive pattern', () => {
-    const issues = detectEvaluationIntegrityIssues({
-      startedAtMs: 0,
-      submittedAtMs: 45_000,
-      ratings: [1, 1, 1, 2, 3, 4, 5],
-      sections: [
-        { key: 'criterion-1', ratings: [1, 1, 1] },
-        { key: 'criterion-2', ratings: [2, 3, 4, 5] },
-      ],
-      comments: ['Feedback is fair and mostly balanced.'],
-      ratingQuestionCount: 7,
-      requiredOpenQuestionCount: 1,
-      optionalOpenQuestionCount: 0,
-    })
-
-    expect(issues.map((issue) => issue.code)).not.toContain('identical_ratings')
-  })
-
-  it('detects repetitive ratings when two sections are fully uniform', () => {
-    const issues = detectEvaluationIntegrityIssues({
-      startedAtMs: 0,
-      submittedAtMs: 45_000,
-      ratings: [4, 2, 5, 4, 4, 2, 2],
-      sections: [
-        { key: 'criterion-1', ratings: [4, 4, 4] },
-        { key: 'criterion-2', ratings: [2, 2, 2] },
-      ],
-      comments: ['Feedback is fair and mostly balanced.'],
-      ratingQuestionCount: 7,
-      requiredOpenQuestionCount: 1,
-      optionalOpenQuestionCount: 0,
-    })
-
-    expect(issues.map((issue) => issue.code)).toContain('identical_ratings')
-  })
-
-  it('prevents moving to page 2 when required rating criteria are incomplete', async () => {
+  it('blocks submit with local inline validation when the required open-ended response is invalid', async () => {
     const user = userEvent.setup()
+    const onSubmitEvaluation = vi.fn(async () => buildSubmittedResult())
 
-    renderEvaluationForm()
+    renderEvaluationForm({ onSubmitEvaluation })
 
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-
-    expect(
-      screen.getByText(/complete all required rating criteria before proceeding/i),
-    ).toBeVisible()
-    expect(screen.queryByText(/open-ended questions/i)).not.toBeInTheDocument()
-  })
-
-  it('blocks submit with inline validation when the required open-ended response is invalid', async () => {
-    const user = userEvent.setup()
-
-    renderEvaluationForm()
-
-    selectRatingForAll(1)
+    selectRatingForAll(4)
     await goToOpenEndedPage(user)
 
     const submitButton = screen.getByRole('button', { name: 'Submit' })
@@ -344,182 +221,215 @@ describe('evaluation integrity warning', () => {
       /what are your general comments to the teacher\?/i,
     )
 
-    expect(submitButton).toBeEnabled()
-    expect(screen.getByText('30 more characters required')).toBeVisible()
-
     await user.click(submitButton)
     expect(screen.getByText('30 more characters required')).toBeVisible()
     expect(screen.getByText('Minimum 30 characters required')).toBeVisible()
-    expect(
-      screen.queryByRole('dialog', { name: /review your evaluation/i }),
-    ).not.toBeInTheDocument()
+    expect(onSubmitEvaluation).not.toHaveBeenCalled()
 
-    const shortAnswer = 'This answer is short.'
-    fireEvent.change(requiredTextarea, { target: { value: shortAnswer } })
+    fireEvent.change(requiredTextarea, { target: { value: 'This answer is short.' } })
     await user.click(submitButton)
-    expect(screen.getByText(`${30 - shortAnswer.length} more characters required`)).toBeVisible()
-    expect(screen.getByText('Minimum 30 characters required')).toBeVisible()
-    expect(
-      screen.queryByRole('dialog', { name: /review your evaluation/i }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByText('9 more characters required')).toBeVisible()
+    expect(onSubmitEvaluation).not.toHaveBeenCalled()
 
-    fireEvent.change(requiredTextarea, { target: { value: '' } })
     fireEvent.change(requiredTextarea, { target: { value: 'a'.repeat(2001) } })
     await user.click(submitButton)
-    expect(screen.getByText('-1')).toBeVisible()
     expect(screen.getByText('Maximum 2000 characters exceeded')).toBeVisible()
-    expect(
-      screen.queryByRole('dialog', { name: /review your evaluation/i }),
-    ).not.toBeInTheDocument()
-
-    const validAnswer =
-      'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.'
-    fireEvent.change(requiredTextarea, { target: { value: validAnswer } })
-
-    await waitFor(() => {
-      expect(screen.getByText(`${validAnswer.length} characters`)).toBeVisible()
-    })
-
-    await user.click(submitButton)
-    expect(await screen.findByRole('dialog', { name: /review your evaluation/i })).toBeVisible()
+    expect(onSubmitEvaluation).not.toHaveBeenCalled()
   })
 
-  it('shows inline review summary and highlights only affected areas', async () => {
+  it('submits immediately when the server returns a submitted outcome', async () => {
     const user = userEvent.setup()
+    const onSubmitEvaluation = vi.fn(async () => buildSubmittedResult())
 
-    renderEvaluationForm()
+    renderEvaluationForm({ onSubmitEvaluation })
 
-    selectRatingForAll(1)
+    selectRatingForAll(4)
     await goToOpenEndedPage(user)
 
     fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
       target: {
         value:
-          'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.',
+          'The faculty member explained difficult topics clearly and used examples that were easy to follow.',
       },
     })
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
-    const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    expect(
-      within(dialog).getByText('This evaluation was completed much faster than expected'),
-    ).toBeVisible()
-    expect(within(dialog).getByText('Your ratings follow a very repetitive pattern')).toBeVisible()
-    expect(
-      within(dialog).getByText('Your comment may not match the ratings you selected'),
-    ).toBeVisible()
 
-    await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
+    expect(
+      await screen.findByRole('heading', { name: /evaluation submitted successfully/i }),
+    ).toBeVisible()
+    expect(onSubmitEvaluation).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the warning modal and review banner from server validation results', async () => {
+    const user = userEvent.setup()
+    const warningValidation = buildValidationSummary({
+      outcome: 'warn',
+      total_score: 4,
+      submission_flags: ['TOO_FAST_COMPLETION', 'SUSPICIOUS_RESPONSE_DETECTED'],
+      triggered_rules: [
+        buildTriggeredRule({}),
+        buildTriggeredRule({
+          code: 'low_information',
+          scope: 'response',
+          question_id: 17,
+          message: 'Please provide more specific, meaningful feedback.',
+          acknowledgement_code: 'low_information:17',
+          metadata: {},
+        }),
+      ],
+      question_issues: {
+        17: [buildQuestionIssue({})],
+      },
+    })
+    const onSubmitEvaluation = vi.fn(async () => ({
+      outcome: 'warn',
+      evaluation_id: 501,
+      confirmation_required: true,
+      validation: warningValidation,
+    }))
+
+    renderEvaluationForm({ onSubmitEvaluation })
+
+    selectRatingForAll(4)
+    await goToOpenEndedPage(user)
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'Good good good good good good good good',
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
+    expect(within(dialog).getByText(/completed much faster than expected/i)).toBeVisible()
+    expect(within(dialog).getByText(/more specific, meaningful feedback/i)).toBeVisible()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Review Responses' }))
 
     expect(
       await screen.findByText('Some responses may need review before submitting.'),
     ).toBeVisible()
-    expect(screen.queryByText(/open-ended questions/i)).not.toBeInTheDocument()
-    expect(screen.getAllByText(/I\.\s*preparation\s*\(15%\)/i).length).toBeGreaterThan(0)
-    expect(screen.getByText('Detected issues')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Review Questions' })).toBeVisible()
-
-    await user.click(screen.getByRole('button', { name: 'Review Questions' }))
-    expect(screen.getAllByText(/I\.\s*preparation\s*\(15%\)/i).length).toBeGreaterThan(0)
+    expect(screen.getByText(/generic response warning\. add specific details\./i)).toBeVisible()
+    expect(onSubmitEvaluation).toHaveBeenCalledTimes(1)
   })
 
-  it('acknowledges dismissed summary warnings and submits without repeating them', async () => {
+  it('resubmits warning cases with acknowledgement codes when submit anyway is chosen', async () => {
     const user = userEvent.setup()
-
-    renderEvaluationForm({
-      onSubmitEvaluation: vi.fn(async () => {}),
+    const warningValidation = buildValidationSummary({
+      outcome: 'warn',
+      total_score: 4,
+      triggered_rules: [
+        buildTriggeredRule({}),
+        buildTriggeredRule({
+          code: 'low_information',
+          scope: 'response',
+          question_id: 17,
+          message: 'Please provide more specific, meaningful feedback.',
+          acknowledgement_code: 'low_information:17',
+          metadata: {},
+        }),
+      ],
+      question_issues: {
+        17: [buildQuestionIssue({})],
+      },
     })
+    const onSubmitEvaluation = vi
+      .fn(async (_payload: EvaluationSubmitRequest) => buildSubmittedResult(warningValidation))
+      .mockResolvedValueOnce({
+        outcome: 'warn',
+        evaluation_id: 501,
+        confirmation_required: true,
+        validation: warningValidation,
+      })
+      .mockResolvedValueOnce(buildSubmittedResult(warningValidation))
 
-    selectRatingForAll(1)
+    renderEvaluationForm({ onSubmitEvaluation })
+
+    selectRatingForAll(4)
     await goToOpenEndedPage(user)
 
     fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
       target: {
-        value:
-          'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.',
+        value: 'Good good good good good good good good',
       },
     })
 
     await user.click(screen.getByRole('button', { name: 'Submit' }))
-    const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
-
-    expect(
-      await screen.findByText('Some responses may need review before submitting.'),
-    ).toBeVisible()
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
-    expect(
-      screen.queryByText('Some responses may need review before submitting.'),
-    ).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Next' }))
-    await screen.findByText(/open-ended questions/i)
-    await user.click(screen.getByRole('button', { name: 'Submit' }))
-    await screen.findByRole(
-      'heading',
-      { name: /evaluation submitted successfully/i },
-      { timeout: 5000 },
-    )
-  })
-
-  it('shows banner-only warning for fast-completion-only cases', async () => {
-    const user = userEvent.setup()
-
-    renderEvaluationForm()
-
-    selectVariedRatings()
-    await goToOpenEndedPage(user)
-
-    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
-      target: {
-        value:
-          'The class pacing was generally balanced, with clear explanations and fair activities overall.',
-      },
-    })
-
-    await user.click(screen.getByRole('button', { name: 'Submit' }))
-    const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
-    expect(
-      within(dialog).getByText('This evaluation was completed much faster than expected'),
-    ).toBeVisible()
-
-    await user.click(within(dialog).getByRole('button', { name: 'Review My Answers' }))
-    expect(
-      await screen.findByText('Some responses may need review before submitting.'),
-    ).toBeVisible()
-    expect(
-      screen.getByText('This evaluation was completed much faster than expected'),
-    ).toBeVisible()
-    expect(screen.queryByText('Your ratings follow a very repetitive pattern')).toBeNull()
-    expect(screen.queryByText('Your comment may not match the ratings you selected')).toBeNull()
-
-    await user.click(screen.getByRole('button', { name: 'Review Questions' }))
-    expect(screen.getByRole('heading', { name: /faculty evaluation/i })).toBeVisible()
-  })
-
-  it('submits immediately when choosing submit anyway from the warning modal', async () => {
-    const user = userEvent.setup()
-
-    renderEvaluationForm()
-
-    selectRatingForAll(1)
-    await goToOpenEndedPage(user)
-
-    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
-      target: {
-        value:
-          'Great faculty with clear lessons, helpful examples, supportive feedback, and engaging activities.',
-      },
-    })
-
-    await user.click(screen.getByRole('button', { name: 'Submit' }))
-    const dialog = await screen.findByRole('dialog', { name: /review your evaluation/i })
+    const dialog = await screen.findByRole('dialog', { name: /review your responses/i })
     await user.click(within(dialog).getByRole('button', { name: 'Submit Anyway' }))
 
-    const successHeading = await screen.findByRole('heading', {
-      name: /evaluation submitted successfully/i,
+    expect(
+      await screen.findByRole('heading', { name: /evaluation submitted successfully/i }),
+    ).toBeVisible()
+    expect(onSubmitEvaluation).toHaveBeenCalledTimes(2)
+    expect(onSubmitEvaluation.mock.calls[1]?.[0].acknowledged_warning_codes).toEqual([
+      'too_fast_completion',
+      'low_information:17',
+    ])
+  })
+
+  it('shows a submission blocked dialog and inline server issue messages for blocked responses', async () => {
+    const user = userEvent.setup()
+    const blockValidation = buildValidationSummary({
+      outcome: 'block',
+      total_score: 4,
+      submission_flags: ['SUSPICIOUS_RESPONSE_DETECTED'],
+      triggered_rules: [
+        buildTriggeredRule({
+          code: 'gibberish',
+          action: 'block',
+          score: 4,
+          override: true,
+          scope: 'response',
+          question_id: 17,
+          message: 'Please replace this response with clear, meaningful feedback.',
+          acknowledgement_code: null,
+          metadata: {},
+        }),
+      ],
+      question_issues: {
+        17: [
+          buildQuestionIssue({
+            code: 'invalid_text_detected',
+            message:
+              'Invalid or meaningless text was detected. Please rewrite this response clearly.',
+            severity: 'block',
+            rule_code: 'gibberish',
+          }),
+        ],
+      },
     })
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(successHeading).toBeVisible()
+    const onSubmitEvaluation = vi.fn(async () => ({
+      outcome: 'block',
+      evaluation_id: 501,
+      confirmation_required: false,
+      validation: blockValidation,
+    }))
+
+    renderEvaluationForm({ onSubmitEvaluation })
+
+    selectRatingForAll(4)
+    await goToOpenEndedPage(user)
+
+    fireEvent.change(screen.getByLabelText(/what are your general comments to the teacher\?/i), {
+      target: {
+        value: 'asdf qwerty zxcv asdf qwerty zxcv',
+      },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+
+    const dialog = await screen.findByRole('dialog', { name: /submission blocked/i })
+    expect(within(dialog).getByText(/clear, meaningful feedback/i)).toBeVisible()
+    expect(
+      screen.getByText(/invalid text detected\. rewrite this response clearly\./i),
+    ).toBeVisible()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Go Back and Edit' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /submission blocked/i })).not.toBeInTheDocument()
+    })
   })
 })

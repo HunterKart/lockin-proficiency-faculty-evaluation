@@ -44,16 +44,23 @@ from app.schemas.evaluations.execution import (
     EvaluationSubjectContext,
     EvaluationSubjectOfferingContext,
     EvaluationSubmissionItemRead,
+    EvaluationSubmitBlockResult,
     EvaluationSubmitRequest,
     EvaluationSubmitResult,
+    EvaluationSubmittedResult,
+    EvaluationSubmitWarnResult,
     EvaluationTemplateSnapshot,
+    EvaluationValidationSummary,
 )
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.integrity import (
-    detect_submission_nudges,
     normalize_execution_datetime,
     normalize_optional_execution_datetime,
+)
+from app.services.evaluations.submission_validation import (
+    SubmissionValidationService,
+    acknowledged_warning_codes,
 )
 
 OPEN_ENDED_MIN_LENGTH = 30
@@ -312,9 +319,7 @@ class EvaluationExecutionService(BaseEvaluationService):
             self.session.add(draft)
             task.draft = draft
 
-        draft.draft_payload = {
-            'responses': [response.model_dump() for response in normalized_responses],
-        }
+        draft.draft_payload = self._build_draft_payload(responses=normalized_responses)
         draft.progress_pct = progress_pct
         draft.started_at = normalize_optional_execution_datetime(task.started_at)
         draft.last_saved_at = saved_at
@@ -382,6 +387,46 @@ class EvaluationExecutionService(BaseEvaluationService):
             fallback_value=submitted_at,
         )
         template_snapshot = self._build_template_snapshot(task=task)
+        validation_service = SubmissionValidationService(
+            session=self.session,
+            settings=self.settings,
+        )
+        validation_artifacts = await validation_service.evaluate_submission(
+            task=task,
+            template=template_snapshot,
+            responses=normalized_responses,
+            started_at=task.started_at,
+            submitted_at=submitted_at,
+        )
+
+        if validation_artifacts.summary.outcome == 'block':
+            await self._persist_validation_state_on_draft(
+                task=task,
+                responses=normalized_responses,
+                validation=validation_artifacts.summary,
+            )
+            return EvaluationSubmitBlockResult(
+                outcome='block',
+                evaluation_id=task.id,
+                confirmation_required=False,
+                validation=validation_artifacts.summary,
+            )
+
+        if validation_artifacts.summary.outcome == 'warn' and not self._warning_codes_match(
+            payload.acknowledged_warning_codes,
+            validation_artifacts.summary,
+        ):
+            await self._persist_validation_state_on_draft(
+                task=task,
+                responses=normalized_responses,
+                validation=validation_artifacts.summary,
+            )
+            return EvaluationSubmitWarnResult(
+                outcome='warn',
+                evaluation_id=task.id,
+                confirmation_required=True,
+                validation=validation_artifacts.summary,
+            )
 
         submission = EvaluationSubmission(
             task_id=task.id,
@@ -393,12 +438,8 @@ class EvaluationExecutionService(BaseEvaluationService):
             subject_id=task.subject_id,
             subject_offering_id=task.subject_offering_id,
             overall_score=self._calculate_overall_score(normalized_responses),
-            nudges_triggered=detect_submission_nudges(
-                template=template_snapshot,
-                responses=normalized_responses,
-                started_at=task.started_at,
-                submitted_at=submitted_at,
-            ),
+            nudges_triggered=validation_artifacts.legacy_nudges,
+            validation_summary=validation_artifacts.summary.model_dump(mode='json'),
             submitted_at=submitted_at,
         )
         question_definitions = self._question_definitions_from_snapshot(template_snapshot)
@@ -412,6 +453,9 @@ class EvaluationExecutionService(BaseEvaluationService):
                     response_type=QuestionType(question.type),
                     likert_value=response.likert_value,
                     text_value=response.text_value,
+                    validation_metadata=validation_artifacts.question_metadata.get(
+                        response.question_id
+                    ),
                 )
             )
 
@@ -423,11 +467,13 @@ class EvaluationExecutionService(BaseEvaluationService):
             task.draft = None
 
         await self.session.flush()
-        return EvaluationSubmitResult(
+        return EvaluationSubmittedResult(
+            outcome='submitted',
             submission_id=submission.id,
             evaluation_id=task.id,
             submitted_at=submitted_at,
             status='submitted',
+            validation=validation_artifacts.summary,
         )
 
     async def list_history(
@@ -1125,6 +1171,68 @@ class EvaluationExecutionService(BaseEvaluationService):
             question_id=response.question_id,
             text_value=text_value,
         )
+
+    def _build_draft_payload(
+        self,
+        *,
+        responses: list[EvaluationDraftResponseInput],
+        validation: EvaluationValidationSummary | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            'responses': [response.model_dump() for response in responses],
+        }
+        if validation is not None:
+            payload['validation_state'] = validation.model_dump(mode='json')
+            payload['last_validated_at'] = validation.validated_at.isoformat()
+        return payload
+
+    async def _persist_validation_state_on_draft(
+        self,
+        *,
+        task: EvaluationTask,
+        responses: list[EvaluationDraftResponseInput],
+        validation: EvaluationValidationSummary,
+    ) -> None:
+        progress_pct = self._derive_progress_pct(task=task, responses=responses)
+        if task.status is TaskStatus.PENDING:
+            task.status = TaskStatus.STARTED
+
+        draft = task.draft
+        if draft is None:
+            draft = EvaluationTaskDraft(
+                task_id=task.id,
+                evaluator_id=task.evaluator_id,
+                evaluator_role=task.evaluator_role,
+                faculty_id=task.faculty_id,
+                subject_id=task.subject_id,
+                subject_offering_id=task.subject_offering_id,
+                draft_payload={},
+                progress_pct=progress_pct,
+                started_at=normalize_optional_execution_datetime(task.started_at),
+                last_saved_at=validation.validated_at,
+            )
+            self.session.add(draft)
+            task.draft = draft
+
+        draft.draft_payload = self._build_draft_payload(
+            responses=responses,
+            validation=validation,
+        )
+        draft.progress_pct = progress_pct
+        draft.started_at = normalize_optional_execution_datetime(task.started_at)
+        draft.last_saved_at = validation.validated_at
+        await self.session.flush()
+
+    def _warning_codes_match(
+        self,
+        provided_codes: list[str] | None,
+        validation: EvaluationValidationSummary,
+    ) -> bool:
+        if validation.outcome != 'warn':
+            return True
+        expected_codes = acknowledged_warning_codes(validation)
+        received_codes = sorted(set(provided_codes or []))
+        return expected_codes == received_codes
 
     def _derive_progress_pct(
         self,

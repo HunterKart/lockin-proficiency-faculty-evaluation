@@ -7,9 +7,13 @@ import type {
   EvaluationDraftState,
   EvaluationDraftUpsertRequest,
   EvaluationExecutionRole,
+  EvaluationQuestionIssue,
   EvaluationQuestionSnapshot,
+  EvaluationSubmitResult,
   EvaluationSubmitRequest,
   EvaluationTemplateSnapshot,
+  EvaluationTriggeredRule,
+  EvaluationValidationSummary,
 } from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -24,21 +28,16 @@ import {
   saveDraftShadow,
 } from '@/features/evaluations/components/draft-shadow'
 import { EvaluationIntegrityWarningDialog } from '@/features/evaluations/components/EvaluationIntegrityWarningDialog'
+import { EvaluationSubmissionBlockedDialog } from '@/features/evaluations/components/EvaluationSubmissionBlockedDialog'
 import {
   EvaluationLikertChoiceGrid,
   EvaluationLikertScaleHeader,
 } from '@/features/evaluations/components/EvaluationLikertMatrix'
 import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
 import { OpenEndedCharacterCounter } from '@/features/evaluations/components/OpenEndedCharacterCounter'
-import {
-  detectEvaluationIntegrityIssues,
-  getPrimaryIntegrityTarget,
-  type EvaluationIntegrityIssue,
-  type EvaluationIntegrityIssueCode,
-  type EvaluationIntegrityTarget,
-} from '@/features/evaluations/components/evaluation-integrity'
 import { formatEvaluationExecutionError } from '@/features/evaluations/components/execution-error'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
+import { getQuestionIssueDisplayMessage } from '@/features/evaluations/components/submission-validation-display'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
 import { cn } from '@/lib/utils'
 
@@ -58,7 +57,7 @@ type FacultyEvaluationFormProps = {
   onBack: () => void
   onSubmitSuccess: () => void
   onSaveDraft: (payload: EvaluationDraftUpsertRequest) => Promise<EvaluationDraftState>
-  onSubmitEvaluation: (payload: EvaluationSubmitRequest) => Promise<void>
+  onSubmitEvaluation: (payload: EvaluationSubmitRequest) => Promise<EvaluationSubmitResult>
   onPendingChangesChange?: (hasPendingChanges: boolean) => void
 }
 
@@ -96,15 +95,6 @@ function getOpenEndedValidationIssue(
   return null
 }
 
-function haveSameIssueCodes(
-  left: EvaluationIntegrityIssue[],
-  right: EvaluationIntegrityIssue[],
-): boolean {
-  return (
-    left.length === right.length && left.every((issue, index) => issue.code === right[index]?.code)
-  )
-}
-
 function buildLikertGroups(template: EvaluationTemplateSnapshot): LikertQuestionGroup[] {
   const groups = new Map<string, LikertQuestionGroup>()
 
@@ -139,6 +129,48 @@ function getDraftTimestamp(value?: string | null): number | null {
   }
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+type ValidationReviewTarget = 'header' | 'ratings' | 'questions'
+
+function getTriggeredRuleKey(rule: EvaluationTriggeredRule): string {
+  return `${rule.code}:${rule.question_id ?? 'submission'}`
+}
+
+function getWarnAcknowledgementCodes(validation: EvaluationValidationSummary | null): string[] {
+  if (!validation) {
+    return []
+  }
+  return validation.triggered_rules
+    .filter((rule) => rule.action === 'warn' && rule.acknowledgement_code)
+    .map((rule) => rule.acknowledgement_code as string)
+}
+
+function getValidationReviewTarget(
+  validation: EvaluationValidationSummary | null,
+): ValidationReviewTarget {
+  if (!validation) {
+    return 'header'
+  }
+
+  if (validation.triggered_rules.some((rule) => rule.code === 'straight_lining')) {
+    return 'ratings'
+  }
+
+  if (Object.keys(validation.question_issues).length > 0) {
+    return 'questions'
+  }
+
+  return 'header'
+}
+
+function getDisplayableValidationRules(
+  validation: EvaluationValidationSummary | null,
+): EvaluationTriggeredRule[] {
+  if (!validation) {
+    return []
+  }
+  return validation.triggered_rules.filter((rule) => rule.action !== 'log')
 }
 
 export function FacultyEvaluationForm({
@@ -208,18 +240,16 @@ export function FacultyEvaluationForm({
   const [step, setStep] = useState<1 | 2>(1)
   const [showSuccessModal, setShowSuccessModal] = useState(false)
   const [showIntegrityWarningModal, setShowIntegrityWarningModal] = useState(false)
+  const [showSubmissionBlockedModal, setShowSubmissionBlockedModal] = useState(false)
   const [showWarningBanner, setShowWarningBanner] = useState(false)
   const [hasAttemptedRatingsNext, setHasAttemptedRatingsNext] = useState(false)
-  const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
+  const [serverValidation, setServerValidation] = useState<EvaluationValidationSummary | null>(null)
   const [openEndedErrors, setOpenEndedErrors] = useState<
     Record<number, OpenEndedValidationIssue | null>
   >({})
   const [touchedOpenEndedIds, setTouchedOpenEndedIds] = useState<Record<number, boolean>>({})
   const [hasAttemptedOpenEndedSubmit, setHasAttemptedOpenEndedSubmit] = useState(false)
-  const [acknowledgedIssueCodes, setAcknowledgedIssueCodes] = useState<
-    EvaluationIntegrityIssueCode[]
-  >([])
-  const [reviewIssueCodes, setReviewIssueCodes] = useState<EvaluationIntegrityIssueCode[]>([])
+  const [reviewRuleKeys, setReviewRuleKeys] = useState<string[]>([])
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [countdown, setCountdown] = useState(3)
 
@@ -227,7 +257,7 @@ export function FacultyEvaluationForm({
   const headerRef = useRef<HTMLDivElement | null>(null)
   const ratingsSectionRef = useRef<HTMLDivElement | null>(null)
   const commentsSectionRef = useRef<HTMLDivElement | null>(null)
-  const pendingScrollTargetRef = useRef<EvaluationIntegrityTarget | null>(null)
+  const pendingScrollTargetRef = useRef<ValidationReviewTarget | null>(null)
   const criterionCardRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const openEndedTextareaRefs = useRef<Record<number, HTMLTextAreaElement | null>>({})
   const likertAnswersRef = useRef<Record<number, number>>({})
@@ -272,13 +302,13 @@ export function FacultyEvaluationForm({
     setStep(1)
     setShowSuccessModal(false)
     setShowIntegrityWarningModal(false)
+    setShowSubmissionBlockedModal(false)
     setShowWarningBanner(false)
     setHasAttemptedRatingsNext(false)
-    setIntegrityIssues([])
+    setServerValidation(null)
     setTouchedOpenEndedIds({})
     setHasAttemptedOpenEndedSubmit(false)
-    setAcknowledgedIssueCodes([])
-    setReviewIssueCodes([])
+    setReviewRuleKeys([])
     setIsSubmitted(false)
     setCountdown(3)
     setOpenEndedErrors(
@@ -334,15 +364,31 @@ export function FacultyEvaluationForm({
         ? 'sm:grid-cols-2'
         : 'sm:grid-cols-1'
 
-  const activeReviewIssues = integrityIssues.filter((issue) =>
-    reviewIssueCodes.includes(issue.code),
+  const displayableValidationRules = useMemo(
+    () => getDisplayableValidationRules(serverValidation),
+    [serverValidation],
   )
-  const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
-  const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
-  const repetitiveRatingSectionKeys = useMemo(() => {
-    const issue = integrityIssues.find((item) => item.code === 'identical_ratings')
-    return new Set(issue?.sectionKeys ?? [])
-  }, [integrityIssues])
+  const validationRuleKeys = useMemo(
+    () => displayableValidationRules.map((rule) => getTriggeredRuleKey(rule)),
+    [displayableValidationRules],
+  )
+  const activeReviewRules = useMemo(
+    () =>
+      displayableValidationRules.filter((rule) =>
+        reviewRuleKeys.includes(getTriggeredRuleKey(rule)),
+      ),
+    [displayableValidationRules, reviewRuleKeys],
+  )
+  const questionIssueMap = useMemo(
+    () => serverValidation?.question_issues ?? {},
+    [serverValidation],
+  )
+  const hasHeaderValidationReview = activeReviewRules.some(
+    (rule) => rule.code === 'too_fast_completion',
+  )
+  const hasRatingsValidationReview = activeReviewRules.some(
+    (rule) => rule.code === 'straight_lining',
+  )
 
   const missingRequiredLikertIds = requiredLikertIds.filter(
     (questionId) => typeof likertAnswers[questionId] !== 'number',
@@ -488,25 +534,13 @@ export function FacultyEvaluationForm({
     }
   }, [countdown, onSubmitSuccess, showSuccessModal])
 
-  const collectCurrentIntegrityIssues = useCallback(() => {
-    return detectEvaluationIntegrityIssues({
-      startedAtMs: evaluationStartedAtRef.current ?? Date.now(),
-      submittedAtMs: Date.now(),
-      ratings: Object.values(likertAnswers),
-      sections: likertGroups.map((group) => ({
-        key: group.key,
-        ratings: group.questions
-          .map((question) => likertAnswers[question.id])
-          .filter((value): value is number => typeof value === 'number'),
-      })),
-      comments: openEndedQuestions.map((question) => openResponses[question.id] ?? ''),
-      ratingQuestionCount: likertQuestions.length,
-      requiredOpenQuestionCount: openEndedQuestions.filter((question) => question.is_required)
-        .length,
-      optionalOpenQuestionCount: openEndedQuestions.filter((question) => !question.is_required)
-        .length,
-    })
-  }, [likertAnswers, likertGroups, likertQuestions.length, openEndedQuestions, openResponses])
+  const clearServerValidationState = useCallback(() => {
+    setServerValidation(null)
+    setShowIntegrityWarningModal(false)
+    setShowSubmissionBlockedModal(false)
+    setShowWarningBanner(false)
+    setReviewRuleKeys([])
+  }, [])
 
   const markEvaluationStarted = useCallback(() => {
     if (evaluationStartedAtRef.current !== null) {
@@ -515,11 +549,6 @@ export function FacultyEvaluationForm({
 
     evaluationStartedAtRef.current = Date.now()
   }, [])
-
-  const getUndismissedIntegrityIssues = useCallback(() => {
-    const dismissedCodes = new Set(acknowledgedIssueCodes)
-    return collectCurrentIntegrityIssues().filter((issue) => !dismissedCodes.has(issue.code))
-  }, [acknowledgedIssueCodes, collectCurrentIntegrityIssues])
 
   const validateOpenEndedQuestions = useCallback(() => {
     const nextErrors: Record<number, OpenEndedValidationIssue | null> = {}
@@ -551,11 +580,11 @@ export function FacultyEvaluationForm({
     requestAnimationFrame(() => textarea?.focus())
   }, [openEndedQuestions])
 
-  const runScrollToTarget = useCallback((target: EvaluationIntegrityTarget) => {
+  const runScrollToTarget = useCallback((target: ValidationReviewTarget) => {
     const targetElement =
       target === 'ratings'
         ? ratingsSectionRef.current
-        : target === 'comments'
+        : target === 'questions'
           ? commentsSectionRef.current
           : headerRef.current
 
@@ -563,14 +592,14 @@ export function FacultyEvaluationForm({
   }, [])
 
   const scrollToIssueTarget = useCallback(
-    (target: EvaluationIntegrityTarget) => {
+    (target: ValidationReviewTarget) => {
       if (target === 'ratings' && step !== 1) {
         pendingScrollTargetRef.current = target
         setStep(1)
         return
       }
 
-      if (target === 'comments' && step !== 2) {
+      if (target === 'questions' && step !== 2) {
         pendingScrollTargetRef.current = target
         setStep(2)
         return
@@ -589,7 +618,7 @@ export function FacultyEvaluationForm({
 
     if (
       (pendingTarget === 'ratings' && step !== 1) ||
-      (pendingTarget === 'comments' && step !== 2)
+      (pendingTarget === 'questions' && step !== 2)
     ) {
       return
     }
@@ -597,30 +626,6 @@ export function FacultyEvaluationForm({
     pendingScrollTargetRef.current = null
     requestAnimationFrame(() => runScrollToTarget(pendingTarget))
   }, [runScrollToTarget, step])
-
-  useEffect(() => {
-    if (!showWarningBanner && reviewIssueCodes.length === 0) {
-      return
-    }
-
-    const currentIssues = getUndismissedIntegrityIssues()
-    if (!haveSameIssueCodes(currentIssues, integrityIssues)) {
-      setIntegrityIssues(currentIssues)
-    }
-
-    const currentIssueCodes = new Set(currentIssues.map((issue) => issue.code))
-    const remainingCodes = reviewIssueCodes.filter((code) => currentIssueCodes.has(code))
-    if (remainingCodes.length !== reviewIssueCodes.length) {
-      setReviewIssueCodes(remainingCodes)
-    }
-
-    if (currentIssues.length === 0) {
-      setShowWarningBanner(false)
-      if (reviewIssueCodes.length > 0) {
-        setReviewIssueCodes([])
-      }
-    }
-  }, [getUndismissedIntegrityIssues, integrityIssues, reviewIssueCodes, showWarningBanner])
 
   const handleLikertSelect = useCallback(
     (questionId: string, value: number) => {
@@ -637,9 +642,10 @@ export function FacultyEvaluationForm({
         openMap: openResponsesRef.current,
         savedAt: new Date().toISOString(),
       })
+      clearServerValidationState()
       markDirty()
     },
-    [markDirty, markEvaluationStarted, persistShadow],
+    [clearServerValidationState, markDirty, markEvaluationStarted, persistShadow],
   )
 
   function handleOpenResponseChange(question: EvaluationQuestionSnapshot, value: string) {
@@ -655,6 +661,7 @@ export function FacultyEvaluationForm({
       openMap: nextOpen,
       savedAt: new Date().toISOString(),
     })
+    clearServerValidationState()
     markDirty()
 
     setOpenEndedErrors((previous) => {
@@ -676,7 +683,7 @@ export function FacultyEvaluationForm({
     }))
   }
 
-  async function submitEvaluation() {
+  async function submitEvaluation(acknowledgedWarningCodes?: string[]) {
     const didSave = await flushSave()
     if (!didSave) {
       toast.error('Draft sync failed. Retry saving before submitting.')
@@ -693,20 +700,37 @@ export function FacultyEvaluationForm({
         openMap: openResponsesRef.current,
       }),
     }
+    if (acknowledgedWarningCodes && acknowledgedWarningCodes.length > 0) {
+      payload.acknowledged_warning_codes = acknowledgedWarningCodes
+    }
 
     try {
-      await onSubmitEvaluation(payload)
+      const result = await onSubmitEvaluation(payload)
+      if (result.outcome === 'warn') {
+        setServerValidation(result.validation)
+        setShowSubmissionBlockedModal(false)
+        setShowWarningBanner(false)
+        setReviewRuleKeys([])
+        setShowIntegrityWarningModal(true)
+        return
+      }
+
+      if (result.outcome === 'block') {
+        setServerValidation(result.validation)
+        setShowIntegrityWarningModal(false)
+        setShowWarningBanner(false)
+        setReviewRuleKeys([])
+        setShowSubmissionBlockedModal(true)
+        return
+      }
+
       clearDraftShadow(evaluatorRole, evaluationId)
       setCountdown(3)
-      setShowWarningBanner(false)
-      setShowIntegrityWarningModal(false)
+      clearServerValidationState()
       setHasAttemptedRatingsNext(false)
       setOpenEndedErrors({})
       setTouchedOpenEndedIds({})
       setHasAttemptedOpenEndedSubmit(false)
-      setAcknowledgedIssueCodes([])
-      setReviewIssueCodes([])
-      setIntegrityIssues([])
       setIsSubmitted(true)
       setShowSuccessModal(true)
     } catch (error) {
@@ -739,14 +763,6 @@ export function FacultyEvaluationForm({
       return
     }
 
-    const detectedIssues = getUndismissedIntegrityIssues()
-    if (detectedIssues.length > 0) {
-      setIntegrityIssues(detectedIssues)
-      setShowIntegrityWarningModal(true)
-      setShowWarningBanner(false)
-      return
-    }
-
     await submitEvaluation()
   }
 
@@ -760,43 +776,33 @@ export function FacultyEvaluationForm({
   }
 
   async function handleSubmitAnyway() {
-    await submitEvaluation()
+    await submitEvaluation(getWarnAcknowledgementCodes(serverValidation))
   }
 
   function handleReviewAnswers() {
-    if (integrityIssues.length === 0) {
+    if (displayableValidationRules.length === 0) {
       return
     }
 
-    pendingScrollTargetRef.current = 'ratings'
-    setStep(1)
     setShowIntegrityWarningModal(false)
     setShowWarningBanner(true)
-    setReviewIssueCodes(integrityIssues.map((issue) => issue.code))
+    setReviewRuleKeys(validationRuleKeys)
+    scrollToIssueTarget(getValidationReviewTarget(serverValidation))
   }
 
   function handleReviewQuestions() {
-    if (reviewIssueCodes.length === 0) {
+    if (reviewRuleKeys.length === 0) {
       return
     }
 
-    scrollToIssueTarget(getPrimaryIntegrityTarget(integrityIssues))
+    scrollToIssueTarget(getValidationReviewTarget(serverValidation))
   }
 
   function handleDismissWarning() {
     setShowIntegrityWarningModal(false)
-    const issueCodes = integrityIssues.map((issue) => issue.code)
-    if (issueCodes.length > 0) {
-      setAcknowledgedIssueCodes((previousCodes) => {
-        const nextCodes = new Set(previousCodes)
-        issueCodes.forEach((code) => nextCodes.add(code))
-        return Array.from(nextCodes)
-      })
-    }
-
+    setShowSubmissionBlockedModal(false)
     setShowWarningBanner(false)
-    setReviewIssueCodes([])
-    setIntegrityIssues([])
+    setReviewRuleKeys([])
   }
 
   function handleBack() {
@@ -815,7 +821,12 @@ export function FacultyEvaluationForm({
     <div className="space-y-6">
       <div
         ref={headerRef}
-        className="flex scroll-mt-28 flex-col gap-4 border-b border-border/70 pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between"
+        className={cn(
+          'flex scroll-mt-28 flex-col gap-4 border-b border-border/70 pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between',
+          showWarningBanner &&
+            hasHeaderValidationReview &&
+            'rounded-xl border border-amber-300/90 bg-amber-50/20 px-4',
+        )}
       >
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
@@ -852,8 +863,8 @@ export function FacultyEvaluationForm({
 
       {showWarningBanner ? (
         <EvaluationReviewSummaryBar
-          issues={activeReviewIssues}
-          onReviewQuestions={handleReviewQuestions}
+          rules={activeReviewRules}
+          onReviewResponses={handleReviewQuestions}
           onDismiss={handleDismissWarning}
         />
       ) : null}
@@ -871,15 +882,14 @@ export function FacultyEvaluationForm({
 
             <div className="space-y-5">
               {likertGroups.map((group, groupIndex) => {
-                const shouldHighlightSectionReview =
-                  hasIdenticalRatingsReview && repetitiveRatingSectionKeys.has(group.key)
-
                 return (
                   <section
                     key={group.key}
                     className={cn(
                       'overflow-hidden rounded-xl border border-border/70 bg-card',
-                      shouldHighlightSectionReview && 'border-amber-300/90 bg-amber-50/20',
+                      showWarningBanner &&
+                        hasRatingsValidationReview &&
+                        'border-amber-300/90 bg-amber-50/20',
                     )}
                     aria-label={group.title}
                   >
@@ -943,14 +953,14 @@ export function FacultyEvaluationForm({
           ref={commentsSectionRef}
           className={cn(
             'scroll-mt-28 overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm',
-            hasRatingCommentMismatchReview && 'border-amber-300/90 bg-amber-50/20',
+            Object.keys(questionIssueMap).length > 0 && 'border-amber-300/90 bg-amber-50/10',
           )}
         >
           <div className="border-b border-border/50 bg-muted/20 px-4 py-3">
             <h2 className="text-sm font-semibold text-foreground">Open-Ended Questions</h2>
-            {hasRatingCommentMismatchReview ? (
+            {Object.keys(questionIssueMap).length > 0 ? (
               <p className="mt-1 text-xs font-medium text-amber-800">
-                Double-check that your written feedback matches the scores you selected.
+                Some written responses need review before submission.
               </p>
             ) : null}
           </div>
@@ -958,11 +968,27 @@ export function FacultyEvaluationForm({
           <div className="space-y-6 p-4">
             {openEndedQuestions.map((question) => {
               const openEndedError = openEndedErrors[question.id]
+              const serverQuestionIssues = questionIssueMap[question.id] ?? []
+              const hasBlockingServerIssue = serverQuestionIssues.some(
+                (issue) => issue.severity === 'block',
+              )
+              const hasWarningServerIssue = serverQuestionIssues.some(
+                (issue) => issue.severity === 'warn',
+              )
               const shouldShowBlockingError =
                 Boolean(openEndedError) &&
                 (openEndedError === 'maximum_characters' ||
                   hasAttemptedOpenEndedSubmit ||
                   touchedOpenEndedIds[question.id])
+              const questionIssueDescriptionId =
+                serverQuestionIssues.length > 0 ? `open-question-issue-${question.id}` : undefined
+              const ariaDescribedBy = [
+                `open-question-status-${question.id}`,
+                shouldShowBlockingError ? `open-question-error-${question.id}` : null,
+                questionIssueDescriptionId,
+              ]
+                .filter(Boolean)
+                .join(' ')
 
               return (
                 <div key={question.id} className="space-y-3">
@@ -996,18 +1022,20 @@ export function FacultyEvaluationForm({
                     onChange={(event) => handleOpenResponseChange(question, event.target.value)}
                     onBlur={() => handleOpenResponseBlur(question)}
                     placeholder={question.placeholder ?? 'Share your feedback.'}
-                    aria-invalid={shouldShowBlockingError ? true : undefined}
-                    aria-describedby={
-                      shouldShowBlockingError
-                        ? `open-question-status-${question.id} open-question-error-${question.id}`
-                        : `open-question-status-${question.id}`
+                    aria-invalid={
+                      shouldShowBlockingError || hasBlockingServerIssue ? true : undefined
                     }
+                    aria-describedby={ariaDescribedBy}
                     className={cn(
                       'min-h-[120px] w-full resize-none shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
                       shouldShowBlockingError &&
                         'border-destructive focus-visible:ring-destructive',
                       !shouldShowBlockingError &&
-                        hasRatingCommentMismatchReview &&
+                        hasBlockingServerIssue &&
+                        'border-destructive bg-destructive/5 focus-visible:ring-destructive',
+                      !shouldShowBlockingError &&
+                        !hasBlockingServerIssue &&
+                        hasWarningServerIssue &&
                         'border-amber-300/80 bg-amber-50/20 focus-visible:ring-amber-500/70',
                     )}
                   />
@@ -1019,6 +1047,24 @@ export function FacultyEvaluationForm({
                     errorId={`open-question-error-${question.id}`}
                     showBlockingError={shouldShowBlockingError}
                   />
+                  {serverQuestionIssues.length > 0 ? (
+                    <ul
+                      id={questionIssueDescriptionId}
+                      className="space-y-1.5 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2"
+                    >
+                      {serverQuestionIssues.map((issue, index) => (
+                        <li
+                          key={`${issue.code}:${index}`}
+                          className={cn(
+                            'text-xs font-medium',
+                            issue.severity === 'block' ? 'text-destructive' : 'text-amber-900',
+                          )}
+                        >
+                          {getQuestionIssueDisplayMessage(issue)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               )
             })}
@@ -1087,11 +1133,20 @@ export function FacultyEvaluationForm({
 
       <EvaluationIntegrityWarningDialog
         open={showIntegrityWarningModal}
-        issues={integrityIssues}
+        rules={displayableValidationRules}
         onOpenChange={setShowIntegrityWarningModal}
         onReview={handleReviewAnswers}
         onSubmitAnyway={() => {
           void handleSubmitAnyway()
+        }}
+      />
+      <EvaluationSubmissionBlockedDialog
+        open={showSubmissionBlockedModal}
+        rules={displayableValidationRules}
+        onOpenChange={setShowSubmissionBlockedModal}
+        onGoBackAndEdit={() => {
+          handleDismissWarning()
+          scrollToIssueTarget(getValidationReviewTarget(serverValidation))
         }}
       />
     </div>

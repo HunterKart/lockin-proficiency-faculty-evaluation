@@ -12,6 +12,7 @@ from app.models.evaluations import (
     EvaluationPeriod,
     EvaluationPeriodTemplate,
     EvaluationSubmission,
+    EvaluationSubmissionItem,
     EvaluationTask,
     EvaluationTaskDraft,
     EvaluationTemplate,
@@ -34,6 +35,7 @@ from app.services.evaluations.execution import (
     EvaluationValidationError,
 )
 from app.services.evaluations.integrity import compute_fast_completion_threshold_seconds
+from app.services.evaluations.submission_validation import acknowledged_warning_codes
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -215,6 +217,165 @@ async def _seed_student_execution_task(
 
     service = EvaluationExecutionService(session=db_session, settings=settings)
     return service, university.id, student, task, question_ids
+
+
+async def _seed_department_head_execution_task(
+    db_session: AsyncSession,
+    *,
+    evaluation_template_factory,
+    user_factory,
+    template: EvaluationTemplate | None = None,
+) -> tuple[EvaluationExecutionService, int, User, EvaluationTask, list[int]]:
+    settings = get_settings()
+    template = template or await evaluation_template_factory(
+        intended=IntendedEvaluator.DEPARTMENT_HEAD
+    )
+    university = await db_session.get(University, template.university_id)
+    assert university is not None
+
+    department = await _create_department(db_session, university=university)
+    faculty = await user_factory(university=university, username='exec.dept-head.faculty')
+    faculty.department_id = department.id
+    department_head = await user_factory(university=university, username='exec.department.head')
+
+    template_version, question_ids = await _create_template_version(db_session, template=template)
+    current_time = datetime.now(tz=UTC)
+    period = EvaluationPeriod(
+        university_id=university.id,
+        term_id=DEFAULT_TERM_ID,
+        modality_id=DEFAULT_MODALITY_ID,
+        assessment_period='midterm',
+        state=PeriodState.ACTIVE,
+        start_at=current_time - timedelta(days=1),
+        end_at=current_time + timedelta(days=7),
+        created_by=template.created_by,
+        updated_by=template.created_by,
+    )
+    db_session.add(period)
+    await db_session.flush()
+
+    db_session.add(
+        EvaluationPeriodTemplate(
+            period_id=period.id,
+            template_id=template.id,
+            template_version_id=template_version.id,
+            evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+            assigned_by=template.created_by,
+        )
+    )
+
+    task = EvaluationTask(
+        period_id=period.id,
+        template_id=template.id,
+        template_version_id=template_version.id,
+        evaluator_id=department_head.id,
+        evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+        faculty_id=faculty.id,
+        identity_key=f'faculty:{faculty.id}',
+        subject_id=None,
+        subject_offering_id=None,
+        status=TaskStatus.STARTED,
+        due_at=current_time + timedelta(days=3),
+    )
+    db_session.add(task)
+    await db_session.flush()
+
+    draft = EvaluationTaskDraft(
+        task_id=task.id,
+        evaluator_id=department_head.id,
+        evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+        faculty_id=faculty.id,
+        subject_id=None,
+        subject_offering_id=None,
+        draft_payload={'responses': []},
+        progress_pct=25,
+        started_at=current_time - timedelta(hours=1),
+        last_saved_at=current_time,
+    )
+    db_session.add(draft)
+    await db_session.commit()
+
+    service = EvaluationExecutionService(session=db_session, settings=settings)
+    return service, university.id, department_head, task, question_ids
+
+
+async def _create_historical_submission(
+    db_session: AsyncSession,
+    *,
+    task: EvaluationTask,
+    question_ids: list[int],
+    user_factory,
+    username: str,
+    open_text: str,
+) -> None:
+    period = await db_session.get(EvaluationPeriod, task.period_id)
+    assert period is not None
+    university = await db_session.get(University, period.university_id)
+    assert university is not None
+
+    faculty = await user_factory(university=university, username=username)
+    submission_subject_id = task.subject_id
+    submission_subject_offering_id = None
+    identity_key = f'faculty:{faculty.id}'
+
+    if task.evaluator_role is IntendedEvaluator.STUDENT:
+        offering = SubjectOffering(
+            university_id=university.id,
+            subject_id=task.subject_id,
+            faculty_id=faculty.id,
+            school_term_id=DEFAULT_TERM_ID,
+            modality_id=DEFAULT_MODALITY_ID,
+            edp_code=f'HIST-{faculty.id}',
+            subject_type=SubjectType.STANDARD,
+            days='Tue,Thu',
+            room='R-202',
+        )
+        db_session.add(offering)
+        await db_session.flush()
+        submission_subject_offering_id = offering.id
+        identity_key = f'subject_offering:{offering.id}'
+
+    historical_task = EvaluationTask(
+        period_id=task.period_id,
+        template_id=task.template_id,
+        template_version_id=task.template_version_id,
+        evaluator_id=task.evaluator_id,
+        evaluator_role=task.evaluator_role,
+        faculty_id=faculty.id,
+        identity_key=identity_key,
+        subject_id=submission_subject_id,
+        subject_offering_id=submission_subject_offering_id,
+        status=TaskStatus.SUBMITTED,
+        due_at=task.due_at,
+        started_at=datetime.now(tz=UTC) - timedelta(minutes=2),
+        submitted_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+    )
+    db_session.add(historical_task)
+    await db_session.flush()
+
+    submission = EvaluationSubmission(
+        task_id=historical_task.id,
+        template_version_id=task.template_version_id,
+        period_id=task.period_id,
+        evaluator_id=task.evaluator_id,
+        evaluator_role=task.evaluator_role,
+        faculty_id=faculty.id,
+        subject_id=submission_subject_id,
+        subject_offering_id=submission_subject_offering_id,
+        overall_score=4.33,
+        submitted_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+    )
+    submission.items.append(
+        EvaluationSubmissionItem(
+            template_question_id=question_ids[-1],
+            question_prompt='General feedback',
+            criterion_title=None,
+            response_type=QuestionType.OPEN_ENDED,
+            text_value=open_text,
+        )
+    )
+    db_session.add(submission)
+    await db_session.commit()
 
 
 async def _extend_template_likert_questions(
@@ -570,7 +731,7 @@ async def test_submit_rejects_short_open_ended_response(
 
 
 @pytest.mark.asyncio
-async def test_submit_persists_fast_completion_nudge_details(
+async def test_submit_returns_warn_for_fast_completion_and_requires_confirmation(
     db_session: AsyncSession,
     evaluation_template_factory,
     user_factory,
@@ -587,7 +748,7 @@ async def test_submit_persists_fast_completion_nudge_details(
     submitted_at = task.started_at + timedelta(seconds=5)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
-    result = await service.submit(
+    warning_result = await service.submit(
         university_id=university_id,
         evaluator_id=student.id,
         evaluator_role=IntendedEvaluator.STUDENT,
@@ -600,12 +761,43 @@ async def test_submit_persists_fast_completion_nudge_details(
         ),
     )
 
+    assert warning_result.outcome == 'warn'
+    assert warning_result.validation.outcome == 'warn'
+    assert warning_result.validation.submission_flags == ['TOO_FAST_COMPLETION']
+    assert acknowledged_warning_codes(warning_result.validation) == ['too_fast_completion']
+    assert task.draft is not None
+    assert task.draft.draft_payload['validation_state']['outcome'] == 'warn'
+    assert task.draft.draft_payload['last_validated_at'] == submitted_at.isoformat()
+    assert (
+        await db_session.scalar(
+            select(EvaluationSubmission.id).where(EvaluationSubmission.task_id == task.id)
+        )
+        is None
+    )
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 3],
+            ),
+            acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
+        ),
+    )
+
+    assert result.outcome == 'submitted'
     submission = await db_session.scalar(
         select(EvaluationSubmission)
         .options(selectinload(EvaluationSubmission.flags))
         .where(EvaluationSubmission.id == result.submission_id)
     )
     assert submission is not None
+    assert submission.validation_summary is not None
+    assert submission.validation_summary['outcome'] == 'warn'
     assert submission.nudges_triggered == {
         'version': 1,
         'codes': ['fast_completion'],
@@ -643,7 +835,7 @@ async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
     submitted_at = started_at_utc + timedelta(seconds=5)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
-    result = await service.submit(
+    warning_result = await service.submit(
         university_id=university_id,
         evaluator_id=student.id,
         evaluator_role=IntendedEvaluator.STUDENT,
@@ -656,6 +848,22 @@ async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
         ),
     )
 
+    assert warning_result.outcome == 'warn'
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 3],
+            ),
+            acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
+        ),
+    )
+
+    assert result.outcome == 'submitted'
     submission = await db_session.get(EvaluationSubmission, result.submission_id)
     assert submission is not None
     assert task.started_at == ensure_timezone(naive_started_at)
@@ -702,15 +910,19 @@ async def test_submit_leaves_nudges_null_for_balanced_submission(
         ),
     )
 
+    assert result.outcome == 'submitted'
+    assert result.validation.outcome == 'allow'
     submission = await db_session.get(EvaluationSubmission, result.submission_id)
     assert submission is not None
     assert submission.nudges_triggered is None
+    assert submission.validation_summary is not None
+    assert submission.validation_summary['outcome'] == 'allow'
     assert submission.low_confidence is False
     assert submission.recycled_content is False
 
 
 @pytest.mark.asyncio
-async def test_submit_persists_repetitive_rating_nudge_for_global_dominance(
+async def test_submit_warns_for_fast_completion_and_straight_lining_together(
     db_session: AsyncSession,
     evaluation_template_factory,
     user_factory,
@@ -729,12 +941,12 @@ async def test_submit_persists_repetitive_rating_nudge_for_global_dominance(
         template=template,
     )
 
-    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=5)
     await db_session.flush()
-    submitted_at = task.started_at + timedelta(seconds=90)
+    submitted_at = task.started_at + timedelta(seconds=5)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
-    result = await service.submit(
+    warning_result = await service.submit(
         university_id=university_id,
         evaluator_id=student.id,
         evaluator_role=IntendedEvaluator.STUDENT,
@@ -747,25 +959,39 @@ async def test_submit_persists_repetitive_rating_nudge_for_global_dominance(
         ),
     )
 
+    assert warning_result.outcome == 'warn'
+    assert warning_result.validation.total_score == 4
+    assert warning_result.validation.outcome == 'warn'
+    assert warning_result.validation.submission_flags == [
+        'TOO_FAST_COMPLETION',
+        'STRAIGHT_LINING_DETECTED',
+    ]
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 5, 5, 5, 5, 5, 5, 5, 5],
+            ),
+            acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
+        ),
+    )
+
+    assert result.outcome == 'submitted'
     submission = await db_session.get(EvaluationSubmission, result.submission_id)
     assert submission is not None
-    assert submission.nudges_triggered == {
-        'version': 1,
-        'codes': ['identical_ratings'],
-        'details': {
-            'identical_ratings': {
-                'answered_likert_count': 10,
-                'distinct_rating_count': 2,
-                'dominant_share': 0.9,
-                'trigger_reason': 'global_dominance',
-                'uniform_section_keys': [],
-            }
-        },
-    }
+    assert submission.nudges_triggered is not None
+    assert submission.nudges_triggered['codes'] == ['fast_completion', 'identical_ratings']
+    assert submission.validation_summary is not None
+    assert submission.validation_summary['total_score'] == 4
 
 
 @pytest.mark.asyncio
-async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections(
+async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections_after_confirmation(
     db_session: AsyncSession,
     evaluation_template_factory,
     user_factory,
@@ -789,7 +1015,7 @@ async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections(
     submitted_at = task.started_at + timedelta(seconds=90)
     monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
-    result = await service.submit(
+    warning_result = await service.submit(
         university_id=university_id,
         evaluator_id=student.id,
         evaluator_role=IntendedEvaluator.STUDENT,
@@ -802,6 +1028,22 @@ async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections(
         ),
     )
 
+    assert warning_result.outcome == 'warn'
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 2, 5, 4, 4, 2, 2],
+            ),
+            acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
+        ),
+    )
+
+    assert result.outcome == 'submitted'
     submission = await db_session.get(EvaluationSubmission, result.submission_id)
     assert submission is not None
     assert submission.nudges_triggered == {
@@ -817,6 +1059,281 @@ async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections(
             }
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_submit_warns_for_low_information_and_duplicate_response(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+    duplicate_text = 'good good good good good good good good'
+    await _create_historical_submission(
+        db_session,
+        task=task,
+        question_ids=question_ids,
+        user_factory=user_factory,
+        username='exec.similarity.faculty',
+        open_text=duplicate_text,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    warning_result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 5, 4],
+                open_text=duplicate_text,
+            )
+        ),
+    )
+
+    assert warning_result.outcome == 'warn'
+    assert warning_result.validation.total_score == 4
+    assert {rule.code for rule in warning_result.validation.triggered_rules} >= {
+        'low_information',
+        'exact_duplicate',
+    }
+    assert question_ids[-1] in warning_result.validation.question_issues
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 5, 4],
+                open_text=duplicate_text,
+            ),
+            acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
+        ),
+    )
+
+    assert result.outcome == 'submitted'
+    submission = await db_session.get(EvaluationSubmission, result.submission_id)
+    assert submission is not None
+    item = next(
+        stored_item
+        for stored_item in submission.items
+        if stored_item.template_question_id == question_ids[-1]
+    )
+    assert item.validation_metadata is not None
+    assert set(item.validation_metadata['response_flags']) == {
+        'LOW_INFORMATION_DETECTED',
+        'EXACT_DUPLICATE',
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('open_text', 'expected_rule_code', 'expected_issue_code'),
+    [
+        (
+            'asdf qwerty zxcv asdf qwerty zxcv',
+            'gibberish',
+            'invalid_text_detected',
+        ),
+        (
+            '!!! 1234 !!! 5678 ### 9999 @@@ ###',
+            'symbols_only',
+            'avoid_symbols_only',
+        ),
+        (
+            'This faculty is a fucking asshole and completely useless.',
+            'profanity',
+            'inappropriate_language_warning',
+        ),
+    ],
+)
+async def test_submit_blocks_invalid_open_ended_responses_and_persists_draft_validation_state(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    open_text: str,
+    expected_rule_code: str,
+    expected_issue_code: str,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 5, 4],
+                open_text=open_text,
+            )
+        ),
+    )
+
+    assert result.outcome == 'block'
+    assert result.validation.outcome == 'block'
+    assert {rule.code for rule in result.validation.triggered_rules} >= {expected_rule_code}
+    assert result.validation.question_issues[question_ids[-1]][0].code == expected_issue_code
+    assert (
+        await db_session.scalar(
+            select(EvaluationSubmission.id).where(EvaluationSubmission.task_id == task.id)
+        )
+        is None
+    )
+    assert task.draft is not None
+    assert task.draft.draft_payload['validation_state']['outcome'] == 'block'
+
+
+@pytest.mark.asyncio
+async def test_submit_requires_exact_warning_acknowledgement_codes(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+    duplicate_text = 'good good good good good good good good'
+    await _create_historical_submission(
+        db_session,
+        task=task,
+        question_ids=question_ids,
+        user_factory=user_factory,
+        username='exec.similarity.faculty.ack',
+        open_text=duplicate_text,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    warning_result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 4, 5],
+                open_text=duplicate_text,
+            )
+        ),
+    )
+
+    assert warning_result.outcome == 'warn'
+    expected_codes = acknowledged_warning_codes(warning_result.validation)
+    assert len(expected_codes) == 2
+
+    second_result = await service.submit(
+        university_id=university_id,
+        evaluator_id=student.id,
+        evaluator_role=IntendedEvaluator.STUDENT,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[4, 4, 5],
+                open_text=duplicate_text,
+            ),
+            acknowledged_warning_codes=expected_codes[:1],
+        ),
+    )
+
+    assert second_result.outcome == 'warn'
+    assert (
+        await db_session.scalar(
+            select(EvaluationSubmission.id).where(EvaluationSubmission.task_id == task.id)
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_department_head_submission_skips_cross_faculty_similarity_detection(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (
+        service,
+        university_id,
+        department_head,
+        task,
+        question_ids,
+    ) = await _seed_department_head_execution_task(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+    )
+    open_text = (
+        'The faculty member kept the department informed and aligned through consistent meetings.'
+    )
+    await _create_historical_submission(
+        db_session,
+        task=task,
+        question_ids=question_ids,
+        user_factory=user_factory,
+        username='exec.department.head.other-faculty',
+        open_text=open_text,
+    )
+
+    task.started_at = datetime.now(tz=UTC) - timedelta(seconds=90)
+    await db_session.flush()
+    submitted_at = task.started_at + timedelta(seconds=90)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
+
+    result = await service.submit(
+        university_id=university_id,
+        evaluator_id=department_head.id,
+        evaluator_role=IntendedEvaluator.DEPARTMENT_HEAD,
+        evaluation_id=task.id,
+        payload=EvaluationSubmitRequest(
+            responses=_build_submit_responses(
+                question_ids=question_ids,
+                likert_values=[5, 4, 5],
+                open_text=open_text,
+            )
+        ),
+    )
+
+    assert result.outcome == 'submitted'
+    assert result.validation.outcome == 'allow'
+    assert {
+        rule.code
+        for rule in result.validation.triggered_rules
+        if rule.code in {'exact_duplicate', 'high_similarity'}
+    } == set()
 
 
 def test_compute_fast_completion_threshold_seconds_respects_template_size() -> None:

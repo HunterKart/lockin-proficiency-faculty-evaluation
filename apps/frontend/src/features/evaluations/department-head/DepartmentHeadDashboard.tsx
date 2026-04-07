@@ -308,7 +308,7 @@ export default function DepartmentHeadDashboard() {
             })
           }
           onSubmitEvaluation={async (payload) => {
-            await executionMutations.submitEvaluation({
+            return executionMutations.submitEvaluation({
               evaluationId: evaluatingTeacherId,
               payload,
             })

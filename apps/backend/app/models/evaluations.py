@@ -596,6 +596,7 @@ class EvaluationSubmission(Base):
     )
     overall_score: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
     nudges_triggered: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    validation_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     low_confidence: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     recycled_content: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     flag_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -653,6 +654,7 @@ class EvaluationSubmissionItem(Base):
     )
     likert_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
     text_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    validation_metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

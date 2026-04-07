@@ -295,7 +295,7 @@ export default function StudentDashboard() {
             })
           }
           onSubmitEvaluation={async (payload) => {
-            await executionMutations.submitEvaluation({
+            return executionMutations.submitEvaluation({
               evaluationId: selectedEvaluationId,
               payload,
             })

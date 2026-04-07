@@ -7,9 +7,6 @@ const AssignmentPage = lazy(() => import('@/features/evaluations/admin/Assignmen
 const AnalysisRunManagementPage = lazy(
   () => import('@/features/evaluations/admin/AnalysisRunManagementPage'),
 )
-const FlaggedEvaluationsPage = lazy(
-  () => import('@/features/evaluations/admin/FlaggedEvaluationsPage'),
-)
 const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
 const DepartmentHeadDashboard = lazy(
   () => import('@/features/evaluations/department-head/DepartmentHeadDashboard'),
@@ -25,7 +22,6 @@ export type EvaluationViewId =
   | 'evaluation_form'
   | 'evaluation_assignment'
   | 'analysis_runs'
-  | 'flagged_evaluations'
   | 'evaluate_faculty'
   | 'evaluation_history'
   | 'evaluation_insights'
@@ -53,7 +49,6 @@ const managementViews: ReadonlySet<EvaluationViewId> = new Set([
   'evaluation_form',
   'evaluation_assignment',
   'analysis_runs',
-  'flagged_evaluations',
 ])
 
 const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
@@ -74,12 +69,6 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     title: 'Analysis Runs',
     description:
       'Inspect analysis run status, review partial or failed processing, and rerun the pipeline when the backend allows it.',
-    allowedRoles: ['university_admin'],
-  },
-  flagged_evaluations: {
-    title: 'Flagged Evaluations',
-    description:
-      'Monitor integrity nudges (low variance, empty qualitative answers, recycled responses) requiring review.',
     allowedRoles: ['university_admin'],
   },
   evaluate_faculty: {
@@ -165,13 +154,6 @@ export function renderEvaluationView(view: EvaluationViewId, role: RoleName): JS
     return (
       <Suspense fallback={renderEvaluationViewFallback()}>
         <AssignmentPage />
-      </Suspense>
-    )
-  }
-  if (view === 'flagged_evaluations') {
-    return (
-      <Suspense fallback={renderEvaluationViewFallback()}>
-        <FlaggedEvaluationsPage />
       </Suspense>
     )
   }

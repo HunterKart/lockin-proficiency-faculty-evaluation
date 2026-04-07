@@ -1,17 +1,19 @@
 import { AlertTriangle } from 'lucide-react'
 
+import type { EvaluationTriggeredRule } from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
-import type { EvaluationIntegrityIssue } from '@/features/evaluations/components/evaluation-integrity'
+
+import { getValidationRuleHelperText } from './submission-validation-display'
 
 type EvaluationReviewSummaryBarProps = {
-  issues: EvaluationIntegrityIssue[]
-  onReviewQuestions: () => void
+  rules: EvaluationTriggeredRule[]
+  onReviewResponses: () => void
   onDismiss: () => void
 }
 
 export function EvaluationReviewSummaryBar({
-  issues,
-  onReviewQuestions,
+  rules,
+  onReviewResponses,
   onDismiss,
 }: EvaluationReviewSummaryBarProps) {
   return (
@@ -26,9 +28,9 @@ export function EvaluationReviewSummaryBar({
             type="button"
             variant="outline"
             className="h-8 cursor-pointer border-amber-300 bg-white/70 px-3 text-amber-900 hover:bg-amber-100/70"
-            onClick={onReviewQuestions}
+            onClick={onReviewResponses}
           >
-            Review Questions
+            Review Responses
           </Button>
           <Button
             type="button"
@@ -41,21 +43,24 @@ export function EvaluationReviewSummaryBar({
         </div>
       </div>
 
-      {issues.length > 0 ? (
+      {rules.length > 0 ? (
         <div className="mt-2 border-t border-amber-200/80 pt-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-amber-900/90">
-            Detected issues
+            Server validation summary
           </p>
           <ul className="mt-1 divide-y divide-amber-200/80">
-            {issues.map((issue) => (
-              <li key={issue.code} className="flex gap-2 py-2 text-amber-900/90">
+            {rules.map((rule) => (
+              <li
+                key={`${rule.code}:${rule.question_id ?? 'submission'}`}
+                className="flex gap-2 py-2 text-amber-900/90"
+              >
                 <span
                   aria-hidden="true"
                   className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-700"
                 />
                 <div className="space-y-0.5">
-                  <p className="text-xs font-semibold text-amber-900">{issue.message}</p>
-                  <p className="text-xs text-amber-900/85">{issue.helperText}</p>
+                  <p className="text-xs font-semibold text-amber-900">{rule.message}</p>
+                  <p className="text-xs text-amber-900/85">{getValidationRuleHelperText(rule)}</p>
                 </div>
               </li>
             ))}

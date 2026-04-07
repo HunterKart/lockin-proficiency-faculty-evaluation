@@ -686,6 +686,12 @@ CREATE TABLE `evaluation_task_drafts` (
     CONSTRAINT `ck_evaluation_task_drafts_role_offering` CHECK (((`evaluator_role` = 'student' AND `subject_id` IS NOT NULL AND `subject_offering_id` IS NOT NULL) OR (`evaluator_role` = 'department_head' AND `subject_id` IS NULL AND `subject_offering_id` IS NULL)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+Notes:
+
+- `draft_payload.responses` stores the current autosaved evaluator responses.
+- Warning and block attempts also store `draft_payload.validation_state` plus `draft_payload.last_validated_at` so the latest suspicious-response result is retained during the submission flow.
+- Ordinary draft saves clear any previous validation snapshot.
+
 -- -----------------------------------------------------------------
 -- Table: evaluation_submissions
 -- Purpose: Immutable final submission per task.
@@ -704,6 +710,7 @@ CREATE TABLE `evaluation_submissions` (
     `low_confidence` TINYINT(1) NOT NULL DEFAULT '0',
     `recycled_content` TINYINT(1) NOT NULL DEFAULT '0',
     `flag_summary` JSON DEFAULT NULL,
+    `validation_summary` JSON DEFAULT NULL,
     `submitted_at` DATETIME NOT NULL DEFAULT (now()),
     `created_at` DATETIME NOT NULL DEFAULT (now()),
     `subject_offering_id` BIGINT DEFAULT NULL,
@@ -722,6 +729,11 @@ CREATE TABLE `evaluation_submissions` (
     CONSTRAINT `ck_evaluation_submissions_role_offering` CHECK (((`evaluator_role` = 'student' AND `subject_id` IS NOT NULL AND `subject_offering_id` IS NOT NULL) OR (`evaluator_role` = 'department_head' AND `subject_id` IS NULL AND `subject_offering_id` IS NULL)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+Notes:
+
+- `nudges_triggered` remains the legacy version `1` compatibility payload for `fast_completion` and `identical_ratings` only.
+- `validation_summary` stores the full version `2` suspicious-response summary for successful submissions, including final outcome, score, submission flags, triggered rules, per-question issues, and validation timestamp.
+
 -- -----------------------------------------------------------------
 -- Table: evaluation_submission_items
 -- Purpose: Immutable per-question answer snapshot for history.
@@ -735,6 +747,7 @@ CREATE TABLE `evaluation_submission_items` (
     `response_type` ENUM('likert', 'open_ended') NOT NULL,
     `likert_value` INT DEFAULT NULL,
     `text_value` TEXT NULL,
+    `validation_metadata` JSON DEFAULT NULL,
     `created_at` DATETIME NOT NULL DEFAULT (now()),
     PRIMARY KEY (`id`),
     KEY `template_question_id` (`template_question_id`),
@@ -742,6 +755,10 @@ CREATE TABLE `evaluation_submission_items` (
     CONSTRAINT `evaluation_submission_items_ibfk_1` FOREIGN KEY (`submission_id`) REFERENCES `evaluation_submissions` (`id`) ON DELETE CASCADE,
     CONSTRAINT `evaluation_submission_items_ibfk_2` FOREIGN KEY (`template_question_id`) REFERENCES `template_questions` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+Notes:
+
+- `validation_metadata` stores per-response suspicious-response metadata such as `outcome`, `score`, `response_flags`, `triggered_rules`, response fingerprints, and `validated_at`.
 
 -- -----------------------------------------------------------------
 -- Table: evaluation_submission_flags

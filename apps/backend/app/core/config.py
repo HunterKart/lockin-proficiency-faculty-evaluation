@@ -195,6 +195,50 @@ class Settings(BaseSettings):
     evaluation_low_confidence_threshold: float = 0.0
     evaluation_low_variance_threshold: float = 0.0
     evaluation_reused_text_min_similarity: float = 0.85
+    evaluation_validation_min_completion_seconds: int = Field(default=15, ge=1, le=300)
+    evaluation_validation_max_completion_seconds: int = Field(default=60, ge=1, le=300)
+    evaluation_validation_uniformity_threshold_short: float = Field(
+        default=0.9,
+        ge=0.0,
+        le=1.0,
+    )
+    evaluation_validation_uniformity_threshold_medium: float = Field(
+        default=0.85,
+        ge=0.0,
+        le=1.0,
+    )
+    evaluation_validation_uniformity_threshold_long: float = Field(
+        default=0.8,
+        ge=0.0,
+        le=1.0,
+    )
+    evaluation_validation_word_ratio_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    evaluation_validation_symbol_ratio_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    evaluation_validation_similarity_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
+    evaluation_validation_mild_profanity_terms: tuple[str, ...] = (
+        'annoying',
+        'dumb',
+        'idiot',
+        'stupid',
+        'trash',
+    )
+    evaluation_validation_severe_profanity_terms: tuple[str, ...] = (
+        'asshole',
+        'bitch',
+        'fuck',
+        'shit',
+        'whore',
+    )
+    evaluation_validation_low_information_phrases: tuple[str, ...] = (
+        'good',
+        'great',
+        'n/a',
+        'na',
+        'nice',
+        'no comment',
+        'ok',
+        'ok ok ok',
+    )
     evaluation_min_window_days: int = 3
     evaluation_max_window_days: int = 365
     evaluation_allowed_assessment_periods: tuple[str, ...] = ('midterm', 'final')

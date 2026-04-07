@@ -8,9 +8,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Protocol
 
-import torch
 import yaml
-from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
 _REQUIRED_RELEASE_FILES = (
@@ -76,6 +74,24 @@ def _build_gemini_generate_content_config() -> Any:
     )
 
 
+def _load_auto_tokenizer() -> Any:
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer
+
+
+def _load_auto_model() -> Any:
+    from transformers import AutoModelForSequenceClassification
+
+    return AutoModelForSequenceClassification
+
+
+def _load_torch() -> Any:
+    import torch
+
+    return torch
+
+
 class _Tokenizer(Protocol):
     def encode(
         self,
@@ -101,7 +117,7 @@ class _Tokenizer(Protocol):
         truncation: bool,
         max_length: int,
         return_tensors: str,
-    ) -> dict[str, torch.Tensor]: ...
+    ) -> dict[str, Any]: ...
 
 
 class _SequenceClassificationModel(Protocol):
@@ -109,7 +125,7 @@ class _SequenceClassificationModel(Protocol):
 
     def eval(self) -> None: ...
 
-    def __call__(self, **inputs: torch.Tensor) -> Any: ...
+    def __call__(self, **inputs: Any) -> Any: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -387,8 +403,8 @@ class PrimarySentimentInferenceService:
         self.release_path = release_path
         self.max_length = _RUNTIME_MAX_LENGTH
         self._metadata = _load_release_metadata(release_path)
-        self._tokenizer_loader = tokenizer_loader or AutoTokenizer.from_pretrained
-        self._model_loader = model_loader or AutoModelForSequenceClassification.from_pretrained
+        self._tokenizer_loader = tokenizer_loader or _load_auto_tokenizer().from_pretrained
+        self._model_loader = model_loader or _load_auto_model().from_pretrained
         try:
             self._tokenizer: _Tokenizer = self._tokenizer_loader(
                 release_path,
@@ -431,6 +447,7 @@ class PrimarySentimentInferenceService:
         return PreparedPrimarySentimentText(text=truncated_text, truncated=True)
 
     def infer(self, text: str) -> PrimarySentimentInferenceResult:
+        torch = _load_torch()
         encoded = self._tokenizer(
             text,
             truncation=True,

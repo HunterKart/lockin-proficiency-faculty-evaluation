@@ -125,6 +125,15 @@ async def test_submission_captures_items_and_flags(
                 }
             },
         },
+        validation_summary={
+            'version': 2,
+            'outcome': 'warn',
+            'total_score': 2,
+            'submission_flags': ['STRAIGHT_LINING_DETECTED'],
+            'triggered_rules': [],
+            'question_issues': {},
+            'validated_at': datetime.now(tz=UTC).isoformat(),
+        },
     )
     template_question_id = await db_session.scalar(
         select(TemplateQuestion.id).where(TemplateQuestion.template_id == template.id).limit(1)
@@ -136,6 +145,14 @@ async def test_submission_captures_items_and_flags(
             criterion_title='Criterion 1',
             response_type=QuestionType.LIKERT,
             likert_value=5,
+            validation_metadata={
+                'outcome': 'allow',
+                'score': 0,
+                'response_flags': [],
+                'triggered_rules': [],
+                'fingerprints': {},
+                'validated_at': datetime.now(tz=UTC).isoformat(),
+            },
         )
     )
     submission.flags.append(
@@ -159,4 +176,6 @@ async def test_submission_captures_items_and_flags(
     )
     assert stored is not None
     assert stored.items[0].likert_value == 5
+    assert stored.items[0].validation_metadata is not None
     assert stored.flags[0].flag_type is SubmissionFlagType.LOW_VARIANCE
+    assert stored.validation_summary is not None

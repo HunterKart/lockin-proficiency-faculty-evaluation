@@ -158,14 +158,82 @@ export type EvaluationDraftDiscardResult = {
 export type EvaluationSubmitRequest = {
   started_at?: string | null
   responses: EvaluationDraftResponseInput[]
+  acknowledged_warning_codes?: string[] | null
 }
 
-export type EvaluationSubmitResult = {
-  submission_id: number
-  evaluation_id: number
-  submitted_at: string
-  status: 'submitted'
+export type SubmissionFlagCode =
+  | 'TOO_FAST_COMPLETION'
+  | 'STRAIGHT_LINING_DETECTED'
+  | 'SUSPICIOUS_RESPONSE_DETECTED'
+
+export type EvaluationRuleCode =
+  | 'too_fast_completion'
+  | 'straight_lining'
+  | 'gibberish'
+  | 'profanity'
+  | 'symbols_only'
+  | 'low_information'
+  | 'exact_duplicate'
+  | 'high_similarity'
+  | 'repeated_pattern'
+
+export type EvaluationQuestionIssueCode =
+  | 'meaningful_feedback_required'
+  | 'invalid_text_detected'
+  | 'avoid_symbols_only'
+  | 'inappropriate_language_warning'
+  | 'generic_response_warning'
+
+export type EvaluationQuestionIssue = {
+  code: EvaluationQuestionIssueCode
+  message: string
+  severity: 'warn' | 'block'
+  rule_code: EvaluationRuleCode
 }
+
+export type EvaluationTriggeredRule = {
+  code: EvaluationRuleCode
+  scope: 'submission' | 'response'
+  action: 'warn' | 'block' | 'log'
+  score: number
+  override: boolean
+  question_id?: number | null
+  message: string
+  acknowledgement_code?: string | null
+  metadata: Record<string, unknown>
+}
+
+export type EvaluationValidationSummary = {
+  version: 2
+  outcome: 'allow' | 'warn' | 'block'
+  total_score: number
+  submission_flags: SubmissionFlagCode[]
+  triggered_rules: EvaluationTriggeredRule[]
+  question_issues: Record<number, EvaluationQuestionIssue[]>
+  validated_at: string
+}
+
+export type EvaluationSubmitResult =
+  | {
+      outcome: 'submitted'
+      submission_id: number
+      evaluation_id: number
+      submitted_at: string
+      status: 'submitted'
+      validation: EvaluationValidationSummary
+    }
+  | {
+      outcome: 'warn'
+      evaluation_id: number
+      confirmation_required: true
+      validation: EvaluationValidationSummary
+    }
+  | {
+      outcome: 'block'
+      evaluation_id: number
+      confirmation_required: false
+      validation: EvaluationValidationSummary
+    }
 
 export type EvaluationSubmissionItemRead = {
   question_id?: number | null
