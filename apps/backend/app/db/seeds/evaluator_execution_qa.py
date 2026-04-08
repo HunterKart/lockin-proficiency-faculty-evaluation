@@ -33,6 +33,7 @@ from app.models.evaluations import (
     EvaluationSubmission,
     EvaluationSubmissionFlag,
     EvaluationTask,
+    EvaluationTaskDraft,
     EvaluationTemplate,
     EvaluationTemplateVersion,
     IntendedEvaluator,
@@ -755,31 +756,56 @@ async def _ensure_period_binding(
 
 
 async def _reset_seeded_execution_state(session: AsyncSession, *, period_id: int) -> None:
-    tasks = (
+    task_ids = tuple(
         (
             await session.execute(
-                select(EvaluationTask)
-                .options(
-                    selectinload(EvaluationTask.draft),
-                    selectinload(EvaluationTask.submission).selectinload(
-                        EvaluationSubmission.items
-                    ),
-                    selectinload(EvaluationTask.submission).selectinload(
-                        EvaluationSubmission.flags
-                    ),
-                )
-                .where(EvaluationTask.period_id == period_id)
+                select(EvaluationTask.id).where(EvaluationTask.period_id == period_id)
             )
         )
         .scalars()
         .all()
     )
+    if not task_ids:
+        return
+
+    # Task-side foreign keys are RESTRICT, so tear down child execution records
+    # explicitly before removing the seeded tasks themselves.
+    submissions = (
+        (
+            await session.execute(
+                select(EvaluationSubmission)
+                .options(
+                    selectinload(EvaluationSubmission.items),
+                    selectinload(EvaluationSubmission.flags),
+                )
+                .where(EvaluationSubmission.task_id.in_(task_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for submission in submissions:
+        await session.delete(submission)
+
+    drafts = (
+        (
+            await session.execute(
+                select(EvaluationTaskDraft).where(EvaluationTaskDraft.task_id.in_(task_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for draft in drafts:
+        await session.delete(draft)
+    await session.flush()
+
+    tasks = (
+        (await session.execute(select(EvaluationTask).where(EvaluationTask.id.in_(task_ids))))
+        .scalars()
+        .all()
+    )
     for task in tasks:
-        if task.submission is not None:
-            await session.delete(task.submission)
-        if task.draft is not None:
-            await session.delete(task.draft)
-        await session.flush()
         await session.delete(task)
     await session.flush()
 
