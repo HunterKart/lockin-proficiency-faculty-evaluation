@@ -156,7 +156,10 @@ export function useEvaluationExecutionMutations() {
       evaluationId: number
       payload: EvaluationSubmitRequest
     }) => submitExecutionEvaluation(evaluationId, payload),
-    onSuccess: (_, variables) => {
+    onSuccess: (result, variables) => {
+      if (result.outcome !== 'submitted') {
+        return
+      }
       queryClient.invalidateQueries({ queryKey: EXECUTION_QUERY_KEY })
       queryClient.setQueryData(
         [...EXECUTION_QUERY_KEY, 'pending', 'detail', variables.evaluationId],

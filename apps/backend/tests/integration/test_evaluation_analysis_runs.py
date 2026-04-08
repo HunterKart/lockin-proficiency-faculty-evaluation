@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
@@ -49,7 +50,7 @@ from sqlalchemy.orm import selectinload
 
 from tests.integration.analysis_keyphrase_fakes import patch_noop_keyphrase_service
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 DEFAULT_TERM_ID = 1
 DEFAULT_MODALITY_ID = 2
@@ -585,17 +586,20 @@ async def test_preflight_failure_stores_actionable_error_summary_before_batch_cr
     assert run.status is AnalysisRunStatus.FAILED
     assert run.batch_count == 0
     assert await db_session.scalar(select(func.count(EvaluationAnalysisBatch.id))) == 0
+    expected_model_root = Path(patched_settings.analysis_pipeline_model_root)
+    if not expected_model_root.is_absolute():
+        expected_model_root = Path(analysis_preflight_service.__file__).resolve().parents[3] / (
+            expected_model_root
+        )
+    expected_release_path = (
+        expected_model_root / patched_settings.analysis_pipeline_model_release_name
+    )
     assert run.error_summary == [
         {
             'stage': 'preflight',
             'code': 'analysis_model_release_missing',
             'message': 'The staged sentiment model release is missing.',
-            'meta': {
-                'release_path': (
-                    '/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/'
-                    'apps/backend/models/sentiment/releases/missing-release-for-preflight'
-                )
-            },
+            'meta': {'release_path': str(expected_release_path)},
         }
     ]
 

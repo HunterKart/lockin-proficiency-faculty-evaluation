@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from html import unescape
 from html.parser import HTMLParser
+from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
@@ -33,14 +34,16 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
 )
-from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseService
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
-from app.services.evaluations.analysis_sentiment import (
-    AuthoritativeSentimentResult,
-    AuthoritativeSentimentService,
-)
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.execution import LIKERT_SCALE_LIMITS, OPEN_ENDED_MIN_LENGTH
+
+if TYPE_CHECKING:
+    from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseService
+    from app.services.evaluations.analysis_sentiment import (
+        AuthoritativeSentimentResult,
+        AuthoritativeSentimentService,
+    )
 
 _FOUR_DECIMAL_PLACES = Decimal('0.0001')
 _MULTISPACE_RE = re.compile(r'[^\S\n]+')
@@ -220,6 +223,10 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                     continue
 
                 if sentiment_service is None:
+                    from app.services.evaluations.analysis_sentiment import (
+                        AuthoritativeSentimentService,
+                    )
+
                     sentiment_service = AuthoritativeSentimentService.from_settings(
                         settings=self.settings
                     )
@@ -239,6 +246,10 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                 self._apply_authoritative_sentiment(row=row, result=sentiment_result)
 
                 if keyphrase_service is None:
+                    from app.services.evaluations.analysis_keyphrases import (
+                        AnalysisKeyphraseService,
+                    )
+
                     keyphrase_service = AnalysisKeyphraseService.from_settings(
                         settings=self.settings,
                         sentiment_service=sentiment_service,

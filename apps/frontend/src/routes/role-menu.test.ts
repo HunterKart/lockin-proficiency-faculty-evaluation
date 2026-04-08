@@ -70,7 +70,6 @@ describe('role-menu', () => {
         { label: 'Evaluation Form', view: 'evaluation_form' },
         { label: 'Evaluation Assignment', view: 'evaluation_assignment' },
         { label: 'Analysis Runs', view: 'analysis_runs' },
-        { label: 'Flagged Evaluations', view: 'flagged_evaluations' },
       ],
     })
 
@@ -80,6 +79,7 @@ describe('role-menu', () => {
     expect(allowedViews).toContain('faculty_directory')
     expect(allowedViews).toContain('reports_center')
     expect(allowedViews).not.toContain('ai_suggestions')
+    expect(allowedViews).not.toContain('flagged_evaluations')
     expect(allowedViews).not.toContain('performance_trends')
   })
 

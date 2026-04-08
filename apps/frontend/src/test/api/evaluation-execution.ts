@@ -10,6 +10,7 @@ import type {
   EvaluationOverviewPeriod,
   EvaluationPendingDetail,
   EvaluationPendingListItem,
+  EvaluationSubmitResult,
   EvaluationSubmitRequest,
   EvaluationSubmissionItemRead,
   EvaluationTemplateSnapshot,
@@ -544,6 +545,29 @@ function submissionFromTask(
   }
 }
 
+function buildAllowSubmitResult(
+  evaluationId: number,
+  submissionId: number,
+  submittedAt: string,
+): EvaluationSubmitResult {
+  return {
+    outcome: 'submitted',
+    submission_id: submissionId,
+    evaluation_id: evaluationId,
+    submitted_at: submittedAt,
+    status: 'submitted',
+    validation: {
+      version: 2,
+      outcome: 'allow',
+      total_score: 0,
+      submission_flags: [],
+      triggered_rules: [],
+      question_issues: {},
+      validated_at: submittedAt,
+    },
+  }
+}
+
 export function getEvaluationExecutionHandlers(): HttpHandler[] {
   return [
     http.get(`${API_BASE_URL}/me/evaluations/overview`, ({ request }) => {
@@ -626,12 +650,11 @@ export function getEvaluationExecutionHandlers(): HttpHandler[] {
           (item) => item.item.evaluation_id !== evaluationId,
         )
         return HttpResponse.json(
-          {
-            submission_id: newRecord.listItem.submission_id,
-            evaluation_id: evaluationId,
-            submitted_at: newRecord.listItem.submitted_at,
-            status: 'submitted',
-          },
+          buildAllowSubmitResult(
+            evaluationId,
+            newRecord.listItem.submission_id,
+            newRecord.listItem.submitted_at,
+          ),
           { status: 201 },
         )
       },

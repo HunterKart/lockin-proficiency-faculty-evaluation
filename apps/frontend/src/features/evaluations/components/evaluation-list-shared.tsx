@@ -50,8 +50,10 @@ export function EvaluationPageHeader({
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">{title}</h1>
-        <p className="mt-1 truncate text-sm text-muted-foreground sm:text-base">{subtitle}</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          {title}
+        </h1>
+        <p className="max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg">{subtitle}</p>
       </div>
 
       {showProgress ? (

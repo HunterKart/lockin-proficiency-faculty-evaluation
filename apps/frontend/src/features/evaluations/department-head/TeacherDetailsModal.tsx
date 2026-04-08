@@ -37,56 +37,59 @@ export default function TeacherDetailsModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent showCloseButton={false} className="sm:max-w-[480px]">
-        <DialogHeader className="space-y-2 text-left">
-          <DialogTitle>Teacher Details</DialogTitle>
+      <DialogContent showCloseButton={false} className="overflow-hidden p-0 sm:max-w-[560px]">
+        <DialogHeader className="space-y-2 border-b border-border px-5 py-5 text-left">
+          <DialogTitle className="text-2xl font-semibold leading-tight">
+            Teacher Details
+          </DialogTitle>
           <DialogDescription>
             Review the teacher record before starting the evaluation. Subject assignments are not
             shown in this preview.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 rounded-xl border border-border/70 bg-muted/20 p-4">
-          <div>
-            <p className="text-xs font-medium text-muted-foreground">Teacher Name</p>
-            <p className="mt-1 text-lg font-semibold text-foreground">{teacher.facultyName}</p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Status</p>
-              <div className="mt-1">
-                <EvaluationStatusPill status={teacher.status} />
+        <div className="px-5 py-4">
+          <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Teacher Name</p>
+                <p className="mt-1 text-lg font-semibold text-foreground">{teacher.facultyName}</p>
               </div>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Department</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
-                {teacher.department ?? 'Not provided'}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Faculty ID / EDP</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
-                {teacher.edpCode ?? 'Not provided'}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Employment Type</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
-                {teacher.employmentType ?? 'Not provided'}
-              </p>
-            </div>
-            <div className="sm:col-span-2">
-              <p className="text-xs font-medium text-muted-foreground">Email</p>
-              <p className="mt-1 text-sm font-medium text-foreground">
-                {teacher.email ?? 'Not provided'}
-              </p>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Status</p>
+                <div className="mt-1">
+                  <EvaluationStatusPill status={teacher.status} />
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Faculty ID / EDP</p>
+                <p className="mt-1 text-sm font-medium text-foreground">
+                  {teacher.edpCode ?? 'Not provided'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Department</p>
+                <p className="mt-1 text-sm font-medium text-foreground">
+                  {teacher.department ?? 'Not provided'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Email</p>
+                <p className="mt-1 text-sm font-medium text-foreground">
+                  {teacher.email ?? 'Not provided'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Employment Type</p>
+                <p className="mt-1 text-sm font-medium text-foreground">
+                  {teacher.employmentType ?? 'Not provided'}
+                </p>
+              </div>
             </div>
           </div>
         </div>
 
-        <DialogFooter className="gap-2 pt-2 sm:justify-end">
+        <DialogFooter className="gap-2 border-t border-border px-5 py-4 sm:justify-end">
           <Button type="button" variant="outline" onClick={onClose}>
             Back
           </Button>

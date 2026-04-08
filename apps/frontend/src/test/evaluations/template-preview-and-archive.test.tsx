@@ -73,8 +73,8 @@ describe('TemplatePreviewAndArchive', () => {
     expect(screen.getByText(/\(100%\)/i)).toBeVisible()
     expect(screen.getByText(/open-ended questions/i)).toBeVisible()
 
-    await user.hover(screen.getByLabelText(/1 - Strongly disagree for Question prompt/i))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('1 - Strongly disagree')
+    await user.hover(screen.getByLabelText(/1 - Strongly Disagree for Question prompt/i))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('1 - Strongly Disagree')
   })
 
   it('requires typing the dynamic code-name confirmation phrase before archiving', async () => {

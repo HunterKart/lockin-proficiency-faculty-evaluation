@@ -310,12 +310,12 @@ async def discard_pending_evaluation_draft(
 @router.post(
     '/pending/{evaluation_id}/submission',
     response_model=EvaluationSubmitResult,
-    status_code=status.HTTP_201_CREATED,
 )
 async def submit_pending_evaluation(
     evaluation_id: int,
     payload: EvaluationSubmitRequest,
     request: Request,
+    response: Response,
     user: SessionUser,
     service: EvaluationExecutionService = Depends(get_execution_service),  # noqa: B008
 ):
@@ -338,6 +338,8 @@ async def submit_pending_evaluation(
                     payload=payload,
                 )
                 await service.session.commit()
+                if getattr(result, 'outcome', None) == 'submitted':
+                    response.status_code = status.HTTP_201_CREATED
                 return result
             except EvaluationNotFoundError:
                 continue

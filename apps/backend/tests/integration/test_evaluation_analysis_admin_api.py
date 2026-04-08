@@ -43,7 +43,7 @@ from tests.integration.test_evaluation_analysis_runs import (
     _create_template_version,
 )
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)

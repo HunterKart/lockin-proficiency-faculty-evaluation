@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections import Counter
 from datetime import datetime
 from typing import Any
@@ -14,7 +13,7 @@ from app.schemas.evaluations.execution import (
 
 LIKERT_QUESTION_TYPE = 'likert'
 OPEN_ENDED_QUESTION_TYPE = 'open_ended'
-MIN_FAST_COMPLETION_SECONDS = 15
+MIN_FAST_COMPLETION_SECONDS = 30
 MAX_FAST_COMPLETION_SECONDS = 60
 
 
@@ -40,15 +39,10 @@ def compute_fast_completion_threshold_seconds(
     rating_question_count: int,
     required_open_question_count: int,
     optional_open_question_count: int,
+    minimum_seconds: int = MIN_FAST_COMPLETION_SECONDS,
+    maximum_seconds: int = MAX_FAST_COMPLETION_SECONDS,
 ) -> int:
-    threshold = 10 + rating_question_count * 0.9
-    threshold += required_open_question_count * 7
-    threshold += optional_open_question_count * 4
-    rounded_threshold = int(math.floor(threshold + 0.5))
-    return max(
-        MIN_FAST_COMPLETION_SECONDS,
-        min(MAX_FAST_COMPLETION_SECONDS, rounded_threshold),
-    )
+    return minimum_seconds
 
 
 def detect_submission_nudges(
@@ -130,7 +124,7 @@ def _detect_repetitive_ratings(
 ) -> dict[str, Any] | None:
     answered_values = [int(value) for _question, value in answered_likert if value is not None]
     answered_likert_count = len(answered_values)
-    if answered_likert_count < 6:
+    if answered_likert_count < 4:
         return None
 
     distinct_rating_count = len(set(answered_values))
@@ -160,7 +154,9 @@ def _detect_repetitive_ratings(
     ]
 
     trigger_reason: str | None = None
-    if len(uniform_section_keys) >= 2:
+    if distinct_rating_count == 1:
+        trigger_reason = 'global_uniform'
+    elif len(uniform_section_keys) >= 2:
         trigger_reason = 'uniform_sections'
     elif distinct_rating_count <= 2 and dominant_share >= _dominance_threshold(
         answered_likert_count

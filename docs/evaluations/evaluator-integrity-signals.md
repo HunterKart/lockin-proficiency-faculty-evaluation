@@ -1,18 +1,127 @@
-# Evaluator Integrity Signals
+# Evaluator Suspicious-Response Validation
 
-This note documents the current evaluator-side integrity nudges used during student and department-head evaluation submission.
+This note documents the current shipped suspicious-response validation flow used during student and department-head evaluation submission.
 
-## Current Behavior
+## Submit Outcomes
 
-- The evaluator form still shows soft, non-blocking warnings before submit.
-- The backend now recomputes and stores the current quantitative nudges in `evaluation_submissions.nudges_triggered` during submit.
-- The stored backend payload is the source of truth for future review and reporting work.
-- These nudges do **not** create `evaluation_submission_flags`, do **not** set `low_confidence`, and do **not** make the submission fail.
-- `rating_comment_mismatch` remains a frontend-only warning in the current implementation pass. It is shown to the evaluator, but it is not persisted in `nudges_triggered` yet.
+- `allow`: the submission is persisted immediately.
+- `warn`: the submission is not persisted on the first attempt. The API returns validation metadata and requires the evaluator to submit again with the exact warning acknowledgement codes returned by the server.
+- `block`: the submission is rejected until the evaluator edits the flagged responses.
 
-## Stored Payload
+There is no separate flagged-evaluations page. Suspicious indicators are handled inside the Faculty Evaluation workflow and stored as metadata only.
 
-When one or more persisted nudges trigger, `evaluation_submissions.nudges_triggered` stores this shape:
+## Validation Scope
+
+Submission-level rules:
+
+- `too_fast_completion`
+- `straight_lining`
+
+Open-ended response rules:
+
+- `gibberish`
+- `profanity`
+- `symbols_only`
+- `low_information`
+- `exact_duplicate`
+- `high_similarity`
+- `repeated_pattern` (`log` only)
+
+Cross-faculty similarity detection is limited to the same student, in the same evaluation period, across previously submitted faculty evaluations only. Department-head submissions do not run the cross-faculty similarity checks.
+
+## Scoring And Overrides
+
+- `allow`: total score `0-2`
+- `warn`: total score `3-4`
+- `block`: total score `5+`
+
+Override rules always block immediately:
+
+- `gibberish`
+- `symbols_only`
+- severe `profanity`
+
+Rule scores:
+
+- `too_fast_completion`: `warn`, score `2`
+- `straight_lining`: `warn`, score `2`
+- `gibberish`: `block`, score `4`, override
+- mild `profanity`: `warn`, score `2`
+- severe `profanity`: `block`, score `3`, override
+- `symbols_only`: `block`, score `4`, override
+- `low_information`: `warn`, score `2`
+- `exact_duplicate`: `warn`, score `2`
+- `high_similarity`: `warn`, score `1`
+- `repeated_pattern`: `log`, score `0`
+
+## Normalization
+
+The backend owns three normalization variants:
+
+- `general_text`: lowercase, trim, collapse whitespace, remove invisible characters
+- `profanity_text`: `general_text` plus symbol substitution (`@ -> a`, `0 -> o`, `$ -> s`, `1 -> i`)
+- `similarity_text`: `general_text` plus punctuation stripping for duplicate comparison
+
+## Stored Draft Metadata
+
+During warning and block outcomes, the latest validation snapshot is written into `evaluation_task_drafts.draft_payload`:
+
+```json
+{
+  "responses": [...],
+  "validation_state": {
+    "version": 2,
+    "outcome": "warn",
+    "total_score": 4,
+    "submission_flags": ["TOO_FAST_COMPLETION", "SUSPICIOUS_RESPONSE_DETECTED"],
+    "triggered_rules": [...],
+    "question_issues": {
+      "17": [
+        {
+          "code": "generic_response_warning",
+          "message": "Generic feedback is not very helpful. Please add specific details.",
+          "severity": "warn",
+          "rule_code": "low_information"
+        }
+      ]
+    },
+    "validated_at": "2026-04-07T10:00:00+08:00"
+  },
+  "last_validated_at": "2026-04-07T10:00:00+08:00"
+}
+```
+
+Any normal draft save clears the previous validation snapshot. Successful submission deletes the draft row.
+
+## Stored Submission Metadata
+
+Successful submissions persist:
+
+- `evaluation_submissions.nudges_triggered`
+  - legacy compatibility projection of only `fast_completion` and `identical_ratings`
+- `evaluation_submissions.validation_summary`
+  - full version `2` validation summary
+- `evaluation_submission_items.validation_metadata`
+  - per-response metadata including `outcome`, `score`, `response_flags`, `triggered_rules`, `fingerprints`, and `validated_at`
+
+Submission-level stored flags:
+
+- `TOO_FAST_COMPLETION`
+- `STRAIGHT_LINING_DETECTED`
+- `SUSPICIOUS_RESPONSE_DETECTED`
+
+Response-level stored flags:
+
+- `GIBBERISH_DETECTED`
+- `PROFANITY_DETECTED`
+- `SYMBOLS_ONLY_DETECTED`
+- `LOW_INFORMATION_DETECTED`
+- `EXACT_DUPLICATE`
+- `HIGH_SIMILARITY`
+
+## Legacy Nudge Payload
+
+`evaluation_submissions.nudges_triggered` stays in place for compatibility and still uses the version `1` shape:
 
 ```json
 {
@@ -34,53 +143,4 @@ When one or more persisted nudges trigger, `evaluation_submissions.nudges_trigge
 }
 ```
 
-If no persisted nudges trigger, `nudges_triggered` remains `null`.
-
-## Fast Completion Rule
-
-The fast-completion warning is based on the template size, not a fixed number.
-
-Formula:
-
-- `thresholdSeconds = clamp(15, 60, round(10 + ratingQuestionCount * 0.9 + requiredOpenQuestionCount * 7 + optionalOpenQuestionCount * 4))`
-
-Notes:
-
-- `ratingQuestionCount` uses all Likert questions in the template.
-- `requiredOpenQuestionCount` uses all required open-ended questions in the template.
-- `optionalOpenQuestionCount` uses all optional open-ended questions in the template.
-- The backend compares that threshold with elapsed wall-clock seconds from persisted `task.started_at` to server-side `submitted_at`.
-
-Examples:
-
-- `1` Likert and no open-ended questions resolves to the `15` second minimum.
-- `4` Likert and `1` required open-ended question resolves to `21` seconds.
-- Very large templates clamp at the `60` second maximum.
-
-## Repetitive Rating Rule
-
-The stored `identical_ratings` code now means a very repetitive rating pattern, not only the literal “every rating is exactly the same” case.
-
-Rule:
-
-- Skip the warning entirely when answered Likert count is below `6`.
-- For `6-9` answered Likert items, warn only when:
-  - `dominantShare >= 0.90`
-  - `distinctRatingCount <= 2`
-- For `10-19` answered Likert items, warn only when:
-  - `dominantShare >= 0.85`
-  - `distinctRatingCount <= 2`
-- For `20+` answered Likert items, warn only when:
-  - `dominantShare >= 0.80`
-  - `distinctRatingCount <= 2`
-- Also warn when at least `2` Likert sections both:
-  - have at least `3` answered questions
-  - use one score for the whole section
-
-`uniform_section_keys` uses the evaluator form’s section keys, such as `criterion-2`, so future review tooling can trace which sections matched the section-level rule.
-
-## Follow-Up Scope
-
-- Future flagged-evaluation work can build on `nudges_triggered` without changing this payload version.
-- A future pass can decide whether `rating_comment_mismatch` should also be recomputed and persisted on the backend.
-- Admin review pages are still not backed by a real persisted flagged-evaluation module in the current implementation.
+Only the two legacy quantitative nudges are projected into this payload. Response-quality rules are stored only in `validation_summary` and `validation_metadata`.
