@@ -1430,7 +1430,6 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         })}
                       </TableBody>
                     </Table>
-
                   </div>
                 </div>
               </div>

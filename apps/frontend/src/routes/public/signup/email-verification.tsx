@@ -32,6 +32,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { SelectField } from '@/components/ui/select-field'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
@@ -588,9 +589,8 @@ export default function EmailVerificationRoute(): JSX.Element {
                 <label htmlFor="resume-password" className="text-sm font-medium text-foreground">
                   Password
                 </label>
-                <Input
+                <PasswordInput
                   id="resume-password"
-                  type="password"
                   value={resumePassword}
                   onChange={(event) => setResumePassword(event.target.value)}
                   placeholder="Enter your password"
@@ -870,9 +870,8 @@ export default function EmailVerificationRoute(): JSX.Element {
                     >
                       Current signup password
                     </label>
-                    <Input
+                    <PasswordInput
                       id="change-email-password"
-                      type="password"
                       value={changeEmailPassword}
                       onChange={(event) => {
                         setChangeEmailPassword(event.target.value)

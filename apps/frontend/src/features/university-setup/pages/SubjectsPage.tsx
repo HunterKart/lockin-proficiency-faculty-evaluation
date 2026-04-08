@@ -1036,7 +1036,6 @@ export default function SubjectsPage(): JSX.Element {
                         })}
                       </TableBody>
                     </Table>
-
                   </div>
                 </div>
               </div>

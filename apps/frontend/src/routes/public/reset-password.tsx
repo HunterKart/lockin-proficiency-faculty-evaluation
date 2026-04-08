@@ -6,9 +6,10 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { resetPassword, validateResetPasswordToken } from '@/api/auth'
 import { confirmPendingManualSignupPasswordReset } from '@/api/manual-signup'
 import { requirementsList } from '@/lib/password-policy'
+import { parseApiError } from '@/lib/api-error'
 import { AuthShell } from '@/components/layout/AuthShell'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { publicPaths } from '@/routes/paths'
 
 const TOKEN_ERROR_MESSAGE =
@@ -24,6 +25,12 @@ const GENERIC_ERROR_MESSAGE = 'We could not update the password right now. Pleas
 const POLICY_ERROR_MESSAGE = 'Password must meet all requirements.'
 const CONFIRM_ERROR_MESSAGE = 'Passwords do not match.'
 const CONFIRM_REQUIRED_MESSAGE = 'Confirm your new password to continue.'
+const TOKEN_ERROR_CODES = new Set(['AUTH_NEUTRAL', 'PENDING_PASSWORD_RESET_INVALID'])
+const PASSWORD_ERROR_CODES = new Set([
+  'RESET_PASSWORD_REUSED',
+  'RESET_PASSWORD_INVALID',
+  'PASSWORD_INVALID',
+])
 
 function getConfirmError(password: string, confirm: string): string | null {
   if (!confirm) return null
@@ -176,13 +183,20 @@ export default function ResetPasswordRoute(): JSX.Element {
         })
       }
     } catch (error) {
-      if (typeof error === 'object' && error !== null && 'status' in error) {
-        const status = Number((error as { status: number }).status)
-        if (status === 400) {
-          setFormErrorMessage(TOKEN_ERROR_MESSAGE)
-        } else {
-          setFormErrorMessage(GENERIC_ERROR_MESSAGE)
-        }
+      const parsedError = parseApiError(error)
+      const status =
+        typeof error === 'object' && error !== null && 'status' in error
+          ? Number((error as { status: number }).status)
+          : null
+
+      if (parsedError.code && PASSWORD_ERROR_CODES.has(parsedError.code) && parsedError.message) {
+        setFormErrorMessage(parsedError.message)
+      } else if (parsedError.code && TOKEN_ERROR_CODES.has(parsedError.code)) {
+        setFormErrorMessage(TOKEN_ERROR_MESSAGE)
+      } else if (status === 400 && parsedError.message) {
+        setFormErrorMessage(parsedError.message)
+      } else if (status === 400) {
+        setFormErrorMessage(TOKEN_ERROR_MESSAGE)
       } else {
         setFormErrorMessage(GENERIC_ERROR_MESSAGE)
       }
@@ -283,10 +297,10 @@ export default function ResetPasswordRoute(): JSX.Element {
             <label htmlFor="reset-password" className="text-sm font-medium text-foreground">
               New Password
             </label>
-            <Input
+            <PasswordInput
               id="reset-password"
-              type="password"
               sensitive
+              autoComplete="new-password"
               placeholder="Create a secure password"
               value={password}
               onChange={handlePasswordChange}
@@ -308,10 +322,10 @@ export default function ResetPasswordRoute(): JSX.Element {
             <label htmlFor="reset-password-confirm" className="text-sm font-medium text-foreground">
               Confirm New Password
             </label>
-            <Input
+            <PasswordInput
               id="reset-password-confirm"
-              type="password"
               sensitive
+              autoComplete="new-password"
               placeholder="Re-enter your new password"
               value={confirmPassword}
               onChange={handleConfirmPasswordChange}

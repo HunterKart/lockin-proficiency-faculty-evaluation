@@ -159,7 +159,7 @@ describe('Role-sensitive routing', () => {
     await screen.findByRole('heading', { name: /log in/i })
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
@@ -180,8 +180,8 @@ describe('Role-sensitive routing', () => {
 
     await user.clear(screen.getByLabelText(/Email or Username/i))
     await user.type(screen.getByLabelText(/Email or Username/i), 'faculty.one@example.edu')
-    await user.clear(screen.getByLabelText(/Password/i))
-    await user.type(screen.getByLabelText(/Password/i), 'Password!2')
+    await user.clear(screen.getByLabelText(/^Password$/i))
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!2')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {
@@ -197,8 +197,8 @@ describe('Role-sensitive routing', () => {
 
     await user.clear(screen.getByLabelText(/Email or Username/i))
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.clear(screen.getByLabelText(/Password/i))
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.clear(screen.getByLabelText(/^Password$/i))
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() => {

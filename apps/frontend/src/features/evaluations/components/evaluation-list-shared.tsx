@@ -1,12 +1,5 @@
 import type { ReactNode } from 'react'
-import {
-  CalendarDays,
-  ChevronDown,
-  Eye,
-  LayoutGrid,
-  List,
-  Search,
-} from 'lucide-react'
+import { CalendarDays, ChevronDown, Eye, LayoutGrid, List, Search } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'

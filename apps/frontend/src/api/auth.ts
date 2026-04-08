@@ -1,5 +1,5 @@
 import axios, { type AxiosError } from 'axios'
-import { queryOptions, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, type QueryClient, type QueryFunctionContext } from '@tanstack/react-query'
 
 import { apiClient } from '@/api/client'
 
@@ -203,15 +203,17 @@ export const SESSION_QUERY_KEY = ['auth', 'session'] as const
 export const sessionQueryOptions = () =>
   queryOptions({
     queryKey: SESSION_QUERY_KEY,
-    queryFn: fetchSession,
+    queryFn: ({ signal }) => fetchSession(signal),
     retry: false,
     staleTime: 0,
     gcTime: 0,
   })
 
-export async function fetchSession(): Promise<SessionResponse> {
+export async function fetchSession(
+  signal?: QueryFunctionContext<typeof SESSION_QUERY_KEY>['signal'],
+): Promise<SessionResponse> {
   try {
-    const response = await apiClient.get<SessionResponse>('/api/v1/auth/session')
+    const response = await apiClient.get<SessionResponse>('/api/v1/auth/session', { signal })
     return response.data
   } catch (error) {
     if (axios.isAxiosError(error) && error.response) {

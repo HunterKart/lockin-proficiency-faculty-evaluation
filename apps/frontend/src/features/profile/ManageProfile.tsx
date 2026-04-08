@@ -113,7 +113,7 @@ export default function ManageProfile(): JSX.Element {
             </p>
           </div>
           <div className="w-full max-w-xs sm:max-w-sm">
-            <AvatarUploader />
+            <AvatarUploader hasImage={Boolean(profile.profile_image_path)} />
           </div>
         </div>
       </header>

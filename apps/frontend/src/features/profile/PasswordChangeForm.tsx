@@ -7,8 +7,8 @@ import type { ForgotPasswordPolicyHints } from '@/api/auth'
 import { changePassword } from '@/api/users'
 import { CaptchaTurnstile } from '@/components/verification/CaptchaTurnstile'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PasswordInput } from '@/components/ui/password-input'
 import {
   Dialog,
   DialogContent,
@@ -274,11 +274,11 @@ export default function PasswordChangeForm(): JSX.Element {
       <form onSubmit={onSubmit} className="grid gap-4">
         <div className="grid gap-1.5">
           <Label htmlFor="password-current">Current password</Label>
-          <Input
+          <PasswordInput
             id="password-current"
             name="current_password"
-            type="password"
             placeholder="Current password"
+            autoComplete="current-password"
             required
             sensitive
             className="placeholder:text-muted-foreground"
@@ -288,11 +288,11 @@ export default function PasswordChangeForm(): JSX.Element {
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="password-new">New password</Label>
-          <Input
+          <PasswordInput
             id="password-new"
             name="new_password"
-            type="password"
             placeholder="New password"
+            autoComplete="new-password"
             required
             sensitive
             className="placeholder:text-muted-foreground"
@@ -313,11 +313,11 @@ export default function PasswordChangeForm(): JSX.Element {
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="password-confirm">Confirm new password</Label>
-          <Input
+          <PasswordInput
             id="password-confirm"
             name="confirm_new_password"
-            type="password"
             placeholder="Confirm new password"
+            autoComplete="new-password"
             required
             sensitive
             className="placeholder:text-muted-foreground"

@@ -1220,7 +1220,6 @@ export default function UsersPage(): JSX.Element {
                         })}
                       </TableBody>
                     </Table>
-
                   </div>
                 </div>
               </div>
