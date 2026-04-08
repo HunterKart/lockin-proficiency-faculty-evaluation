@@ -1,17 +1,16 @@
 import { useDeferredValue, useEffect, useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Eye, Search } from 'lucide-react'
+import { ArrowLeft, Eye, RotateCcw, Search } from 'lucide-react'
 
 import { fetchCurrentUserProfile } from '@/api/auth'
-import type {
-  FacultyRecordItem,
-  AnalysisResultUiEvaluatorSource,
-} from '@/api/evaluations/analysis'
+import type { FacultyRecordItem, AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
+import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Table,
   TableBody,
@@ -40,23 +39,25 @@ import {
   ResultsLegendCard,
   ResultsMetricCards,
   ResultsRemarksCard,
+  ResultsReportControls,
   ResultsReportHeader,
+  ResultsRespondentsMeta,
   ResultsTemplateSections,
   ResultsTemplateSummaryFooter,
   ResultsWarningBanner,
-  ResultsSegmentedControl,
 } from '@/features/evaluations/shared/evaluation-results-components'
 import {
   buildResultsSearchText,
+  createDefaultResultsFeedbackPages,
   formatNormalizedResultsScore,
   formatResultsOverviewTerm,
   formatResultsPeriodTerm,
   getResultsRange,
+  type ResultsFeedbackTabValue,
 } from '@/features/evaluations/shared/evaluation-results-utils'
 import {
   dashboardAcademicYearFilterContainerClassName,
   dashboardControlBarContainerClassName,
-  dashboardControlBarContentClassName,
   dashboardControlBarLeftGroupClassName,
   dashboardControlBarRightGroupClassName,
   dashboardEnabledTriggerClassName,
@@ -82,13 +83,8 @@ type Screen1State = {
 }
 
 type SummaryState = {
-  criteriaSource: AnalysisResultUiEvaluatorSource
-  criteriaPage: number
-  feedbackPages: {
-    positive: number
-    neutral: number
-    negative: number
-  }
+  feedbackTab: ResultsFeedbackTabValue
+  feedbackPages: ReturnType<typeof createDefaultResultsFeedbackPages>
   remarkPage: number
 }
 
@@ -96,7 +92,6 @@ type ReportState = {
   evaluatorSource: AnalysisResultUiEvaluatorSource
   subjectValue: string
   sectionPage: number
-  legendExpanded: boolean
 }
 
 const DEFAULT_PAGE_SIZE = 5
@@ -105,28 +100,25 @@ const EMPTY_RECORDS: FacultyRecordItem[] = []
 
 function createDefaultSummaryState(): SummaryState {
   return {
-    criteriaSource: 'combined',
-    criteriaPage: 0,
-    feedbackPages: {
-      positive: 0,
-      neutral: 0,
-      negative: 0,
-    },
+    feedbackTab: 'all',
+    feedbackPages: createDefaultResultsFeedbackPages(),
     remarkPage: 0,
   }
 }
 
-function createDefaultReportState(source: AnalysisResultUiEvaluatorSource = 'combined'): ReportState {
+function createDefaultReportState(
+  source: AnalysisResultUiEvaluatorSource = 'combined',
+): ReportState {
   return {
     evaluatorSource: source,
     subjectValue: OVERALL_SUBJECT_VALUE,
     sectionPage: 0,
-    legendExpanded: true,
   }
 }
 
 export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
+  const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
   const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
@@ -140,14 +132,14 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const [reportState, setReportState] = useState<ReportState>(createDefaultReportState())
 
   const deferredSearch = useDeferredValue(screen1State.search.trim().toLowerCase())
+  const hasActiveScreen1Filters =
+    screen1State.search.trim().length > 0 ||
+    screen1State.academicYear.length > 0 ||
+    screen1State.semester.length > 0 ||
+    screen1State.assessmentPeriod.length > 0
 
   const recordsQuery = useFacultyAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
-  const selectedRecord = useMemo(
-    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
-    [records, selectedPeriodId],
-  )
-
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
     () => buildDashboardSemesterOptions(records, screen1State.academicYear),
@@ -155,18 +147,15 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   )
   const assessmentOptions = useMemo(
     () =>
-      buildDashboardAssessmentOptions(
-        records,
-        screen1State.academicYear,
-        screen1State.semester,
-      ),
+      buildDashboardAssessmentOptions(records, screen1State.academicYear, screen1State.semester),
     [records, screen1State.academicYear, screen1State.semester],
   )
 
   const filteredRecords = useMemo(() => {
     return records.filter((record) => {
       const matchesSearch =
-        deferredSearch.length === 0 || buildResultsSearchText(record.period).includes(deferredSearch)
+        deferredSearch.length === 0 ||
+        buildResultsSearchText(record.period).includes(deferredSearch)
 
       if (!matchesSearch) {
         return false
@@ -214,9 +203,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     pageSize: screen1State.pageSize,
     totalItems: filteredRecords.length,
     totalPages:
-      filteredRecords.length === 0
-        ? 0
-        : Math.ceil(filteredRecords.length / screen1State.pageSize),
+      filteredRecords.length === 0 ? 0 : Math.ceil(filteredRecords.length / screen1State.pageSize),
   }
   const { start, end } = getResultsRange(pagination)
   const paginatedRecords = useMemo(() => {
@@ -298,8 +285,19 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleOpenDetailedResults(): void {
-    setReportState(createDefaultReportState(summaryState.criteriaSource))
+    setReportState(createDefaultReportState())
     setViewMode('report')
+  }
+
+  function resetScreen1Filters(): void {
+    setScreen1State((current) => ({
+      ...current,
+      search: '',
+      academicYear: '',
+      semester: '',
+      assessmentPeriod: '',
+      page: 1,
+    }))
   }
 
   function renderListView(): JSX.Element {
@@ -312,8 +310,11 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
         />
 
         <section className={dashboardControlBarContainerClassName}>
-          <div className={dashboardControlBarContentClassName}>
-            <div className={dashboardControlBarLeftGroupClassName}>
+          <FiltersToolbar
+            className="border-none bg-transparent p-0 shadow-none"
+            searchClassName={dashboardControlBarLeftGroupClassName}
+            filtersClassName={dashboardControlBarRightGroupClassName}
+            search={
               <div className="relative w-full min-[1280px]:w-[22rem]">
                 <label htmlFor="faculty-evaluation-results-search" className="sr-only">
                   Search evaluation results
@@ -332,62 +333,81 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   className="h-11 rounded-xl pl-10"
                 />
               </div>
-            </div>
-
-            <div className={dashboardControlBarRightGroupClassName}>
-              <SelectField
-                id="faculty-evaluation-results-academic-year"
-                label="Academic Year"
-                value={screen1State.academicYear}
-                onValueChange={(value) =>
-                  setScreen1State((current) => ({
-                    ...current,
-                    academicYear: value,
-                    semester: '',
-                    assessmentPeriod: '',
-                  }))
-                }
-                options={academicYearOptions}
-                placeholder="Academic Year"
-                containerClassName={dashboardAcademicYearFilterContainerClassName}
-                labelClassName={dashboardFilterLabelClassName}
-                triggerClassName={dashboardEnabledTriggerClassName}
-              />
-              <SelectField
-                id="faculty-evaluation-results-semester"
-                label="Semester"
-                value={screen1State.semester}
-                onValueChange={(value) =>
-                  setScreen1State((current) => ({
-                    ...current,
-                    semester: value,
-                    assessmentPeriod: '',
-                  }))
-                }
-                options={semesterOptions}
-                placeholder="Semester"
-                containerClassName={dashboardSemesterFilterContainerClassName}
-                labelClassName={dashboardFilterLabelClassName}
-                triggerClassName={dashboardEnabledTriggerClassName}
-              />
-              <SelectField
-                id="faculty-evaluation-results-assessment-period"
-                label="Assessment Period"
-                value={screen1State.assessmentPeriod}
-                onValueChange={(value) =>
-                  setScreen1State((current) => ({
-                    ...current,
-                    assessmentPeriod: value,
-                  }))
-                }
-                options={assessmentOptions}
-                placeholder="Assessment Period"
-                containerClassName={dashboardPeriodFilterContainerClassName}
-                labelClassName={dashboardFilterLabelClassName}
-                triggerClassName={dashboardEnabledTriggerClassName}
-              />
-            </div>
-          </div>
+            }
+            filters={
+              <>
+                <SelectField
+                  id="faculty-evaluation-results-academic-year"
+                  label="Academic Year"
+                  value={screen1State.academicYear}
+                  onValueChange={(value) =>
+                    setScreen1State((current) => ({
+                      ...current,
+                      academicYear: value,
+                      semester: '',
+                      assessmentPeriod: '',
+                    }))
+                  }
+                  options={academicYearOptions}
+                  placeholder="Academic Year"
+                  containerClassName={dashboardAcademicYearFilterContainerClassName}
+                  labelClassName={dashboardFilterLabelClassName}
+                  triggerClassName={dashboardEnabledTriggerClassName}
+                />
+                <SelectField
+                  id="faculty-evaluation-results-semester"
+                  label="Semester"
+                  value={screen1State.semester}
+                  onValueChange={(value) =>
+                    setScreen1State((current) => ({
+                      ...current,
+                      semester: value,
+                      assessmentPeriod: '',
+                    }))
+                  }
+                  options={semesterOptions}
+                  placeholder="Semester"
+                  containerClassName={dashboardSemesterFilterContainerClassName}
+                  labelClassName={dashboardFilterLabelClassName}
+                  triggerClassName={dashboardEnabledTriggerClassName}
+                />
+                <SelectField
+                  id="faculty-evaluation-results-assessment-period"
+                  label="Assessment Period"
+                  value={screen1State.assessmentPeriod}
+                  onValueChange={(value) =>
+                    setScreen1State((current) => ({
+                      ...current,
+                      assessmentPeriod: value,
+                    }))
+                  }
+                  options={assessmentOptions}
+                  placeholder="Assessment Period"
+                  containerClassName={dashboardPeriodFilterContainerClassName}
+                  labelClassName={dashboardFilterLabelClassName}
+                  triggerClassName={dashboardEnabledTriggerClassName}
+                />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={resetScreen1Filters}
+                      disabled={!hasActiveScreen1Filters}
+                      aria-label="Reset filters"
+                      className="h-11 w-11 shrink-0"
+                    >
+                      <RotateCcw className="size-4" aria-hidden />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" sideOffset={6}>
+                    Reset filters
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            }
+          />
         </section>
 
         <section className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
@@ -423,13 +443,19 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   </TableRow>
                 ) : paginatedRecords.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="px-5 py-12 text-center text-sm text-muted-foreground">
+                    <TableCell
+                      colSpan={7}
+                      className="px-5 py-12 text-center text-sm text-muted-foreground"
+                    >
                       No evaluation result records matched the current search and filters.
                     </TableCell>
                   </TableRow>
                 ) : (
                   paginatedRecords.map((record) => (
-                    <TableRow key={record.period.period_id ?? record.period.run_id} className="h-[4.9rem]">
+                    <TableRow
+                      key={record.period.period_id ?? record.period.run_id}
+                      className="h-[4.9rem]"
+                    >
                       <TableCell className="px-5 py-4 font-medium text-foreground">
                         {record.period.school_year_label ?? '—'}
                       </TableCell>
@@ -499,12 +525,6 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
 
   function renderSummaryView(): JSX.Element {
     const response = summaryQuery.data ?? null
-    const pageHeading = response
-      ? formatResultsOverviewTerm(response.period)
-      : selectedRecord
-        ? formatResultsPeriodTerm(selectedRecord.period)
-        : 'Selected Period'
-
     return (
       <div className="mx-auto max-w-[1440px] space-y-6 pb-8">
         <section className="space-y-4">
@@ -525,7 +545,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   Evaluation Details
                 </p>
                 <h2 className="text-3xl font-semibold tracking-tight text-foreground sm:text-[2.1rem]">
-                  {pageHeading || 'Selected Period'}
+                  Evaluation Summary
                 </h2>
               </div>
             </div>
@@ -568,41 +588,38 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
         {response && !response.empty_state.is_empty ? (
           <>
             <ResultsMetricCards
-              academicTermLabel={response.summary.academic_term_label ?? formatResultsOverviewTerm(response.period)}
+              schoolYearLabel={response.period.school_year_label ?? '—'}
+              semesterLabel={response.period.semester}
+              assessmentPeriodLabel={response.period.assessment_period}
               respondentsCount={response.summary.respondents_count}
               overallScore={response.summary.overall_score}
             />
 
-            <section className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
+            <section>
               <ResultsComparisonCard
-                title={response.collections.comparison_chart.title || 'Your Score vs Department Average'}
+                title={
+                  response.collections.comparison_chart.title || 'Your Score vs Department Average'
+                }
                 comparison={response.collections.comparison_chart}
-              />
-              <ResultsCriteriaBreakdownCard
-                breakdown={response.collections.criteria_breakdown}
-                source={summaryState.criteriaSource}
-                onSourceChange={(value) =>
-                  setSummaryState((current) => ({
-                    ...current,
-                    criteriaSource: value,
-                    criteriaPage: 0,
-                  }))
-                }
-                pageIndex={summaryState.criteriaPage}
-                onPageChange={(criteriaPage) =>
-                  setSummaryState((current) => ({
-                    ...current,
-                    criteriaPage,
-                  }))
-                }
               />
             </section>
 
-            <section className="grid gap-4 xl:grid-cols-[1.15fr_1fr]">
+            <section>
+              <ResultsCriteriaBreakdownCard breakdown={response.collections.criteria_breakdown} />
+            </section>
+
+            <section className="grid gap-4 xl:grid-cols-2">
               <ResultsFeedbackBucketsCard
                 title="Student Feedback"
-                subtitle="Top submitted student feedback is grouped by sentiment and keeps the original plain-text line breaks."
+                subtitle="Student feedback is organized into sentiment tabs and keeps the original submitted line breaks."
                 buckets={response.collections.student_feedback}
+                activeTab={summaryState.feedbackTab}
+                onTabChange={(feedbackTab) =>
+                  setSummaryState((current) => ({
+                    ...current,
+                    feedbackTab,
+                  }))
+                }
                 pages={summaryState.feedbackPages}
                 onPageChange={(tone, nextPage) =>
                   setSummaryState((current) => ({
@@ -614,6 +631,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   }))
                 }
                 emptyMessage="No student feedback is available for this period yet."
+                className="h-full"
               />
               <ResultsRemarksCard
                 title="Department Head Remark"
@@ -627,6 +645,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   }))
                 }
                 emptyMessage="No department-head remarks are available for this period."
+                className="h-full"
               />
             </section>
           </>
@@ -649,9 +668,9 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
             termLine={termLine}
             backButtonLabel="Back to Evaluation Summary"
             onBack={handleBackFromReport}
-            identityLabel="Faculty Name"
+            identityLabel="Faculty"
             identityValue={response?.scope.faculty_name ?? 'Loading faculty...'}
-            identitySubtext={response?.scope.department_name ?? undefined}
+            action={<ResultsRespondentsMeta count={response?.summary.respondents_count ?? 0} />}
           />
 
           {reportQuery.isPending || profileQuery.isPending ? (
@@ -687,75 +706,54 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
 
           {response && !response.empty_state.is_empty ? (
             <>
-              <section className="mt-8 rounded-[1.25rem] border border-border bg-card p-5 shadow-sm">
-                <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-end lg:gap-6">
-                  <div className="sm:min-w-[11.5rem]">
-                    <div className="flex h-11 items-center rounded-xl border border-border bg-background/70 px-4">
-                      <span className="text-sm text-muted-foreground">Respondents:</span>
-                      <span className="ml-2 text-lg font-semibold tracking-tight text-foreground">
-                        {response.summary.respondents_count}
-                      </span>
-                    </div>
-                  </div>
+              <ResultsReportControls>
+                <SelectField
+                  id="faculty-evaluation-report-source"
+                  label="Evaluation Source"
+                  value={reportState.evaluatorSource}
+                  onValueChange={(value) =>
+                    setReportState((current) => ({
+                      ...current,
+                      evaluatorSource: value as AnalysisResultUiEvaluatorSource,
+                      subjectValue:
+                        value === 'dept_head' ? OVERALL_SUBJECT_VALUE : current.subjectValue,
+                      sectionPage: 0,
+                    }))
+                  }
+                  options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
+                  placeholder="Select Evaluation Source"
+                  containerClassName="w-full sm:w-[15rem]"
+                  triggerClassName={dashboardEnabledTriggerClassName}
+                />
 
-                  <div className="flex flex-col gap-4 lg:items-end">
-                    <div className="space-y-1">
-                      <span className="text-sm font-medium text-muted-foreground">
-                        Evaluation Source
-                      </span>
-                      <ResultsSegmentedControl
-                        label="Evaluation Source"
-                        value={reportState.evaluatorSource}
-                        options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
-                        onChange={(evaluatorSource) =>
-                          setReportState((current) => ({
-                            ...current,
-                            evaluatorSource,
-                            subjectValue:
-                              evaluatorSource === 'dept_head'
-                                ? OVERALL_SUBJECT_VALUE
-                                : current.subjectValue,
-                            sectionPage: 0,
-                          }))
-                        }
-                      />
-                    </div>
-
-                    {reportSubjectVisible ? (
-                      <SelectField
-                        id="faculty-evaluation-report-subject"
-                        label="Subject"
-                        value={reportState.subjectValue}
-                        onValueChange={(subjectValue) =>
-                          setReportState((current) => ({
-                            ...current,
-                            subjectValue,
-                            sectionPage: 0,
-                          }))
-                        }
-                        options={reportSubjectOptions}
-                        placeholder="Select Subject"
-                        containerClassName="w-full min-w-0 lg:w-[20rem]"
-                        triggerClassName={dashboardEnabledTriggerClassName}
-                      />
-                    ) : null}
-                  </div>
-                </div>
-              </section>
+                {reportSubjectVisible ? (
+                  <SelectField
+                    id="faculty-evaluation-report-subject"
+                    label="Subject"
+                    value={reportState.subjectValue}
+                    onValueChange={(subjectValue) =>
+                      setReportState((current) => ({
+                        ...current,
+                        subjectValue,
+                        sectionPage: 0,
+                      }))
+                    }
+                    options={reportSubjectOptions}
+                    placeholder="Select Subject"
+                    containerClassName="w-full sm:w-[18rem]"
+                    triggerClassName={dashboardEnabledTriggerClassName}
+                  />
+                ) : null}
+              </ResultsReportControls>
 
               <div className="mt-4">
                 <ResultsLegendCard
-                  expanded={reportState.legendExpanded}
-                  onToggle={() =>
-                    setReportState((current) => ({
-                      ...current,
-                      legendExpanded: !current.legendExpanded,
-                    }))
-                  }
+                  expanded={reportLegendExpanded}
+                  onToggle={() => setReportLegendExpanded((current) => !current)}
                 />
               </div>
 
-              <div className="mt-6">
+              <div className="mt-4">
                 <ResultsTemplateSections
                   sections={response.collections.sections}
                   templateMode={response.summary.template_mode}
@@ -766,6 +764,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                       sectionPage,
                     }))
                   }
+                  overallQualitativeScore={response.summary.qualitative_score}
                 />
               </div>
 

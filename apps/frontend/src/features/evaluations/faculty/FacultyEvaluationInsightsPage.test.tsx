@@ -23,7 +23,7 @@ afterAll(() => {
 })
 
 describe('FacultyEvaluationInsightsPage', () => {
-  it('restores the three-screen flow and keeps summary state when returning from the report', async () => {
+  it('renders the revised three-screen flow without the old criteria switcher and restores the upper legend', async () => {
     installAnalysisResultsHandlers()
 
     const user = userEvent.setup()
@@ -39,18 +39,24 @@ describe('FacultyEvaluationInsightsPage', () => {
       await screen.findByRole('heading', { name: 'Criteria Breakdown', level: 3 })
     ).closest('article')
     expect(criteriaCard).not.toBeNull()
-
-    await user.click(within(criteriaCard as HTMLElement).getByRole('radio', { name: 'Students' }))
+    expect(within(criteriaCard as HTMLElement).queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(within(criteriaCard as HTMLElement).getByText('Student Evaluation')).toBeInTheDocument()
     expect(
-      within(criteriaCard as HTMLElement).getByRole('radio', { name: 'Students' }),
-    ).toHaveAttribute('aria-checked', 'true')
+      within(criteriaCard as HTMLElement).getByText('Department Head Evaluation'),
+    ).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
     expect(await screen.findByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
+    expect(screen.getByText('Faculty')).toBeInTheDocument()
+    expect(screen.getByText('Respondents')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rating Scale Legend' })).toBeInTheDocument()
+    expect(screen.getByText('Overall Quantitative Score (60%)')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('radio', { name: 'Dept. Head' }))
+    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
+    await user.click(await screen.findByRole('option', { name: 'Dept. Head' }))
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Back to Evaluation Summary' }))
@@ -60,7 +66,7 @@ describe('FacultyEvaluationInsightsPage', () => {
     ).closest('article')
     expect(summaryCriteriaCard).not.toBeNull()
     expect(
-      within(summaryCriteriaCard as HTMLElement).getByRole('radio', { name: 'Students' }),
-    ).toHaveAttribute('aria-checked', 'true')
+      within(summaryCriteriaCard as HTMLElement).queryByRole('radiogroup'),
+    ).not.toBeInTheDocument()
   })
 })

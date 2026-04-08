@@ -16,6 +16,7 @@ from app.models.evaluations import (
     EvaluationTask,
     EvaluationTemplate,
     IntendedEvaluator,
+    LikertScale,
     QuestionType,
     TemplateMode,
 )
@@ -107,6 +108,8 @@ from app.schemas.evaluations.analysis_results import (
     UniversityTemplateDetailResponse,
 )
 from app.services.evaluations.analysis_aggregation import (
+    NUMERICAL_SCORE_WEIGHT,
+    QUALITATIVE_SCORE_WEIGHT,
     AnalysisAggregationResult,
     EvaluationAnalysisAggregationService,
 )
@@ -120,6 +123,11 @@ _VISIBLE_RUN_STATUSES = (
 _ASSESSMENT_PERIOD_LABELS = {
     'midterm': 'Midterm',
     'final': 'Finals',
+}
+_LIKERT_SCALE_MAX = {
+    LikertScale.FOUR_POINT: 4.0,
+    LikertScale.FIVE_POINT: 5.0,
+    LikertScale.SEVEN_POINT: 7.0,
 }
 _ASSESSMENT_PERIOD_SORT_ORDER = {
     'final': 2,
@@ -1587,6 +1595,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             select(EvaluationAnalysisQualitativeResponse)
             .options(
                 selectinload(EvaluationAnalysisQualitativeResponse.keyphrases),
+                selectinload(EvaluationAnalysisQualitativeResponse.submission),
                 selectinload(EvaluationAnalysisQualitativeResponse.submission_item),
             )
             .where(EvaluationAnalysisQualitativeResponse.run_id == run_id)
@@ -1629,6 +1638,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     def _build_text_response_item(
         self,
         row: EvaluationAnalysisQualitativeResponse,
+        *,
+        current_user_id: int | None = None,
     ) -> AnalysisTextResponseItem | None:
         text_value = getattr(row.submission_item, 'text_value', None)
         if text_value is None:
@@ -1638,6 +1649,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             template_question_id=row.template_question_id,
             prompt=getattr(row.submission_item, 'question_prompt', None),
             evaluator_role=row.evaluator_role,
+            authored_by_current_user=bool(
+                current_user_id is not None
+                and getattr(row.submission, 'evaluator_id', None) == current_user_id
+            ),
             text=text_value,
             sentiment_label=row.sentiment_label,
             qualitative_score=self._as_float(row.qualitative_score),
@@ -1659,6 +1674,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     def _bucket_feedback(
         self,
         rows: list[EvaluationAnalysisQualitativeResponse],
+        *,
+        current_user_id: int | None = None,
     ) -> AnalysisFeedbackBuckets:
         buckets: dict[str, list[AnalysisTextResponseItem]] = {
             'positive': [],
@@ -1666,7 +1683,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             'negative': [],
         }
         for row in rows:
-            item = self._build_text_response_item(row)
+            item = self._build_text_response_item(row, current_user_id=current_user_id)
             if item is None:
                 continue
             label = getattr(row.sentiment_label, 'value', row.sentiment_label) or 'neutral'
@@ -1680,10 +1697,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     def _remark_items(
         self,
         rows: list[EvaluationAnalysisQualitativeResponse],
+        *,
+        current_user_id: int | None = None,
     ) -> list[AnalysisTextResponseItem]:
         items: list[AnalysisTextResponseItem] = []
         for row in rows:
-            item = self._build_text_response_item(row)
+            item = self._build_text_response_item(row, current_user_id=current_user_id)
             if item is not None:
                 items.append(item)
         return items
@@ -2387,8 +2406,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     )
                     else [],
                 ),
-                student_feedback=self._bucket_feedback(student_rows),
-                department_head_remarks=self._remark_items(department_rows),
+                student_feedback=self._bucket_feedback(
+                    student_rows,
+                    current_user_id=faculty_id,
+                ),
+                department_head_remarks=self._remark_items(
+                    department_rows,
+                    current_user_id=faculty_id,
+                ),
             ),
             self_available=self_available,
         )
@@ -2526,8 +2551,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     )
                     else [],
                 ),
-                student_feedback=self._bucket_feedback(student_rows),
-                department_head_remarks=self._remark_items(department_rows),
+                student_feedback=self._bucket_feedback(
+                    student_rows,
+                ),
+                department_head_remarks=self._remark_items(
+                    department_rows,
+                ),
             ),
             available_departments=available_departments,
             self_available=self_available,
@@ -2875,6 +2904,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             evaluator_source=evaluator_source,
             template_id=int(binding.template_id),
             template_name=binding.template.name,
+            scale_max=_LIKERT_SCALE_MAX.get(binding.template.likert_scale),
             context_label=context_label,
             criteria=criteria,
             open_ended_questions=open_ended_questions,
@@ -3150,6 +3180,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     evaluator_source=evaluator_source,
                     subject_id=selected_subject_id,
                 ),
+                numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
+                qualitative_weight=float(QUALITATIVE_SCORE_WEIGHT),
                 overall_numerical_score=overall_numerical_score,
                 overall_numerical_score_context=context_label,
                 qualitative_score=qualitative_score,
@@ -3303,6 +3335,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     department_id=department_id,
                     evaluator_source=evaluator_source,
                 ),
+                numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
+                qualitative_weight=float(QUALITATIVE_SCORE_WEIGHT),
                 overall_numerical_score=self._department_quantitative_score(
                     aggregation=aggregation,
                     faculty_ids=faculty_ids,
@@ -3439,6 +3473,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     period_id=resolved.run.period_id,
                     evaluator_source=evaluator_source,
                 ),
+                numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
+                qualitative_weight=float(QUALITATIVE_SCORE_WEIGHT),
                 overall_numerical_score=self._university_quantitative_score(
                     aggregation=aggregation,
                 ),
@@ -3629,7 +3665,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> list[EvaluationAnalysisQualitativeResponse]:
         stmt = (
             select(EvaluationAnalysisQualitativeResponse)
-            .options(selectinload(EvaluationAnalysisQualitativeResponse.keyphrases))
+            .options(
+                selectinload(EvaluationAnalysisQualitativeResponse.keyphrases),
+                selectinload(EvaluationAnalysisQualitativeResponse.submission),
+                selectinload(EvaluationAnalysisQualitativeResponse.submission_item),
+            )
             .where(
                 EvaluationAnalysisQualitativeResponse.run_id == run_id,
                 EvaluationAnalysisQualitativeResponse.faculty_id == faculty_id,

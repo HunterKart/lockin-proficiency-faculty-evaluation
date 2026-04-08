@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -11,12 +11,13 @@ import {
   API_BASE_URL,
   createFacultyOverviewResponse,
   createFacultyTemplateDetailResponse,
+  createDepartmentTemplateDetailResponse,
   installAnalysisResultsHandlers,
   renderWithQueryClient,
 } from './analysis-pages.helpers'
 
 describe('evaluation results template-detail flow', () => {
-  it('renders feedback, remarks, and template detail from text_value-backed text fields instead of raw_text or identity chrome', async () => {
+  it('renders feedback, remarks, and detailed comments from text_value-backed text fields instead of raw_text or identity chrome', async () => {
     const overviewResponse = {
       ...createFacultyOverviewResponse(),
       collections: {
@@ -52,11 +53,12 @@ describe('evaluation results template-detail flow', () => {
             ...createFacultyTemplateDetailResponse().collections.sections[0],
             open_ended_questions: [
               {
-                ...createFacultyTemplateDetailResponse().collections.sections[0].open_ended_questions[0],
+                ...createFacultyTemplateDetailResponse().collections.sections[0]
+                  .open_ended_questions[0],
                 responses: [
                   {
-                    ...createFacultyTemplateDetailResponse().collections.sections[0].open_ended_questions[0]
-                      .responses[0],
+                    ...createFacultyTemplateDetailResponse().collections.sections[0]
+                      .open_ended_questions[0].responses[0],
                     text: 'Template kept line 1\nTemplate kept line 2',
                     raw_text: 'TEMPLATE RAW TEXT SHOULD NOT RENDER',
                     author_name: 'Hidden Evaluator',
@@ -74,16 +76,19 @@ describe('evaluation results template-detail flow', () => {
       http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/overview`, () =>
         HttpResponse.json(overviewResponse),
       ),
-      http.get(
-        `${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/template-detail`,
-        () => HttpResponse.json(templateDetailResponse),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/template-detail`, () =>
+        HttpResponse.json(templateDetailResponse),
       ),
     )
 
     const user = userEvent.setup()
     renderWithQueryClient(<FacultyEvaluationInsightsPage />)
 
-    await user.click(await screen.findAllByRole('button', { name: /View details for/i }).then((buttons) => buttons[0]))
+    await user.click(
+      await screen
+        .findAllByRole('button', { name: /View details for/i })
+        .then((buttons) => buttons[0]),
+    )
 
     const studentFeedback = await screen.findByText(/Student kept line 1/)
     const departmentRemark = screen.getByText(/Department kept line 1/)
@@ -99,10 +104,20 @@ describe('evaluation results template-detail flow', () => {
 
     await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
-    const templateResponse = await screen.findByText(/Template kept line 1/)
+    expect(await screen.findByText('Faculty')).toBeInTheDocument()
+    expect(screen.getByText('Respondents')).toBeInTheDocument()
+    expect(screen.getByText('What helped your learning the most?')).toBeInTheDocument()
+    expect(screen.queryByText(/Template kept line 1/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rating Scale Legend' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /View Detailed Comments/i }))
+
+    const modal = await screen.findByRole('dialog')
+    const templateResponse = within(modal).getByText(/Template kept line 1/)
     expect(templateResponse).toHaveClass('whitespace-pre-line')
     expect(screen.queryByText('TEMPLATE RAW TEXT SHOULD NOT RENDER')).not.toBeInTheDocument()
     expect(screen.queryByText('Hidden Evaluator')).not.toBeInTheDocument()
+    expect(within(modal).getAllByRole('button', { name: /close/i })).toHaveLength(1)
   })
 
   it('maps department-head self report subject changes onto the template-detail contract query', async () => {
@@ -117,12 +132,17 @@ describe('evaluation results template-detail flow', () => {
     const user = userEvent.setup()
     renderWithQueryClient(<DepartmentHeadEvaluationInsightsPage />)
 
-    await user.click(await screen.findAllByRole('button', { name: /View details for/i }).then((buttons) => buttons[0]))
+    await user.click(
+      await screen
+        .findAllByRole('button', { name: /View details for/i })
+        .then((buttons) => buttons[0]),
+    )
     await user.click(screen.getByRole('radio', { name: 'Self' }))
     await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
     await screen.findByRole('combobox', { name: 'Subject' })
-    await user.click(screen.getByRole('radio', { name: 'Students' }))
+    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
+    await user.click(screen.getByRole('option', { name: 'Students' }))
     await user.click(screen.getByRole('combobox', { name: 'Subject' }))
     await user.click(screen.getByRole('option', { name: /Distributed Systems/i }))
 
@@ -133,5 +153,135 @@ describe('evaluation results template-detail flow', () => {
       expect(request).toContain('evaluator_source=student')
       expect(request).toContain('subject_id=77')
     })
+  })
+
+  it('renders template labels and score context from the template scale instead of section-only copy', async () => {
+    installAnalysisResultsHandlers()
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<FacultyEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+
+    expect(await screen.findByText('Template 1 of 2')).toBeInTheDocument()
+    expect(screen.queryByText('Section 1 of 2')).not.toBeInTheDocument()
+    expect(screen.getByText('4.54 / 5.0')).toBeInTheDocument()
+    expect(screen.getAllByText('0.81 / 1.0').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Excellence').length).toBeGreaterThan(0)
+    expect(screen.getByText('Overall Quantitative Score (60%)')).toBeInTheDocument()
+    expect(screen.getByText('Overall Qualitative Score (40%)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rating Scale Legend' })).toBeInTheDocument()
+    expect(screen.getByText('Evaluation Result')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Show next template section' }))
+
+    expect(await screen.findByText('Template 2 of 2')).toBeInTheDocument()
+    expect(screen.getAllByText('4.62 / 7.0').length).toBeGreaterThan(0)
+  })
+
+  it('shows the canonical open-ended summary and opens the sentiment-filtered response modal without refetching', async () => {
+    const baseTemplateDetail = createDepartmentTemplateDetailResponse()
+    const baseResponse =
+      baseTemplateDetail.collections.sections[0].open_ended_questions[0].responses[0]
+    const templateDetailRequests: string[] = []
+
+    installAnalysisResultsHandlers({
+      departmentTemplateDetail: createDepartmentTemplateDetailResponse({
+        collections: {
+          sections: [
+            {
+              ...baseTemplateDetail.collections.sections[0],
+              open_ended_questions: [
+                {
+                  ...baseTemplateDetail.collections.sections[0].open_ended_questions[0],
+                  responses: [
+                    {
+                      ...baseResponse,
+                      analysis_response_id: 1201,
+                      sentiment_label: 'positive',
+                      text: 'Positive response 1',
+                    },
+                    {
+                      ...baseResponse,
+                      analysis_response_id: 1202,
+                      sentiment_label: 'positive',
+                      text: 'Positive response 2',
+                    },
+                    {
+                      ...baseResponse,
+                      analysis_response_id: 1203,
+                      sentiment_label: 'positive',
+                      text: 'Positive response 3',
+                    },
+                    {
+                      ...baseResponse,
+                      analysis_response_id: 1204,
+                      sentiment_label: 'positive',
+                      text: 'Positive response 4',
+                    },
+                    {
+                      ...baseResponse,
+                      analysis_response_id: 1205,
+                      sentiment_label: 'neutral',
+                      text: 'Neutral response 1',
+                    },
+                    {
+                      ...baseResponse,
+                      analysis_response_id: 1206,
+                      sentiment_label: 'negative',
+                      text: 'Negative response 1',
+                    },
+                  ],
+                },
+              ],
+            },
+            ...baseTemplateDetail.collections.sections.slice(1),
+          ],
+        },
+      }),
+      onDepartmentTemplateDetailRequest: (request) => {
+        templateDetailRequests.push(new URL(request.url).search)
+      },
+    })
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<DepartmentHeadEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+
+    const questionRow = (await screen.findByText('What should faculty keep doing?')).closest('tr')
+    expect(questionRow).not.toBeNull()
+
+    expect(within(questionRow as HTMLElement).getByText('4')).toBeInTheDocument()
+    expect(within(questionRow as HTMLElement).getAllByText('1')).toHaveLength(2)
+    expect(within(questionRow as HTMLElement).getByText('0.88 / 1.0')).toBeInTheDocument()
+    expect(within(questionRow as HTMLElement).getByText('Excellence')).toBeInTheDocument()
+    expect(screen.getByText('Comment Rating Average')).toBeInTheDocument()
+    expect(screen.queryByText('Positive response 1')).not.toBeInTheDocument()
+
+    const requestsBeforeModal = templateDetailRequests.length
+    await user.click(screen.getByRole('button', { name: /View Detailed Comments/i }))
+
+    const modal = await screen.findByRole('dialog')
+    expect(within(modal).getByText('Page 1 of 2 (6 total)')).toBeInTheDocument()
+    expect(templateDetailRequests).toHaveLength(requestsBeforeModal)
+    expect(within(modal).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(within(modal).getAllByRole('button', { name: /close/i })).toHaveLength(1)
+
+    await user.click(within(modal).getByRole('combobox', { name: 'Question' }))
+    await user.click(await screen.findByRole('option', { name: 'What should faculty keep doing?' }))
+    expect(await within(modal).findByText('Page 1 of 2 (6 total)')).toBeInTheDocument()
+
+    await user.click(within(modal).getByRole('button', { name: 'Go to next page' }))
+    expect(await within(modal).findByText('Negative response 1')).toBeInTheDocument()
+
+    await user.click(within(modal).getByRole('combobox', { name: 'Sentiment' }))
+    await user.click(await screen.findByRole('option', { name: 'Negative' }))
+    expect(await within(modal).findByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
+    expect(within(modal).getByText('Negative response 1')).toBeInTheDocument()
+    expect(within(modal).queryByText('Positive response 1')).not.toBeInTheDocument()
+    expect(templateDetailRequests).toHaveLength(requestsBeforeModal)
   })
 })

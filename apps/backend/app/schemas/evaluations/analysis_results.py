@@ -428,6 +428,7 @@ class AnalysisTextResponseItem(BaseModel):
     template_question_id: int | None = None
     prompt: str | None = None
     evaluator_role: AnalysisEvaluatorRole
+    authored_by_current_user: bool = False
     text: str
     sentiment_label: AnalysisSentimentLabel | None = None
     qualitative_score: float | None = None
@@ -530,6 +531,7 @@ class AnalysisTemplateDetailSection(BaseModel):
     evaluator_source: AnalysisResultEvaluatorSource
     template_id: int | None = None
     template_name: str | None = None
+    scale_max: float | None = None
     context_label: AnalysisResultContextLabel = AnalysisResultContextLabel.OVERALL
     criteria: list[AnalysisTemplateCriterionMetric] = Field(default_factory=list)
     open_ended_questions: list[AnalysisTemplateOpenEndedQuestion] = Field(default_factory=list)
@@ -540,6 +542,8 @@ class AnalysisTemplateDetailSection(BaseModel):
 class AnalysisTemplateDetailSummary(BaseModel):
     template_mode: str | None = None
     respondents_count: int = 0
+    numerical_weight: float = 0.6
+    qualitative_weight: float = 0.4
     overall_numerical_score: float | None = None
     overall_numerical_score_context: AnalysisResultContextLabel = AnalysisResultContextLabel.OVERALL
     qualitative_score: float | None = None

@@ -44,6 +44,7 @@ function createStudentTextResponse(
     truncated: false,
     skipped: false,
     skip_reason: null,
+    authored_by_current_user: false,
     keyphrases: [
       {
         keyphrase_text: 'clear explanations',
@@ -56,7 +57,9 @@ function createStudentTextResponse(
 }
 
 function createDepartmentHeadTextResponse(
-  overrides: Partial<FacultyOverviewResponse['collections']['department_head_remarks'][number]> = {},
+  overrides: Partial<
+    FacultyOverviewResponse['collections']['department_head_remarks'][number]
+  > = {},
 ) {
   return {
     analysis_response_id: 801,
@@ -69,6 +72,7 @@ function createDepartmentHeadTextResponse(
     truncated: false,
     skipped: false,
     skip_reason: null,
+    authored_by_current_user: false,
     keyphrases: [
       {
         keyphrase_text: 'needs faster feedback',
@@ -758,6 +762,8 @@ export function createFacultyTemplateDetailResponse(
     summary: {
       template_mode: 'separate',
       respondents_count: 28,
+      numerical_weight: 0.6,
+      qualitative_weight: 0.4,
       overall_numerical_score: 0.842,
       overall_numerical_score_context: 'overall',
       qualitative_score: 0.81,
@@ -778,6 +784,7 @@ export function createFacultyTemplateDetailResponse(
           evaluator_source: 'student',
           template_id: 1,
           template_name: 'Student Faculty Evaluation',
+          scale_max: 5,
           context_label: 'overall',
           criteria: [
             {
@@ -807,7 +814,7 @@ export function createFacultyTemplateDetailResponse(
             {
               template_question_id: 201,
               prompt: 'What helped your learning the most?',
-              average_qualitative_score: 4.18,
+              average_qualitative_score: 0.93,
               responses: [createStudentTextResponse()],
             },
           ],
@@ -817,6 +824,7 @@ export function createFacultyTemplateDetailResponse(
           evaluator_source: 'department_head',
           template_id: 2,
           template_name: 'Department Head Evaluation',
+          scale_max: 7,
           context_label: 'overall',
           criteria: [
             {
@@ -839,7 +847,7 @@ export function createFacultyTemplateDetailResponse(
             {
               template_question_id: 2021,
               prompt: 'What should this faculty member improve next?',
-              average_qualitative_score: 3.95,
+              average_qualitative_score: 0.78,
               responses: [createDepartmentHeadTextResponse()],
             },
           ],
@@ -878,6 +886,8 @@ export function createDepartmentTemplateDetailResponse(
     summary: {
       template_mode: 'separate',
       respondents_count: 124,
+      numerical_weight: 0.6,
+      qualitative_weight: 0.4,
       overall_numerical_score: 0.802,
       overall_numerical_score_context: 'overall',
       qualitative_score: 0.76,
@@ -898,6 +908,7 @@ export function createDepartmentTemplateDetailResponse(
           evaluator_source: 'student',
           template_id: 1,
           template_name: 'Student Faculty Evaluation',
+          scale_max: 5,
           context_label: 'overall',
           criteria: [
             {
@@ -920,7 +931,7 @@ export function createDepartmentTemplateDetailResponse(
             {
               template_question_id: 401,
               prompt: 'What should faculty keep doing?',
-              average_qualitative_score: 4.1,
+              average_qualitative_score: 0.88,
               responses: [createStudentTextResponse()],
             },
           ],
@@ -930,6 +941,7 @@ export function createDepartmentTemplateDetailResponse(
           evaluator_source: 'department_head',
           template_id: 2,
           template_name: 'Department Head Evaluation',
+          scale_max: 7,
           context_label: 'overall',
           criteria: [
             {
@@ -952,7 +964,7 @@ export function createDepartmentTemplateDetailResponse(
             {
               template_question_id: 402,
               prompt: 'Department leadership note',
-              average_qualitative_score: 3.8,
+              average_qualitative_score: 0.74,
               responses: [createDepartmentHeadTextResponse()],
             },
           ],
@@ -991,6 +1003,8 @@ export function createUniversityTemplateDetailResponse(
     summary: {
       template_mode: 'shared',
       respondents_count: 421,
+      numerical_weight: 0.6,
+      qualitative_weight: 0.4,
       overall_numerical_score: 0.789,
       overall_numerical_score_context: 'overall',
       qualitative_score: 0.75,
@@ -1011,6 +1025,7 @@ export function createUniversityTemplateDetailResponse(
           evaluator_source: 'combined',
           template_id: 1,
           template_name: 'Student Faculty Evaluation',
+          scale_max: 5,
           context_label: 'overall',
           criteria: [
             {
@@ -1033,7 +1048,7 @@ export function createUniversityTemplateDetailResponse(
             {
               template_question_id: 601,
               prompt: 'What stood out this term?',
-              average_qualitative_score: 4.02,
+              average_qualitative_score: 0.85,
               responses: [
                 createStudentTextResponse(),
                 createDepartmentHeadTextResponse({

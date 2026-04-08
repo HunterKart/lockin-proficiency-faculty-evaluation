@@ -42,6 +42,8 @@ _LIKERT_SCALE_MAX = {
 _LIKERT_SCALE_MIN = Decimal('1')
 _PERCENT_BASE = Decimal('100')
 _LOW_CONFIDENCE_SOURCE_VALUES = {'primary_fallback'}
+NUMERICAL_SCORE_WEIGHT = Decimal('0.60')
+QUALITATIVE_SCORE_WEIGHT = Decimal('0.40')
 
 
 @dataclass(frozen=True, slots=True)
@@ -759,8 +761,8 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
                 and run.score_composition is not AnalysisScoreComposition.QUANTITATIVE_ONLY
             ):
                 overall_score = self._quantize(
-                    (self._required_decimal(quantitative_normalized) * Decimal('0.60'))
-                    + (qualitative_score * Decimal('0.40'))
+                    (self._required_decimal(quantitative_normalized) * NUMERICAL_SCORE_WEIGHT)
+                    + (qualitative_score * QUALITATIVE_SCORE_WEIGHT)
                 )
                 partial_fallback = False
             else:
@@ -796,8 +798,8 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
             return AggregatedFacultyCompositeResult(
                 faculty_id=faculty_id,
                 overall_score=self._quantize(
-                    (quantitative_normalized * Decimal('0.60'))
-                    + (qualitative_score * Decimal('0.40'))
+                    (quantitative_normalized * NUMERICAL_SCORE_WEIGHT)
+                    + (qualitative_score * QUALITATIVE_SCORE_WEIGHT)
                 ),
                 score_composition=AnalysisScoreComposition.COMPOSITE,
                 partial_fallback=False,

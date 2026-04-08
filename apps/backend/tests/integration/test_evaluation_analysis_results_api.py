@@ -1137,8 +1137,10 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     assert feedback_item['text'] != (
         f'Student result feedback for period {analysis_result_seed.completed_period_id}'
     )
+    assert feedback_item['authored_by_current_user'] is False
     assert remark_item['text'].startswith('Department kept line 1')
     assert '\n' in remark_item['text']
+    assert remark_item['authored_by_current_user'] is False
     for forbidden_key in (
         'author_name',
         'author_id',
@@ -1160,9 +1162,9 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     assert template_detail.status_code == 200, template_detail.text
     template_detail_body = template_detail.json()
     subject_id = template_detail_body['subject_options'][0]['subject_id']
-    open_ended_response = template_detail_body['collections']['sections'][0][
-        'open_ended_questions'
-    ][0]['responses'][0]
+    first_section = template_detail_body['collections']['sections'][0]
+    open_ended_response = first_section['open_ended_questions'][0]['responses'][0]
+    assert first_section['scale_max'] == 5.0
     assert open_ended_response['text'].startswith('Student kept line 1')
 
     subject_detail = await api_client.get(
@@ -1176,6 +1178,8 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     assert subject_detail.status_code == 200, subject_detail.text
     subject_detail_body = subject_detail.json()
     assert subject_detail_body['selected_subject_id'] == subject_id
+    assert subject_detail_body['summary']['numerical_weight'] == 0.6
+    assert subject_detail_body['summary']['qualitative_weight'] == 0.4
     assert subject_detail_body['summary']['overall_numerical_score_context'] == 'selected_subject'
     assert subject_detail_body['summary']['qualitative_score_context'] == 'overall'
     assert subject_detail_body['summary']['overall_evaluation_score_context'] == 'overall'

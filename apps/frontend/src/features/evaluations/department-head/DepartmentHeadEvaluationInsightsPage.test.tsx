@@ -40,19 +40,44 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     expect(within(scopeGroup).getByRole('radio', { name: 'Self' })).toBeDisabled()
   })
 
-  it('shows subject filtering only for self report views that support subjects', async () => {
-    installAnalysisResultsHandlers()
+  it('hides self-authored remarks in self scope and keeps subject filtering only for supported self reports', async () => {
+    const baseOverview = createDepartmentOverviewResponse()
+
+    installAnalysisResultsHandlers({
+      departmentOverview: createDepartmentOverviewResponse({
+        collections: {
+          ...baseOverview.collections,
+          department_head_remarks: [
+            {
+              ...baseOverview.collections.department_head_remarks[0],
+              authored_by_current_user: true,
+              text: 'Self-authored remark that should stay hidden in self scope.',
+            },
+          ],
+        },
+      }),
+    })
 
     const user = userEvent.setup()
     renderWithQueryClient(<DepartmentHeadEvaluationInsightsPage />)
 
     await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
     await user.click(screen.getByRole('radio', { name: 'Self' }))
+
+    expect(
+      await screen.findByRole('heading', { name: 'Student Feedback', level: 3 }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Department Head Remark', level: 3 }),
+    ).not.toBeInTheDocument()
+
     await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
     expect(await screen.findByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
+    expect(screen.getByText('Department Head')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('radio', { name: 'Dept. Head' }))
+    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
+    await user.click(await screen.findByRole('option', { name: 'Dept. Head' }))
     expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: 'Department' }))

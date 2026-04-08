@@ -409,6 +409,7 @@ export type AnalysisTextResponseItem = {
   template_question_id: number | null
   prompt: string | null
   evaluator_role: 'student' | 'department_head'
+  authored_by_current_user: boolean
   text: string
   sentiment_label: AnalysisSentimentLabel | null
   qualitative_score: number | null
@@ -505,6 +506,7 @@ export type AnalysisTemplateDetailSection = {
   evaluator_source: AnalysisResultEvaluatorSource
   template_id: number | null
   template_name: string | null
+  scale_max: number | null
   context_label: AnalysisResultContextLabel
   criteria: AnalysisTemplateCriterionMetric[]
   open_ended_questions: AnalysisTemplateOpenEndedQuestion[]
@@ -513,6 +515,8 @@ export type AnalysisTemplateDetailSection = {
 export type AnalysisTemplateDetailSummary = {
   template_mode: 'shared' | 'separate' | null
   respondents_count: number
+  numerical_weight: number
+  qualitative_weight: number
   overall_numerical_score: number | null
   overall_numerical_score_context: AnalysisResultContextLabel
   qualitative_score: number | null
@@ -541,8 +545,7 @@ type AnalysisTemplateDetailEnvelope<Scope> = {
   selected_subject_id: number | null
 }
 
-export type FacultyTemplateDetailResponse =
-  AnalysisTemplateDetailEnvelope<FacultyScopeMetadata>
+export type FacultyTemplateDetailResponse = AnalysisTemplateDetailEnvelope<FacultyScopeMetadata>
 
 export type DepartmentTemplateDetailResponse =
   AnalysisTemplateDetailEnvelope<DepartmentScopeMetadata>

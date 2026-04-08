@@ -29,44 +29,47 @@ afterAll(() => {
 })
 
 describe('UniversityAdminEvaluationInsightsPage', () => {
-  it('switches from university to department scope and locks university reports to the combined source', async () => {
+  it('allows report entry without a preselected department and still locks university reports to the combined source', async () => {
     installAnalysisResultsHandlers()
     mswServer.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/university/overview`, ({ request }) => {
-        const searchParams = new URL(request.url).searchParams
-        if (searchParams.get('scope') === 'department') {
-          return HttpResponse.json(
-            createUniversityOverviewResponse({
-              collections: {
-                ...createUniversityOverviewResponse().collections,
-                comparison_chart: {
-                  title: 'Department vs University Average',
-                  items: [
-                    { label: 'Department', overall_score: 0.802, highlighted: true },
-                    { label: 'University Average', overall_score: 0.789, highlighted: false },
+      http.get(
+        `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/overview`,
+        ({ request }) => {
+          const searchParams = new URL(request.url).searchParams
+          if (searchParams.get('scope') === 'department') {
+            return HttpResponse.json(
+              createUniversityOverviewResponse({
+                collections: {
+                  ...createUniversityOverviewResponse().collections,
+                  comparison_chart: {
+                    title: 'Department vs University Average',
+                    items: [
+                      { label: 'Department', overall_score: 0.802, highlighted: true },
+                      { label: 'University Average', overall_score: 0.789, highlighted: false },
+                    ],
+                    is_single_member_scope: false,
+                  },
+                  student_feedback: {
+                    positive: createUniversityOverviewResponse().collections.feedback.positive,
+                    neutral: [],
+                    negative: [],
+                  },
+                  department_head_remarks: [
+                    createUniversityOverviewResponse().collections.feedback.positive[1],
                   ],
-                  is_single_member_scope: false,
+                  feedback: {
+                    positive: [],
+                    neutral: [],
+                    negative: [],
+                  },
                 },
-                student_feedback: {
-                  positive: createUniversityOverviewResponse().collections.feedback.positive,
-                  neutral: [],
-                  negative: [],
-                },
-                department_head_remarks: [
-                  createUniversityOverviewResponse().collections.feedback.positive[1],
-                ],
-                feedback: {
-                  positive: [],
-                  neutral: [],
-                  negative: [],
-                },
-              },
-            }),
-          )
-        }
+              }),
+            )
+          }
 
-        return HttpResponse.json(createUniversityOverviewResponse())
-      }),
+          return HttpResponse.json(createUniversityOverviewResponse())
+        },
+      ),
       http.get(
         `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/template-detail`,
         ({ request }) => {
@@ -101,24 +104,37 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     )
 
     await user.click(within(summaryScopeGroup).getByRole('radio', { name: 'Department' }))
-    await user.click(screen.getByRole('combobox', { name: /Select Department/i }))
-    await user.click(screen.getByRole('option', { name: 'College of Computer Studies' }))
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
     expect(
-      await screen.findByRole('heading', { name: 'Department Head Remark', level: 3 }),
+      await screen.findByText('Select a department to load detailed results'),
     ).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /Department/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rating Scale Legend' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+    await user.click(screen.getByRole('combobox', { name: /Department/i }))
+    await user.click(screen.getByRole('option', { name: 'College of Computer Studies' }))
+
+    expect(await screen.findByText('Overall Quantitative Score (60%)')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Overall Feedback', level: 3 }),
+    ).not.toBeInTheDocument()
 
     const reportScopeGroup = await screen.findByRole('radiogroup', { name: 'Evaluation Scope' })
     await user.click(within(reportScopeGroup).getByRole('radio', { name: 'University' }))
 
-    const sourceGroup = screen.getByRole('radiogroup', { name: 'Evaluation Source' })
-    expect(within(sourceGroup).getByRole('radio', { name: 'Combined' })).toHaveAttribute(
-      'aria-checked',
+    expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toHaveTextContent(
+      'Combined',
+    )
+
+    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
+    expect(await screen.findByRole('option', { name: 'Students' })).toHaveAttribute(
+      'aria-disabled',
       'true',
     )
-    expect(within(sourceGroup).getByRole('radio', { name: 'Students' })).toBeDisabled()
-    expect(within(sourceGroup).getByRole('radio', { name: 'Dept. Head' })).toBeDisabled()
+    expect(screen.getByRole('option', { name: 'Dept. Head' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
   })
 })
