@@ -19,6 +19,9 @@ type PersonNameValidationOptions = {
 }
 
 export const PERSON_NAME_PATTERN = /^\p{L}+(?: \p{L}+)*$/u
+export const SCHOOL_ID_PATTERN = /^[A-Za-z0-9_-]+$/
+export const SCHOOL_ID_MESSAGE =
+  'University/School ID may contain letters, numbers, underscores, and hyphens only.'
 
 export function normalizeInlineWhitespace(value: string): string {
   return value.trim().replace(/\s+/g, ' ')
@@ -38,6 +41,11 @@ export function isValidPersonName(
     return false
   }
   return PERSON_NAME_PATTERN.test(normalized)
+}
+
+export function isValidSchoolId(value: string): boolean {
+  const normalized = value.trim()
+  return normalized.length > 0 && SCHOOL_ID_PATTERN.test(normalized)
 }
 
 export function requiredTextField(options: RequiredTextFieldOptions): z.ZodString {

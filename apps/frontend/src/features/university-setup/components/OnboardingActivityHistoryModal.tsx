@@ -1,5 +1,5 @@
 import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { AlertTriangle, FileText, MoreVertical, Upload } from 'lucide-react'
 
@@ -34,7 +34,13 @@ import { useDebouncedValue } from '@/hooks/use-debounce'
 
 type ActivityStatus = 'success' | 'failed' | 'processing'
 
-type ModuleType = 'Departments' | 'Users' | 'Subjects' | 'Offerings' | 'Historical Data'
+type ModuleType =
+  | 'Departments'
+  | 'Users'
+  | 'Subjects'
+  | 'Offerings'
+  | 'Enrollments'
+  | 'Historical Evaluations'
 
 type ActivityRow = {
   id: string
@@ -55,32 +61,42 @@ type DateRangeFilter = 'all' | 'last_7_days' | 'last_30_days'
 
 const SAMPLE_ACTIVITY: ActivityRow[] = [
   {
-    id: '1',
-    filename: 'historical_2022.zip',
+    id: '0',
+    filename: 'enrollments_sy_2026_term1.csv',
     detail: 'Batch Import',
-    module: 'Historical Data',
+    module: 'Enrollments',
+    user: 'Registrar Office',
+    timestampIso: '2026-04-01T01:15:00.000Z',
+    affectedRecords: 4862,
+    status: 'success',
+  },
+  {
+    id: '1',
+    filename: 'historical_faculty_2025.zip',
+    detail: 'Batch Import',
+    module: 'Historical Evaluations',
     user: 'Jane Doe',
-    timestampIso: '2023-10-24T03:30:00.000Z',
+    timestampIso: '2026-03-31T06:42:00.000Z',
     affectedRecords: 4250,
     status: 'success',
   },
   {
     id: '2',
-    filename: 'user_list_2023.csv',
+    filename: 'users_q2_2026.csv',
     detail: 'Standard Upload',
     module: 'Users',
     user: 'Jane Doe',
-    timestampIso: '2023-10-24T02:45:00.000Z',
+    timestampIso: '2026-03-31T02:18:00.000Z',
     affectedRecords: 1240,
     status: 'success',
   },
   {
     id: '3',
-    filename: 'subjects_q4.csv',
+    filename: 'subjects_q2_2026.csv',
     detail: 'Validation Failed',
     module: 'Subjects',
     user: 'Jane Doe',
-    timestampIso: '2023-10-23T06:15:00.000Z',
+    timestampIso: '2026-03-30T08:05:00.000Z',
     affectedRecords: 0,
     status: 'failed',
   },
@@ -100,7 +116,7 @@ const SAMPLE_ACTIVITY: ActivityRow[] = [
     detail: 'Batch Import',
     module: 'Departments',
     user: 'Admin User',
-    timestampIso: '2023-10-20T09:03:00.000Z',
+    timestampIso: '2026-03-30T01:08:00.000Z',
     affectedRecords: 18,
     status: 'processing',
   },
@@ -149,7 +165,8 @@ const MODULE_FILTERS: Array<{ value: ModuleFilter; label: string }> = [
   { value: 'Users', label: 'Users' },
   { value: 'Subjects', label: 'Subjects' },
   { value: 'Offerings', label: 'Offerings' },
-  { value: 'Historical Data', label: 'Historical Data' },
+  { value: 'Enrollments', label: 'Enrollments' },
+  { value: 'Historical Evaluations', label: 'Historical Evaluations' },
 ]
 
 const DATE_RANGE_FILTERS: Array<{ value: DateRangeFilter; label: string }> = [
@@ -205,9 +222,11 @@ function iconForStatus(status: ActivityStatus) {
 
 export default function OnboardingActivityHistoryModal({
   open,
+  initialSearch,
   onOpenChange,
 }: {
   open: boolean
+  initialSearch?: string
   onOpenChange: (next: boolean) => void
 }): JSX.Element {
   const [search, setSearch] = useState('')
@@ -217,6 +236,18 @@ export default function OnboardingActivityHistoryModal({
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const debouncedSearch = useDebouncedValue(search, 250)
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+
+    setSearch(initialSearch ?? '')
+    setStatusFilter('all')
+    setModuleFilter('all')
+    setDateRangeFilter('all')
+    setPage(1)
+  }, [initialSearch, open])
 
   const filtered = useMemo(() => {
     const query = debouncedSearch.trim().toLowerCase()
@@ -252,21 +283,14 @@ export default function OnboardingActivityHistoryModal({
     return filtered.slice(start, start + pageSize)
   }, [filtered, pageSize, safePage])
 
-  const rangeLabel = useMemo(() => {
-    if (total === 0) return 'Showing 0 entries'
-    const from = (safePage - 1) * pageSize + 1
-    const to = Math.min(safePage * pageSize, total)
-    return `Showing ${from}–${to} of ${total} entries`
-  }, [pageSize, safePage, total])
-
   const resetToFirstPage = () => setPage(1)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[calc(100%-2rem)] w-full sm:max-w-6xl h-[calc(100vh-2rem)] sm:h-[calc(100vh-4rem)] overflow-hidden p-0">
         <div className="flex h-full flex-col">
-          <div className="border-b border-border p-6">
-            <DialogHeader className="space-y-1 text-left">
+          <div className="p-6">
+            <DialogHeader className="-mx-6 -mt-6 space-y-1 border-b px-6 py-5 text-left">
               <DialogTitle>Onboarding Activity History</DialogTitle>
               <DialogDescription>
                 View and track all data import activities across the institution.
@@ -420,7 +444,6 @@ export default function OnboardingActivityHistoryModal({
           </div>
 
           <div className="border-t border-border p-4">
-            <div className="mb-3 text-xs text-muted-foreground">{rangeLabel}</div>
             <TablePagination
               pagination={{
                 page: safePage,
@@ -434,6 +457,7 @@ export default function OnboardingActivityHistoryModal({
                 setPage(1)
               }}
               pageSizeOptions={[5, 10, 25]}
+              showFirstLastButtons={false}
             />
           </div>
         </div>

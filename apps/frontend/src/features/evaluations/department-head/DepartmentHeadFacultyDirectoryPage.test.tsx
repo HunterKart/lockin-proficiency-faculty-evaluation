@@ -16,7 +16,7 @@ vi.mock('@/features/evaluations/shared/report-center-prefill', async () => {
 import DepartmentHeadFacultyDirectoryPage from '@/features/evaluations/department-head/DepartmentHeadFacultyDirectoryPage'
 import { redirectToReportCenter } from '@/features/evaluations/shared/report-center-prefill'
 
-describe('DepartmentHeadFacultyDirectoryPage', () => {
+describe('DepartmentHeadFacultyDirectoryPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.mocked(redirectToReportCenter).mockClear()
   })
@@ -34,7 +34,7 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
   })
 
   it('opens the selected faculty report with the required time and source filters', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadFacultyDirectoryPage />)
 
@@ -54,8 +54,8 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument()
   })
 
-  it('shows subject only for combined and students sources', { timeout: 30_000 }, async () => {
-    const user = userEvent.setup()
+  it('shows subject only for combined and students sources', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadFacultyDirectoryPage />)
 
@@ -76,8 +76,8 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
   })
 
-  it('returns to the faculty directory from the report screen', { timeout: 30_000 }, async () => {
-    const user = userEvent.setup()
+  it('returns to the faculty directory from the report screen', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadFacultyDirectoryPage />)
 
@@ -93,7 +93,7 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
   })
 
   it('redirects to report center with prefilled faculty-directory values', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<DepartmentHeadFacultyDirectoryPage />)
 

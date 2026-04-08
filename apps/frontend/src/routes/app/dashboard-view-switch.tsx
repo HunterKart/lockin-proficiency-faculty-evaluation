@@ -8,6 +8,7 @@ import {
   hasEvaluationView,
   renderEvaluationView,
 } from '@/features/evaluations'
+import StudentDashboard from '@/features/evaluations/student/StudentDashboard'
 
 const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
 const ContactView = lazy(() => import('@/features/shell/ContactView'))
@@ -53,7 +54,6 @@ const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
 const UniversitySetupView = lazy(() => import('@/features/university-setup/UniversitySetupView'))
-const StudentDashboard = lazy(() => import('@/features/evaluations/student/StudentDashboard'))
 
 type DashboardViewSwitchProps = {
   role: RoleName

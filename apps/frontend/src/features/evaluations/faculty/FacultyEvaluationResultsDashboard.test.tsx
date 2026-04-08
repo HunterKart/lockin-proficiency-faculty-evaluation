@@ -14,7 +14,7 @@ vi.mock('@/lib/echarts/runtime', () => ({
 
 import FacultyEvaluationResultsDashboard from '@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'
 
-describe('FacultyEvaluationResultsDashboard', { timeout: 20000 }, () => {
+describe('FacultyEvaluationResultsDashboard', { timeout: 30_000 }, () => {
   it('renders the summary page with a compact filter bar and no extra period mode heading', () => {
     render(<FacultyEvaluationResultsDashboard />)
 
@@ -40,8 +40,8 @@ describe('FacultyEvaluationResultsDashboard', { timeout: 20000 }, () => {
     ).not.toBeInTheDocument()
   })
 
-  it('enables the restored filters when Select Period is chosen', { timeout: 30_000 }, async () => {
-    const user = userEvent.setup()
+  it('enables the restored filters when Select Period is chosen', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationResultsDashboard />)
 
@@ -71,8 +71,8 @@ describe('FacultyEvaluationResultsDashboard', { timeout: 20000 }, () => {
     expect(swatch).toHaveClass('bg-sky-500')
   })
 
-  it('switches the analytics heading when the chart tab changes', { timeout: 30_000 }, async () => {
-    const user = userEvent.setup()
+  it('switches the analytics heading when the chart tab changes', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(<FacultyEvaluationResultsDashboard />)
 

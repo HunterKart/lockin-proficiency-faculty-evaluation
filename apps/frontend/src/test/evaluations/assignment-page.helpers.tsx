@@ -165,12 +165,14 @@ export async function pickComposerDate(
 
   const { calendar, calendarSurface } = await openComposerCalendar(dialog, user, label)
 
-  const yearTrigger = within(calendarSurface).getByLabelText('Choose the Year')
+  const yearTrigger = within(calendarSurface).getByRole('combobox', { name: 'Choose the Year' })
   await user.click(yearTrigger)
   let listbox = await screen.findByRole('listbox')
   await user.click(within(listbox).getByRole('option', { name: new RegExp(`^${year}$`) }))
 
-  const monthTrigger = within(calendarSurface).getByLabelText('Choose the Month')
+  const monthTrigger = within(calendarSurface).getByRole('combobox', {
+    name: 'Choose the Month',
+  })
   await user.click(monthTrigger)
   listbox = await screen.findByRole('listbox')
   await user.click(

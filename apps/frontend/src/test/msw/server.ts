@@ -113,6 +113,9 @@ export const server = setupServer(
   http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
     HttpResponse.json(currentPrefs, { status: 200 }),
   ),
+  http.get(/\/api\/v1\/university-admin\/university-setup\/enrollments\/import-batches$/, () =>
+    HttpResponse.json({ batches: [] }, { status: 200 }),
+  ),
   http.get(`${API_BASE_URL}/api/v1/super-admin/notifications`, () =>
     HttpResponse.json(
       {

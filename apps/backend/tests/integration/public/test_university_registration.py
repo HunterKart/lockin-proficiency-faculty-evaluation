@@ -82,6 +82,45 @@ def _pdf_file(name: str, *, size: int = 2048) -> tuple[str, bytes, str]:
     return (name, payload, 'application/pdf')
 
 
+@pytest.mark.asyncio
+async def test_registration_accepts_school_id_with_underscore_and_hyphen(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    registration_payload_factory,
+) -> None:
+    data = registration_payload_factory('validschoolid')
+    data['registrantSchoolId'] = 'SCHOOL-01_A'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_201_CREATED
+    payload = response.json()
+    record = await db_session.get(UniversityRegistrationRequest, int(payload['requestId']))
+    assert record is not None
+    details = record.details if isinstance(record.details, dict) else {}
+    pre_approval = details.get('preApprovalAccount', {}) if isinstance(details, dict) else {}
+    assert pre_approval.get('schoolId') == 'SCHOOL-01_A'
+    assert pre_approval.get('username') == 'tuvali-school01a'
+
+
+@pytest.mark.asyncio
+async def test_registration_rejects_school_id_with_other_special_characters(
+    api_client: AsyncClient, registration_payload_factory
+) -> None:
+    data = registration_payload_factory('invalidschoolid')
+    data['registrantSchoolId'] = 'SCHOOL/01'
+
+    response = await api_client.post('/api/v1/public/university-registration', data=data)
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    body = response.json()
+    assert body['error']['code'] == 'SCHOOL_ID_INVALID'
+    assert (
+        body['error']['message']
+        == 'University/School ID may contain letters, numbers, underscores, and hyphens only.'
+    )
+
+
 async def _approve_request(db_session: AsyncSession, request_id: int) -> VerificationToken:
     record = await db_session.get(UniversityRegistrationRequest, request_id)
     assert record is not None

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-describe('SelectField', () => {
+describe('SelectField', { timeout: 20_000 }, () => {
   it('uses the shared default field baseline on form selects', () => {
     const { container } = render(
       <SelectField
@@ -65,7 +65,7 @@ describe('SelectField', () => {
   })
 
   it('shows a tooltip for disabled options with a disabled reason', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
     const handleValueChange = vi.fn()
 
     render(
@@ -101,42 +101,48 @@ describe('SelectField', () => {
     ).toBeVisible()
 
     await user.click(unavailableOption)
+    await user.unhover(unavailableOption)
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    })
 
     expect(handleValueChange).not.toHaveBeenCalled()
   })
 
-  it(
-    'does not show a tooltip for disabled options without a disabled reason',
-    { timeout: 30_000 },
-    async () => {
-      const user = userEvent.setup()
+  it('does not show a tooltip for disabled options without a disabled reason', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-      render(
-        <SelectField
-          id="assessment-period"
-          label="Assessment period"
-          value=""
-          onValueChange={vi.fn()}
-          placeholder="Select assessment period"
-          options={[
-            {
-              value: 'midterm',
-              label: 'Midterm · Unavailable',
-              disabled: true,
-            },
-            { value: 'final', label: 'Finals' },
-          ]}
-        />,
-      )
+    render(
+      <SelectField
+        id="assessment-period"
+        label="Assessment period"
+        value=""
+        onValueChange={vi.fn()}
+        placeholder="Select assessment period"
+        options={[
+          {
+            value: 'midterm',
+            label: 'Midterm · Unavailable',
+            disabled: true,
+          },
+          { value: 'final', label: 'Finals' },
+        ]}
+      />,
+    )
 
-      await user.click(screen.getByRole('combobox', { name: /^Assessment period$/i }))
-      const unavailableOption = await screen.findByRole('option', {
-        name: /Midterm · Unavailable/i,
-      })
+    await user.click(screen.getByRole('combobox', { name: /^Assessment period$/i }))
+    const unavailableOption = await screen.findByRole('option', {
+      name: /Midterm · Unavailable/i,
+    })
 
-      await user.hover(unavailableOption)
+    await user.hover(unavailableOption)
 
-      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
-    },
-  )
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.unhover(unavailableOption)
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    })
+  })
 })

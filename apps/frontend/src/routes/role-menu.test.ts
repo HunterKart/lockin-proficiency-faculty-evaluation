@@ -65,10 +65,23 @@ describe('role-menu', () => {
       ],
     })
 
+    expect(menu.sections[0]?.items[3]).toEqual({
+      label: 'University Setup',
+      children: [
+        { label: 'Departments & Programs', view: 'university_setup_departments_programs' },
+        { label: 'Users', view: 'university_setup_users' },
+        { label: 'Subjects', view: 'university_setup_subjects' },
+        { label: 'Subject Offerings', view: 'university_setup_subject_offerings' },
+        { label: 'Enrollments', view: 'university_setup_enrollments' },
+        { label: 'Historical Evaluations', view: 'university_setup_historical_data' },
+      ],
+    })
+
     const allowedViews = allowedViewsForRole('university_admin')
 
     expect(allowedViews).toContain('faculty_directory')
     expect(allowedViews).toContain('reports_center')
+    expect(allowedViews).toContain('university_setup_enrollments')
     expect(allowedViews).not.toContain('ai_suggestions')
     expect(allowedViews).not.toContain('performance_trends')
   })

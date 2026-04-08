@@ -181,6 +181,7 @@ type ComposerPickerSurface = string | null
 
 type AssignmentRouteSearch = {
   view?: string
+  manageSchoolYears?: 'open'
   templateMode?: 'create' | 'edit' | 'import'
   templateId?: string
   assignmentStatus?: PeriodStatusFilter
@@ -1311,10 +1312,10 @@ function TemplateRecoveryChoiceDialog({
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <Button type="button" onClick={onImport}>
-            Import form
+            Import Form
           </Button>
           <Button type="button" variant="outline" onClick={onCreate}>
-            Create template
+            Create Template
           </Button>
         </div>
       </DialogContent>
@@ -3776,13 +3777,34 @@ export default function AssignmentPage() {
       setShowSchoolYearManager(open)
       if (!open) {
         setSchoolYearSearchInput('')
-        setRouteSearch((prev) => resetSchoolYearManagerSearchState(prev), {
-          replace: true,
-        })
+        setRouteSearch(
+          (prev) => ({
+            ...resetSchoolYearManagerSearchState(prev),
+            manageSchoolYears: undefined,
+          }),
+          {
+            replace: true,
+          },
+        )
       }
     },
     [setRouteSearch],
   )
+
+  useEffect(() => {
+    if (routeSearch.manageSchoolYears !== 'open') {
+      return
+    }
+
+    setShowSchoolYearManager(true)
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        manageSchoolYears: undefined,
+      }),
+      { replace: true },
+    )
+  }, [routeSearch.manageSchoolYears, setRouteSearch])
 
   const openAssignmentTemplateFilter = (templateId: number) => {
     attemptComposerExit({ type: 'assignmentFilter', templateId })

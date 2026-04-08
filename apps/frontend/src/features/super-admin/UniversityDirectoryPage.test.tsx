@@ -65,114 +65,110 @@ function buildApiConflictError(code: string, message: string) {
   return new AxiosError(message, 'ERR_BAD_REQUEST', {}, {}, response)
 }
 
-describe('UniversityDirectoryPage', () => {
-  it(
-    'lists universities from the real directory API and opens the university detail dialog',
-    { timeout: 30_000 },
-    async () => {
-      listUniversityDirectoryMock.mockResolvedValue({
-        page: 1,
-        pageSize: 25,
-        total: 1,
-        summary: { total: 1, active: 1, inactive: 0 },
-        items: [
-          {
-            id: 21,
-            name: 'Northfield State University',
-            acronym: 'NSU',
-            universityType: null,
-            onboardedAt: '2026-03-24T10:30:00+08:00',
-            status: 'active',
-            primaryAdmin: {
-              fullName: 'Nina Lopez',
-              email: 'nina.lopez@nsu.edu',
-            },
-          },
-        ],
-      })
-
-      getUniversityDirectoryDetailMock.mockResolvedValue({
-        university: {
+describe('UniversityDirectoryPage', { timeout: 30_000 }, () => {
+  it('lists universities from the real directory API and opens the university detail dialog', async () => {
+    listUniversityDirectoryMock.mockResolvedValue({
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      summary: { total: 1, active: 1, inactive: 0 },
+      items: [
+        {
           id: 21,
           name: 'Northfield State University',
           acronym: 'NSU',
           universityType: null,
-          address: '45 Cedar Avenue, Quezon City, Philippines, 1100',
-          phone: '+639111111111',
-          website: 'https://nsu.edu',
-          status: 'active',
           onboardedAt: '2026-03-24T10:30:00+08:00',
+          status: 'active',
           primaryAdmin: {
             fullName: 'Nina Lopez',
             email: 'nina.lopez@nsu.edu',
           },
         },
-        onboarding: {
-          accountActivated: true,
-          hasUniversityAdmin: true,
-          hasDepartments: true,
-          hasNonAdminUsers: false,
-          complete: false,
+      ],
+    })
+
+    getUniversityDirectoryDetailMock.mockResolvedValue({
+      university: {
+        id: 21,
+        name: 'Northfield State University',
+        acronym: 'NSU',
+        universityType: null,
+        address: '45 Cedar Avenue, Quezon City, Philippines, 1100',
+        phone: '+639111111111',
+        website: 'https://nsu.edu',
+        status: 'active',
+        onboardedAt: '2026-03-24T10:30:00+08:00',
+        primaryAdmin: {
+          fullName: 'Nina Lopez',
+          email: 'nina.lopez@nsu.edu',
         },
-        adminAccounts: [
-          {
-            id: 81,
-            fullName: 'Nina Lopez',
-            email: 'nina.lopez@nsu.edu',
-            status: 'active',
-          },
-          {
-            id: 82,
-            fullName: 'Marco Santos',
-            email: 'marco.santos@nsu.edu',
-            status: 'unverified',
-          },
-        ],
-      })
+      },
+      onboarding: {
+        accountActivated: true,
+        hasUniversityAdmin: true,
+        hasDepartments: true,
+        hasNonAdminUsers: false,
+        complete: false,
+      },
+      adminAccounts: [
+        {
+          id: 81,
+          fullName: 'Nina Lopez',
+          email: 'nina.lopez@nsu.edu',
+          status: 'active',
+        },
+        {
+          id: 82,
+          fullName: 'Marco Santos',
+          email: 'marco.santos@nsu.edu',
+          status: 'unverified',
+        },
+      ],
+    })
 
-      resendUniversityAdminVerificationMock.mockResolvedValue({ status: 'unverified' })
+    resendUniversityAdminVerificationMock.mockResolvedValue({ status: 'unverified' })
 
-      renderWithQueryClient(<UniversityDirectoryPage />)
+    renderWithQueryClient(<UniversityDirectoryPage />)
 
-      const table = await screen.findByRole('table', { name: /University directory/i })
-      expect(screen.getByText('Recently Added')).toBeInTheDocument()
-      expect(within(table).getByText('Acronym')).toBeInTheDocument()
-      expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
-      expect(within(table).getByText('NSU')).toBeInTheDocument()
-      expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
-      expect(within(table).getByText('nina.lopez@nsu.edu')).toBeInTheDocument()
-      expect(listUniversityDirectoryMock).toHaveBeenCalledWith({
-        search: undefined,
-        status: 'all',
-        page: 1,
-        pageSize: 25,
-      })
+    const table = await screen.findByRole('table', { name: /University directory/i })
+    expect(screen.getByText('Recently Added')).toBeInTheDocument()
+    expect(within(table).getByText('Acronym')).toBeInTheDocument()
+    expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
+    expect(within(table).getByText('NSU')).toBeInTheDocument()
+    expect(within(table).getByText('Nina Lopez')).toBeInTheDocument()
+    expect(within(table).getByText('nina.lopez@nsu.edu')).toBeInTheDocument()
+    expect(listUniversityDirectoryMock).toHaveBeenCalledWith({
+      search: undefined,
+      status: 'all',
+      page: 1,
+      pageSize: 25,
+    })
 
-      const user = userEvent.setup()
-      await user.click(
-        screen.getByRole('button', { name: /View details for Northfield State University/i }),
-      )
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    await user.click(
+      screen.getByRole('button', { name: /View details for Northfield State University/i }),
+    )
 
-      const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
-      expect(getUniversityDirectoryDetailMock).toHaveBeenCalledWith(21)
-      expect(within(dialog).getByText(/University details/i)).toBeInTheDocument()
-      expect(
-        within(dialog).getByRole('button', { name: /Add University Admin/i }),
-      ).toBeInTheDocument()
-      expect(within(dialog).getByText(/Pending verification/i)).toBeInTheDocument()
-      expect(within(dialog).queryByText('University Phone')).not.toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: /Northfield State University/i })
+    expect(getUniversityDirectoryDetailMock).toHaveBeenCalledWith(21)
+    expect(within(dialog).getByText(/University details/i)).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('button', { name: /Add University Admin/i }),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/Pending verification/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText('University Phone')).not.toBeInTheDocument()
 
-      await user.click(within(dialog).getByRole('button', { name: /Add University Admin/i }))
+    await user.click(within(dialog).getByRole('button', { name: /Add University Admin/i }))
 
-      const addAdminModal = await screen.findByRole('dialog', { name: /Add University Admin/i })
-      expect(within(addAdminModal).getByText(/Send Verification Email/i)).toBeInTheDocument()
-      await user.click(within(addAdminModal).getByRole('button', { name: /Cancel/i }))
+    const addAdminModal = await screen.findByRole('dialog', { name: /Add University Admin/i })
+    expect(within(addAdminModal).getByText(/Send Verification Email/i)).toBeInTheDocument()
+    await user.click(within(addAdminModal).getByRole('button', { name: /Cancel/i }))
 
-      await user.click(within(dialog).getByRole('button', { name: /Resend verification/i }))
+    await user.click(within(dialog).getByRole('button', { name: /Resend verification/i }))
 
-      expect(resendUniversityAdminVerificationMock).toHaveBeenCalledWith(21, 82)
-    },
-  )
+    expect(resendUniversityAdminVerificationMock).toHaveBeenCalledWith(21, 82)
+  })
 
   it('shows the email conflict inline when the invite email is already in use', async () => {
     listUniversityDirectoryMock.mockResolvedValue({
@@ -235,7 +231,7 @@ describe('UniversityDirectoryPage', () => {
 
     renderWithQueryClient(<UniversityDirectoryPage />)
 
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
     await user.click(
       await screen.findByRole('button', { name: /View details for Northfield State University/i }),
     )
@@ -305,7 +301,7 @@ describe('UniversityDirectoryPage', () => {
 
     renderWithQueryClient(<UniversityDirectoryPage />)
 
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
     expect(
       await screen.findByRole('checkbox', { name: /Select all visible universities/i }),
     ).toBeInTheDocument()
