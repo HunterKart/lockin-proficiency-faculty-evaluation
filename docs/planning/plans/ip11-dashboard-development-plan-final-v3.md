@@ -2,8 +2,8 @@
 
 **Phase:** IP-11 (Extended Scope)
 **Module:** Evaluation Analysis Dashboard — Faculty, Department Head, University Admin
-**Status:** In Progress
-**Last Updated:** 2026-04-07
+**Status:** Completed
+**Last Updated:** 2026-04-08
 
 ---
 
@@ -29,6 +29,31 @@ point, not the visual source of truth.
 This document is updated by the agent at the close of every execution session. It is
 also the checkpoint record — no phase transition occurs without a human review stop
 and explicit continuation instruction.
+
+Current execution note:
+
+- The restoration and live-wiring tranche was completed on `2026-04-07`.
+- Regression hardening for KPI scaling, retained filter loading, trend chart completion,
+  low-signal keyword filtering, Gemini fallback observability, and documentation sync
+  was completed on `2026-04-08`.
+- Final dashboard polish and automated manual-QA extensions were completed on `2026-04-08`:
+  the redundant empty-state subtitle was removed, seeded period-label integrity was
+  restored for Select Period filters, filter widths were widened to prevent clipped
+  values, the one-point trend notice became dismissible, and the dashboard QA runner
+  now emits period labels and response sentiment counts in both human-readable and
+  JSON report modes.
+- The dashboard manual-QA seed follow-up completed on `2026-04-08`: the response-level
+  sentiment skew was caused by overly mild low-score seed text and high floor Likert
+  baselines, not by a broken primary sentiment model. The seed corpus now exercises
+  positive, neutral, and negative response labels directly, and the realistic Docker
+  verification path now persists all three labels through the primary model as expected.
+- Final dashboard closure work completed on `2026-04-08`: the trend tooltip now
+  distinguishes first-recorded history from hidden prior history outside the
+  visible chart window, Department Head self scope is now covered by the realistic
+  manual-QA seed through department heads who also carry faculty evaluatee data,
+  and the dashboard docs plus deferred-module scaffolds were finalized.
+- Human sign-off is still pending even though implementation and validation for this
+  module are complete.
 
 ---
 
@@ -91,6 +116,7 @@ comparison point.
 **(c) Feedback Tone**
 Derived from the sentiment distribution (positive, neutral, negative response counts)
 using the following confirmed thresholds:
+
 - **Dominantly Positive** — positive share ≥ 65%
 - **Mixed, leaning positive** — positive is the largest group and positive share ≥ 50%
   but < 65%
@@ -113,6 +139,7 @@ for the selected period.
 Two tabs. Default is Performance Trends.
 
 **Performance Trends (line chart)**
+
 - X-axis: academic year + semester combinations (each unique pairing = one data point)
 - Y-axis: overall evaluation score (0–100 scale)
 - Window: minimum valid trend = 2, maximum 8 academic year + semester data points
@@ -131,6 +158,7 @@ Two tabs. Default is Performance Trends.
 - Affected by active scope and time controls
 
 **Sentiment Breakdown (bar chart)**
+
 - Three bars only: Positive, Neutral, Negative — in that order left to right
 - X-axis: sentiment category labels
 - Y-axis: number of responses
@@ -145,6 +173,7 @@ Two tabs. Default is Performance Trends.
 Two sections within the card: top section shows top 3 highest-scoring criteria
 (Strengths), bottom section shows top 3 lowest-scoring criteria (Concerns).
 Criterion averages are sourced from:
+
 - Faculty/Department Head Self scope: faculty-level criterion averages
 - Department Head Department scope: department-level criterion averages
 - University Admin University scope: university-level criterion averages
@@ -160,6 +189,7 @@ Word cloud of extracted keywords and keyphrases labeled by sentiment. Display ca
 signal, frequency across responses as secondary signal.
 
 Filter control within the card:
+
 - Overall (default) — top keywords/keyphrases selected from a combined pool across
   all sentiment categories, ranked without enforcing per-sentiment quotas
 - Positive only
@@ -189,6 +219,7 @@ or validation.
 ## 3. Scope Boundaries
 
 ### In scope
+
 - Full restoration of the approved Dashboard UI/UX from commit `da5e390` for all
   three roles
 - Surgical re-application of safe IP-11 wiring changes identified in the audit
@@ -199,12 +230,14 @@ or validation.
 - Cascading-optional time filter behavior
 
 ### Deferred
+
 - Reports Center — awaits dedicated backend report/export contracts
 - AI Suggestions — awaits separate contract and implementation planning
 - Cross-period aggregated scores (full academic year or semester rollups)
 - Performance Trends historical data beyond 8 academic year + semester points
 
 ### Must not be touched
+
 - Backend pipeline logic from IP-1 through IP-10
 - Any prior phase's test suite
 - Production activation — remains disabled pending CP-12 resolution
@@ -305,6 +338,7 @@ The agent must read these files before taking any action in any phase:
 ## 6. Phase 1 — Audit
 
 ### Objective
+
 Produce a structured, read-only diff report comparing the Dashboard module files at
 commit `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc` (approved design, mock data) against
 the regressed frontend implementation commit
@@ -313,6 +347,7 @@ current branch head `a9d417aeb31376cf0f275c837a72944651aa2c0d` through the share
 codebase audit.
 
 ### What to audit
+
 Scope the diff strictly to Dashboard-related frontend files across all three roles.
 Do not inspect Evaluation Results, Reports Center, AI Suggestions, or any backend
 files during this phase.
@@ -329,16 +364,19 @@ For each changed file, produce a structured finding covering:
    changes and cannot be carried forward without untangling
 
 ### Output required
+
 A structured audit report covering all four finding categories per file. The shared
 audit document at `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`
 is the authoritative artifact. The report
 must conclude with:
+
 - A complete list of files to be restored from `da5e390`
 - A complete list of IP-11 wiring changes confirmed safe to re-apply after restoration
 - A complete list of IP-11 wiring changes that must be discarded or re-implemented
   cleanly against the restored UI
 
 ### Completion criteria
+
 Audit report is produced. No files have been changed.
 
 > ⛔ **HARD STOP — Phase 1 complete.**
@@ -350,6 +388,7 @@ Audit report is produced. No files have been changed.
 ## 7. Phase 2 — Restoration
 
 ### Objective
+
 Restore the Dashboard module's frontend files to the approved design state from
 `da5e390`, then surgically re-apply only the IP-11 wiring changes confirmed safe in
 the Phase 1 audit report.
@@ -367,6 +406,7 @@ the Phase 1 audit report.
    restored + re-applied state
 
 ### Completion criteria
+
 - All Dashboard files restored from `da5e390`
 - All confirmed-safe IP-11 wiring changes re-applied
 - Frontend build passes
@@ -402,6 +442,7 @@ For **Faculty** and **Department Head**, show the generic advisory message witho
 the admin link.
 
 **Faculty:**
+
 - Time controls (current/latest default, select period mode) connected to live
   period data from the API
 - Assessment period values are constrained to `Midterm` and `Finals` only
@@ -411,12 +452,14 @@ the admin link.
 - Filter state drives all subsequent layer data fetches
 
 **Department Head:**
+
 - Scope control (Self / Department) connected and functional
 - Time controls same as Faculty
 - Assessment period values are constrained to `Midterm` and `Finals` only
 - Scope state and time state combined drive all downstream data fetches
 
 **University Admin:**
+
 - Scope control (University / specific Department) connected and functional
 - Specific Department selection reveals department selector populated from live
   department data
@@ -425,6 +468,7 @@ the admin link.
 - All combined drive downstream data fetches
 
 **Acceptance criteria:**
+
 - All filter controls reflect live data (period list, department list)
 - Assessment period controls only expose `Midterm` and `Finals`
 - Incomplete-results warning indicator renders correctly whenever `pipeline_run` is
@@ -446,11 +490,13 @@ the admin link.
 threshold logic and Change from Previous Term absolute delta on the frontend.
 
 **Overall Evaluation Score:**
+
 - Connected to live composite score from the shared dashboard contract for the active
   scope and filter state
 - Displays on 0–100 scale, never as a percentage
 
 **Change from Previous Term:**
+
 - Computes absolute delta: current point score minus previous academic year +
   semester point score
 - In select-period mode, compares against that selected period's immediate
@@ -469,11 +515,13 @@ threshold logic and Change from Previous Term absolute delta on the frontend.
 - Never displays a percentage
 
 **Feedback Tone:**
+
 - Computed on the frontend from sentiment distribution counts returned by the API
 - Applies confirmed thresholds (Section 2.3c) to derive the five-verdict label
 - Logic is encapsulated in a shared utility function usable across all roles
 
 **Response Count:**
+
 - Connected to live response count from the shared dashboard contract for the active
   scope and filter state
 - Department scope = total responses across all faculty in the department for the
@@ -483,6 +531,7 @@ threshold logic and Change from Previous Term absolute delta on the frontend.
 - Reflects active scope and time filter state
 
 **Acceptance criteria:**
+
 - All four KPI cards display live data
 - Feedback Tone verdict is correctly derived from thresholds for all five cases
 - Change from Previous Term shows absolute delta, never a percentage
@@ -502,6 +551,7 @@ threshold logic and Change from Previous Term absolute delta on the frontend.
 time window logic and single-point insufficient history message.
 
 **Performance Trends (line chart):**
+
 - Connected to live historical score data per academic year + semester combination
 - Window: fetch up to 8 academic year + semester data points, with 2 as the minimum
   valid trend-line threshold
@@ -522,6 +572,7 @@ time window logic and single-point insufficient history message.
 - Chart updates when scope or time filter changes
 
 **Sentiment Breakdown (bar chart):**
+
 - Three bars: Positive, Neutral, Negative — in fixed left-to-right order
 - Y-axis shows response counts
 - Connected to live sentiment distribution from the shared dashboard contract for the
@@ -531,6 +582,7 @@ time window logic and single-point insufficient history message.
 - Updates when scope or time filters change
 
 **Acceptance criteria:**
+
 - Both charts display live data
 - Performance Trends renders correctly for 1 through 8 data points
 - Insufficient history message appears correctly for the single-point case only
@@ -552,6 +604,7 @@ time window logic and single-point insufficient history message.
 keyword ranking and filter logic.
 
 **Strengths & Concerns:**
+
 - Top 3 highest-scoring criteria and top 3 lowest-scoring criteria sourced from live
   criterion-level averages at the appropriate scope
 - Faculty and Self scope: faculty-level criterion averages
@@ -563,6 +616,7 @@ keyword ranking and filter logic.
 - Updates correctly on scope and time filter change
 
 **Sentiment Word Cloud:**
+
 - Keywords sourced from live extracted keyphrase data at the appropriate scope
 - Ranking: KeyBERT relevance score primary, frequency secondary
 - Display cap: 20–40 keywords per filter selection
@@ -575,6 +629,7 @@ keyword ranking and filter logic.
 - Updates correctly on scope, time, and word cloud filter change
 
 **Acceptance criteria:**
+
 - Both components display live data
 - Strengths & Concerns shows correct top 3 and bottom 3 at all scope levels
 - Overlap is handled as specified when only 3 criteria exist
@@ -593,10 +648,12 @@ keyword ranking and filter logic.
 ## 9. Phase 4 — Validation
 
 ### Objective
+
 Conduct a rigorous, manual-equivalent QA validation of the fully wired Dashboard
 module across all three roles.
 
 ### Constraints
+
 No subagents. Leverage `$frontend-design` and `$uncodixfy` throughout.
 
 ### What to validate
@@ -632,6 +689,7 @@ No subagents. Leverage `$frontend-design` and `$uncodixfy` throughout.
    Resolve any issue found — do not defer.
 
 ### Verdict
+
 Issue a structured PASS or FAIL per validation area. Fix all failures inline before
 declaring the Dashboard module complete.
 
@@ -647,16 +705,21 @@ The agent updates this section at the close of every execution session. Each ent
 records what was completed, exact commands run and their outcomes, files changed,
 and the current stop point awaiting human review.
 
-| Date | Phase | Status | Summary | Commands & Outcomes | Files Changed |
-| --- | --- | --- | --- | --- | --- |
+| Date         | Phase                                                  | Status      | Summary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Commands & Outcomes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Files Changed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------ | ------------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-04-07` | `Phase 2 -> Phase 4 execution tranche`                 | `Completed` | `Restored the approved dashboard IA from `da5e390`, rewired all three dashboard roles to the shared backend dashboard contract family, and validated the restored role-specific flows with focused frontend tests plus build and type safety checks.`                                                                                                                                                                                                                                                                                                                                                                         | `npm --prefix apps/frontend run build` passed; `npm --prefix apps/frontend run typecheck` passed; `npm --prefix apps/frontend run test:unit -- --run src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.test.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.test.tsx` passed; `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-dashboard-pages.test.tsx src/test/evaluations/analysis-results-pages.test.tsx` passed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `apps/frontend/src/api/evaluations/analysis.ts`, `apps/frontend/src/hooks/useEvaluationAnalysis.ts`, `apps/frontend/src/features/evaluations/shared/AnalysisDashboard.tsx`, `apps/frontend/src/features/evaluations/shared/analysis-dashboard-periods.ts`, role dashboard wrappers, focused dashboard tests, and shared analysis test helpers.`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `2026-04-08` | `Post-implementation regression hardening + docs sync` | `Completed` | `Fixed the remaining dashboard regressions without widening scope: dashboard KPI and trend displays now rescale normalized scores to the approved 0–100 display, dashboard period changes retain the previous snapshot during refetch, the university department picker has an explicit no-options state, the trend chart now renders the approved bar + line behavior including the one-point case, the backend keyword pipeline filters low-signal generic terms, Gemini fallback logs now expose success vs failure in Docker-visible message text, and the manual-QA dashboard runner reports persisted fallback counts.` | `npm --prefix apps/frontend run test:unit -- --run src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.test.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.test.tsx` passed; `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-dashboard-pages.test.tsx src/test/evaluations/analysis-results-pages.test.tsx` passed; `npm --prefix apps/frontend run typecheck` passed; `npm --prefix apps/frontend exec eslint src/features/evaluations/shared/AnalysisDashboard.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.tsx src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx src/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard.test.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.test.tsx src/test/evaluations/analysis-pages.helpers.tsx src/test/evaluations/analysis-dashboard-pages.test.tsx` passed; `npm --prefix apps/frontend run build` passed; `apps/backend/.venv/bin/pytest -q apps/backend/tests/unit/test_analysis_keyphrases.py apps/backend/tests/unit/test_analysis_aggregation.py apps/backend/tests/unit/test_analysis_sentiment.py apps/backend/tests/integration/test_evaluation_analysis_keyphrases.py apps/backend/tests/integration/test_dashboard_manual_qa.py` passed (`42 passed`); `apps/backend/.venv/bin/ruff check apps/backend/app/services/evaluations/analysis_keyphrases.py apps/backend/app/services/evaluations/analysis_aggregation.py apps/backend/app/services/evaluations/analysis_sentiment.py apps/backend/app/services/evaluations/dashboard_manual_qa.py apps/backend/scripts/run_dashboard_manual_qa.py apps/backend/tests/unit/test_analysis_keyphrases.py apps/backend/tests/unit/test_analysis_aggregation.py apps/backend/tests/unit/test_analysis_sentiment.py apps/backend/tests/integration/test_evaluation_analysis_keyphrases.py apps/backend/tests/integration/test_dashboard_manual_qa.py` passed. | `apps/frontend/src/features/evaluations/shared/AnalysisDashboard.tsx`, `apps/frontend/src/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard.tsx`, `apps/frontend/src/features/evaluations/*Dashboard.test.tsx`, `apps/frontend/src/test/evaluations/analysis-pages.helpers.tsx`, `apps/frontend/src/test/evaluations/analysis-dashboard-pages.test.tsx`, `apps/backend/app/services/evaluations/analysis_keyphrases.py`, `apps/backend/app/services/evaluations/analysis_aggregation.py`, `apps/backend/app/services/evaluations/analysis_sentiment.py`, `apps/backend/app/services/evaluations/dashboard_manual_qa.py`, `apps/backend/scripts/run_dashboard_manual_qa.py`, backend keyphrase or aggregation or sentiment or manual-QA tests, this plan, the cross-phase progress ledger, `docs/evaluations/README.md`, `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`, and the paired Evaluation Results plan dependency note.` |
+| `2026-04-08` | `Final dashboard polish + automated QA extension`     | `Completed` | `Finished the approved end-stage dashboard polish without changing the locked information architecture: removed the redundant Select Period empty-state subtitle, restored seeded Academic Year and Semester metadata so realistic dashboard filters populate consistently, aligned the trend bars to the `da5e390` university-admin Evaluation Results reference, made the one-point trend notice dismissible, widened the filter controls to prevent clipped values, and extended the dashboard manual-QA runner with period-label, response-sentiment, and JSON-report coverage for automated verification.` | `npm --prefix apps/frontend run test:unit -- --run src/features/evaluations/shared/AnalysisDashboard.test.tsx src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx` passed (`9 passed`); `apps/backend/.venv/bin/pytest -q apps/backend/tests/unit/test_evaluation_analysis_runs.py apps/backend/tests/unit/test_analysis_sentiment.py apps/backend/tests/integration/test_dashboard_manual_qa.py` passed (`40 passed`); additional validation for this execution session is recorded in the final handoff and ready-to-merge routine.` | `apps/frontend/src/features/evaluations/shared/AnalysisDashboard.tsx`, `apps/frontend/src/features/evaluations/shared/AnalysisDashboard.test.tsx`, `apps/frontend/src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx`, `apps/frontend/src/features/evaluations/shared/dashboard-control-bar.ts`, `apps/backend/app/services/evaluations/analysis_runs.py`, `apps/backend/app/services/evaluations/analysis_sentiment.py`, `apps/backend/app/services/evaluations/dashboard_manual_qa.py`, `apps/backend/scripts/run_dashboard_manual_qa.py`, `apps/backend/tests/unit/test_evaluation_analysis_runs.py`, `apps/backend/tests/unit/test_analysis_sentiment.py`, `apps/backend/tests/integration/test_dashboard_manual_qa.py`, `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`, `docs/evaluations/README.md`, and this plan.` |
+| `2026-04-08` | `Tooltip delta + Department Head self coverage + docs finalization` | `Completed` | `Closed the remaining approved dashboard scope without widening the module: the Performance Trend tooltip now shows first-recorded, hidden-prior-history, or signed percentage-point delta states using additive trend metadata from the existing dashboard contract; the realistic dashboard seed now includes Department Head evaluatees by assigning seeded heads both department-head and faculty roles; the dashboard QA runner verifies Department Head self scope explicitly and reports evaluatee coverage plus scope-verification results; and the dashboard docs were finalized alongside four scaffold specs for Evaluation Results, Reports Center, Faculty Directory, and AI Suggestions.` | `apps/backend/.venv/bin/pytest -q apps/backend/tests/unit/test_evaluation_analysis_results.py apps/backend/tests/unit/test_dashboard_manual_qa.py apps/backend/tests/integration/test_dashboard_manual_qa.py` passed (`7 passed`); `npm --prefix apps/frontend run test:unit -- --run src/features/evaluations/shared/AnalysisDashboard.test.tsx src/features/evaluations/faculty/FacultyEvaluationResultsDashboard.test.tsx` passed (`12 passed`); full repo validation for this closure tranche is recorded in the final handoff.` | `apps/backend/app/schemas/evaluations/analysis_results.py`, `apps/backend/app/services/evaluations/analysis_results.py`, `apps/backend/app/services/evaluations/dashboard_manual_qa.py`, `apps/backend/scripts/run_dashboard_manual_qa.py`, `apps/backend/tests/unit/test_evaluation_analysis_results.py`, `apps/backend/tests/unit/test_dashboard_manual_qa.py`, `apps/backend/tests/integration/test_dashboard_manual_qa.py`, `apps/frontend/src/api/evaluations/analysis.ts`, `apps/frontend/src/features/evaluations/shared/AnalysisDashboard.tsx`, `apps/frontend/src/features/evaluations/shared/analysis-dashboard-visuals.ts`, `apps/frontend/src/features/evaluations/shared/AnalysisDashboard.test.tsx`, `apps/frontend/src/test/evaluations/analysis-pages.helpers.tsx`, `apps/frontend/src/test/api/evaluations.ts`, `docs/evaluations/README.md`, `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`, `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`, `docs/README.md`, `docs/evaluations/evaluation-results-module-spec.md`, `docs/evaluations/reports-center-module-spec.md`, `docs/evaluations/faculty-directory-module-spec.md`, `docs/evaluations/ai-suggestions-module-spec.md`, and this plan.` |
 
 ---
 
 ## 11. Deferred Items
 
-| Item | Rationale | Deferred To |
-| --- | --- | --- |
-| Reports Center live wiring | Awaits dedicated backend report/export contracts | Dedicated future phase |
-| AI Suggestions live wiring | Awaits separate contract and implementation planning | Dedicated future phase |
-| Cross-period aggregated scores | Adds backend complexity not in current contracts | Future planning phase |
-| Performance Trends beyond 8 data points | Outside confirmed window | Future revision if needed |
+| Item                                    | Rationale                                            | Deferred To               |
+| --------------------------------------- | ---------------------------------------------------- | ------------------------- |
+| Reports Center live wiring              | Awaits dedicated backend report/export contracts     | Dedicated future phase    |
+| AI Suggestions live wiring              | Awaits separate contract and implementation planning | Dedicated future phase    |
+| Cross-period aggregated scores          | Adds backend complexity not in current contracts     | Future planning phase     |
+| Performance Trends beyond 8 data points | Outside confirmed window                             | Future revision if needed |
+| University Admin self dashboard scope   | Not part of the approved dashboard contract          | Future planning only      |

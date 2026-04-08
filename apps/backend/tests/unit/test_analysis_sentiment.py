@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -588,6 +589,43 @@ def test_gemini_fallback_service_accepts_integer_json_numbers() -> None:
         sentiment_label='positive',
         confidence_score=1.0,
         sentiment_distribution={'positive': 1.0, 'neutral': 0.0, 'negative': 0.0},
+    )
+
+
+def test_gemini_fallback_service_logs_success_with_outcome_and_target(caplog) -> None:
+    client = _GeminiClientSpy(
+        response=_GeminiResponseStub(parsed={'positive': 0.1, 'neutral': 0.2, 'negative': 0.7})
+    )
+    service = GeminiSentimentFallbackService(
+        api_key='test-key',
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: client,
+    )
+
+    with caplog.at_level(logging.INFO):
+        service.infer(
+            'Mixed but mostly negative feedback.',
+            metadata={'analysis_target': 'keyphrase'},
+        )
+
+    assert 'Gemini sentiment fallback success (keyphrase).' in caplog.text
+
+
+def test_gemini_fallback_service_logs_failure_with_error_category(caplog) -> None:
+    client = _GeminiClientSpy(error=RuntimeError('boom'))
+    service = GeminiSentimentFallbackService(
+        api_key='test-key',
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: client,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(GeminiSentimentError, match='Gemini sentiment request failed.'):
+            service.infer('Needs fallback.', metadata={'analysis_target': 'response'})
+
+    assert (
+        'Gemini sentiment fallback failed (response): client_error [RuntimeError] boom.'
+        in caplog.text
     )
 
 

@@ -21,6 +21,8 @@ export type AnalysisResultEmptyReason =
   | 'no_completed_run'
   | 'no_scope_results'
   | 'no_results_for_filter'
+export type AnalysisResultDepartmentScope = 'department' | 'self'
+export type AnalysisResultUniversityScope = 'university' | 'department'
 
 export type AnalysisRunListItem = {
   id: number
@@ -88,6 +90,10 @@ export type AnalysisResultPeriodMetadata = {
   semester: string | null
   assessment_period: string | null
   run_status: AnalysisRunStatus | null
+}
+
+export type AnalysisResultPeriodRecordMetadata = AnalysisResultPeriodMetadata & {
+  assessment_period_label: string | null
 }
 
 export type AnalysisResultEvaluatorSourceState = {
@@ -253,6 +259,11 @@ export type UniversityScopeMetadata = {
   university_id: number
 }
 
+export type AnalysisDepartmentOption = {
+  department_id: number
+  department_name: string
+}
+
 type AnalysisResultEnvelope<Scope, Summary, Collections> = {
   scope: Scope
   period: AnalysisResultPeriodMetadata
@@ -299,6 +310,94 @@ export type UniversityDetailResponse = AnalysisResultEnvelope<
   UniversityDetailCollections
 >
 
+export type FacultyRecordItem = {
+  period: AnalysisResultPeriodRecordMetadata
+  student_overall_score: number | null
+  department_head_overall_score: number | null
+  overall_score: number | null
+}
+
+export type DepartmentRecordItem = {
+  period: AnalysisResultPeriodRecordMetadata
+  overall_score: number | null
+}
+
+export type UniversityRecordItem = {
+  period: AnalysisResultPeriodRecordMetadata
+  overall_score: number | null
+}
+
+export type FacultyRecordsResponse = {
+  scope: FacultyScopeMetadata
+  empty_state: AnalysisResultEmptyState
+  records: FacultyRecordItem[]
+}
+
+export type DepartmentRecordsResponse = {
+  scope: DepartmentScopeMetadata
+  empty_state: AnalysisResultEmptyState
+  records: DepartmentRecordItem[]
+}
+
+export type UniversityRecordsResponse = {
+  scope: UniversityScopeMetadata
+  empty_state: AnalysisResultEmptyState
+  records: UniversityRecordItem[]
+}
+
+export type AnalysisDashboardSummary = {
+  overall_score: number | null
+  response_count: number
+  previous_term_overall_score: number | null
+  has_previous_term: boolean
+}
+
+export type AnalysisDashboardTrendPoint = {
+  period: AnalysisResultPeriodRecordMetadata
+  overall_score: number | null
+  delta_from_previous_term_pp: number | null
+  comparison_state: 'first_recorded' | 'hidden_previous' | 'comparable'
+}
+
+export type AnalysisDashboardComparisonItem = {
+  label: string
+  overall_score: number | null
+  highlighted: boolean
+}
+
+export type AnalysisDashboardComparison = {
+  title: string
+  items: AnalysisDashboardComparisonItem[]
+  is_single_member_scope: boolean
+}
+
+export type AnalysisDashboardCollections = {
+  trend_points: AnalysisDashboardTrendPoint[]
+  sentiment_distribution: SentimentDistributionItem[]
+  criterion_scores: CriterionScoreItem[]
+  strengths: CriterionScoreItem[]
+  concerns: CriterionScoreItem[]
+  keyword_summary: KeywordSummaryItem[]
+  comparison_chart: AnalysisDashboardComparison
+}
+
+type AnalysisDashboardEnvelope<Scope> = {
+  scope: Scope
+  period: AnalysisResultPeriodMetadata
+  incomplete_result_warning: AnalysisResultWarningState
+  empty_state: AnalysisResultEmptyState
+  summary: AnalysisDashboardSummary
+  collections: AnalysisDashboardCollections
+  available_departments: AnalysisDepartmentOption[]
+  self_available: boolean | null
+}
+
+export type FacultyDashboardResponse = AnalysisDashboardEnvelope<FacultyScopeMetadata>
+
+export type DepartmentDashboardResponse = AnalysisDashboardEnvelope<DepartmentScopeMetadata>
+
+export type UniversityDashboardResponse = AnalysisDashboardEnvelope<UniversityScopeMetadata>
+
 export type AnalysisRunListParams = {
   page?: number
   page_size?: number
@@ -307,6 +406,17 @@ export type AnalysisRunListParams = {
 export type AnalysisResultParams = {
   period_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
+}
+
+export type DepartmentDashboardParams = {
+  period_id?: number
+  scope?: AnalysisResultDepartmentScope
+}
+
+export type UniversityDashboardParams = {
+  period_id?: number
+  scope?: AnalysisResultUniversityScope
+  department_id?: number
 }
 
 function buildResultParams(params: AnalysisResultParams = {}): Record<string, string> {
@@ -432,6 +542,63 @@ export async function getUniversityAnalysisDetail(
     '/api/v1/evaluations/analysis/results/university/detail',
     {
       params: buildResultParams(params),
+    },
+  )
+  return response.data
+}
+
+export async function getFacultyAnalysisRecords(): Promise<FacultyRecordsResponse> {
+  const response = await apiClient.get<FacultyRecordsResponse>(
+    '/api/v1/evaluations/analysis/results/faculty/records',
+  )
+  return response.data
+}
+
+export async function getDepartmentAnalysisRecords(): Promise<DepartmentRecordsResponse> {
+  const response = await apiClient.get<DepartmentRecordsResponse>(
+    '/api/v1/evaluations/analysis/results/department/records',
+  )
+  return response.data
+}
+
+export async function getUniversityAnalysisRecords(): Promise<UniversityRecordsResponse> {
+  const response = await apiClient.get<UniversityRecordsResponse>(
+    '/api/v1/evaluations/analysis/results/university/records',
+  )
+  return response.data
+}
+
+export async function getFacultyAnalysisDashboard(
+  params: Pick<AnalysisResultParams, 'period_id'> = {},
+): Promise<FacultyDashboardResponse> {
+  const response = await apiClient.get<FacultyDashboardResponse>(
+    '/api/v1/evaluations/analysis/results/faculty/dashboard',
+    {
+      params: buildResultParams(params),
+    },
+  )
+  return response.data
+}
+
+export async function getDepartmentAnalysisDashboard(
+  params: DepartmentDashboardParams = {},
+): Promise<DepartmentDashboardResponse> {
+  const response = await apiClient.get<DepartmentDashboardResponse>(
+    '/api/v1/evaluations/analysis/results/department/dashboard',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getUniversityAnalysisDashboard(
+  params: UniversityDashboardParams = {},
+): Promise<UniversityDashboardResponse> {
+  const response = await apiClient.get<UniversityDashboardResponse>(
+    '/api/v1/evaluations/analysis/results/university/dashboard',
+    {
+      params,
     },
   )
   return response.data

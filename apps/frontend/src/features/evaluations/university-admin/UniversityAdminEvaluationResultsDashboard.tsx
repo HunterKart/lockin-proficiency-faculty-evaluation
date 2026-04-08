@@ -1,204 +1,286 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import type { AnalysisDepartmentOption, UniversityRecordItem } from '@/api/evaluations/analysis'
+import { Button } from '@/components/ui/button'
 import {
-  AnalysisCriterionScoresTable,
-  AnalysisDepartmentResultsTable,
-  AnalysisMetricCard,
-  AnalysisMetricGrid,
-  AnalysisSectionCard,
-} from '@/features/evaluations/shared/AnalysisResultSections'
+  AnalysisDashboard,
+  type DashboardPeriodMode,
+} from '@/features/evaluations/shared/AnalysisDashboard'
 import {
-  AnalysisLoadingState,
-  AnalysisSurfaceState,
-  AnalysisWarningState,
-} from '@/features/evaluations/shared/AnalysisSurfaceState'
+  buildDashboardAcademicYearOptions,
+  buildDashboardAssessmentOptions,
+  buildDashboardSemesterOptions,
+  resolveDashboardPeriodRecord,
+} from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
-  ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS,
-  formatAnalysisEmptyStateReason,
-  formatAnalysisNormalizedScore,
-  formatAnalysisPeriodLine,
-  formatAnalysisScoreComposition,
-  formatAnalysisSentiment,
-  resolveAnalysisErrorMessage,
-  toAnalysisApiEvaluatorSource,
-  type AnalysisResultUiEvaluatorSource,
-} from '@/features/evaluations/shared/analysis-contract'
-import { universityAnalysisSummaryQueryOptions } from '@/hooks/useEvaluationAnalysis'
+  dashboardDepartmentFilterContainerClassName,
+  dashboardEnabledTriggerClassName,
+  dashboardFilterLabelClassName,
+  dashboardSegmentedControlButtonClassName,
+  dashboardSegmentedControlClassName,
+} from '@/features/evaluations/shared/dashboard-control-bar'
+import {
+  DepartmentFilterDropdown,
+  type DepartmentFilterOption,
+} from '@/features/evaluations/shared/DepartmentFilterDropdown'
+import {
+  universityAnalysisDashboardQueryOptions,
+  useUniversityAnalysisRecords,
+} from '@/hooks/useEvaluationAnalysis'
+import { cn } from '@/lib/utils'
 
-const ALL_DEPARTMENTS = 'all'
+type DashboardScope = 'university' | 'department'
+
+type PeriodSelection = {
+  academicYear: string
+  semester: string
+  period: string
+}
+
+const EMPTY_RECORDS: UniversityRecordItem[] = []
+const EMPTY_DEPARTMENTS: AnalysisDepartmentOption[] = []
 
 export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element {
-  const [evaluatorSource, setEvaluatorSource] =
-    useState<AnalysisResultUiEvaluatorSource>('combined')
-  const [departmentFilter, setDepartmentFilter] = useState(ALL_DEPARTMENTS)
+  const [scope, setScope] = useState<DashboardScope>('university')
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState('')
+  const [periodMode, setPeriodMode] = useState<DashboardPeriodMode>('current_period')
+  const [selectedPeriod, setSelectedPeriod] = useState<PeriodSelection>({
+    academicYear: '',
+    semester: '',
+    period: '',
+  })
 
-  const summaryQuery = useQuery(
-    universityAnalysisSummaryQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
-    }),
+  const recordsQuery = useUniversityAnalysisRecords()
+  const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const currentRecord = records[0] ?? null
+
+  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const semesterOptions = useMemo(
+    () => buildDashboardSemesterOptions(records, selectedPeriod.academicYear),
+    [records, selectedPeriod.academicYear],
+  )
+  const periodOptions = useMemo(
+    () =>
+      buildDashboardAssessmentOptions(
+        records,
+        selectedPeriod.academicYear,
+        selectedPeriod.semester,
+      ),
+    [records, selectedPeriod.academicYear, selectedPeriod.semester],
   )
 
-  const response = summaryQuery.data
+  const selectedRecord = useMemo(
+    () =>
+      resolveDashboardPeriodRecord(
+        records,
+        selectedPeriod.academicYear,
+        selectedPeriod.semester,
+        selectedPeriod.period,
+      ),
+    [records, selectedPeriod.academicYear, selectedPeriod.period, selectedPeriod.semester],
+  )
 
-  const departmentOptions = useMemo<SelectFieldOption[]>(
-    () => [
-      { value: ALL_DEPARTMENTS, label: 'All departments' },
-      ...(response?.collections.department_results_preview ?? []).map((department) => ({
+  const dashboardQuery = useQuery({
+    ...universityAnalysisDashboardQueryOptions({
+      periodId:
+        periodMode === 'select_period'
+          ? (selectedRecord?.period.period_id ?? undefined)
+          : undefined,
+      scope,
+      departmentId:
+        scope === 'department' && selectedDepartmentId ? Number(selectedDepartmentId) : undefined,
+    }),
+    enabled:
+      (periodMode === 'current_period' || selectedRecord != null) &&
+      (scope === 'university' || selectedDepartmentId.length > 0),
+  })
+
+  const departmentSelectorQuery = useQuery({
+    ...universityAnalysisDashboardQueryOptions({ scope: 'university' }),
+  })
+
+  const availableDepartments =
+    departmentSelectorQuery.data?.available_departments ??
+    dashboardQuery.data?.available_departments ??
+    EMPTY_DEPARTMENTS
+  const departmentOptions = useMemo<DepartmentFilterOption[]>(
+    () =>
+      availableDepartments.map((department) => ({
         value: String(department.department_id),
         label: department.department_name,
+        departmentHead: '',
       })),
-    ],
-    [response?.collections.department_results_preview],
+    [availableDepartments],
   )
-
-  const filteredDepartments = useMemo(() => {
-    const departments = response?.collections.department_results_preview ?? []
-    if (departmentFilter === ALL_DEPARTMENTS) {
-      return departments
-    }
-    return departments.filter((department) => String(department.department_id) === departmentFilter)
-  }, [departmentFilter, response?.collections.department_results_preview])
+  const hasDepartmentOptions = departmentOptions.length > 0
 
   useEffect(() => {
-    if (departmentFilter === ALL_DEPARTMENTS || !response) {
+    if (scope !== 'department') {
       return
     }
 
-    const departments = response.collections.department_results_preview
-    const hasSelectedDepartment = departments.some(
-      (department) => String(department.department_id) === departmentFilter,
+    if (departmentOptions.length === 0) {
+      if (selectedDepartmentId) {
+        setSelectedDepartmentId('')
+      }
+      return
+    }
+
+    const hasSelectedDepartment = departmentOptions.some(
+      (department) => department.value === selectedDepartmentId,
     )
 
     if (!hasSelectedDepartment) {
-      setDepartmentFilter(ALL_DEPARTMENTS)
+      setSelectedDepartmentId(departmentOptions[0].value)
     }
-  }, [departmentFilter, response])
+  }, [departmentOptions, scope, selectedDepartmentId])
 
-  const selectedDepartment =
-    departmentFilter === ALL_DEPARTMENTS
-      ? null
-      : (filteredDepartments.find(
-          (department) => String(department.department_id) === departmentFilter,
-        ) ?? null)
+  const showFilterMismatch =
+    periodMode === 'select_period' && records.length > 0 && selectedRecord == null
+  const showDepartmentScopeEmptyState =
+    scope === 'department' &&
+    !departmentSelectorQuery.isPending &&
+    !dashboardQuery.isPending &&
+    !hasDepartmentOptions
+  const departmentEmptySource = showDepartmentScopeEmptyState
+    ? (departmentSelectorQuery.data ?? dashboardQuery.data ?? null)
+    : null
+  const emptyDepartmentScopeResponse = departmentEmptySource
+    ? {
+        ...departmentEmptySource,
+        empty_state: {
+          is_empty: true,
+          reason: 'no_scope_results' as const,
+        },
+        incomplete_result_warning: {
+          has_warning: false,
+          run_status: null,
+        },
+      }
+    : null
+  const response = showFilterMismatch
+    ? null
+    : (emptyDepartmentScopeResponse ?? dashboardQuery.data ?? null)
 
   return (
-    <section className="space-y-6">
-      <PageSectionIntro
-        eyebrow="Evaluation Analytics"
-        title="Evaluation Results"
-        description="Review the university-wide analysis summary and the backend-native department rollups available to university admins."
-        actions={
-          <>
-            <SelectField
-              label="Evaluation Source"
-              options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
-              value={evaluatorSource}
-              onValueChange={(value) =>
-                setEvaluatorSource(value as AnalysisResultUiEvaluatorSource)
+    <AnalysisDashboard
+      roleVariant={scope === 'university' ? 'university' : 'university_department'}
+      introDescription="A concise overview of institutional performance, student feedback, and evaluation insights."
+      response={response}
+      isLoading={
+        recordsQuery.isPending ||
+        departmentSelectorQuery.isPending ||
+        (dashboardQuery.isPending && !dashboardQuery.data)
+      }
+      isError={recordsQuery.isError || departmentSelectorQuery.isError || dashboardQuery.isError}
+      error={recordsQuery.error ?? departmentSelectorQuery.error ?? dashboardQuery.error}
+      showFilterMismatch={showFilterMismatch}
+      emptyTitle={
+        scope === 'university'
+          ? 'No university dashboard results are available yet'
+          : 'No department dashboard results are available yet'
+      }
+      errorTitle="We couldn’t load the evaluation dashboard"
+      scopeControl={
+        <div role="radiogroup" aria-label="Scope" className={dashboardSegmentedControlClassName}>
+          {[
+            { value: 'university', label: 'University' },
+            { value: 'department', label: 'Department' },
+          ].map((option) => {
+            const isActive = scope === option.value
+
+            return (
+              <Button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                variant="ghost"
+                size="md"
+                onClick={() => setScope(option.value as DashboardScope)}
+                className={cn(
+                  dashboardSegmentedControlButtonClassName,
+                  isActive
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/95'
+                    : 'text-muted-foreground hover:bg-background/85 hover:text-foreground',
+                )}
+              >
+                {option.label}
+              </Button>
+            )
+          })}
+        </div>
+      }
+      departmentControl={
+        scope === 'department' ? (
+          <DepartmentFilterDropdown
+            id="university-admin-dashboard-department"
+            label="Select Department"
+            value={selectedDepartmentId || null}
+            onValueChange={(value) => {
+              if (value) {
+                setSelectedDepartmentId(value)
               }
-              className="w-full min-w-0 sm:w-56"
-            />
-            <SelectField
-              label="Department"
-              options={departmentOptions}
-              value={departmentFilter}
-              onValueChange={setDepartmentFilter}
-              className="w-full min-w-0 sm:w-64"
-            />
-          </>
-        }
-      />
-
-      {summaryQuery.isPending ? (
-        <AnalysisLoadingState label="Loading the university analysis summary." />
-      ) : null}
-
-      {summaryQuery.isError ? (
-        <AnalysisSurfaceState
-          title="We couldn’t load the university analysis summary"
-          description={resolveAnalysisErrorMessage(
-            summaryQuery.error,
-            'Try again after confirming the analysis pipeline is enabled and your university-admin session is active.',
-          )}
-          tone="error"
-        />
-      ) : null}
-
-      {response?.incomplete_result_warning.has_warning ? (
-        <AnalysisWarningState
-          title="These results may be incomplete"
-          description="The latest university analysis run completed with partial output. Department rollups below may still be missing failed-batch data."
-        />
-      ) : null}
-
-      {response?.empty_state.is_empty ? (
-        <AnalysisSurfaceState
-          title="No university analysis results are available yet"
-          description={formatAnalysisEmptyStateReason(response.empty_state.reason)}
-        />
-      ) : null}
-
-      {response && !response.empty_state.is_empty ? (
-        <>
-          <AnalysisMetricGrid>
-            <AnalysisMetricCard
-              label="Overall university score"
-              value={formatAnalysisNormalizedScore(response.summary.overall_score)}
-              hint={formatAnalysisPeriodLine(response.period)}
-            />
-            <AnalysisMetricCard
-              label="Departments evaluated"
-              value={response.summary.departments_evaluated_count}
-              hint={`${response.summary.departments_total_count} departments in scope`}
-            />
-            <AnalysisMetricCard
-              label="Faculty evaluated"
-              value={response.summary.total_faculty_evaluated}
-              hint={formatAnalysisScoreComposition(response.summary.score_composition)}
-            />
-            <AnalysisMetricCard
-              label="Dominant sentiment"
-              value={formatAnalysisSentiment(response.summary.dominant_sentiment)}
-              hint="Materialized from the university summary endpoint."
-            />
-          </AnalysisMetricGrid>
-
-          {selectedDepartment ? (
-            <AnalysisMetricGrid className="xl:grid-cols-3">
-              <AnalysisMetricCard
-                label="Selected department"
-                value={selectedDepartment.department_name}
-                hint={`Department ID ${selectedDepartment.department_id}`}
-              />
-              <AnalysisMetricCard
-                label="Department score"
-                value={formatAnalysisNormalizedScore(selectedDepartment.overall_score)}
-                hint={formatAnalysisSentiment(selectedDepartment.dominant_sentiment)}
-              />
-              <AnalysisMetricCard
-                label="Faculty evaluated"
-                value={selectedDepartment.faculty_evaluated_count}
-                hint={`${selectedDepartment.faculty_total_count} faculty total`}
-              />
-            </AnalysisMetricGrid>
-          ) : null}
-
-          <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-            <AnalysisSectionCard title="Criterion overview">
-              <AnalysisCriterionScoresTable criteria={response.collections.criterion_scores} />
-            </AnalysisSectionCard>
-            <AnalysisSectionCard
-              title="Department rollups"
-              description="The department list uses backend identifiers directly instead of the old local placeholder keys."
-            >
-              <AnalysisDepartmentResultsTable departments={filteredDepartments} />
-            </AnalysisSectionCard>
-          </div>
-        </>
-      ) : null}
-    </section>
+            }}
+            options={departmentOptions}
+            placeholder={hasDepartmentOptions ? 'Select Department' : 'No Departments Available'}
+            searchPlaceholder="Search department..."
+            allowClear={false}
+            disabled={!hasDepartmentOptions}
+            showDepartmentHead={false}
+            containerClassName={dashboardDepartmentFilterContainerClassName}
+            labelClassName={dashboardFilterLabelClassName}
+            triggerClassName={dashboardEnabledTriggerClassName}
+          />
+        ) : null
+      }
+      periodControls={{
+        mode: periodMode,
+        onModeChange: setPeriodMode,
+        academicYearValue:
+          periodMode === 'current_period'
+            ? (currentRecord?.period.school_year_label ?? '')
+            : selectedPeriod.academicYear,
+        academicYearOptions,
+        onAcademicYearChange: (value) =>
+          setSelectedPeriod({
+            academicYear: value,
+            semester: '',
+            period: '',
+          }),
+        semesterValue:
+          periodMode === 'current_period'
+            ? (currentRecord?.period.semester ?? '')
+            : selectedPeriod.semester,
+        semesterOptions,
+        onSemesterChange: (value) =>
+          setSelectedPeriod((current) => ({
+            ...current,
+            semester: value,
+            period: '',
+          })),
+        periodValue:
+          periodMode === 'current_period'
+            ? (currentRecord?.period.assessment_period ?? '')
+            : selectedPeriod.period,
+        periodOptions,
+        onPeriodChange: (value) =>
+          setSelectedPeriod((current) => ({
+            ...current,
+            period: value,
+          })),
+      }}
+      warningAction={
+        <a
+          href="?view=analysis_runs"
+          className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-background px-4 text-sm font-medium leading-6 transition-colors hover:bg-muted hover:text-foreground"
+        >
+          Open Analysis Runs
+        </a>
+      }
+      dividerTestId="university-admin-insights-divider"
+      neutralLegendTestId="university-admin-neutral-legend"
+    />
   )
 }

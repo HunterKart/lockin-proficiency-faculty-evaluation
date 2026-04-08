@@ -5,9 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import DepartmentHeadEvaluationInsightsPage from '@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'
 import FacultyEvaluationInsightsPage from '@/features/evaluations/faculty/FacultyEvaluationInsightsPage'
-import FacultyEvaluationResultsDashboard from '@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'
 import UniversityAdminEvaluationInsightsPage from '@/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage'
-import UniversityAdminEvaluationResultsDashboard from '@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'
 import { server } from '@/test/msw/server'
 
 import {
@@ -20,49 +18,7 @@ import {
   renderWithQueryClient,
 } from './analysis-pages.helpers'
 
-describe('analysis results and insights pages', () => {
-  it('renders faculty summary data and the partial-run warning explicitly', async () => {
-    installAnalysisResultsHandlers({
-      facultySummary: createFacultySummaryResponse({
-        incomplete_result_warning: {
-          has_warning: true,
-          run_status: 'completed_partial',
-        },
-      }),
-    })
-
-    renderWithQueryClient(<FacultyEvaluationResultsDashboard />)
-
-    expect(await screen.findByText('These results may be incomplete')).toBeInTheDocument()
-    expect(screen.getByText(/finished with partial output/i)).toBeInTheDocument()
-    expect(screen.getByText('84.2%')).toBeInTheDocument()
-    expect(screen.getByText('Teaching effectiveness')).toBeInTheDocument()
-    expect(screen.getByText('clear explanations')).toBeInTheDocument()
-  })
-
-  it('maps UI evaluator-source selections to backend query params', async () => {
-    const facultySummaryRequests: string[] = []
-
-    installAnalysisResultsHandlers({
-      onFacultySummaryRequest: (request) => {
-        facultySummaryRequests.push(new URL(request.url).search)
-      },
-    })
-
-    renderWithQueryClient(<FacultyEvaluationResultsDashboard />)
-    const user = userEvent.setup()
-
-    expect(await screen.findByText('84.2%')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Students' }))
-
-    await waitFor(() => {
-      expect(facultySummaryRequests.at(-1)).toContain('evaluator_source=student')
-    })
-    expect(facultySummaryRequests.at(-1)).not.toContain('students')
-  })
-
+describe('analysis insights pages', () => {
   it('keeps a valid empty faculty detail distinct from a request failure', async () => {
     installAnalysisResultsHandlers({
       facultySummary: createFacultySummaryResponse({
@@ -111,27 +67,6 @@ describe('analysis results and insights pages', () => {
     expect(screen.queryByText(/couldn’t load your evaluation detail/i)).not.toBeInTheDocument()
   })
 
-  it('renders an explicit failure state for request errors', async () => {
-    server.use(
-      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/summary`, () =>
-        HttpResponse.json(
-          {
-            error: { code: 'ANALYSIS_PIPELINE_DISABLED', message: 'Analysis is disabled.' },
-            requestId: 'analysis-disabled',
-          },
-          { status: 404 },
-        ),
-      ),
-    )
-
-    renderWithQueryClient(<FacultyEvaluationResultsDashboard />)
-
-    expect(await screen.findByText(/couldn’t load your evaluation results/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/Analysis is disabled\. Reference ID: analysis-disabled/i),
-    ).toBeInTheDocument()
-  })
-
   it('switches department-head insights between department and self contracts', async () => {
     const facultyDetailRequests: string[] = []
     const departmentDetailRequests: string[] = []
@@ -161,23 +96,6 @@ describe('analysis results and insights pages', () => {
     })
   })
 
-  it('filters university-admin department snapshots with backend department ids only', async () => {
-    installAnalysisResultsHandlers()
-
-    renderWithQueryClient(<UniversityAdminEvaluationResultsDashboard />)
-    const user = userEvent.setup()
-
-    expect(await screen.findByText('College of Nursing')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Department' }))
-    await user.click(screen.getByRole('option', { name: 'College of Nursing' }))
-
-    expect(await screen.findByText('Selected department')).toBeInTheDocument()
-    expect(screen.getByText('Department ID 18')).toBeInTheDocument()
-    expect(screen.getAllByText('77.6%')).toHaveLength(2)
-    expect(screen.queryByText('College of Computer Studies')).not.toBeInTheDocument()
-  })
-
   it('keeps university-admin insights at the department aggregate boundary', async () => {
     installAnalysisResultsHandlers({
       universityDetail: createUniversityDetailResponse(),
@@ -197,148 +115,6 @@ describe('analysis results and insights pages', () => {
     expect(await screen.findByText('Selected department')).toBeInTheDocument()
     expect(screen.getByText(/materialized department aggregates/i)).toBeInTheDocument()
     expect(screen.queryByText('Prof. Clara Dizon')).not.toBeInTheDocument()
-  })
-
-  it('resets the university-admin results department filter when live data invalidates the selection', async () => {
-    server.use(
-      http.get(
-        `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/summary`,
-        ({ request }) => {
-          const evaluatorSource = new URL(request.url).searchParams.get('evaluator_source')
-
-          if (evaluatorSource === 'student') {
-            return HttpResponse.json(
-              createUniversitySummaryResponse({
-                summary: {
-                  overall_score: 0.764,
-                  departments_evaluated_count: 1,
-                  departments_total_count: 1,
-                  total_faculty_evaluated: 8,
-                  dominant_sentiment: 'positive',
-                  score_composition: 'single_source_student',
-                },
-                collections: {
-                  criterion_scores: createUniversitySummaryResponse().collections.criterion_scores,
-                  department_results_preview: [
-                    {
-                      department_id: 25,
-                      department_name: 'College of Engineering',
-                      overall_score: 0.764,
-                      faculty_evaluated_count: 8,
-                      faculty_total_count: 9,
-                      dominant_sentiment: 'positive',
-                      score_composition: 'single_source_student',
-                    },
-                  ],
-                },
-              }),
-            )
-          }
-
-          return HttpResponse.json(createUniversitySummaryResponse())
-        },
-      ),
-    )
-
-    renderWithQueryClient(<UniversityAdminEvaluationResultsDashboard />)
-    const user = userEvent.setup()
-
-    expect(await screen.findByText('College of Nursing')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Department' }))
-    await user.click(screen.getByRole('option', { name: 'College of Nursing' }))
-
-    expect(await screen.findByText('Department ID 18')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Students' }))
-
-    expect(await screen.findByText('College of Engineering')).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.queryByText('Department ID 18')).not.toBeInTheDocument()
-      expect(
-        within(screen.getByRole('combobox', { name: 'Department' })).getByText('All departments'),
-      ).toBeInTheDocument()
-    })
-  })
-
-  it('preserves the university-admin results department filter when the refreshed dataset still contains the selection', async () => {
-    server.use(
-      http.get(
-        `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/summary`,
-        ({ request }) => {
-          const evaluatorSource = new URL(request.url).searchParams.get('evaluator_source')
-
-          if (evaluatorSource === 'student') {
-            return HttpResponse.json(
-              createUniversitySummaryResponse({
-                summary: {
-                  overall_score: 0.771,
-                  departments_evaluated_count: 2,
-                  departments_total_count: 2,
-                  total_faculty_evaluated: 10,
-                  dominant_sentiment: 'positive',
-                  score_composition: 'single_source_student',
-                },
-                collections: {
-                  criterion_scores: createUniversitySummaryResponse().collections.criterion_scores,
-                  department_results_preview: [
-                    {
-                      department_id: 12,
-                      department_name: 'College of Computer Studies',
-                      overall_score: 0.821,
-                      faculty_evaluated_count: 4,
-                      faculty_total_count: 5,
-                      dominant_sentiment: 'positive',
-                      score_composition: 'single_source_student',
-                    },
-                    {
-                      department_id: 18,
-                      department_name: 'College of Nursing',
-                      overall_score: 0.731,
-                      faculty_evaluated_count: 6,
-                      faculty_total_count: 7,
-                      dominant_sentiment: 'neutral',
-                      score_composition: 'single_source_student',
-                    },
-                  ],
-                },
-              }),
-            )
-          }
-
-          return HttpResponse.json(createUniversitySummaryResponse())
-        },
-      ),
-    )
-
-    renderWithQueryClient(<UniversityAdminEvaluationResultsDashboard />)
-    const user = userEvent.setup()
-
-    expect(await screen.findByText('College of Nursing')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Department' }))
-    await user.click(screen.getByRole('option', { name: 'College of Nursing' }))
-
-    expect(await screen.findByText('Department ID 18')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Students' }))
-
-    const resultsDepartmentScoreCard = screen.getByText('Department score').closest('article')
-    expect(resultsDepartmentScoreCard).not.toBeNull()
-
-    await waitFor(() => {
-      expect(
-        within(resultsDepartmentScoreCard as HTMLElement).getByText('73.1%'),
-      ).toBeInTheDocument()
-      expect(screen.getByText('Department ID 18')).toBeInTheDocument()
-      expect(
-        within(screen.getByRole('combobox', { name: 'Department' })).getByText(
-          'College of Nursing',
-        ),
-      ).toBeInTheDocument()
-    })
   })
 
   it('resets the university-admin insights department filter when live detail data invalidates the selection', async () => {

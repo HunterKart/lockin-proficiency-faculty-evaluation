@@ -31,22 +31,22 @@ export const dashboardBaseFilterContainerClassName = 'w-full min-w-0 min-[1280px
 
 export const dashboardDepartmentFilterContainerClassName = cn(
   dashboardBaseFilterContainerClassName,
-  'min-[1280px]:w-[13.75rem]',
+  'min-[1280px]:w-[18rem]',
 )
 
 export const dashboardAcademicYearFilterContainerClassName = cn(
   dashboardBaseFilterContainerClassName,
-  'min-[1280px]:w-[10rem]',
+  'min-[1280px]:w-[13.5rem]',
 )
 
 export const dashboardSemesterFilterContainerClassName = cn(
   dashboardBaseFilterContainerClassName,
-  'min-[1280px]:w-[9.375rem]',
+  'min-[1280px]:w-[12rem]',
 )
 
 export const dashboardPeriodFilterContainerClassName = cn(
   dashboardBaseFilterContainerClassName,
-  'min-[1280px]:w-[8.75rem]',
+  'min-[1280px]:w-[11.5rem]',
 )
 
 export function getDashboardTimeFilterTriggerClassName(isDisabled: boolean): string {

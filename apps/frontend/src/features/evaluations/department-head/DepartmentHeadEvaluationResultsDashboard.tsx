@@ -1,252 +1,175 @@
-import { useState, type JSX } from 'react'
+import { useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
-import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import type { DepartmentRecordItem } from '@/api/evaluations/analysis'
 import { Button } from '@/components/ui/button'
-import { SelectField } from '@/components/ui/select-field'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+  AnalysisDashboard,
+  type DashboardPeriodMode,
+} from '@/features/evaluations/shared/AnalysisDashboard'
 import {
-  AnalysisCriterionScoresTable,
-  AnalysisKeywordList,
-  AnalysisMetricCard,
-  AnalysisMetricGrid,
-  AnalysisSectionCard,
-  AnalysisSentimentList,
-} from '@/features/evaluations/shared/AnalysisResultSections'
+  buildDashboardAcademicYearOptions,
+  buildDashboardAssessmentOptions,
+  buildDashboardSemesterOptions,
+  resolveDashboardPeriodRecord,
+} from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
-  AnalysisLoadingState,
-  AnalysisSurfaceState,
-  AnalysisWarningState,
-} from '@/features/evaluations/shared/AnalysisSurfaceState'
+  dashboardSegmentedControlButtonClassName,
+  dashboardSegmentedControlClassName,
+} from '@/features/evaluations/shared/dashboard-control-bar'
 import {
-  ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS,
-  formatAnalysisEmptyStateReason,
-  formatAnalysisNormalizedScore,
-  formatAnalysisPeriodLine,
-  formatAnalysisScoreComposition,
-  formatAnalysisSentiment,
-  resolveAnalysisErrorMessage,
-  toAnalysisApiEvaluatorSource,
-  type AnalysisResultUiEvaluatorSource,
-} from '@/features/evaluations/shared/analysis-contract'
-import {
-  departmentAnalysisSummaryQueryOptions,
-  facultyAnalysisSummaryQueryOptions,
+  departmentAnalysisDashboardQueryOptions,
+  useDepartmentAnalysisRecords,
 } from '@/hooks/useEvaluationAnalysis'
+import { cn } from '@/lib/utils'
 
-type DepartmentHeadScope = 'department' | 'self'
+type DashboardScope = 'department' | 'self'
+
+type PeriodSelection = {
+  academicYear: string
+  semester: string
+  period: string
+}
+
+const EMPTY_RECORDS: DepartmentRecordItem[] = []
 
 export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element {
-  const [scope, setScope] = useState<DepartmentHeadScope>('department')
-  const [evaluatorSource, setEvaluatorSource] =
-    useState<AnalysisResultUiEvaluatorSource>('combined')
-
-  const selfQuery = useQuery({
-    ...facultyAnalysisSummaryQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
-    }),
-    enabled: scope === 'self',
-  })
-  const departmentQuery = useQuery({
-    ...departmentAnalysisSummaryQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
-    }),
-    enabled: scope === 'department',
+  const [scope, setScope] = useState<DashboardScope>('department')
+  const [periodMode, setPeriodMode] = useState<DashboardPeriodMode>('current_period')
+  const [selectedPeriod, setSelectedPeriod] = useState<PeriodSelection>({
+    academicYear: '',
+    semester: '',
+    period: '',
   })
 
-  const selfResponse = selfQuery.data
-  const departmentResponse = departmentQuery.data
-  const activeQuery = scope === 'self' ? selfQuery : departmentQuery
-  const response = activeQuery.data
+  const recordsQuery = useDepartmentAnalysisRecords()
+  const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const currentRecord = records[0] ?? null
+
+  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const semesterOptions = useMemo(
+    () => buildDashboardSemesterOptions(records, selectedPeriod.academicYear),
+    [records, selectedPeriod.academicYear],
+  )
+  const periodOptions = useMemo(
+    () =>
+      buildDashboardAssessmentOptions(
+        records,
+        selectedPeriod.academicYear,
+        selectedPeriod.semester,
+      ),
+    [records, selectedPeriod.academicYear, selectedPeriod.semester],
+  )
+
+  const selectedRecord = useMemo(
+    () =>
+      resolveDashboardPeriodRecord(
+        records,
+        selectedPeriod.academicYear,
+        selectedPeriod.semester,
+        selectedPeriod.period,
+      ),
+    [records, selectedPeriod.academicYear, selectedPeriod.period, selectedPeriod.semester],
+  )
+
+  const dashboardQuery = useQuery({
+    ...departmentAnalysisDashboardQueryOptions({
+      periodId:
+        periodMode === 'select_period'
+          ? (selectedRecord?.period.period_id ?? undefined)
+          : undefined,
+      scope,
+    }),
+    enabled: periodMode === 'current_period' || selectedRecord != null,
+  })
+
+  const showFilterMismatch =
+    periodMode === 'select_period' && records.length > 0 && selectedRecord == null
+  const response = showFilterMismatch ? null : (dashboardQuery.data ?? null)
 
   return (
-    <section className="space-y-6">
-      <PageSectionIntro
-        eyebrow="Evaluation Analytics"
-        title="Evaluation Results"
-        description="Switch between your department aggregate and your personal faculty analysis summary without depending on placeholder dashboards."
-        actions={
-          <>
-            <div className="inline-flex rounded-lg border border-border bg-card p-1 shadow-sm">
+    <AnalysisDashboard
+      roleVariant={scope === 'department' ? 'department_scope' : 'department_self'}
+      introDescription="A concise overview of instructional performance, student feedback, and evaluation insights."
+      response={response}
+      isLoading={recordsQuery.isPending || (dashboardQuery.isPending && !dashboardQuery.data)}
+      isError={recordsQuery.isError || dashboardQuery.isError}
+      error={recordsQuery.error ?? dashboardQuery.error}
+      showFilterMismatch={showFilterMismatch}
+      emptyTitle={
+        scope === 'department'
+          ? 'No department dashboard results are available yet'
+          : 'No dashboard results are available for this scope'
+      }
+      errorTitle="We couldn’t load these evaluation dashboard results"
+      scopeControl={
+        <div role="radiogroup" aria-label="Scope" className={dashboardSegmentedControlClassName}>
+          {[
+            { value: 'department', label: 'Department' },
+            { value: 'self', label: 'Self' },
+          ].map((option) => {
+            const isActive = scope === option.value
+
+            return (
               <Button
+                key={option.value}
                 type="button"
-                variant={scope === 'department' ? 'default' : 'ghost'}
-                className="px-3"
-                onClick={() => setScope('department')}
+                role="radio"
+                aria-checked={isActive}
+                variant="ghost"
+                size="md"
+                onClick={() => setScope(option.value as DashboardScope)}
+                className={cn(
+                  dashboardSegmentedControlButtonClassName,
+                  isActive
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/95'
+                    : 'text-muted-foreground hover:bg-background/85 hover:text-foreground',
+                )}
               >
-                Department
+                {option.label}
               </Button>
-              <Button
-                type="button"
-                variant={scope === 'self' ? 'default' : 'ghost'}
-                className="px-3"
-                onClick={() => setScope('self')}
-              >
-                Self
-              </Button>
-            </div>
-            <SelectField
-              label="Evaluation Source"
-              options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
-              value={evaluatorSource}
-              onValueChange={(value) =>
-                setEvaluatorSource(value as AnalysisResultUiEvaluatorSource)
-              }
-              className="w-full min-w-0 sm:w-56"
-            />
-          </>
-        }
-      />
-
-      {activeQuery.isPending ? (
-        <AnalysisLoadingState
-          label={
-            scope === 'department'
-              ? 'Loading the department analysis summary.'
-              : 'Loading your faculty analysis summary.'
-          }
-        />
-      ) : null}
-
-      {activeQuery.isError ? (
-        <AnalysisSurfaceState
-          title="We couldn’t load these evaluation results"
-          description={resolveAnalysisErrorMessage(
-            activeQuery.error,
-            'Try again after confirming the selected analysis scope is available to your account.',
-          )}
-          tone="error"
-        />
-      ) : null}
-
-      {response?.incomplete_result_warning.has_warning ? (
-        <AnalysisWarningState
-          title="These results may be incomplete"
-          description="The latest analysis run for this slice completed with partial output. Treat the aggregate as advisory until the run is reviewed."
-        />
-      ) : null}
-
-      {response?.empty_state.is_empty ? (
-        <AnalysisSurfaceState
-          title="No analysis results are available for this scope"
-          description={formatAnalysisEmptyStateReason(response.empty_state.reason)}
-        />
-      ) : null}
-
-      {selfResponse && scope === 'self' && !selfResponse.empty_state.is_empty ? (
-        <>
-          <AnalysisMetricGrid>
-            <AnalysisMetricCard
-              label="Overall score"
-              value={formatAnalysisNormalizedScore(selfResponse.summary.overall_score)}
-              hint={formatAnalysisPeriodLine(selfResponse.period)}
-            />
-            <AnalysisMetricCard
-              label="Quantitative score"
-              value={formatAnalysisNormalizedScore(
-                selfResponse.summary.quantitative_score_normalized,
-              )}
-              hint={formatAnalysisScoreComposition(selfResponse.summary.score_composition)}
-            />
-            <AnalysisMetricCard
-              label="Qualitative score"
-              value={formatAnalysisNormalizedScore(selfResponse.summary.qualitative_score)}
-              hint={`Dominant sentiment: ${formatAnalysisSentiment(selfResponse.summary.dominant_sentiment)}`}
-            />
-            <AnalysisMetricCard
-              label="Low-confidence responses"
-              value={selfResponse.summary.low_confidence_response_count}
-              hint={
-                selfResponse.summary.partial_fallback
-                  ? 'Primary fallback was used on at least one response.'
-                  : 'No primary fallback recorded for this slice.'
-              }
-            />
-          </AnalysisMetricGrid>
-
-          <div className="grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
-            <AnalysisSectionCard title="Criterion averages">
-              <AnalysisCriterionScoresTable criteria={selfResponse.collections.criterion_scores} />
-            </AnalysisSectionCard>
-            <AnalysisSectionCard title="Sentiment distribution">
-              <AnalysisSentimentList sentiments={selfResponse.collections.sentiment_distribution} />
-            </AnalysisSectionCard>
-          </div>
-
-          <AnalysisSectionCard title="Keyword summary">
-            <AnalysisKeywordList keywords={selfResponse.collections.keyword_summary} />
-          </AnalysisSectionCard>
-        </>
-      ) : null}
-
-      {departmentResponse && scope === 'department' && !departmentResponse.empty_state.is_empty ? (
-        <>
-          <AnalysisMetricGrid>
-            <AnalysisMetricCard
-              label="Overall department score"
-              value={formatAnalysisNormalizedScore(departmentResponse.summary.overall_score)}
-              hint={formatAnalysisPeriodLine(departmentResponse.period)}
-            />
-            <AnalysisMetricCard
-              label="Faculty evaluated"
-              value={departmentResponse.summary.faculty_evaluated_count}
-              hint={`${departmentResponse.summary.faculty_total_count} faculty in scope`}
-            />
-            <AnalysisMetricCard
-              label="Dominant sentiment"
-              value={formatAnalysisSentiment(departmentResponse.summary.dominant_sentiment)}
-              hint={formatAnalysisScoreComposition(departmentResponse.summary.score_composition)}
-            />
-            <AnalysisMetricCard
-              label="Department"
-              value={departmentResponse.scope.department_name}
-              hint="Materialized from the normalized department summary endpoint."
-            />
-          </AnalysisMetricGrid>
-
-          <AnalysisSectionCard
-            title="Criterion averages"
-            description="Department-level normalized criterion scores for the selected evaluator source."
-          >
-            <AnalysisCriterionScoresTable
-              criteria={departmentResponse.collections.criterion_scores}
-            />
-          </AnalysisSectionCard>
-
-          <AnalysisSectionCard
-            title="Faculty preview"
-            description="The preview rows come from the backend-native department summary contract."
-          >
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Faculty</TableHead>
-                  <TableHead className="w-28 text-right">Overall</TableHead>
-                  <TableHead className="w-32">Sentiment</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {departmentResponse.collections.faculty_results_preview.map((faculty) => (
-                  <TableRow key={faculty.faculty_id}>
-                    <TableCell>{faculty.faculty_name}</TableCell>
-                    <TableCell className="text-right">
-                      {formatAnalysisNormalizedScore(faculty.overall_score)}
-                    </TableCell>
-                    <TableCell>{formatAnalysisSentiment(faculty.dominant_sentiment)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </AnalysisSectionCard>
-        </>
-      ) : null}
-    </section>
+            )
+          })}
+        </div>
+      }
+      periodControls={{
+        mode: periodMode,
+        onModeChange: setPeriodMode,
+        academicYearValue:
+          periodMode === 'current_period'
+            ? (currentRecord?.period.school_year_label ?? '')
+            : selectedPeriod.academicYear,
+        academicYearOptions,
+        onAcademicYearChange: (value) =>
+          setSelectedPeriod({
+            academicYear: value,
+            semester: '',
+            period: '',
+          }),
+        semesterValue:
+          periodMode === 'current_period'
+            ? (currentRecord?.period.semester ?? '')
+            : selectedPeriod.semester,
+        semesterOptions,
+        onSemesterChange: (value) =>
+          setSelectedPeriod((current) => ({
+            ...current,
+            semester: value,
+            period: '',
+          })),
+        periodValue:
+          periodMode === 'current_period'
+            ? (currentRecord?.period.assessment_period ?? '')
+            : selectedPeriod.period,
+        periodOptions,
+        onPeriodChange: (value) =>
+          setSelectedPeriod((current) => ({
+            ...current,
+            period: value,
+          })),
+      }}
+      dividerTestId="department-head-insights-divider"
+      neutralLegendTestId="department-head-neutral-legend"
+    />
   )
 }

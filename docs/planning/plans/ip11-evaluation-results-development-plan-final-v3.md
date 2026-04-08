@@ -3,9 +3,12 @@
 **Phase:** IP-11 (Extended Scope)
 **Module:** Evaluation Results — Faculty, Department Head, University Admin
 **Status:** In Progress
-**Last Updated:** 2026-04-07
-**Dependency:** Dashboard module must be completed and human-signed-off before this
-plan begins execution.
+**Last Updated:** 2026-04-08
+**Dependency:** Dashboard module has been restored and live-wired, but human sign-off
+is still pending after the `2026-04-08` dashboard hardening and documentation-sync
+pass. This plan must not begin execution until dashboard sign-off is explicit and
+the seeded sentiment-distribution follow-up is either resolved or explicitly
+accepted as non-blocking.
 
 ---
 
@@ -68,6 +71,7 @@ Academic Year | Semester | Assessment Period | Overall Department Rating | Actio
 Academic Year | Semester | Assessment Period | Overall University Rating | Actions (eye icon)
 
 **Confirmed changes from current implementation:**
+
 - "Term" column renamed to "Assessment Period"
 - "View Details" button replaced with eye icon in the Actions column
 
@@ -89,6 +93,7 @@ semester, and assessment period.
 Screen 2 is role-differentiated. Confirmed decisions per role follow.
 
 **Confirmed changes applied to all roles:**
+
 - Redundant academic year/semester/term text display removed from the upper area
 - Redundant filter layer removed for Faculty (Faculty has no filter controls on
   this screen)
@@ -101,6 +106,7 @@ Back button (left) returns to Screen 1 using the repository's existing routing/s
 conventions. "View Detailed Results" button (rightmost). No filter controls.
 
 **Layer 2 — KPI Cards (three cards):**
+
 - Academic Term (academic year, semester, and assessment period)
 - Total Participants (total respondents across all evaluator sources)
 - Overall Evaluation Score (composite score for that period)
@@ -147,6 +153,7 @@ Self is disabled and muted if the department head has no evaluations as a facult
 member for that period.
 
 **Layer 3 — left card behavior changes based on scope:**
+
 - Department scope (default): card becomes **Department vs University Average** —
   same two-bar format, department score vs university average score
 - Self scope: reverts to **Your Score vs Department Average** — same as Faculty
@@ -157,6 +164,7 @@ the same paginated behavior as Faculty/Self scope: student criteria on the first
 by default, department head criteria on the next page.
 
 **Layer 4:** Same card structure as Faculty, with scope-driven data behavior.
+
 - **Self scope:** same as Faculty — Student Feedback and Department Head Remark show
   the department head's own received feedback for that period.
 - **Department scope:** keep the same two-card layout, pagination behavior, and
@@ -236,6 +244,7 @@ Displays question-level averages/scores, criterion/section-level scores, and at 
 bottom: overall numerical score, a qualitative summary, and overall evaluation score.
 
 **Bottom aggregation display contract:**
+
 - **Overall Numerical Score** — live numeric score for the active data scope. When a
   specific subject is selected under Faculty or Department Head Self scope, this may
   resolve to the subject-level quantitative score.
@@ -293,6 +302,7 @@ validation.
 ## 3. Scope Boundaries
 
 ### In scope
+
 - Full restoration of the approved Evaluation Results UI/UX from commit `da5e390`
   for all three roles across all three screens
 - Surgical re-application of safe IP-11 wiring changes identified in the audit
@@ -304,6 +314,7 @@ validation.
 - Department and university scope rendering on Screen 3
 
 ### Deferred
+
 - Reports Center — awaits dedicated backend report/export contracts
 - AI Suggestions — awaits separate contract and implementation planning
 - Cross-period aggregated scores (full academic year or semester rollups)
@@ -312,6 +323,7 @@ validation.
   required and must be completed before Screen 1 through Screen 3 live wiring begins
 
 ### Must not be touched
+
 - Backend pipeline logic from IP-1 through IP-10
 - Any prior phase's test suite
 - Production activation
@@ -424,6 +436,7 @@ The agent must read these files before taking any action in any phase:
 ## 6. Phase 1 — Audit
 
 ### Objective
+
 Produce a structured, read-only diff report comparing the Evaluation Results module
 files at commit `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc` against the regressed
 frontend implementation commit
@@ -433,6 +446,7 @@ codebase audit. Scope strictly to Evaluation Results frontend files across all t
 roles and all three screens.
 
 ### What to audit
+
 For each changed file, produce a structured finding covering:
 
 1. **Destroyed or replaced** — components, layouts, screens, or interactions that
@@ -449,15 +463,18 @@ current branch head versus `da5e390` and whether the third screen's mock scaffol
 intact per role.
 
 ### Output required
+
 Structured audit report per file with all four finding categories. The shared audit
 document at `docs/planning/plans/analysis-pipeline/analysis-pipeline-codebase-audit.md`
 is the authoritative artifact. It concludes with:
+
 - Complete list of files to restore from `da5e390`
 - Complete list of IP-11 wiring changes confirmed safe to re-apply
 - Complete list of IP-11 wiring changes to discard or re-implement
 - Per-screen, per-role confirmation that the mock scaffold is recoverable
 
 ### Completion criteria
+
 Audit report produced. No files changed.
 
 > ⛔ **HARD STOP — Phase 1 complete.**
@@ -468,6 +485,7 @@ Audit report produced. No files changed.
 ## 7. Phase 2 — Restoration
 
 ### Objective
+
 Restore all Evaluation Results frontend files to the approved design state from
 `da5e390`, then surgically re-apply only the confirmed-safe IP-11 wiring changes.
 
@@ -484,6 +502,7 @@ Restore all Evaluation Results frontend files to the approved design state from
    restored state
 
 ### Completion criteria
+
 - All Evaluation Results files restored from `da5e390`
 - Confirmed-safe IP-11 wiring changes re-applied
 - Frontend build passes
@@ -511,11 +530,13 @@ the shared `template-detail` contracts.
 live data.
 
 **Confirmed UI changes to apply:**
+
 - Rename "Term" column to "Assessment Period"
 - Constrain assessment period values to `Midterm` and `Finals` only
 - Replace "View Details" button with eye icon in Actions column
 
 **Wiring tasks:**
+
 - Populate the data table with live evaluation period records for each role from the
   shared `records` contract family
 - Wire the search field to filter records by academic year, semester, and assessment
@@ -530,6 +551,7 @@ live data.
   the repository's existing routing/state conventions
 
 **Acceptance criteria:**
+
 - Data table displays live period records per role with correct columns
 - Column rename and eye icon applied across all three roles
 - Assessment period filter only exposes `Midterm` and `Finals`
@@ -555,6 +577,7 @@ For **Faculty** and **Department Head**, show the generic advisory message witho
 the admin link.
 
 **Confirmed UI changes to apply (all roles):**
+
 - Remove redundant academic year/semester/term text from upper area
 - Remove redundant filter layer for Faculty
 - Rename "View Detailed Evaluation Results" to "View Detailed Results"
@@ -562,6 +585,7 @@ the admin link.
 **Wiring and implementation tasks per role:**
 
 **Faculty:**
+
 - KPI Cards: academic term, total participants, overall evaluation score — all live
 - Your Score vs Department Average: both bars live, explanatory note when faculty
   is sole evaluated member
@@ -578,6 +602,7 @@ the admin link.
   is not `COMPLETED`
 
 **Department Head (additions to Faculty):**
+
 - Scope filter control (Department / Self) wired and functional
 - Self disabled and muted when no faculty evaluations exist for that period
 - Layer 3 left card switches correctly between Department vs University Average
@@ -585,6 +610,7 @@ the admin link.
 - All data updates correctly on scope change
 
 **University Admin (additions above):**
+
 - Scope filter (University / specific Department) wired and functional
 - Department selector populates from live department data
 - University scope: KPI cards remain visible and show university-level values
@@ -602,6 +628,7 @@ the admin link.
 - All data updates correctly on scope change
 
 **Acceptance criteria:**
+
 - All confirmed UI changes applied across all three roles
 - Incomplete-results warning indicator renders correctly whenever `pipeline_run` is
   not `COMPLETED`
@@ -689,6 +716,7 @@ conventions rather than a new ad hoc transport pattern.
 View Detailed Results button present and functional at both scopes.
 
 **Acceptance criteria:**
+
 - All filter controls implemented and functional per role
 - Template structure renders correctly for shared and separate-form periods
 - Separate-form Combined view shows two labeled paginated sections
@@ -719,10 +747,12 @@ View Detailed Results button present and functional at both scopes.
 ## 9. Phase 4 — Validation
 
 ### Objective
+
 Conduct a rigorous, manual-equivalent QA validation of the fully developed Evaluation
 Results module across all three roles and all three screens.
 
 ### Constraints
+
 No subagents. Leverage `$frontend-design` and `$uncodixfy` throughout.
 
 ### What to validate
@@ -761,6 +791,7 @@ No subagents. Leverage `$frontend-design` and `$uncodixfy` throughout.
    Resolve all issues inline.
 
 ### Verdict
+
 Issue a structured PASS or FAIL per screen and per validation area. Fix all failures
 inline before declaring the Evaluation Results module complete.
 
@@ -777,16 +808,16 @@ records what was completed, exact commands run and their outcomes, files changed
 and the current stop point awaiting human review.
 
 | Date | Phase / Screen | Status | Summary | Commands & Outcomes | Files Changed |
-| --- | --- | --- | --- | --- | --- |
+| ---- | -------------- | ------ | ------- | ------------------- | ------------- |
 
 ---
 
 ## 11. Deferred Items
 
-| Item | Rationale | Deferred To |
-| --- | --- | --- |
-| Reports Center live wiring | Awaits dedicated backend report/export contracts | Dedicated future phase |
-| AI Suggestions live wiring | Awaits separate contract and implementation planning | Dedicated future phase |
-| Cross-period aggregated scores | Adds backend complexity beyond current contracts | Future planning phase |
-| Language detection | Deferred in feature spec v2.1 | Future version |
-| Partial-batch resume | Deferred in feature spec | Future version |
+| Item                           | Rationale                                            | Deferred To            |
+| ------------------------------ | ---------------------------------------------------- | ---------------------- |
+| Reports Center live wiring     | Awaits dedicated backend report/export contracts     | Dedicated future phase |
+| AI Suggestions live wiring     | Awaits separate contract and implementation planning | Dedicated future phase |
+| Cross-period aggregated scores | Adds backend complexity beyond current contracts     | Future planning phase  |
+| Language detection             | Deferred in feature spec v2.1                        | Future version         |
+| Partial-batch resume           | Deferred in feature spec                             | Future version         |

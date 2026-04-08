@@ -8,7 +8,11 @@ import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
-import { createFacultySummaryResponse } from '@/test/evaluations/analysis-pages.helpers'
+import {
+  createFacultyDashboardResponse,
+  createFacultyRecordsResponse,
+  createFacultySummaryResponse,
+} from '@/test/evaluations/analysis-pages.helpers'
 
 import { server } from './msw/server'
 
@@ -138,6 +142,12 @@ describe('Role-sensitive routing', () => {
         activeRole = null
         return HttpResponse.text('', { status: 204 })
       }),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/records`, () =>
+        HttpResponse.json(createFacultyRecordsResponse(), { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/dashboard`, () =>
+        HttpResponse.json(createFacultyDashboardResponse(), { status: 200 }),
+      ),
       http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/summary`, () =>
         HttpResponse.json(createFacultySummaryResponse(), { status: 200 }),
       ),

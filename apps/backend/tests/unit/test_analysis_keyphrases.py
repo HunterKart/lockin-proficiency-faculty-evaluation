@@ -271,6 +271,115 @@ def test_count_frequencies_groups_on_normalized_keyphrase() -> None:
     assert counts == {'teach method': 2, 'clarity': 1}
 
 
+def test_keyphrase_analysis_skips_domain_generic_terms_before_persistence() -> None:
+    extractor = _FakeKeywordExtractor(
+        [
+            ('faculty', 0.95),
+            ('clear guidance', 0.88),
+        ]
+    )
+    nlp = _FakeNlp(
+        {
+            'faculty': [_FakeToken(text='faculty', lemma_='faculty')],
+            'clear guidance': [
+                _FakeToken(text='clear', lemma_='clear'),
+                _FakeToken(text='guidance', lemma_='guidance'),
+            ],
+        }
+    )
+    sentiment_service = _FakeSentimentService(
+        {
+            'clear guidance': _build_result(
+                primary_label='positive',
+                primary_confidence=0.77,
+                primary_distribution={'positive': 0.77, 'neutral': 0.18, 'negative': 0.05},
+                label='positive',
+                confidence=0.77,
+                distribution={'positive': 0.77, 'neutral': 0.18, 'negative': 0.05},
+                analysis_source='primary',
+                low_confidence=False,
+            )
+        }
+    )
+    service = AnalysisKeyphraseService(
+        extractor=extractor,
+        nlp=nlp,
+        sentiment_service=sentiment_service,
+        top_k=5,
+    )
+
+    results = service.analyze_answer(
+        'Faculty feedback mentioned faculty and clear guidance.',
+        parent_sentiment_label='positive',
+        metadata={'run_id': 17},
+    )
+
+    assert results == (
+        KeyphraseAnalysisResult(
+            keyphrase_text='clear guidance',
+            normalized_keyphrase='clear guidance',
+            sentiment_source='analyzed',
+            sentiment_label='positive',
+            analysis_source='primary',
+            confidence_score=0.77,
+            low_confidence=False,
+        ),
+    )
+    assert sentiment_service.calls == [
+        {
+            'text': 'clear guidance',
+            'metadata': {
+                'run_id': 17,
+                'analysis_target': 'keyphrase',
+                'keyphrase_index': 1,
+            },
+        }
+    ]
+
+
+def test_count_frequencies_excludes_domain_generic_keyphrases() -> None:
+    service = AnalysisKeyphraseService(
+        extractor=_FakeKeywordExtractor([]),
+        nlp=_FakeNlp({}),
+        sentiment_service=_FakeSentimentService({}),
+        top_k=5,
+    )
+
+    counts = service.count_frequencies(
+        (
+            KeyphraseAnalysisResult(
+                keyphrase_text='Faculty',
+                normalized_keyphrase='faculty',
+                sentiment_source='inherited',
+                sentiment_label='positive',
+                analysis_source=None,
+                confidence_score=None,
+                low_confidence=False,
+            ),
+            KeyphraseAnalysisResult(
+                keyphrase_text='Clear Guidance',
+                normalized_keyphrase='clear guidance',
+                sentiment_source='analyzed',
+                sentiment_label='positive',
+                analysis_source='primary',
+                confidence_score=0.86,
+                low_confidence=False,
+            ),
+            KeyphraseAnalysisResult(
+                keyphrase_text='Clear Guidance',
+                normalized_keyphrase='clear guidance',
+                sentiment_source='analyzed',
+                sentiment_label='positive',
+                analysis_source='primary',
+                confidence_score=0.79,
+                low_confidence=False,
+            ),
+        )
+    )
+
+    assert counts == {'clear guidance': 2}
+
+
 def test_from_settings_requires_local_assets_and_uses_local_only_sentence_transformer() -> None:
     settings = Settings(_env_file=None)
     recorded: dict[str, object] = {}

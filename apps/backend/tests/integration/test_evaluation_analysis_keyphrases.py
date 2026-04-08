@@ -290,13 +290,16 @@ async def test_keyphrase_ingestion_persists_inheritance_independent_analysis_and
         monkeypatch,
         extractor_map={
             student_text: [
+                ('faculty', 0.93),
                 ('clarity', 0.9),
                 ('active listening', 0.82),
                 ('malasakit support', 0.77),
             ],
-            department_text: [('clarity', 0.88), ('steady planning', 0.8)],
+            department_text: [('department', 0.91), ('clarity', 0.88), ('steady planning', 0.8)],
         },
         lemma_map={
+            'faculty': [_FakeToken(text='faculty', lemma_='faculty')],
+            'department': [_FakeToken(text='department', lemma_='department')],
             'clarity': [_FakeToken(text='clarity', lemma_='clarity')],
             'active listening': [
                 _FakeToken(text='active', lemma_='active'),
@@ -394,6 +397,8 @@ async def test_keyphrase_ingestion_persists_inheritance_independent_analysis_and
     assert department_keyphrases[1].analysis_source is AnalysisSource.PRIMARY
     _assert_decimal(department_keyphrases[1].confidence_score, '0.7600')
     assert department_keyphrases[1].normalized_keyphrase == 'steady plan'
+    assert 'faculty' not in [row.keyphrase_text for row in keyphrase_rows]
+    assert 'department' not in [row.keyphrase_text for row in keyphrase_rows]
 
     assert [call['text'] for call in fake_authoritative_service.calls] == [
         student_text,

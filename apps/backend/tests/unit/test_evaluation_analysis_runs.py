@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import app.jobs.evaluation_analysis as analysis_jobs
 from app.core.config import settings
 from app.jobs.evaluation_analysis import analysis_retry_intervals
+from app.models.academic import SchoolTerm, SchoolYear, TermSemester
 from app.models.evaluations import EvaluationPeriod
 from app.models.evaluations_analysis import AnalysisRunStatus, EvaluationAnalysisRun
 from app.services.evaluations.analysis_runs import (
@@ -112,6 +113,32 @@ def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None
         'school_year_label': 'AY 2025 - 2026',
         'semester': '1st Semester',
     }
+
+
+def test_run_detail_uses_term_metadata_when_summary_snapshot_labels_are_missing() -> None:
+    triggered_at = datetime(2026, 4, 6, 12, 0, tzinfo=UTC)
+    period = EvaluationPeriod(
+        assessment_period='final',
+        term=SchoolTerm(
+            school_year_id=7,
+            semester=TermSemester.SECOND,
+            school_year=SchoolYear(year_start=2025, year_end=2026),
+        ),
+    )
+    run = EvaluationAnalysisRun(
+        id=101,
+        period_id=77,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_size=100,
+        triggered_at=triggered_at,
+        period=period,
+    )
+
+    detail = EvaluationAnalysisRunService.build_run_detail(run=run)
+
+    assert detail.period_label == 'Finals evaluation for AY 2025 - 2026 · 2nd Semester'
+    assert detail.school_year_label == 'AY 2025 - 2026'
+    assert detail.semester == '2nd Semester'
 
 
 def test_retry_intervals_follow_fixed_backoff() -> None:

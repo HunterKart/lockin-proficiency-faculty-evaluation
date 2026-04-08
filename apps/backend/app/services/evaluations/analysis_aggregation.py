@@ -30,6 +30,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisSubjectQuantitativeAccumulator,
 )
 from app.models.user import User
+from app.services.evaluations.analysis_keyphrases import is_domain_generic_keyphrase
 from app.services.evaluations.base import BaseEvaluationService
 
 _FOUR_DECIMAL_PLACES = Decimal('0.0001')
@@ -1064,7 +1065,10 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         for row in analyzed_rows:
             for keyphrase in row.keyphrases:
                 if keyphrase.normalized_keyphrase:
-                    grouped[str(keyphrase.normalized_keyphrase)].append(keyphrase)
+                    normalized_keyphrase = str(keyphrase.normalized_keyphrase)
+                    if is_domain_generic_keyphrase(normalized_keyphrase):
+                        continue
+                    grouped[normalized_keyphrase].append(keyphrase)
 
         keywords: list[dict[str, object]] = []
         for normalized_keyphrase, rows in grouped.items():

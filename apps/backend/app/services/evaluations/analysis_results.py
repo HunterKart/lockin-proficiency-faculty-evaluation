@@ -1824,7 +1824,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             anchor_resolved.period.assessment_period if anchor_resolved.period is not None else None
         )
         selected_groups = group_order[anchor_index : anchor_index + 8]
-        trend_points: list[AnalysisDashboardTrendPoint] = []
+        selected_candidates: list[tuple[_ResolvedResultRun, float | None]] = []
         for key in reversed(selected_groups):
             selected = self._select_group_run(
                 resolved_runs=groups[key],
@@ -1832,15 +1832,54 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 desired_assessment=desired_assessment,
             )
             score = await score_resolver(selected)
+            selected_candidates.append((selected, score))
+
+        has_hidden_previous = False
+        hidden_group_keys = group_order[anchor_index + len(selected_groups) :]
+        for key in hidden_group_keys:
+            selected = self._select_group_run(
+                resolved_runs=groups[key],
+                anchor_period_id=int(anchor_resolved.period.id),
+                desired_assessment=desired_assessment,
+            )
+            if await score_resolver(selected) is not None:
+                has_hidden_previous = True
+                break
+
+        trend_points: list[AnalysisDashboardTrendPoint] = []
+        for selected, score in selected_candidates:
             if score is None:
                 continue
+            comparison_state, delta_from_previous_term_pp = self._resolve_trend_point_comparison(
+                trend_points=trend_points,
+                current_score=score,
+                has_hidden_previous=has_hidden_previous,
+            )
             trend_points.append(
                 AnalysisDashboardTrendPoint(
                     period=self._build_record_period_metadata(resolved=selected),
                     overall_score=score,
+                    delta_from_previous_term_pp=delta_from_previous_term_pp,
+                    comparison_state=comparison_state,
                 )
             )
         return trend_points
+
+    def _resolve_trend_point_comparison(
+        self,
+        *,
+        trend_points: list[AnalysisDashboardTrendPoint],
+        current_score: float,
+        has_hidden_previous: bool,
+    ) -> tuple[str, float | None]:
+        if trend_points:
+            previous_score = trend_points[-1].overall_score
+            if previous_score is None:
+                return ('first_recorded', None)
+            return ('comparable', round((current_score - previous_score) * 100, 1))
+        if has_hidden_previous:
+            return ('hidden_previous', None)
+        return ('first_recorded', None)
 
     def _select_group_run(
         self,

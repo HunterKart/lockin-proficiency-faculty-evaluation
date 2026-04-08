@@ -373,6 +373,8 @@ class AnalysisDashboardSummary(BaseModel):
 class AnalysisDashboardTrendPoint(BaseModel):
     period: AnalysisResultPeriodRecordMetadata
     overall_score: float | None = None
+    delta_from_previous_term_pp: float | None = None
+    comparison_state: Literal['first_recorded', 'hidden_previous', 'comparable'] = 'first_recorded'
 
 
 class AnalysisDashboardComparisonItem(BaseModel):

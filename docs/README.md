@@ -44,6 +44,10 @@ Guide ownership rule:
 ## Key reference docs
 
 - **Evaluations:** `docs/evaluations/README.md`
+- **Evaluation Results module spec:** `docs/evaluations/evaluation-results-module-spec.md`
+- **Reports Center module spec:** `docs/evaluations/reports-center-module-spec.md`
+- **Faculty Directory module spec:** `docs/evaluations/faculty-directory-module-spec.md`
+- **AI Suggestions module spec:** `docs/evaluations/ai-suggestions-module-spec.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
 - **Staged sentiment model + planned runtime note:** `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
@@ -51,6 +55,7 @@ Guide ownership rule:
 - **Database schema notes:** `docs/database-schema.md`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
+- **Dashboard end-to-end seed + checklist:** `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
 - **Analysis-pipeline manual QA checklists:** `docs/manual-qa/analysis-pipeline/`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

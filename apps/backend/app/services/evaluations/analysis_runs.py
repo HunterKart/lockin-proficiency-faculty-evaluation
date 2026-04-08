@@ -348,6 +348,29 @@ def _period_load_options():
     )
 
 
+def _term_school_year_label(term: SchoolTerm | None) -> str:
+    if term is None:
+        return ''
+    if term.school_year is None:
+        return f'School Year {term.school_year_id}'
+    return f'AY {term.school_year.year_start} - {term.school_year.year_end}'
+
+
+def _term_semester_label(term: SchoolTerm | None) -> str:
+    if term is None:
+        return ''
+    return term.semester.value if hasattr(term.semester, 'value') else str(term.semester)
+
+
+def _assessment_period_label(value: str | None) -> str:
+    normalized = str(value or '').strip().lower()
+    if normalized == 'midterm':
+        return 'Midterm'
+    if normalized == 'final':
+        return 'Finals'
+    return str(value or 'evaluation').replace('_', ' ').title()
+
+
 def _period_labels(period: EvaluationPeriod | None) -> tuple[str, str, str]:
     if period is None:
         return ('Evaluation', '', '')
@@ -355,7 +378,13 @@ def _period_labels(period: EvaluationPeriod | None) -> tuple[str, str, str]:
     summary_snapshot = period.summary_snapshot if isinstance(period.summary_snapshot, dict) else {}
     school_year_label = str(summary_snapshot.get('school_year_label') or '').strip()
     semester = str(summary_snapshot.get('semester') or '').strip()
-    assessment_label = str(period.assessment_period or 'evaluation').replace('_', ' ').title()
+    if not school_year_label:
+        school_year_label = _term_school_year_label(period.term)
+    if not semester:
+        semester = _term_semester_label(period.term)
+    assessment_label = str(summary_snapshot.get('assessment_period_label') or '').strip()
+    if not assessment_label:
+        assessment_label = _assessment_period_label(period.assessment_period)
     fragments = [fragment for fragment in (school_year_label, semester) if fragment]
     period_label = assessment_label
     if fragments:

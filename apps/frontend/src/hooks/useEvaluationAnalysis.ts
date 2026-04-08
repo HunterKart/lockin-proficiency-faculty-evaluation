@@ -7,18 +7,26 @@ import {
 } from '@tanstack/react-query'
 
 import {
+  getDepartmentAnalysisDashboard,
+  getDepartmentAnalysisRecords,
   escalateAnalysisRunToFailed,
   getAnalysisRunDetail,
   getDepartmentAnalysisDetail,
   getDepartmentAnalysisSummary,
+  getFacultyAnalysisDashboard,
+  getFacultyAnalysisRecords,
   getFacultyAnalysisDetail,
   getFacultyAnalysisSummary,
+  getUniversityAnalysisDashboard,
+  getUniversityAnalysisRecords,
   getUniversityAnalysisDetail,
   getUniversityAnalysisSummary,
   listAnalysisRuns,
   rerunAnalysisRun,
+  type AnalysisResultDepartmentScope,
   type AnalysisResultEvaluatorSource,
   type AnalysisResultParams,
+  type AnalysisResultUniversityScope,
 } from '@/api/evaluations/analysis'
 
 const ANALYSIS_QUERY_KEY = ['evaluations', 'analysis'] as const
@@ -33,6 +41,17 @@ type AnalysisRunListQueryParams = {
 type AnalysisResultQueryInput = {
   periodId?: number
   evaluatorSource?: AnalysisResultEvaluatorSource
+}
+
+type DepartmentDashboardQueryInput = {
+  periodId?: number
+  scope?: AnalysisResultDepartmentScope
+}
+
+type UniversityDashboardQueryInput = {
+  periodId?: number
+  scope?: AnalysisResultUniversityScope
+  departmentId?: number
 }
 
 function toAnalysisResultParams(params: AnalysisResultQueryInput = {}): AnalysisResultParams {
@@ -71,6 +90,24 @@ export const facultyAnalysisDetailQueryOptions = (params: AnalysisResultQueryInp
     queryFn: () => getFacultyAnalysisDetail(toAnalysisResultParams(params)),
   })
 
+export const facultyAnalysisRecordsQueryOptions = () =>
+  queryOptions({
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'records'] as const,
+    queryFn: () => getFacultyAnalysisRecords(),
+  })
+
+export const facultyAnalysisDashboardQueryOptions = (
+  params: Pick<AnalysisResultQueryInput, 'periodId'> = {},
+) =>
+  queryOptions({
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'dashboard', params] as const,
+    queryFn: () =>
+      getFacultyAnalysisDashboard({
+        period_id: params.periodId,
+      }),
+    placeholderData: keepPreviousData,
+  })
+
 export const departmentAnalysisSummaryQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'summary', params] as const,
@@ -83,6 +120,25 @@ export const departmentAnalysisDetailQueryOptions = (params: AnalysisResultQuery
     queryFn: () => getDepartmentAnalysisDetail(toAnalysisResultParams(params)),
   })
 
+export const departmentAnalysisRecordsQueryOptions = () =>
+  queryOptions({
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'records'] as const,
+    queryFn: () => getDepartmentAnalysisRecords(),
+  })
+
+export const departmentAnalysisDashboardQueryOptions = (
+  params: DepartmentDashboardQueryInput = {},
+) =>
+  queryOptions({
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'dashboard', params] as const,
+    queryFn: () =>
+      getDepartmentAnalysisDashboard({
+        period_id: params.periodId,
+        scope: params.scope,
+      }),
+    placeholderData: keepPreviousData,
+  })
+
 export const universityAnalysisSummaryQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'summary', params] as const,
@@ -93,6 +149,26 @@ export const universityAnalysisDetailQueryOptions = (params: AnalysisResultQuery
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'detail', params] as const,
     queryFn: () => getUniversityAnalysisDetail(toAnalysisResultParams(params)),
+  })
+
+export const universityAnalysisRecordsQueryOptions = () =>
+  queryOptions({
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'records'] as const,
+    queryFn: () => getUniversityAnalysisRecords(),
+  })
+
+export const universityAnalysisDashboardQueryOptions = (
+  params: UniversityDashboardQueryInput = {},
+) =>
+  queryOptions({
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'dashboard', params] as const,
+    queryFn: () =>
+      getUniversityAnalysisDashboard({
+        period_id: params.periodId,
+        scope: params.scope,
+        department_id: params.departmentId,
+      }),
+    placeholderData: keepPreviousData,
   })
 
 export function useEvaluationAnalysisRuns(params: AnalysisRunListQueryParams = {}) {
@@ -114,6 +190,16 @@ export function useFacultyAnalysisDetail(params: AnalysisResultQueryInput = {}) 
   return useQuery(facultyAnalysisDetailQueryOptions(params))
 }
 
+export function useFacultyAnalysisRecords() {
+  return useQuery(facultyAnalysisRecordsQueryOptions())
+}
+
+export function useFacultyAnalysisDashboard(
+  params: Pick<AnalysisResultQueryInput, 'periodId'> = {},
+) {
+  return useQuery(facultyAnalysisDashboardQueryOptions(params))
+}
+
 export function useDepartmentAnalysisSummary(params: AnalysisResultQueryInput = {}) {
   return useQuery(departmentAnalysisSummaryQueryOptions(params))
 }
@@ -122,12 +208,28 @@ export function useDepartmentAnalysisDetail(params: AnalysisResultQueryInput = {
   return useQuery(departmentAnalysisDetailQueryOptions(params))
 }
 
+export function useDepartmentAnalysisRecords() {
+  return useQuery(departmentAnalysisRecordsQueryOptions())
+}
+
+export function useDepartmentAnalysisDashboard(params: DepartmentDashboardQueryInput = {}) {
+  return useQuery(departmentAnalysisDashboardQueryOptions(params))
+}
+
 export function useUniversityAnalysisSummary(params: AnalysisResultQueryInput = {}) {
   return useQuery(universityAnalysisSummaryQueryOptions(params))
 }
 
 export function useUniversityAnalysisDetail(params: AnalysisResultQueryInput = {}) {
   return useQuery(universityAnalysisDetailQueryOptions(params))
+}
+
+export function useUniversityAnalysisRecords() {
+  return useQuery(universityAnalysisRecordsQueryOptions())
+}
+
+export function useUniversityAnalysisDashboard(params: UniversityDashboardQueryInput = {}) {
+  return useQuery(universityAnalysisDashboardQueryOptions(params))
 }
 
 export function useAnalysisRunMutations() {

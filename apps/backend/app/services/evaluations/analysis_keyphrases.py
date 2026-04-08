@@ -10,6 +10,17 @@ from app.services.evaluations.analysis_sentiment import AuthoritativeSentimentSe
 _KEYPHRASE_NGRAM_RANGE = (1, 2)
 _STOP_WORDS = None
 _SPACY_INVALID_LEMMAS = {'', '-pron-'}
+_DOMAIN_GENERIC_KEYPHRASES = frozenset(
+    {
+        'department',
+        'faculty',
+        'faculty member',
+        'instructor',
+        'student',
+        'subject',
+        'teacher',
+    }
+)
 
 
 class _KeywordExtractor(Protocol):
@@ -60,6 +71,16 @@ class AnalysisKeyphraseEmbedderAssetError(AnalysisKeyphraseAssetError):
 
 class AnalysisKeyphraseSpacyModelError(AnalysisKeyphraseAssetError):
     """Raised when the configured spaCy model is unavailable locally."""
+
+
+def is_domain_generic_keyphrase(value: str | None) -> bool:
+    if value is None:
+        return False
+
+    normalized_value = ' '.join(part for part in str(value).strip().lower().split())
+    if not normalized_value:
+        return False
+    return normalized_value in _DOMAIN_GENERIC_KEYPHRASES
 
 
 def _build_sentence_transformer(*, model_name: str) -> Any:
@@ -190,6 +211,8 @@ class AnalysisKeyphraseService:
             if not keyphrase_text:
                 continue
             normalized_keyphrase = self.normalize_for_frequency(keyphrase_text)
+            if not normalized_keyphrase or is_domain_generic_keyphrase(normalized_keyphrase):
+                continue
 
             if self._is_single_word_keyphrase(keyphrase_text):
                 results.append(
@@ -255,7 +278,10 @@ class AnalysisKeyphraseService:
 
     def count_frequencies(self, keyphrases: Sequence[KeyphraseAnalysisResult]) -> dict[str, int]:
         counts = Counter(
-            result.normalized_keyphrase for result in keyphrases if result.normalized_keyphrase
+            result.normalized_keyphrase
+            for result in keyphrases
+            if result.normalized_keyphrase
+            and not is_domain_generic_keyphrase(result.normalized_keyphrase)
         )
         return dict(counts)
 
@@ -278,4 +304,5 @@ __all__ = [
     'AnalysisKeyphraseSpacyModelError',
     'AnalysisKeyphraseService',
     'KeyphraseAnalysisResult',
+    'is_domain_generic_keyphrase',
 ]

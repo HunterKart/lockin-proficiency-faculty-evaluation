@@ -521,6 +521,7 @@ class GeminiSentimentFallbackService:
                 response=response,
                 error_category=exc.error_category,
                 exception_type=type(exc).__name__,
+                exception_message=str(exc),
             )
             raise
         except Exception as exc:
@@ -531,6 +532,7 @@ class GeminiSentimentFallbackService:
                 response=response,
                 error_category='client_error',
                 exception_type=type(exc).__name__,
+                exception_message=str(exc),
             )
             raise GeminiSentimentError(
                 'Gemini sentiment request failed.',
@@ -627,6 +629,7 @@ class GeminiSentimentFallbackService:
         response: Any | None,
         error_category: str | None = None,
         exception_type: str | None = None,
+        exception_message: str | None = None,
     ) -> None:
         log_fields: dict[str, object] = {
             'event': 'analysis_gemini_sentiment_fallback',
@@ -656,8 +659,23 @@ class GeminiSentimentFallbackService:
             log_fields['error_category'] = error_category
         if exception_type:
             log_fields['exception_type'] = exception_type
+        if exception_message:
+            log_fields['exception_message'] = exception_message
         log_method = logger.info if outcome == 'success' else logger.warning
-        log_method('Gemini sentiment fallback request.', extra=log_fields)
+        analysis_target = 'response'
+        if metadata is not None:
+            raw_target = metadata.get('analysis_target')
+            if isinstance(raw_target, str) and raw_target.strip():
+                analysis_target = raw_target.strip()
+
+        message = f'Gemini sentiment fallback {outcome} ({analysis_target})'
+        if error_category:
+            message = f'{message}: {error_category}'
+        if exception_type:
+            message = f'{message} [{exception_type}]'
+        if exception_message:
+            message = f'{message} {exception_message.strip()}'
+        log_method(f'{message}.', extra=log_fields)
 
     def _latency_ms(self, started_at: float) -> int:
         return int((perf_counter() - started_at) * 1000)
