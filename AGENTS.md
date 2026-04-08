@@ -135,7 +135,7 @@ These rules stay in the root file because repo-root and cross-app tasks need the
 - Frontend integration suites must stay behavior-scoped. Do not keep appending unrelated scenarios to one large file; split route-heavy hotspots by workflow or concern and keep shared setup in nearby helper modules.
 - Reuse shared helpers for router bootstrapping, React Query setup, MSW defaults, fixture builders, and readiness waits instead of copy-pasting full app setup across many tests.
 - Use the shared test setup to clear browser storage, auth or session hints, timers, query clients, and globals between tests so suites do not depend on file order or leftover state.
-- `npm --prefix apps/frontend run test:integration -- --run` uses the batched integration runner for whole-suite or CI-style runs. Pass explicit test-file targets when you need a direct focused run without batching.
+- `npm --prefix apps/frontend run test:integration -- --run` uses the batched integration runner for whole-suite or CI-style runs, with one file per batch by default for stability and one retry for the integration tier. Pass explicit test-file targets when you need a direct focused run without batching.
 - Keep tests deterministic and fast; prefer explicit state-based waits over sleeps and add regression coverage for fixes.
 - MSW uses `onUnhandledRequest: 'error'`; tests must register handlers for every network call they trigger.
 

@@ -127,7 +127,7 @@ async def _ensure_admin_access(
     service: TemplatesService,
 ):
     roles = await fetch_role_names(service.session, user.id)
-    if RoleName.UNIVERSITY_ADMIN not in roles and RoleName.SUPER_ADMIN not in roles:
+    if RoleName.UNIVERSITY_ADMIN not in roles:
         request_id = getattr(request.state, 'request_id', None)
         return error_response(
             status_code=status.HTTP_403_FORBIDDEN,

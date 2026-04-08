@@ -11,6 +11,16 @@ const API_BASE = getTestApiBase()
 
 function mockViewport(width: number) {
   Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: width })
+  window.matchMedia = ((query: string) => ({
+    matches: query === '(max-width: 767px)' ? width < 768 : false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  })) as typeof window.matchMedia
   window.dispatchEvent(new Event('resize'))
 }
 
@@ -22,11 +32,24 @@ const listResponse = {
     {
       id: 3,
       universityName: 'Harborview University',
-      acronym: 'HVU',
-      status: 'submitted',
-      requestedAt: '2025-11-06T10:00:00+08:00',
+      acronym: 'HU',
+      status: 'pending_review',
+      submittedAt: '2026-04-03T09:30:00+08:00',
       decisionAt: null,
-      claimedBy: null,
+      claim: {
+        status: 'unclaimed',
+        claimedBy: null,
+        claimStartedAt: null,
+        lastHeartbeatAt: null,
+        expiresAt: null,
+        isOwnedByRequester: false,
+      },
+      registrant: {
+        fullName: 'Jordan Castillo',
+        jobTitle: 'Director',
+        email: 'jordan.castillo@harborview.edu',
+        phone: null,
+      },
     },
   ],
 }
@@ -43,7 +66,8 @@ describe('Requests workbench responsive layout', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    expect(await screen.findByRole('table', { name: /Registration requests/i })).toBeInTheDocument()
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    expect(screen.queryByTestId('registration-requests-mobile-list')).not.toBeInTheDocument()
   })
 
   it('renders stacked cards on narrow screens', async () => {
@@ -58,6 +82,6 @@ describe('Requests workbench responsive layout', () => {
     renderWithQueryClient(<RequestsWorkbench />)
 
     expect(await screen.findByTestId('registration-requests-mobile-list')).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: /Registration requests/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
   })
 })

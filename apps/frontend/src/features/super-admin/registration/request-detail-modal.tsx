@@ -1,31 +1,19 @@
-import type { JSX, ReactNode } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { JSX } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
-import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowRight,
+  AlertCircle,
   Building2,
   CheckCircle2,
-  CircleAlert,
   CircleX,
   Clock3,
-  Copy,
   Download,
-  Eye,
-  EyeOff,
-  FileArchive,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Globe,
+  FileClock,
   Loader2,
-  LockKeyhole,
   Mail,
-  Phone,
   ShieldCheck,
-  type LucideIcon,
-  UserRoundCheck,
+  UserCircle2,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -33,10 +21,14 @@ import { toast } from 'sonner'
 import {
   approveRegistrationRequest,
   claimRegistrationRequest,
+  downloadRegistrationAttachment,
   getRegistrationRequestDetail,
+  moveRegistrationRequestToPendingContract,
   rejectRegistrationRequest,
+  resendRegistrationVerification,
+  unclaimRegistrationRequest,
   type RegistrationAttachment,
-  type RegistrationDetail,
+  type RegistrationStatus,
 } from '@/api/admin/registration'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -45,20 +37,30 @@ import {
   DialogClose,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { SelectField } from '@/components/ui/select-field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { parseApiError } from '@/lib/api-error'
+import { logger } from '@/lib/logger'
+
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import {
   approvalReasons,
   rejectionReasons,
   type DecisionReasonOption,
 } from '@/features/super-admin/registration/decision-reasons'
-import { logger } from '@/lib/logger'
-import { cn } from '@/lib/utils'
+import { useClaimHeartbeat } from '@/features/super-admin/registration/use-claim-heartbeat'
 
 interface RequestDetailModalProps {
   requestId: number | null
@@ -67,119 +69,10 @@ interface RequestDetailModalProps {
   onActionComplete?: () => void
 }
 
-type ReviewDecision = 'approve' | 'reject'
-
-type ApprovalResult = Awaited<ReturnType<typeof approveRegistrationRequest>>
-
-type CompletionState =
-  | {
-      kind: 'approved'
-      result: ApprovalResult
-    }
-  | {
-      kind: 'rejected'
-    }
-
-type ApiErrorResponse = {
-  error?: {
-    code?: string
-    message?: string
-  }
-  message?: string
-}
-
-type AttachmentVisual = {
-  Icon: LucideIcon
-  tileClassName: string
-  iconClassName: string
-  kindLabel: string
-}
-
-const REGISTRANT_EMAIL_CONFLICT_MESSAGE =
-  'An account already exists with this registrant email. Ask them to use a different email or invite them via Users.'
-
-function formatRegistrantName(detail: RegistrationDetail | undefined): string {
-  if (!detail) return ''
-  const { firstName, lastName } = detail.registrant
-  return `${firstName} ${lastName}`.trim()
-}
-
-function parseApiError(error: unknown): { code: string | null; message: string | null } {
-  if (axios.isAxiosError(error)) {
-    const payload = error.response?.data as ApiErrorResponse | undefined
-    const code = payload?.error?.code
-    const message = payload?.error?.message ?? payload?.message
-    return {
-      code: typeof code === 'string' && code.trim().length > 0 ? code.trim() : null,
-      message: typeof message === 'string' && message.trim().length > 0 ? message.trim() : null,
-    }
-  }
-
-  if (
-    error instanceof Error &&
-    typeof error.message === 'string' &&
-    error.message.trim().length > 0
-  ) {
-    return { code: null, message: error.message }
-  }
-
-  return { code: null, message: null }
-}
-
-function formatErrorMessage(error: unknown, fallback: string): string {
-  return parseApiError(error).message ?? fallback
-}
-
-function formatUniversityAddress(detail: RegistrationDetail): string {
-  const segments = [
-    detail.university.street,
-    detail.university.city,
-    detail.university.country,
-    detail.university.postalCode,
-  ].filter((segment) => typeof segment === 'string' && segment.trim().length > 0)
-
-  return segments.join(', ')
-}
-
-function normalizeWebsiteHref(website: string): string {
-  return website.startsWith('http') ? website : `https://${website}`
-}
-
-function extractPrimaryDomain(detail: RegistrationDetail): string {
-  const website = detail.university.website.trim()
-  if (website.length > 0) {
-    try {
-      const normalized = website.startsWith('http') ? website : `https://${website}`
-      return new URL(normalized).hostname.replace(/^www\./, '')
-    } catch {
-      // Fall through to the registrant domain if the website is malformed.
-    }
-  }
-
-  const emailDomain = detail.registrant.email.split('@')[1]?.trim()
-  return emailDomain && emailDomain.length > 0 ? emailDomain : 'institution.example'
-}
-
-function buildReferenceId(detail: RegistrationDetail): string {
-  const referenceDate =
-    detail.claim.claimStartedAt ?? detail.claim.lastHeartbeatAt ?? detail.decision.decidedAt
-  const referenceYear = referenceDate
-    ? new Date(referenceDate).getFullYear()
-    : new Date().getFullYear()
-  const acronym = detail.university.acronym.trim().toUpperCase() || 'UNI'
-  return `REG-${referenceYear}-${acronym}-${String(detail.id).padStart(3, '0')}`
-}
-
-function buildUniversitySchoolId(detail: RegistrationDetail): string {
-  const acronym = detail.university.acronym.trim().toUpperCase() || 'UNI'
-  return `${acronym}-${String(detail.id).padStart(5, '0')}`
-}
+type DecisionPath = 'approve' | 'reject'
 
 function formatAbsoluteTimestamp(value: string | null | undefined): string {
-  if (!value) {
-    return 'Unavailable'
-  }
-
+  if (!value) return 'Unavailable'
   try {
     return new Intl.DateTimeFormat('en-US', {
       month: 'short',
@@ -193,245 +86,70 @@ function formatAbsoluteTimestamp(value: string | null | undefined): string {
   }
 }
 
-function formatRelativeTime(value: string | null | undefined): string {
+function formatClaimCountdown(value: string | null, nowMs: number): string {
   if (!value) {
-    return 'Recently'
+    return 'Claim timer unavailable'
   }
 
-  const timestamp = new Date(value)
-  if (Number.isNaN(timestamp.getTime())) {
-    return 'Recently'
+  const expiresAt = new Date(value).getTime()
+  if (!Number.isFinite(expiresAt)) {
+    return 'Claim timer unavailable'
   }
 
-  const diffMs = timestamp.getTime() - Date.now()
-  const diffMinutes = Math.round(diffMs / (1000 * 60))
-  const formatter = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' })
-
-  if (Math.abs(diffMinutes) < 60) {
-    return formatter.format(diffMinutes, 'minute')
+  const remainingMs = expiresAt - nowMs
+  if (remainingMs <= 0) {
+    return 'Claim expired. Reclaim to continue.'
   }
 
-  const diffHours = Math.round(diffMinutes / 60)
-  if (Math.abs(diffHours) < 24) {
-    return formatter.format(diffHours, 'hour')
-  }
+  const remainingSeconds = Math.floor(remainingMs / 1000)
+  const hours = Math.floor(remainingSeconds / 3600)
+  const minutes = Math.floor((remainingSeconds % 3600) / 60)
+  const seconds = remainingSeconds % 60
 
-  const diffDays = Math.round(diffHours / 24)
-  return formatter.format(diffDays, 'day')
+  if (hours > 0) {
+    return `Claim expires in ${hours}h ${minutes}m`
+  }
+  return `Claim expires in ${minutes}m ${seconds}s`
 }
 
-function formatFileSize(fileSize: number): string {
-  if (fileSize < 1024) {
-    return `${fileSize} B`
-  }
-
-  if (fileSize < 1024 * 1024) {
-    return `${Math.max(1, Math.round(fileSize / 1024))} KB`
-  }
-
-  return `${(fileSize / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function getAttachmentVisual(attachment: RegistrationAttachment): AttachmentVisual {
-  const filename = attachment.originalFilename.toLowerCase()
-  const mimeType = attachment.mimeType.toLowerCase()
-
-  if (mimeType.includes('sheet') || filename.endsWith('.xls') || filename.endsWith('.xlsx')) {
-    return {
-      Icon: FileSpreadsheet,
-      tileClassName: 'bg-emerald-500/12',
-      iconClassName: 'text-emerald-600',
-      kindLabel: 'Spreadsheet',
-    }
-  }
-
-  if (mimeType.startsWith('image/')) {
-    return {
-      Icon: FileImage,
-      tileClassName: 'bg-sky-500/12',
-      iconClassName: 'text-sky-600',
-      kindLabel: 'Image',
-    }
-  }
-
-  if (
-    mimeType.includes('zip') ||
-    mimeType.includes('compressed') ||
-    filename.endsWith('.zip') ||
-    filename.endsWith('.rar')
-  ) {
-    return {
-      Icon: FileArchive,
-      tileClassName: 'bg-amber-500/14',
-      iconClassName: 'text-amber-600',
-      kindLabel: 'Archive',
-    }
-  }
-
-  return {
-    Icon: FileText,
-    tileClassName: 'bg-rose-500/12',
-    iconClassName: 'text-rose-600',
-    kindLabel: 'Document',
+function statusLabel(status: RegistrationStatus): string {
+  switch (status) {
+    case 'pending_review':
+      return 'Pending Review'
+    case 'pending_contract':
+      return 'Pending Contract'
+    case 'approved':
+      return 'Approved'
+    case 'rejected':
+      return 'Rejected'
+    case 'archived':
+      return 'Archived'
   }
 }
 
-function buildAttachmentMetaLine(
-  attachment: RegistrationAttachment,
-  detail: RegistrationDetail,
-): string {
-  const activityDate =
-    detail.claim.claimStartedAt ?? detail.claim.lastHeartbeatAt ?? detail.decision.decidedAt
-  if (!activityDate) {
-    return `${getAttachmentVisual(attachment).kindLabel} · ${formatFileSize(attachment.fileSize)}`
-  }
-
-  return `${formatFileSize(attachment.fileSize)} · Updated ${formatAbsoluteTimestamp(activityDate)}`
-}
-
-function resolveReasonLabel(
-  code: string | null | undefined,
-  options: DecisionReasonOption[],
-): string | null {
-  if (!code) {
-    return null
-  }
-
-  return options.find((option) => option.code === code)?.label ?? code
-}
-
-function getStatusBadgeClassName(detail: RegistrationDetail): string {
-  if (detail.decision.outcome === 'approved') {
-    return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-  }
-
-  if (detail.decision.outcome === 'rejected') {
-    return 'border-destructive/20 bg-destructive/10 text-destructive'
-  }
-
-  return 'border-amber-200 bg-amber-50 text-amber-700'
-}
-
-function getStatusLabel(detail: RegistrationDetail): string {
-  if (detail.decision.outcome === 'approved') {
-    return 'Approved'
-  }
-
-  if (detail.decision.outcome === 'rejected') {
-    return 'Rejected'
-  }
-
-  return 'Pending Review'
-}
-
-function getStatusIcon(detail: RegistrationDetail): JSX.Element {
-  if (detail.decision.outcome === 'approved') {
-    return <CheckCircle2 className="size-3.5" aria-hidden="true" />
-  }
-
-  if (detail.decision.outcome === 'rejected') {
-    return <CircleX className="size-3.5" aria-hidden="true" />
-  }
-
-  return <CircleAlert className="size-3.5" aria-hidden="true" />
-}
-
-function buildApprovalSummary(detail: RegistrationDetail, result: ApprovalResult) {
-  const primaryDomain = extractPrimaryDomain(detail)
-  const loginId = `admin.${detail.university.acronym.trim().toLowerCase()}@${primaryDomain}`
-  const temporaryAccessKey = `TMP-${detail.university.acronym.trim().toUpperCase()}-${String(
-    result.firstAdminUserId,
-  ).padStart(4, '0')}`
-
-  return {
-    loginId,
-    role: 'Institutional Administrator',
-    temporaryAccessKey,
+function statusClassName(status: RegistrationStatus): string {
+  switch (status) {
+    case 'pending_review':
+      return 'border-amber-200 bg-amber-50 text-amber-700'
+    case 'pending_contract':
+      return 'border-sky-200 bg-sky-50 text-sky-700'
+    case 'approved':
+      return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+    case 'rejected':
+      return 'border-destructive/30 bg-destructive/10 text-destructive'
+    case 'archived':
+      return 'border-slate-200 bg-slate-50 text-slate-700'
   }
 }
 
-function ReviewInfoField({
-  label,
-  value,
-  className,
-  valueClassName,
-}: {
-  label: string
-  value: ReactNode
-  className?: string
-  valueClassName?: string
-}): JSX.Element {
-  return (
-    <div className={cn('space-y-1.5', className)}>
-      <p className="text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-        {label}
-      </p>
-      <div className={cn('text-sm leading-6 font-medium text-foreground', valueClassName)}>
-        {value}
-      </div>
-    </div>
-  )
+function fileKindLabel(attachment: RegistrationAttachment): string {
+  if (attachment.mimeType.startsWith('image/')) return 'Image'
+  if (attachment.mimeType === 'application/pdf') return 'PDF'
+  return 'Document'
 }
 
-function ReviewSectionHeading({
-  icon: Icon,
-  title,
-  description,
-}: {
-  icon: LucideIcon
-  title: string
-  description?: string
-}): JSX.Element {
-  return (
-    <div className="flex items-start gap-3">
-      <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/8 text-primary">
-        <Icon className="size-4" aria-hidden="true" />
-      </span>
-      <div className="space-y-1">
-        <h3 className="text-lg font-semibold text-foreground">{title}</h3>
-        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
-      </div>
-    </div>
-  )
-}
-
-function DecisionOptionCard({
-  label,
-  icon: Icon,
-  selected,
-  tone,
-  onClick,
-  disabled,
-}: {
-  label: string
-  icon: LucideIcon
-  selected: boolean
-  tone: ReviewDecision
-  onClick: () => void
-  disabled?: boolean
-}): JSX.Element {
-  const selectedClassName =
-    tone === 'approve'
-      ? 'border-primary bg-primary/5 ring-2 ring-primary/20'
-      : 'border-destructive/70 bg-destructive/5 ring-2 ring-destructive/15'
-  const iconClassName = tone === 'approve' ? 'text-primary' : 'text-destructive'
-
-  return (
-    <button
-      type="button"
-      className={cn(
-        'flex min-h-16 w-full items-center justify-center gap-3 rounded-xl border bg-background px-5 py-4 text-left text-sm font-semibold text-foreground transition-colors',
-        selected ? selectedClassName : 'border-border hover:border-primary/40 hover:bg-muted/20',
-        disabled && 'cursor-not-allowed opacity-60 hover:border-border hover:bg-background',
-      )}
-      aria-pressed={selected}
-      onClick={onClick}
-      disabled={disabled}
-    >
-      <Icon className={cn('size-5 shrink-0', iconClassName)} aria-hidden="true" />
-      <span>{label}</span>
-    </button>
-  )
+function isPreviewableAttachment(attachment: RegistrationAttachment): boolean {
+  return attachment.mimeType === 'application/pdf' || attachment.mimeType.startsWith('image/')
 }
 
 export default function RequestDetailModal({
@@ -441,401 +159,518 @@ export default function RequestDetailModal({
   onActionComplete,
 }: RequestDetailModalProps): JSX.Element {
   const queryClient = useQueryClient()
-  const decisionFormRef = useRef<HTMLDivElement | null>(null)
-  const [selectedDecision, setSelectedDecision] = useState<ReviewDecision | null>(null)
-  const [approvalReason, setApprovalReason] = useState('')
-  const [approvalNote, setApprovalNote] = useState('')
-  const [rejectionReason, setRejectionReason] = useState('')
-  const [rejectionNote, setRejectionNote] = useState('')
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [completionState, setCompletionState] = useState<CompletionState | null>(null)
-  const [isTemporaryKeyVisible, setIsTemporaryKeyVisible] = useState(false)
-
-  useEffect(() => {
-    if (!open) {
-      setSelectedDecision(null)
-      setApprovalReason('')
-      setApprovalNote('')
-      setRejectionReason('')
-      setRejectionNote('')
-      setActionError(null)
-      setCompletionState(null)
-      setIsTemporaryKeyVisible(false)
-    }
-  }, [open])
+  const [decisionPath, setDecisionPath] = useState<DecisionPath | null>(null)
+  const [reasonCode, setReasonCode] = useState('')
+  const [customNote, setCustomNote] = useState('')
+  const [claimLost, setClaimLost] = useState(false)
+  const [claimExpiresAt, setClaimExpiresAt] = useState<string | null>(null)
+  const [countdownNow, setCountdownNow] = useState(() => Date.now())
+  const [downloadingAttachmentId, setDownloadingAttachmentId] = useState<number | null>(null)
+  const [approvalSuccess, setApprovalSuccess] = useState<{
+    universityName: string
+    email: string
+  } | null>(null)
+  const [rejectionSuccess, setRejectionSuccess] = useState<{
+    universityName: string
+    email: string
+    reasonLabel: string
+    note: string | null
+  } | null>(null)
 
   const detailQuery = useQuery({
-    queryKey: ['registrationRequest', requestId],
+    queryKey: ['super-admin', 'registration-request', requestId],
     queryFn: () => getRegistrationRequestDetail(requestId as number),
-    enabled: open && requestId != null,
+    enabled: open && requestId !== null,
     staleTime: 10_000,
   })
 
   const detail = detailQuery.data
 
+  useEffect(() => {
+    if (!open) {
+      setDecisionPath(null)
+      setReasonCode('')
+      setCustomNote('')
+      setClaimLost(false)
+      setClaimExpiresAt(null)
+      setDownloadingAttachmentId(null)
+      setApprovalSuccess(null)
+      setRejectionSuccess(null)
+      return
+    }
+
+    if (detail?.claim.expiresAt) {
+      setClaimExpiresAt(detail.claim.expiresAt)
+    } else {
+      setClaimExpiresAt(null)
+    }
+  }, [detail?.claim.expiresAt, open])
+
+  useEffect(() => {
+    if (!open || !claimExpiresAt) {
+      return
+    }
+
+    const timer = window.setInterval(() => {
+      setCountdownNow(Date.now())
+    }, 1000)
+
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [claimExpiresAt, open])
+
+  const invalidateRegistrationQueries = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['super-admin', 'registration-requests'] })
+    if (requestId !== null) {
+      await queryClient.invalidateQueries({
+        queryKey: ['super-admin', 'registration-request', requestId],
+      })
+    }
+    onActionComplete?.()
+  }
+
   const claimMutation = useMutation({
     mutationFn: () => claimRegistrationRequest(requestId as number),
-    onSuccess: () => {
-      setActionError(null)
-      toast.success('Claim activated for this request.')
-      queryClient
-        .invalidateQueries({ queryKey: ['registrationRequest', requestId] })
-        .catch(() => {})
-      onActionComplete?.()
+    onSuccess: async (response) => {
+      setClaimLost(false)
+      setClaimExpiresAt(response.claimExpiresAt)
+      toast.success('Request claimed for review.')
+      await invalidateRegistrationQueries()
     },
     onError: (error) => {
-      toast.error(formatErrorMessage(error, 'Unable to claim the request. Please try again.'))
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to claim this request right now.')
       logger.error('super-admin.registration.claim_failed', error)
     },
   })
 
-  const approveMutation = useMutation({
-    mutationFn: () =>
-      approveRegistrationRequest(requestId as number, {
-        reasonCode: approvalReason,
-        customNote: approvalNote.trim().length > 0 ? approvalNote : null,
-      }),
-    onSuccess: (result) => {
-      if (detail) {
-        setCompletionState({ kind: 'approved', result })
-      }
-      setActionError(null)
-      toast.success('Request approved successfully')
-      queryClient
-        .invalidateQueries({ queryKey: ['registrationRequest', requestId] })
-        .catch(() => {})
-      onActionComplete?.()
+  const unclaimMutation = useMutation({
+    mutationFn: () => unclaimRegistrationRequest(requestId as number),
+    onSuccess: async () => {
+      setClaimLost(false)
+      setClaimExpiresAt(null)
+      toast.success('Claim released.')
+      await invalidateRegistrationQueries()
     },
     onError: (error) => {
-      const { code, message } = parseApiError(error)
-      if (code === 'REGISTRANT_EMAIL_IN_USE') {
-        setActionError(REGISTRANT_EMAIL_CONFLICT_MESSAGE)
-        toast.error(REGISTRANT_EMAIL_CONFLICT_MESSAGE)
-      } else {
-        const fallback = message ?? 'Approval failed. Please try again.'
-        setActionError(fallback)
-        toast.error(fallback)
-      }
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to release the claim.')
+      logger.error('super-admin.registration.unclaim_failed', error)
+    },
+  })
+
+  const pendingContractMutation = useMutation({
+    mutationFn: () => moveRegistrationRequestToPendingContract(requestId as number),
+    onSuccess: async () => {
+      toast.success('Request moved to pending contract.')
+      await invalidateRegistrationQueries()
+    },
+    onError: (error) => {
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to move request to pending contract.')
+      logger.error('super-admin.registration.pending_contract_failed', error)
+    },
+  })
+
+  const approveMutation = useMutation({
+    mutationFn: (payload: { reasonCode: string; customNote?: string }) =>
+      approveRegistrationRequest(requestId as number, payload),
+    onSuccess: async () => {
+      await invalidateRegistrationQueries()
+      setApprovalSuccess({
+        universityName: detail?.university.name ?? 'This university',
+        email: detail?.registrant.email ?? 'the registered email address',
+      })
+    },
+    onError: (error) => {
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to approve this registration request.')
       logger.error('super-admin.registration.approve_failed', error)
     },
   })
 
   const rejectMutation = useMutation({
-    mutationFn: () =>
-      rejectRegistrationRequest(requestId as number, {
-        reasonCode: rejectionReason,
-        customNote: rejectionNote.trim().length > 0 ? rejectionNote : null,
-      }),
-    onSuccess: () => {
-      setCompletionState({ kind: 'rejected' })
-      setActionError(null)
-      toast.success('Request rejected')
-      queryClient
-        .invalidateQueries({ queryKey: ['registrationRequest', requestId] })
-        .catch(() => {})
-      onActionComplete?.()
+    mutationFn: (payload: { reasonCode: string; customNote?: string }) =>
+      rejectRegistrationRequest(requestId as number, payload),
+    onSuccess: async (_, variables) => {
+      await invalidateRegistrationQueries()
+      const reasonLabel =
+        rejectionReasons.find((option) => option.code === variables.reasonCode)?.label ??
+        variables.reasonCode
+      setRejectionSuccess({
+        universityName: detail?.university.name ?? 'This university',
+        email: detail?.registrant.email ?? 'the registered email address',
+        reasonLabel,
+        note: variables.customNote?.trim() ? variables.customNote.trim() : null,
+      })
     },
     onError: (error) => {
-      const fallback = formatErrorMessage(error, 'Rejection failed. Please try again.')
-      setActionError(fallback)
-      toast.error(fallback)
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to reject this registration request.')
       logger.error('super-admin.registration.reject_failed', error)
     },
   })
 
-  const isClaimed = detail?.claim.status === 'active'
-  const isDecisionRecorded = detail?.decision.outcome != null
-  const selectedApprovalReason = useMemo(
-    () => approvalReasons.find((reason) => reason.code === approvalReason) ?? null,
-    [approvalReason],
+  const resendMutation = useMutation({
+    mutationFn: () => resendRegistrationVerification(requestId as number),
+    onSuccess: async () => {
+      toast.success('Verification email resent.')
+      await invalidateRegistrationQueries()
+    },
+    onError: (error) => {
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to resend verification email.')
+      logger.error('super-admin.registration.resend_failed', error)
+    },
+  })
+
+  const canOwnAndDecide =
+    detail?.claim.status === 'active' && detail.claim.isOwnedByRequester && !claimLost
+  const reviewOpen = detail?.status === 'pending_review' || detail?.status === 'pending_contract'
+  const canFinalizeReview = Boolean(canOwnAndDecide && reviewOpen)
+  const canMovePendingContract = detail?.status === 'pending_review' && canOwnAndDecide
+  const canResend = detail?.status === 'approved' && !detail.activationCompletedAt
+  const finalDecisionPath: DecisionPath | null =
+    detail?.status === 'approved' ? 'approve' : detail?.status === 'rejected' ? 'reject' : null
+
+  useClaimHeartbeat({
+    requestId,
+    enabled: open && Boolean(canOwnAndDecide && reviewOpen),
+    onHeartbeat: (expiresAt) => {
+      setClaimExpiresAt(expiresAt)
+      setCountdownNow(Date.now())
+    },
+    onClaimLost: () => {
+      setClaimLost(true)
+      setClaimExpiresAt(null)
+      toast.error('Claim no longer active. Reclaim to continue.')
+      void invalidateRegistrationQueries()
+    },
+  })
+
+  const reasonOptions = useMemo<DecisionReasonOption[]>(() => {
+    if (decisionPath === 'approve') return approvalReasons
+    if (decisionPath === 'reject') return rejectionReasons
+    return []
+  }, [decisionPath])
+
+  const selectedReason = useMemo(
+    () => reasonOptions.find((option) => option.code === reasonCode) ?? null,
+    [reasonCode, reasonOptions],
   )
-  const selectedRejectionReason = useMemo(
-    () => rejectionReasons.find((reason) => reason.code === rejectionReason) ?? null,
-    [rejectionReason],
+  const finalDecisionReasonLabel = useMemo(() => {
+    if (!detail?.decision.code) {
+      return 'Unavailable'
+    }
+    const option = [...approvalReasons, ...rejectionReasons].find(
+      ({ code }) => code === detail.decision.code,
+    )
+    return option?.label ?? detail.decision.code
+  }, [detail?.decision.code])
+  const finalDecisionNote = detail?.decision.note?.trim()
+    ? detail.decision.note.trim()
+    : 'No additional notes were provided.'
+  const hasFooterActions = canMovePendingContract || canResend || reviewOpen
+
+  const requiresNote = selectedReason?.requiresNote ?? false
+  const trimmedNote = customNote.trim()
+  const canSubmitDecision = Boolean(
+    canFinalizeReview &&
+      decisionPath &&
+      reasonCode &&
+      (!requiresNote || trimmedNote.length > 0) &&
+      !approveMutation.isPending &&
+      !rejectMutation.isPending,
   )
-  const requiresApprovalNote = selectedApprovalReason?.requiresNote ?? false
-  const requiresRejectionNote = selectedRejectionReason?.requiresNote ?? false
-  const isSubmitting = approveMutation.isPending || rejectMutation.isPending
-  const hasDraft =
-    selectedDecision != null ||
-    approvalReason.length > 0 ||
-    approvalNote.length > 0 ||
-    rejectionReason.length > 0 ||
-    rejectionNote.length > 0 ||
-    actionError != null
 
-  const approvalSummary =
-    detail && completionState?.kind === 'approved'
-      ? buildApprovalSummary(detail, completionState.result)
-      : null
-
-  const finalizeDisabled =
-    isSubmitting ||
-    !isClaimed ||
-    isDecisionRecorded ||
-    (selectedDecision === null
-      ? true
-      : selectedDecision === 'approve'
-        ? approvalReason.length === 0 || (requiresApprovalNote && approvalNote.trim().length === 0)
-        : rejectionReason.length === 0 ||
-          (requiresRejectionNote && rejectionNote.trim().length === 0))
-
-  const decisionMetaName =
-    detail?.decision.decidedBy?.fullName ??
-    detail?.claim.claimedBy?.fullName ??
-    'the assigned reviewer'
-  const decisionMetaTimestamp =
-    detail?.decision.decidedAt ?? detail?.claim.lastHeartbeatAt ?? detail?.claim.claimStartedAt
-
-  useEffect(() => {
-    if (selectedDecision == null || isDecisionRecorded) {
+  const handleAttachmentAction = async (attachment: RegistrationAttachment) => {
+    if (!attachment.downloadUrl || downloadingAttachmentId !== null) {
       return
     }
 
-    const target = decisionFormRef.current
-    if (!target) {
-      return
+    const shouldPreview = isPreviewableAttachment(attachment)
+    const previewTab =
+      shouldPreview && typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null
+
+    setDownloadingAttachmentId(attachment.id)
+    try {
+      const { blob, filename } = await downloadRegistrationAttachment(
+        attachment.downloadUrl,
+        attachment.originalFilename,
+      )
+
+      if (shouldPreview && typeof window !== 'undefined') {
+        const objectUrl = window.URL.createObjectURL(blob)
+        if (previewTab) {
+          try {
+            previewTab.location.href = objectUrl
+            window.setTimeout(() => {
+              window.URL.revokeObjectURL(objectUrl)
+            }, 60_000)
+            return
+          } catch (error) {
+            if (!previewTab.closed) {
+              previewTab.close()
+            }
+            logger.warn('attachment preview tab navigation failed; falling back to download', error)
+          }
+        } else {
+          const openedPreview = window.open(objectUrl, '_blank')
+          if (openedPreview) {
+            window.setTimeout(() => {
+              window.URL.revokeObjectURL(objectUrl)
+            }, 60_000)
+            return
+          }
+        }
+        window.URL.revokeObjectURL(objectUrl)
+      }
+
+      triggerBlobDownload(blob, filename)
+    } catch (error) {
+      if (previewTab && !previewTab.closed) {
+        previewTab.close()
+      }
+      const parsed = parseApiError(error)
+      toast.error(parsed.message ?? 'Unable to download attachment right now.')
+      logger.error('downloadRegistrationAttachment failed', error)
+    } finally {
+      setDownloadingAttachmentId((current) => (current === attachment.id ? null : current))
     }
-
-    const requestAnimationFrameId = window.requestAnimationFrame(() => {
-      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-      target.scrollIntoView({
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-        block: 'start',
-      })
-    })
-
-    return () => window.cancelAnimationFrame(requestAnimationFrameId)
-  }, [isDecisionRecorded, selectedDecision])
-
-  const handleDecisionSelect = (decision: ReviewDecision) => {
-    if (!isClaimed || isDecisionRecorded || isSubmitting) {
-      return
-    }
-
-    setSelectedDecision(decision)
-    setActionError(null)
-  }
-
-  const handleDiscardDraft = () => {
-    setSelectedDecision(null)
-    setApprovalReason('')
-    setApprovalNote('')
-    setRejectionReason('')
-    setRejectionNote('')
-    setActionError(null)
   }
 
   const handleFinalize = () => {
-    if (selectedDecision === 'approve') {
-      approveMutation.mutate()
+    if (!decisionPath || !reasonCode) {
       return
     }
 
-    if (selectedDecision === 'reject') {
-      rejectMutation.mutate()
+    const payload: { reasonCode: string; customNote?: string } = {
+      reasonCode,
+      ...(trimmedNote ? { customNote: trimmedNote } : {}),
     }
-  }
 
-  const handleCopyTemporaryKey = async () => {
-    if (!approvalSummary) {
+    if (decisionPath === 'approve') {
+      approveMutation.mutate(payload)
       return
     }
 
-    try {
-      await navigator.clipboard.writeText(approvalSummary.temporaryAccessKey)
-      toast.success('Temporary access key copied.')
-    } catch (error) {
-      toast.error('Unable to copy the temporary access key.')
-      logger.error('super-admin.registration.copy_temp_key_failed', error)
-    }
+    rejectMutation.mutate(payload)
   }
 
-  if (!open) {
-    return <></>
+  const claimBannerStyle = (() => {
+    if (claimLost) {
+      return 'border-amber-200 bg-amber-50/80 text-amber-900'
+    }
+    if (canOwnAndDecide) {
+      return 'border-primary/30 bg-primary/10 text-foreground'
+    }
+    if (detail?.claim.status === 'active') {
+      return 'border-slate-200 bg-slate-50 text-slate-900'
+    }
+    return 'border-border bg-muted/20 text-foreground'
+  })()
+
+  const hasSuccessModal = Boolean(approvalSuccess || rejectionSuccess)
+
+  const handleSuccessAcknowledge = () => {
+    setApprovalSuccess(null)
+    setRejectionSuccess(null)
+    setDecisionPath(null)
+    setReasonCode('')
+    setCustomNote('')
+    onClose()
+  }
+
+  const handleRejectAcknowledge = () => {
+    setRejectionSuccess(null)
+    setDecisionPath(null)
+    setReasonCode('')
+    setCustomNote('')
+    onClose()
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => (!next ? onClose() : undefined)}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          if (hasSuccessModal) {
+            return
+          }
+          onClose()
+        }
+      }}
+    >
       <DialogContent
         showCloseButton={false}
-        overlayClassName="backdrop-blur-[2px]"
-        className={cn(
-          'overflow-hidden border-border/80 bg-background p-0 shadow-2xl',
-          completionState
-            ? 'rounded-[22px] sm:max-w-[620px]'
-            : 'max-h-[92vh] rounded-[22px] sm:max-w-[1180px] xl:max-w-[1240px]',
-        )}
+        className={`!flex max-h-[92vh] w-full flex-col overflow-hidden p-0 ${
+          hasSuccessModal
+            ? '!max-w-[min(42rem,calc(100vw-2rem))]'
+            : '!max-w-[min(70rem,calc(100vw-2rem))]'
+        }`}
+        onInteractOutside={(event) => {
+          if (hasSuccessModal) {
+            event.preventDefault()
+          }
+        }}
+        onEscapeKeyDown={(event) => {
+          if (hasSuccessModal) {
+            event.preventDefault()
+          }
+        }}
       >
         {detailQuery.isLoading ? (
-          <div className="px-6 py-8">
+          <div className="space-y-4 px-6 py-6">
             <DialogHeader className="sr-only">
               <DialogTitle>University Registration Review</DialogTitle>
-              <DialogDescription>Loading university registration request.</DialogDescription>
+              <DialogDescription>Loading request details.</DialogDescription>
             </DialogHeader>
-            <p className="text-sm text-muted-foreground">Loading registration review…</p>
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Skeleton key={`registration-detail-skeleton-${index}`} className="h-20 w-full" />
+            ))}
           </div>
-        ) : detail && completionState?.kind === 'approved' && approvalSummary ? (
-          <div className="flex flex-col">
-            <div className="px-8 py-8 text-center sm:px-10">
-              <DialogHeader className="items-center space-y-4 text-center">
-                <span className="inline-flex size-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
-                  <CheckCircle2 className="size-8" aria-hidden="true" />
-                </span>
-                <DialogTitle className="text-3xl font-semibold tracking-tight text-foreground">
-                  Registration Approved Successfully
-                </DialogTitle>
-                <DialogDescription className="mx-auto max-w-md text-base leading-7">
-                  The university has been successfully onboarded to Proficiency. Administrative
-                  credentials are now active.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="mt-8 space-y-4 text-left">
-                <div className="rounded-2xl border border-border bg-muted/20 p-5">
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <ShieldCheck className="size-4" aria-hidden="true" />
-                    </span>
-                    <h3 className="text-sm font-semibold text-foreground">
-                      Administrative Account Summary
-                    </h3>
-                  </div>
-
-                  <div className="mt-5 space-y-4">
-                    <div className="flex flex-col gap-1 border-b border-border/70 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-                      <span className="text-sm font-medium text-muted-foreground">User ID</span>
-                      <span className="text-sm font-semibold text-foreground">
-                        {approvalSummary.loginId}
-                      </span>
-                    </div>
-                    <div className="flex flex-col gap-1 border-b border-border/70 pb-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-                      <span className="text-sm font-medium text-muted-foreground">Role</span>
-                      <span className="text-sm font-semibold text-foreground">
-                        {approvalSummary.role}
-                      </span>
-                    </div>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-                      <span className="text-sm font-medium text-muted-foreground">
-                        Temporary Access Key
-                      </span>
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <div className="inline-flex min-h-10 items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-semibold text-foreground">
-                          <span>
-                            {isTemporaryKeyVisible
-                              ? approvalSummary.temporaryAccessKey
-                              : '••••••••••••'}
-                          </span>
-                          <button
-                            type="button"
-                            className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            aria-label={
-                              isTemporaryKeyVisible
-                                ? 'Hide temporary access key'
-                                : 'Show temporary access key'
-                            }
-                            onClick={() => setIsTemporaryKeyVisible((current) => !current)}
-                          >
-                            {isTemporaryKeyVisible ? (
-                              <EyeOff className="size-4" aria-hidden="true" />
-                            ) : (
-                              <Eye className="size-4" aria-hidden="true" />
-                            )}
-                          </button>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleCopyTemporaryKey}
-                        >
-                          <Copy className="mr-2 size-4" aria-hidden="true" />
-                          Copy
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-border bg-background p-4">
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                      <Mail className="size-5" aria-hidden="true" />
-                    </span>
-                    <div className="space-y-1">
-                      <p className="text-sm font-semibold text-foreground">Email Sent</p>
-                      <p className="text-sm text-muted-foreground">
-                        Welcome instructions sent to the registered inbox.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+        ) : detailQuery.isError || !detail ? (
+          <div className="space-y-4 px-6 py-6">
+            <DialogHeader className="sr-only">
+              <DialogTitle>University Registration Review</DialogTitle>
+              <DialogDescription>Unable to load request details.</DialogDescription>
+            </DialogHeader>
+            <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+              Unable to load the request details right now.
             </div>
-
-            <DialogFooter className="border-t border-border/80 bg-background px-8 py-5 sm:justify-between">
-              <Button type="button" variant="outline" onClick={onClose}>
-                View Onboarding Dashboard
-              </Button>
-              <Button type="button" onClick={onClose}>
-                Go to University Directory
-                <ArrowRight className="ml-2 size-4" aria-hidden="true" />
-              </Button>
-            </DialogFooter>
-          </div>
-        ) : detail && completionState?.kind === 'rejected' ? (
-          <div className="flex flex-col">
-            <div className="px-8 py-8 text-center sm:px-10">
-              <DialogHeader className="items-center space-y-4 text-center">
-                <span className="inline-flex size-16 items-center justify-center rounded-2xl bg-destructive/10 text-destructive">
-                  <CircleX className="size-8" aria-hidden="true" />
-                </span>
-                <DialogTitle className="text-3xl font-semibold tracking-tight text-foreground">
-                  Application Rejected
-                </DialogTitle>
-                <DialogDescription className="mx-auto max-w-md text-base leading-7">
-                  The registration request has been marked as rejected and resubmission guidance has
-                  been saved.
-                </DialogDescription>
-              </DialogHeader>
-            </div>
-
-            <DialogFooter className="border-t border-border/80 bg-background px-8 py-5 sm:justify-between">
+            <div className="flex justify-end">
               <Button type="button" variant="outline" onClick={onClose}>
                 Close
               </Button>
-              <Button type="button" onClick={onClose}>
-                Return to Registration Queue
-              </Button>
-            </DialogFooter>
+            </div>
           </div>
-        ) : detail ? (
-          <div className="flex max-h-[92vh] flex-col">
-            <DialogHeader className="border-b border-border/80 bg-background px-7 py-6">
-              <div className="flex items-start justify-between gap-6">
+        ) : approvalSuccess ? (
+          <>
+            <DialogHeader className="sr-only">
+              <DialogTitle>Registration Approved Successfully</DialogTitle>
+              <DialogDescription>
+                {approvalSuccess.universityName} has been successfully approved.
+              </DialogDescription>
+            </DialogHeader>
+            <button
+              type="button"
+              aria-label="Close registration review dialog"
+              className="absolute top-4 right-4 inline-flex size-10 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => {
+                setApprovalSuccess(null)
+                onClose()
+              }}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+            <div className="flex min-h-[22rem] flex-1 items-center justify-center px-8 py-8">
+              <div className="w-full max-w-[44rem] text-center">
+                <div className="inline-flex size-20 items-center justify-center rounded-2xl bg-emerald-500/12 text-emerald-600">
+                  <CheckCircle2 className="size-10" aria-hidden="true" />
+                </div>
+
+                <h3 className="mt-6 text-3xl font-semibold tracking-tight text-foreground">
+                  Registration Approved Successfully
+                </h3>
+                <p className="mx-auto mt-4 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+                  <span className="font-semibold text-foreground">
+                    {approvalSuccess.universityName}
+                  </span>{' '}
+                  has been successfully approved. An access link has been sent to{' '}
+                  <span className="font-semibold text-foreground">{approvalSuccess.email}</span>.
+                </p>
+
+                <div className="mt-5 border-t border-border/80" />
+
+                <div className="mt-6 flex justify-center">
+                  <Button
+                    type="button"
+                    className="h-12 min-w-40 text-base"
+                    onClick={handleSuccessAcknowledge}
+                  >
+                    OK
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : rejectionSuccess ? (
+          <>
+            <DialogHeader className="sr-only">
+              <DialogTitle>Registration Rejected</DialogTitle>
+              <DialogDescription>
+                {rejectionSuccess.universityName} was not approved for this review.
+              </DialogDescription>
+            </DialogHeader>
+            <button
+              type="button"
+              aria-label="Close registration review dialog"
+              className="absolute top-4 right-4 inline-flex size-10 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={handleRejectAcknowledge}
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+            <div className="flex min-h-[22rem] flex-1 items-center justify-center px-8 py-8">
+              <div className="w-full max-w-[44rem] text-center">
+                <div className="inline-flex size-20 items-center justify-center rounded-2xl bg-destructive/12 text-destructive">
+                  <CircleX className="size-10" aria-hidden="true" />
+                </div>
+
+                <h3 className="mt-6 text-3xl font-semibold tracking-tight text-foreground">
+                  Registration Rejected
+                </h3>
+                <div className="mx-auto mt-4 max-w-2xl space-y-2 text-lg leading-relaxed text-muted-foreground">
+                  <p>
+                    <span className="font-semibold text-foreground">
+                      {rejectionSuccess.universityName}
+                    </span>{' '}
+                    was not approved for this review.
+                  </p>
+                  <p>The registrant can submit a new registration after addressing this reason.</p>
+                  <p>
+                    A rejection email has been sent to{' '}
+                    <span className="font-semibold text-foreground">{rejectionSuccess.email}</span>.
+                  </p>
+                </div>
+
+                <div className="mt-5 border-t border-border/80" />
+
+                <div className="mt-6 flex justify-center">
+                  <Button
+                    type="button"
+                    className="h-12 min-w-40 text-base"
+                    onClick={handleRejectAcknowledge}
+                  >
+                    OK
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <DialogHeader className="border-b border-border/80 bg-background px-6 py-5">
+              <div className="flex items-start justify-between gap-4">
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <DialogTitle className="text-3xl font-semibold tracking-tight text-foreground">
                       University Registration Review
                     </DialogTitle>
-                    <Badge variant="outline" className={getStatusBadgeClassName(detail)}>
-                      {getStatusIcon(detail)}
-                      {getStatusLabel(detail)}
+                    <Badge variant="outline" className={statusClassName(detail.status)}>
+                      {statusLabel(detail.status)}
                     </Badge>
                   </div>
-                  <DialogDescription className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                    <span>Reference ID:</span>
-                    <span className="rounded-md bg-muted/50 px-2.5 py-1 text-[0.68rem] text-foreground/80">
-                      {buildReferenceId(detail)}
-                    </span>
+                  <DialogDescription className="sr-only">
+                    Review the registration request claim, details, and final decision.
                   </DialogDescription>
                 </div>
 
                 <DialogClose asChild>
                   <button
                     type="button"
-                    aria-label="Close review modal"
-                    className="inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="Close registration review dialog"
+                    className="inline-flex size-10 cursor-pointer items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <X className="size-4" aria-hidden="true" />
                   </button>
@@ -843,446 +678,547 @@ export default function RequestDetailModal({
               </div>
             </DialogHeader>
 
-            <div className="flex-1 overflow-y-auto px-7 py-6">
-              <div className="space-y-8">
-                {detail.claim.claimedBy ? (
-                  <div className="flex flex-col gap-3 rounded-xl border border-primary/15 bg-primary/8 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-3 text-sm text-foreground">
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              <div className="space-y-6">
+                <section className={`rounded-xl border px-4 py-4 ${claimBannerStyle}`}>
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="flex items-start gap-3">
                       <span className="inline-flex size-9 items-center justify-center rounded-lg bg-primary/12 text-primary">
-                        <LockKeyhole className="size-4" aria-hidden="true" />
+                        <ShieldCheck className="size-4" aria-hidden="true" />
                       </span>
-                      <div className="space-y-0.5">
-                        <p className="font-medium">
-                          Currently claimed by {detail.claim.claimedBy.fullName} (Reviewer)
-                        </p>
-                        <p className="text-muted-foreground">
-                          Claim remains active while this review session is in progress.
-                        </p>
+                      <div className="space-y-1 text-sm">
+                        {!reviewOpen ? (
+                          <>
+                            <p className="font-semibold">
+                              Final review decision recorded: {statusLabel(detail.status)}.
+                            </p>
+                            <p className="text-muted-foreground">
+                              Claim controls are disabled because this request has already been
+                              finalized.
+                            </p>
+                          </>
+                        ) : claimLost ? (
+                          <>
+                            <p className="font-semibold">Your claim expired during this review.</p>
+                            <p className="text-muted-foreground">
+                              Reclaim this request to continue and submit a decision.
+                            </p>
+                          </>
+                        ) : canOwnAndDecide ? (
+                          <>
+                            <p className="font-semibold">Currently claimed by you.</p>
+                            <p className="text-muted-foreground">
+                              Claim remains active while this review session is open.
+                            </p>
+                          </>
+                        ) : detail.claim.status === 'active' ? (
+                          <>
+                            <p className="font-semibold">
+                              Claimed by {detail.claim.claimedBy?.fullName ?? 'another reviewer'}.
+                            </p>
+                            <p className="text-muted-foreground">
+                              You can view all submission details, but final actions are locked.
+                            </p>
+                          </>
+                        ) : detail.claim.status === 'expired' ? (
+                          <>
+                            <p className="font-semibold">Previous claim has expired.</p>
+                            <p className="text-muted-foreground">
+                              Claim this request to continue and submit a final decision.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="font-semibold">No active claim on this request.</p>
+                            <p className="text-muted-foreground">
+                              Claim this request to unlock decision controls.
+                            </p>
+                          </>
+                        )}
                       </div>
                     </div>
-                    <p className="text-xs font-semibold tracking-[0.12em] text-primary uppercase">
-                      Assigned {formatRelativeTime(detail.claim.claimStartedAt)}
+
+                    {reviewOpen ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canOwnAndDecide ? (
+                          <>
+                            <span className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">
+                              {formatClaimCountdown(
+                                claimExpiresAt ?? detail.claim.expiresAt,
+                                countdownNow,
+                              )}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => unclaimMutation.mutate()}
+                              disabled={unclaimMutation.isPending}
+                            >
+                              {unclaimMutation.isPending ? (
+                                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                              ) : null}
+                              Release Claim
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            onClick={() => claimMutation.mutate()}
+                            disabled={
+                              claimMutation.isPending ||
+                              detail.status === 'approved' ||
+                              detail.status === 'rejected'
+                            }
+                          >
+                            {claimMutation.isPending ? (
+                              <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Clock3 className="mr-2 size-4" aria-hidden="true" />
+                            )}
+                            Claim Request
+                          </Button>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary/12 text-primary">
+                      <Building2 className="size-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="text-2xl font-semibold text-foreground">
+                        University Information
+                      </h3>
+                      <p className="text-sm text-muted-foreground">
+                        Read-only institutional details submitted for onboarding review.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card p-5">
+                    <dl className="grid gap-5 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          University Name
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.university.name}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Acronym
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.university.acronym}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Official Website
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-primary break-all">
+                          {detail.university.website}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          University/School ID
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          UP-{String(detail.id).padStart(5, '0')}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Registered Address
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {[
+                            detail.university.street,
+                            detail.university.city,
+                            detail.university.province,
+                            detail.university.country,
+                            detail.university.postalCode,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary/12 text-primary">
+                      <UserCircle2 className="size-4" aria-hidden="true" />
+                    </span>
+                    <div>
+                      <h3 className="text-2xl font-semibold text-foreground">
+                        Registrant Information
+                      </h3>
+                      <p className="text-sm text-muted-foreground">
+                        Primary contact details for the person who submitted this request.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card p-5">
+                    <dl className="grid gap-5 sm:grid-cols-2">
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Primary Name
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.registrant.firstName} {detail.registrant.lastName}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Corporate Email
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-primary break-all">
+                          {detail.registrant.email}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Role / Designation
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.registrant.jobTitle}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Direct Phone
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.registrant.phone ?? 'Not provided'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          University/School ID
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.registrant.schoolId ?? 'Not provided'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Username
+                        </dt>
+                        <dd className="mt-1 text-sm font-medium text-foreground">
+                          {detail.registrant.username ?? 'Not provided'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+
+                <section className="space-y-3">
+                  <div>
+                    <h3 className="text-2xl font-semibold text-foreground">Attachments</h3>
+                    <p className="text-sm text-muted-foreground">
+                      Verification documents attached to this registration request.
                     </p>
                   </div>
-                ) : !isDecisionRecorded ? (
-                  <div className="flex flex-col gap-4 rounded-xl border border-border bg-muted/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-3 text-sm text-foreground">
-                      <span className="inline-flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                        <Clock3 className="size-4" aria-hidden="true" />
-                      </span>
-                      <div className="space-y-0.5">
-                        <p className="font-medium">This request is currently unclaimed.</p>
-                        <p className="text-muted-foreground">
-                          Claim it to unlock the review decision controls.
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => claimMutation.mutate()}
-                      disabled={claimMutation.isPending}
-                    >
-                      {claimMutation.isPending ? (
-                        <>
-                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                          Claiming…
-                        </>
-                      ) : (
-                        'Claim request'
-                      )}
-                    </Button>
-                  </div>
-                ) : null}
 
-                <section className="space-y-4">
-                  <ReviewSectionHeading
-                    icon={Building2}
-                    title="University Information"
-                    description="Read-only institutional details submitted for onboarding review."
-                  />
-                  <div className="rounded-2xl border border-border bg-muted/20 p-5">
-                    <div className="flex flex-col gap-5 lg:flex-row">
-                      <div className="flex shrink-0 items-start">
-                        <div className="flex h-24 w-24 flex-col items-center justify-center rounded-xl border border-border/80 bg-background text-center">
-                          <Building2 className="size-7 text-primary" aria-hidden="true" />
-                          <span className="mt-2 text-sm font-semibold text-foreground">
-                            {detail.university.acronym}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="grid flex-1 gap-5 md:grid-cols-2">
-                        <ReviewInfoField
-                          label="University Name"
-                          value={detail.university.name}
-                          valueClassName="text-base font-semibold"
-                        />
-                        <ReviewInfoField label="Acronym" value={detail.university.acronym} />
-                        <ReviewInfoField
-                          label="Official Website"
-                          value={
-                            <a
-                              href={normalizeWebsiteHref(detail.university.website)}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-2 text-primary hover:underline"
-                            >
-                              {detail.university.website}
-                              <Globe className="size-4" aria-hidden="true" />
-                            </a>
-                          }
-                        />
-                        <ReviewInfoField
-                          label="University/School ID"
-                          value={buildUniversitySchoolId(detail)}
-                        />
-                        <ReviewInfoField
-                          label="Registered Address"
-                          value={formatUniversityAddress(detail)}
-                          className="md:col-span-2"
-                          valueClassName="max-w-3xl"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </section>
-
-                <section className="space-y-4">
-                  <ReviewSectionHeading
-                    icon={UserRoundCheck}
-                    title="Registrant Information"
-                    description="Primary contact details for the person who submitted this request."
-                  />
-                  <div className="rounded-2xl border border-border bg-background p-5">
-                    <div className="grid gap-5 md:grid-cols-2">
-                      <ReviewInfoField label="Primary Name" value={formatRegistrantName(detail)} />
-                      <ReviewInfoField
-                        label="Corporate Email"
-                        value={
-                          <a
-                            href={`mailto:${detail.registrant.email}`}
-                            className="inline-flex items-center gap-2 text-primary hover:underline"
-                          >
-                            <Mail className="size-4" aria-hidden="true" />
-                            {detail.registrant.email}
-                          </a>
-                        }
-                      />
-                      <ReviewInfoField
-                        label="Role / Designation"
-                        value={detail.registrant.jobTitle || 'Not provided'}
-                      />
-                      <ReviewInfoField
-                        label="Direct Phone"
-                        value={
-                          detail.registrant.phone ? (
-                            <span className="inline-flex items-center gap-2">
-                              <Phone className="size-4 text-muted-foreground" aria-hidden="true" />
-                              {detail.registrant.phone}
-                            </span>
-                          ) : (
-                            'Not provided'
-                          )
-                        }
-                      />
-                    </div>
-                  </div>
-                </section>
-
-                <section className="space-y-4">
-                  <ReviewSectionHeading
-                    icon={FileText}
-                    title="Attachments"
-                    description="Verification documents attached to this registration request."
-                  />
                   {detail.attachments.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-5 py-10 text-center">
-                      <p className="text-base font-semibold text-foreground">
-                        No attachments uploaded
-                      </p>
-                      <p className="mt-2 text-sm text-muted-foreground">
-                        This request does not include supporting documents.
-                      </p>
+                    <div className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">
+                      No supporting attachment was submitted.
                     </div>
                   ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {detail.attachments.map((attachment) => {
-                        const visual = getAttachmentVisual(attachment)
-
-                        return (
-                          <div
-                            key={attachment.id}
-                            className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-4 transition-colors hover:border-primary/30"
-                          >
-                            <div className="flex min-w-0 items-center gap-3">
-                              <span
-                                className={cn(
-                                  'inline-flex size-11 shrink-0 items-center justify-center rounded-xl',
-                                  visual.tileClassName,
-                                )}
-                              >
-                                <visual.Icon
-                                  className={cn('size-5', visual.iconClassName)}
-                                  aria-hidden="true"
-                                />
-                              </span>
-                              <div className="min-w-0 space-y-1">
-                                <p className="truncate text-sm font-semibold text-foreground">
-                                  {attachment.originalFilename}
-                                </p>
-                                <p className="text-xs text-muted-foreground">
-                                  {buildAttachmentMetaLine(attachment, detail)}
-                                </p>
-                              </div>
-                            </div>
-                            {attachment.downloadUrl ? (
-                              <a
-                                href={attachment.downloadUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                aria-label={`Download ${attachment.originalFilename}`}
-                                className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-primary transition-colors hover:bg-primary/10"
-                              >
-                                <Download className="size-4" aria-hidden="true" />
-                              </a>
-                            ) : (
-                              <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-muted/20 text-muted-foreground">
-                                <Download className="size-4" aria-hidden="true" />
-                              </span>
-                            )}
+                    <div className="space-y-3">
+                      {detail.attachments.map((attachment) => (
+                        <div
+                          key={attachment.id}
+                          className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div>
+                            <p className="text-base font-semibold text-foreground">
+                              {attachment.originalFilename}
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              {fileKindLabel(attachment)} ·{' '}
+                              {Math.max(1, Math.round(attachment.fileSize / 1024))} KB
+                            </p>
                           </div>
-                        )
-                      })}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!attachment.downloadUrl || downloadingAttachmentId !== null}
+                            onClick={() => {
+                              void handleAttachmentAction(attachment)
+                            }}
+                          >
+                            {downloadingAttachmentId === attachment.id ? (
+                              <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="mr-2 size-4" aria-hidden="true" />
+                            )}
+                            {downloadingAttachmentId === attachment.id
+                              ? isPreviewableAttachment(attachment)
+                                ? 'Opening…'
+                                : 'Downloading…'
+                              : 'Download'}
+                          </Button>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </section>
 
-                <section className="space-y-5 border-t border-border/70 pt-2">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <ReviewSectionHeading
-                      icon={ShieldCheck}
-                      title="Final Review Decision"
-                      description={
-                        isDecisionRecorded
-                          ? 'This registration request already has a finalized decision.'
-                          : 'Select one decision path and complete the supporting reason before submission.'
-                      }
-                    />
-                    <p className="text-xs text-muted-foreground sm:text-right">
-                      Last modified by {decisionMetaName} at{' '}
-                      {formatAbsoluteTimestamp(decisionMetaTimestamp)}
-                    </p>
+                <Separator />
+
+                <section className="space-y-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div>
+                      <h3 className="text-2xl font-semibold text-foreground">
+                        Final Review Decision
+                      </h3>
+                      {reviewOpen ? (
+                        <p className="text-sm text-muted-foreground">
+                          Select one decision path and complete supporting reason details before
+                          submission.
+                        </p>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Decision is finalized and shown below for audit transparency.
+                        </p>
+                      )}
+                    </div>
+                    {detail.decision.decidedAt ? (
+                      <p className="text-sm text-muted-foreground">
+                        Last modified by {detail.decision.decidedBy?.fullName ?? 'System'} at{' '}
+                        {formatAbsoluteTimestamp(detail.decision.decidedAt)}
+                      </p>
+                    ) : null}
                   </div>
 
-                  {actionError ? (
-                    <div
-                      className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-                      role="alert"
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      className={`flex h-14 w-full items-center justify-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors ${
+                        (reviewOpen ? decisionPath : finalDecisionPath) === 'approve'
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'border-border bg-background text-foreground hover:bg-muted/40'
+                      } ${!canFinalizeReview && reviewOpen ? 'cursor-not-allowed opacity-65' : reviewOpen ? 'cursor-pointer' : 'cursor-default'}`}
+                      disabled={!reviewOpen || !canFinalizeReview}
+                      onClick={() => {
+                        if (!reviewOpen) {
+                          return
+                        }
+                        setDecisionPath('approve')
+                        setReasonCode('')
+                      }}
                     >
-                      {actionError}
+                      <CheckCircle2 className="size-4" aria-hidden="true" />
+                      Approve Registration
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`flex h-14 w-full items-center justify-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors ${
+                        (reviewOpen ? decisionPath : finalDecisionPath) === 'reject'
+                          ? 'border-destructive/70 bg-destructive/10 text-destructive'
+                          : 'border-border bg-background text-foreground hover:bg-muted/40'
+                      } ${!canFinalizeReview && reviewOpen ? 'cursor-not-allowed opacity-65' : reviewOpen ? 'cursor-pointer' : 'cursor-default'}`}
+                      disabled={!reviewOpen || !canFinalizeReview}
+                      onClick={() => {
+                        if (!reviewOpen) {
+                          return
+                        }
+                        setDecisionPath('reject')
+                        setReasonCode('')
+                      }}
+                    >
+                      <AlertCircle className="size-4" aria-hidden="true" />
+                      Reject Application
+                    </button>
+                  </div>
+
+                  {reviewOpen && decisionPath ? (
+                    <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+                      <div className="space-y-2">
+                        <Label
+                          htmlFor="registration-review-reason"
+                          className="text-xs uppercase tracking-[0.08em] text-muted-foreground"
+                        >
+                          Primary Reason For Decision
+                        </Label>
+                        <Select
+                          value={reasonCode}
+                          onValueChange={setReasonCode}
+                          disabled={!canFinalizeReview}
+                        >
+                          <SelectTrigger
+                            id="registration-review-reason"
+                            className="w-full bg-background"
+                          >
+                            <SelectValue
+                              placeholder={
+                                decisionPath === 'approve'
+                                  ? 'Select approval reason'
+                                  : 'Select rejection reason'
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {reasonOptions.map((option) => (
+                              <SelectItem key={option.code} value={option.code}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {selectedReason ? (
+                          <p className="text-sm text-muted-foreground">
+                            {selectedReason.description}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label
+                          htmlFor="registration-review-note"
+                          className="text-xs uppercase tracking-[0.08em] text-muted-foreground"
+                        >
+                          Additional Audit Notes
+                        </Label>
+                        <Textarea
+                          id="registration-review-note"
+                          value={customNote}
+                          onChange={(event) => setCustomNote(event.target.value)}
+                          placeholder="Enter specific audit observations for the permanent record."
+                          rows={4}
+                          disabled={!canFinalizeReview}
+                          aria-invalid={requiresNote && trimmedNote.length === 0 ? 'true' : 'false'}
+                        />
+                        {requiresNote && trimmedNote.length === 0 ? (
+                          <p className="text-sm text-destructive">
+                            A note is required when the reason is Other.
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
                   ) : null}
 
-                  {isDecisionRecorded ? (
-                    <div className="rounded-2xl border border-border bg-muted/20 p-5">
-                      <div className="space-y-4">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <Badge variant="outline" className={getStatusBadgeClassName(detail)}>
-                            {getStatusIcon(detail)}
-                            {getStatusLabel(detail)}
-                          </Badge>
-                          <span className="text-sm text-muted-foreground">
-                            Finalized by {detail.decision.decidedBy?.fullName ?? 'the reviewer'}
-                          </span>
-                        </div>
-                        <div className="grid gap-4 md:grid-cols-2">
-                          <ReviewInfoField
-                            label="Decision Reason"
-                            value={
-                              resolveReasonLabel(
-                                detail.decision.code,
-                                detail.decision.outcome === 'approved'
-                                  ? approvalReasons
-                                  : rejectionReasons,
-                              ) ?? 'Not recorded'
-                            }
-                          />
-                          <ReviewInfoField
-                            label="Decision Timestamp"
-                            value={formatAbsoluteTimestamp(detail.decision.decidedAt)}
-                          />
-                          <ReviewInfoField
-                            label="Reviewer Notes"
-                            value={detail.decision.note ?? 'No internal notes recorded.'}
-                            className="md:col-span-2"
-                          />
-                        </div>
+                  {!reviewOpen ? (
+                    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Primary Reason For Decision
+                        </p>
+                        <p className="mt-1 text-sm font-medium text-foreground">
+                          {finalDecisionReasonLabel}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Additional Notes
+                        </p>
+                        <p className="mt-1 text-sm text-foreground">{finalDecisionNote}</p>
                       </div>
                     </div>
-                  ) : (
-                    <>
-                      <div className="grid gap-3 md:grid-cols-2">
-                        <DecisionOptionCard
-                          label="Approve Registration"
-                          icon={CheckCircle2}
-                          selected={selectedDecision === 'approve'}
-                          tone="approve"
-                          onClick={() => handleDecisionSelect('approve')}
-                          disabled={!isClaimed || isSubmitting}
-                        />
-                        <DecisionOptionCard
-                          label="Reject Application"
-                          icon={CircleX}
-                          selected={selectedDecision === 'reject'}
-                          tone="reject"
-                          onClick={() => handleDecisionSelect('reject')}
-                          disabled={!isClaimed || isSubmitting}
-                        />
-                      </div>
+                  ) : null}
 
-                      {selectedDecision === 'approve' ? (
-                        <div
-                          ref={decisionFormRef}
-                          className="grid w-full gap-4 rounded-2xl border border-border bg-background p-5"
-                        >
-                          <SelectField
-                            id="approval-primary-reason"
-                            label="Primary reason for decision"
-                            value={approvalReason}
-                            onValueChange={setApprovalReason}
-                            options={approvalReasons.map((reason) => ({
-                              value: reason.code,
-                              label: reason.label,
-                            }))}
-                            placeholder="Select approval reason"
-                            disabled={!isClaimed || isSubmitting}
-                            labelClassName="text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
-                            triggerClassName="h-11 bg-background shadow-none"
-                          />
-                          {selectedApprovalReason ? (
-                            <p className="text-sm text-muted-foreground">
-                              {selectedApprovalReason.description}
-                            </p>
-                          ) : null}
+                  {!canFinalizeReview && reviewOpen ? (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                      Decision controls are locked. Claim ownership is required to finalize this
+                      review.
+                    </div>
+                  ) : null}
+                </section>
 
-                          <div className="space-y-2">
-                            <Label
-                              htmlFor="approval-note"
-                              className="text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
-                            >
-                              Additional Audit Notes
-                            </Label>
-                            <Textarea
-                              id="approval-note"
-                              value={approvalNote}
-                              onChange={(event) => setApprovalNote(event.target.value)}
-                              placeholder="Enter specific audit observations for the permanent record..."
-                              className="min-h-[110px]"
-                              disabled={!isClaimed || isSubmitting}
-                            />
-                            {requiresApprovalNote ? (
-                              <p className="text-sm text-muted-foreground">
-                                A note is required for this approval reason.
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {selectedDecision === 'reject' ? (
-                        <div
-                          ref={decisionFormRef}
-                          className="grid w-full gap-4 rounded-2xl border border-border bg-background p-5"
-                        >
-                          <SelectField
-                            id="rejection-primary-reason"
-                            label="Primary reason for decision"
-                            value={rejectionReason}
-                            onValueChange={setRejectionReason}
-                            options={rejectionReasons.map((reason) => ({
-                              value: reason.code,
-                              label: reason.label,
-                            }))}
-                            placeholder="Select a rejection reason..."
-                            disabled={!isClaimed || isSubmitting}
-                            labelClassName="text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
-                            triggerClassName="h-11 bg-background shadow-none"
-                          />
-                          {selectedRejectionReason ? (
-                            <p className="text-sm text-muted-foreground">
-                              {selectedRejectionReason.description}
-                            </p>
-                          ) : null}
-
-                          <div className="space-y-2">
-                            <Label
-                              htmlFor="rejection-note"
-                              className="text-[0.7rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
-                            >
-                              Internal Feedback
-                            </Label>
-                            <Textarea
-                              id="rejection-note"
-                              value={rejectionNote}
-                              onChange={(event) => setRejectionNote(event.target.value)}
-                              placeholder="Specify requirements for resubmission..."
-                              className="min-h-[110px]"
-                              disabled={!isClaimed || isSubmitting}
-                            />
-                            {requiresRejectionNote ? (
-                              <p className="text-sm text-muted-foreground">
-                                Provide the resubmission guidance before finalizing this rejection.
-                              </p>
-                            ) : null}
-                          </div>
-                        </div>
-                      ) : null}
-                    </>
-                  )}
+                <section className="grid gap-4 sm:grid-cols-2">
+                  <div className="rounded-xl border border-border bg-muted/20 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                      Submitted
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-foreground">
+                      {formatAbsoluteTimestamp(detail.submittedAt)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-muted/20 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                      Verification Email Sent
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-foreground">
+                      {formatAbsoluteTimestamp(detail.approvalEmailSentAt)}
+                    </p>
+                  </div>
                 </section>
               </div>
             </div>
 
-            <DialogFooter className="border-t border-border/80 bg-background px-7 py-5 sm:justify-between">
-              {isDecisionRecorded ? (
-                <Button type="button" variant="outline" onClick={onClose}>
-                  Close
+            <div className="border-t border-border/80 bg-background px-6 py-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="justify-start px-0"
+                  onClick={onClose}
+                >
+                  Discard Draft
                 </Button>
-              ) : (
-                <>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={handleDiscardDraft}
-                    disabled={!hasDraft || isSubmitting}
-                  >
-                    Discard Draft
-                  </Button>
-                  <Button type="button" onClick={handleFinalize} disabled={finalizeDisabled}>
-                    {isSubmitting ? (
-                      <>
-                        <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
-                        Submitting Review…
-                      </>
-                    ) : (
-                      <>
+
+                {hasFooterActions ? (
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {canMovePendingContract ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => pendingContractMutation.mutate()}
+                        disabled={pendingContractMutation.isPending}
+                      >
+                        {pendingContractMutation.isPending ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <FileClock className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Mark as Pending Contract
+                      </Button>
+                    ) : null}
+
+                    {canResend ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => resendMutation.mutate()}
+                        disabled={resendMutation.isPending}
+                      >
+                        {resendMutation.isPending ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Mail className="mr-2 size-4" aria-hidden="true" />
+                        )}
+                        Resend Verification
+                      </Button>
+                    ) : null}
+
+                    {reviewOpen ? (
+                      <Button type="button" onClick={handleFinalize} disabled={!canSubmitDecision}>
+                        {approveMutation.isPending || rejectMutation.isPending ? (
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="mr-2 size-4" aria-hidden="true" />
+                        )}
                         Finalize &amp; Submit Review
-                        <ArrowRight className="ml-2 size-4" aria-hidden="true" />
-                      </>
-                    )}
-                  </Button>
-                </>
-              )}
-            </DialogFooter>
-          </div>
-        ) : (
-          <div className="px-6 py-8">
-            <DialogHeader className="sr-only">
-              <DialogTitle>University Registration Review</DialogTitle>
-              <DialogDescription>Unable to load university registration request.</DialogDescription>
-            </DialogHeader>
-            <p className="text-sm text-muted-foreground">Unable to load registration review.</p>
-          </div>
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </>
         )}
       </DialogContent>
     </Dialog>

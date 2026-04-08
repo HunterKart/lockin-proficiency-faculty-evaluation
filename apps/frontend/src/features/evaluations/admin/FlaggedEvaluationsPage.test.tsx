@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -16,13 +16,20 @@ import FlaggedEvaluationsPage from '@/features/evaluations/admin/FlaggedEvaluati
 
 describe('FlaggedEvaluationsPage', { timeout: 30_000 }, () => {
   it('renders the flagged evaluations dashboard and table records', async () => {
+    vi.useFakeTimers()
+
     render(<FlaggedEvaluationsPage />)
 
     expect(
       screen.getByRole('heading', { name: 'Flagged Evaluations', level: 2 }),
     ).toBeInTheDocument()
-    expect(await screen.findByText('Total Flagged')).toBeInTheDocument()
-    expect(await screen.findByText('MATH101')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(400)
+    })
+
+    expect(screen.getByText('Total Flagged')).toBeInTheDocument()
+    expect(screen.getByText('MATH101')).toBeInTheDocument()
   })
 
   it('opens the details modal when a table row is selected', async () => {

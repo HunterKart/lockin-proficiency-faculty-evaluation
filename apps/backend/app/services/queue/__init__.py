@@ -7,6 +7,7 @@ from app.services.queue.email_dispatch import (
     enqueue_registration_confirmation_email,
     enqueue_registration_rejection_email,
     enqueue_reset_password_email,
+    enqueue_university_admin_invitation_email,
 )
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     'enqueue_registration_approval_email',
     'enqueue_registration_confirmation_email',
     'enqueue_registration_rejection_email',
+    'enqueue_university_admin_invitation_email',
     'enqueue_reset_password_email',
 ]

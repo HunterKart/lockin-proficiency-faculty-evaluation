@@ -128,7 +128,8 @@ describe(
 
       await user.click(screen.getByRole('button', { name: /Review details/i }))
 
-      expect(await screen.findByText(/Preview/i)).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: /Submit for review/i })).toBeInTheDocument()
+      expect(screen.getByText('ADM-2025_A')).toBeInTheDocument()
       expect(
         screen.queryByText(
           /University\/School ID may contain letters, numbers, underscores, and hyphens only/i,
@@ -342,7 +343,9 @@ describe(
           },
         ),
       ).toBeInTheDocument()
-      expect(await screen.findByText(/Your entries are not saved/i)).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: /Submit Your University for Review/i }),
+      ).toBeInTheDocument()
     })
   },
 )

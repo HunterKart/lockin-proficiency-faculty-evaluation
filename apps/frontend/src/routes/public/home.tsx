@@ -28,7 +28,7 @@ export default function PublicHomeRoute(): JSX.Element {
       <section className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-14 sm:px-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:px-8 lg:py-20">
         <div className="space-y-8">
           <div className="space-y-4">
-            <p className="text-sm font-medium text-primary">
+            <p className="text-sm font-bold uppercase tracking-[0.08em] text-primary">
               Faculty feedback, reimagined for modern universities
             </p>
             <h1 className="text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">

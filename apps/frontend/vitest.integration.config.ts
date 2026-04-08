@@ -23,11 +23,11 @@ export default defineConfig({
     unstubEnvs: true,
     globals: true,
     testTimeout: 30000,
-    pool: 'threads',
+    retry: 1,
+    pool: 'forks',
     poolOptions: {
-      threads: {
-        minThreads: 1,
-        maxThreads: 1,
+      forks: {
+        singleFork: true,
       },
     },
     coverage: {

@@ -90,7 +90,7 @@ describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
       }),
     )
 
-    expect(screen.getByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getByText('2nd Semester AY 2025 - 2026 Final')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()

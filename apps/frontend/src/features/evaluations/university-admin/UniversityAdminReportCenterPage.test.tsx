@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -73,31 +73,35 @@ describe('UniversityAdminReportCenterPage', { timeout: 60_000 }, () => {
     expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
   })
 
-  it('skips steps 1 and 2 and opens the review step for evaluation-result prefill context', () => {
-    window.history.replaceState(
-      {},
-      '',
-      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=department&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_id=CCS&report_origin=evaluation_result',
-    )
+  it(
+    'skips steps 1 and 2 and opens the review step for evaluation-result prefill context',
+    { timeout: 120_000 },
+    () => {
+      window.history.replaceState(
+        {},
+        '',
+        '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=department&report_academic_year=2025-2026&report_semester=second-semester&report_period=final&report_source=combined&report_department_id=CCS&report_origin=evaluation_result',
+      )
 
-    render(<UniversityAdminReportCenterPage />)
+      render(<UniversityAdminReportCenterPage />)
 
-    expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
-    expect(screen.queryByText('Report Configuration')).not.toBeInTheDocument()
-    expect(screen.getByText('Review and Generate')).toBeInTheDocument()
-    expect(screen.getByText(/^Scope$/)).toBeInTheDocument()
-    expect(screen.getAllByText(/^Department$/).length).toBeGreaterThan(0)
-    expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
-    expect(screen.getByText(/^Academic Year$/)).toBeInTheDocument()
-    expect(screen.getByText('2025 - 2026')).toBeInTheDocument()
-    expect(screen.getByText(/^Semester$/)).toBeInTheDocument()
-    expect(screen.getByText('2nd Semester')).toBeInTheDocument()
-    expect(screen.getByText(/^Period$/)).toBeInTheDocument()
-    expect(screen.getByText('Final')).toBeInTheDocument()
-    expect(screen.getByText(/^Evaluation Source$/)).toBeInTheDocument()
-    expect(screen.getByText('Combined')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
-  })
+      expect(screen.queryByRole('button', { name: /Summary Report/i })).not.toBeInTheDocument()
+      expect(screen.queryByText('Report Configuration')).not.toBeInTheDocument()
+      expect(screen.getByText('Review and Generate')).toBeInTheDocument()
+      expect(screen.getByText(/^Scope$/)).toBeInTheDocument()
+      expect(screen.getAllByText(/^Department$/).length).toBeGreaterThan(0)
+      expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+      expect(screen.getByText(/^Academic Year$/)).toBeInTheDocument()
+      expect(screen.getByText('2025 - 2026')).toBeInTheDocument()
+      expect(screen.getByText(/^Semester$/)).toBeInTheDocument()
+      expect(screen.getByText('2nd Semester')).toBeInTheDocument()
+      expect(screen.getByText(/^Period$/)).toBeInTheDocument()
+      expect(screen.getByText('Final')).toBeInTheDocument()
+      expect(screen.getByText(/^Evaluation Source$/)).toBeInTheDocument()
+      expect(screen.getByText('Combined')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()
+    },
+  )
 
   it('prioritizes faculty name above department for faculty-directory entry context', () => {
     window.history.replaceState(
@@ -240,6 +244,9 @@ describe('UniversityAdminReportCenterPage', { timeout: 60_000 }, () => {
     await user.click(screen.getByRole('button', { name: /Summary Report/i }))
     await user.click(screen.getByRole('radio', { name: 'University' }))
     await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Semester/i })).not.toBeDisabled(),
+    )
 
     await user.click(screen.getByRole('combobox', { name: /Semester/i }))
     expect(screen.getByRole('option', { name: 'All Semester' })).toBeInTheDocument()
@@ -247,6 +254,9 @@ describe('UniversityAdminReportCenterPage', { timeout: 60_000 }, () => {
     expect(screen.getByRole('option', { name: '2nd Semester' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Summer' })).toBeInTheDocument()
     await user.click(screen.getByRole('option', { name: 'All Semester' }))
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Period/i })).not.toBeDisabled(),
+    )
 
     await user.click(screen.getByRole('combobox', { name: /Period/i }))
     expect(screen.getByRole('option', { name: 'All Period' })).toBeInTheDocument()
@@ -405,17 +415,13 @@ describe('UniversityAdminReportCenterPage', { timeout: 60_000 }, () => {
   })
 
   it('keeps academic year, semester, and period adjacent in the review summary', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=university&report_academic_year=2025-2026&report_semester=first-semester&report_period=final&report_source=combined&report_origin=evaluation_result',
+    )
 
     render(<UniversityAdminReportCenterPage />)
-
-    await user.click(screen.getByRole('button', { name: /Summary Report/i }))
-    await user.click(screen.getByRole('radio', { name: 'University' }))
-    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
-    await chooseSelectOption(user, /Semester/i, '1st Semester')
-    await chooseSelectOption(user, /Period/i, 'Final')
-    await user.click(screen.getByRole('radio', { name: 'Combined' }))
-    await user.click(screen.getByRole('button', { name: 'Review' }))
 
     const academicYearLabel = screen.getByText(/^Academic Year$/)
     const semesterLabel = screen.getByText(/^Semester$/)

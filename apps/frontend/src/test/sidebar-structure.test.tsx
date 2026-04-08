@@ -61,6 +61,22 @@ describe('Sidebar structure and collapsed behavior', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/super-admin/universities`, () =>
+        HttpResponse.json(
+          {
+            page: 1,
+            pageSize: 25,
+            total: 0,
+            items: [],
+            summary: {
+              total: 0,
+              active: 0,
+              inactive: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
     )
 
     setupRouter('/super-admin/dashboard?view=home')

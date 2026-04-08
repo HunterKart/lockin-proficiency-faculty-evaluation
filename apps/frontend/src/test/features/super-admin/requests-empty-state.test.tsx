@@ -20,8 +20,10 @@ describe('Requests workbench empty state', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    expect(await screen.findByText(/All caught up!/i)).toBeInTheDocument()
-    expect(screen.getByText(/No registration requests to review right now./i)).toBeInTheDocument()
+    expect(await screen.findByText(/No pending review requests/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Adjust the current filters or wait for new submissions\./i),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
   })
 
@@ -36,13 +38,13 @@ describe('Requests workbench empty state', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
-    await screen.findByText(/All caught up!/i)
-    await selectOptionByLabel(user, /Filter by status/i, /^Pending$/i)
+    await screen.findByText(/No pending review requests/i)
+    await selectOptionByLabel(user, /Filter by status/i, /^Approved$/i)
 
     expect(await screen.findByText(/No registration requests found/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/No university applications match your current search or filter criteria./i),
+      screen.getByText(/Adjust the current filters or wait for new submissions\./i),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Clear filters/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
   })
 })

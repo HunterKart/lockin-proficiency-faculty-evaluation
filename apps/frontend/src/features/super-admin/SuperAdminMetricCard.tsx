@@ -11,6 +11,10 @@ export type SuperAdminMetricCardDefinition = {
   accentClassName: string
   iconContainerClassName: string
   iconClassName: string
+  interactive?: boolean
+  onClick?: () => void
+  ariaLabel?: string
+  context?: string
 }
 
 export default function SuperAdminMetricCard({
@@ -27,6 +31,10 @@ export default function SuperAdminMetricCard({
       icon={<Icon className={definition.iconClassName} aria-hidden="true" />}
       accentClassName={definition.accentClassName}
       iconContainerClassName={definition.iconContainerClassName}
+      interactive={definition.interactive}
+      onClick={definition.onClick}
+      ariaLabel={definition.ariaLabel}
+      context={definition.context}
       className="border-border/80"
     />
   )

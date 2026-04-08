@@ -13,6 +13,7 @@ export type DropzoneProps = {
   description?: string
   headline?: string
   formatsHint?: string
+  compact?: boolean
 }
 
 export function Dropzone({
@@ -25,6 +26,7 @@ export function Dropzone({
   description,
   headline = 'Drag files here or click to upload',
   formatsHint = 'PDF, PNG, JPG, JPEG, DOCX',
+  compact = false,
 }: DropzoneProps): JSX.Element {
   const [isActive, setIsActive] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -103,7 +105,8 @@ export function Dropzone({
           }
         }}
         className={cn(
-          'group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+          'group relative flex flex-col items-center justify-center border-2 border-dashed text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+          compact ? 'rounded-xl px-4 py-4' : 'rounded-2xl px-6 py-10',
           disabled
             ? 'cursor-not-allowed border-border/60 bg-muted/40 text-muted-foreground'
             : 'cursor-pointer border-border/80 bg-muted/30 text-foreground hover:border-primary/60',
@@ -111,13 +114,18 @@ export function Dropzone({
         )}
         data-state={isActive ? 'active' : 'idle'}
       >
-        <div className="flex flex-col items-center gap-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+        <div className={cn('flex flex-col items-center', compact ? 'gap-1.5' : 'gap-2')}>
+          <div
+            className={cn(
+              'flex items-center justify-center rounded-full bg-primary/10 text-primary',
+              compact ? 'h-9 w-9' : 'h-12 w-12',
+            )}
+          >
             <svg
               viewBox="0 0 24 24"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
-              className="h-6 w-6"
+              className={cn(compact ? 'h-5 w-5' : 'h-6 w-6')}
               aria-hidden="true"
             >
               <path
@@ -137,8 +145,16 @@ export function Dropzone({
             </svg>
           </div>
           <div>
-            <p className="text-base font-semibold">{headline}</p>
-            <p className="text-sm text-muted-foreground">{formatsHint}</p>
+            <p className={cn(compact ? 'text-sm font-semibold' : 'text-base font-semibold')}>
+              {headline}
+            </p>
+            <p
+              className={cn(
+                compact ? 'text-xs text-muted-foreground' : 'text-sm text-muted-foreground',
+              )}
+            >
+              {formatsHint}
+            </p>
           </div>
         </div>
         <input

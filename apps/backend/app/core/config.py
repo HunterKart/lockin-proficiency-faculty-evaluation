@@ -184,15 +184,21 @@ class Settings(BaseSettings):
     registration_activation_url_template: str = (
         'http://localhost:5173/signup/university-activation/{token}'
     )
+    university_admin_invitation_url_template: str = (
+        'http://localhost:5173/signup/university-admin-activation/{token}'
+    )
     registration_dashboard_poll_interval_seconds: int = 15
     registration_notifications_poll_interval_seconds: int = 15
     registration_workbench_poll_interval_seconds: int = 30
     registration_claim_heartbeat_interval_seconds: int = 60
     registration_claim_expiry_minutes: int = 15
-    registration_confirmation_subject: str = 'We received your university registration'
-    registration_approval_subject: str = 'Your university registration was approved'
-    registration_rejection_subject: str = 'Update on your university registration'
-    registration_activation_subject: str = 'Activate your Proficiency university account'
+    registration_confirmation_subject: str = 'We Received your University Registration Request'
+    registration_approval_subject: str = 'Your University Registration was Approved!'
+    registration_rejection_subject: str = 'Update on your University Registration'
+    registration_activation_subject: str = 'Activate your Proficiency University Admin Account'
+    university_admin_invitation_subject: str = (
+        'You have been invited! Activate your University Admin Account.'
+    )
 
     gemini_api_key: str | None = Field(
         default=None,
