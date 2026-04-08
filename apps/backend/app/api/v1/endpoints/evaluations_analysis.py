@@ -22,6 +22,7 @@ from app.schemas.evaluations.analysis_admin import (
     AnalysisRunBatchSummary,
     AnalysisRunDetail,
     AnalysisRunFallbackSummary,
+    AnalysisRunFilterOptions,
     AnalysisRunListItem,
     AnalysisRunPage,
     AnalysisRunPagination,
@@ -131,6 +132,8 @@ def _serialize_list_item(item) -> AnalysisRunListItem:
         completed_at=run.completed_at,
         form_config_type=run.form_config_type,
         score_composition=run.score_composition,
+        submission_count=item.submission_count,
+        qualitative_response_count=item.qualitative_response_count,
         can_rerun=can_retrigger_run(run.status),
         requires_explicit_escalation=run_has_incomplete_results_warning(run.status),
     )
@@ -149,6 +152,8 @@ def _serialize_detail(detail) -> AnalysisRunDetail:
         completed_at=detail.completed_at,
         form_config_type=detail.form_config_type,
         score_composition=detail.score_composition,
+        submission_count=detail.submission_count,
+        qualitative_response_count=detail.qualitative_response_count,
         can_rerun=can_retrigger_run(detail.status),
         requires_explicit_escalation=run_has_incomplete_results_warning(detail.status),
         no_responses=detail.no_responses,
@@ -181,23 +186,37 @@ async def list_analysis_runs(
     service: EvaluationAnalysisRunService = Depends(get_analysis_run_service),  # noqa: B008
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 25,
+    search: str | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
+    status_filter: Annotated[AnalysisRunStatus | None, Query(alias='status')] = None,
 ) -> AnalysisRunPage | Response:
     access_denied = await _ensure_analysis_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
         return access_denied
 
-    items, total = await service.list_runs_for_university(
+    result = await service.list_runs_for_university(
         university_id=user.university_id,
         page=page,
         page_size=page_size,
+        search=search,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
+        status=status_filter,
     )
     return AnalysisRunPage(
-        data=[_serialize_list_item(item) for item in items],
+        data=[_serialize_list_item(item) for item in result.items],
         pagination=AnalysisRunPagination(
             page=page,
             page_size=page_size,
-            total_items=total,
-            total_pages=max(1, math.ceil(total / page_size)) if total else 1,
+            total_items=result.total,
+            total_pages=max(1, math.ceil(result.total / page_size)) if result.total else 1,
+        ),
+        filters=AnalysisRunFilterOptions(
+            school_year_labels=list(result.filters.school_year_labels),
+            semesters=list(result.filters.semesters),
         ),
     )
 

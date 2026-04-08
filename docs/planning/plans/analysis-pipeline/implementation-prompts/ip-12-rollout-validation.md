@@ -60,7 +60,8 @@ Run:
 ```bash
 pytest apps/backend/tests/integration/test_evaluation_analysis_rollout.py -q
 make test-backend
-npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx
+npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-records-overview-flow.test.tsx src/test/evaluations/analysis-results-template-detail-flow.test.tsx
+npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-admin-run-management.test.tsx
 ```
 
 Record queue availability and worker-self-check outcomes explicitly.

@@ -45,6 +45,13 @@ type DashboardSearch = Record<string, unknown> & {
   assignmentSearch?: string
   assignmentPage?: string
   assignmentPageSize?: string
+  analysisRunSearch?: string
+  analysisRunSchoolYear?: string
+  analysisRunSemester?: string
+  analysisRunAssessmentPeriod?: 'midterm' | 'final'
+  analysisRunStatus?: 'pending' | 'in_progress' | 'completed' | 'completed_partial' | 'failed'
+  analysisRunPage?: string
+  analysisRunPageSize?: string
   schoolYearStatus?: 'active' | 'inactive' | 'all'
   schoolYearSearch?: string
   schoolYearPage?: string
@@ -106,6 +113,8 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
   const assignmentTemplateId = parsePositiveIntegerSearch(next.assignmentTemplateId)
   const assignmentPage = parsePositiveIntegerSearch(next.assignmentPage)
   const assignmentPageSize = parsePositiveIntegerSearch(next.assignmentPageSize)
+  const analysisRunPage = parsePositiveIntegerSearch(next.analysisRunPage)
+  const analysisRunPageSize = parsePositiveIntegerSearch(next.analysisRunPageSize)
   const schoolYearStatus =
     next.schoolYearStatus === 'all' ||
     next.schoolYearStatus === 'active' ||
@@ -117,6 +126,30 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
   const assignmentSearch =
     typeof next.assignmentSearch === 'string' && next.assignmentSearch.trim().length > 0
       ? next.assignmentSearch.trim()
+      : undefined
+  const analysisRunSearch =
+    typeof next.analysisRunSearch === 'string' && next.analysisRunSearch.trim().length > 0
+      ? next.analysisRunSearch.trim()
+      : undefined
+  const analysisRunSchoolYear =
+    typeof next.analysisRunSchoolYear === 'string' && next.analysisRunSchoolYear.trim().length > 0
+      ? next.analysisRunSchoolYear.trim()
+      : undefined
+  const analysisRunSemester =
+    typeof next.analysisRunSemester === 'string' && next.analysisRunSemester.trim().length > 0
+      ? next.analysisRunSemester.trim()
+      : undefined
+  const analysisRunAssessmentPeriod =
+    next.analysisRunAssessmentPeriod === 'midterm' || next.analysisRunAssessmentPeriod === 'final'
+      ? next.analysisRunAssessmentPeriod
+      : undefined
+  const analysisRunStatus =
+    next.analysisRunStatus === 'pending' ||
+    next.analysisRunStatus === 'in_progress' ||
+    next.analysisRunStatus === 'completed' ||
+    next.analysisRunStatus === 'completed_partial' ||
+    next.analysisRunStatus === 'failed'
+      ? next.analysisRunStatus
       : undefined
   const schoolYearSearch =
     typeof next.schoolYearSearch === 'string' && next.schoolYearSearch.trim().length > 0
@@ -181,6 +214,48 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.assignmentPageSize = assignmentPageSize
   } else {
     delete next.assignmentPageSize
+  }
+
+  if (analysisRunSearch) {
+    next.analysisRunSearch = analysisRunSearch
+  } else {
+    delete next.analysisRunSearch
+  }
+
+  if (analysisRunSchoolYear) {
+    next.analysisRunSchoolYear = analysisRunSchoolYear
+  } else {
+    delete next.analysisRunSchoolYear
+  }
+
+  if (analysisRunSemester) {
+    next.analysisRunSemester = analysisRunSemester
+  } else {
+    delete next.analysisRunSemester
+  }
+
+  if (analysisRunAssessmentPeriod) {
+    next.analysisRunAssessmentPeriod = analysisRunAssessmentPeriod
+  } else {
+    delete next.analysisRunAssessmentPeriod
+  }
+
+  if (analysisRunStatus) {
+    next.analysisRunStatus = analysisRunStatus
+  } else {
+    delete next.analysisRunStatus
+  }
+
+  if (analysisRunPage) {
+    next.analysisRunPage = analysisRunPage
+  } else {
+    delete next.analysisRunPage
+  }
+
+  if (analysisRunPageSize) {
+    next.analysisRunPageSize = analysisRunPageSize
+  } else {
+    delete next.analysisRunPageSize
   }
 
   if (schoolYearStatus) {
@@ -339,6 +414,13 @@ const pruneViewLocalSearch = (search: Record<string, unknown>) => {
   delete cleaned.templateSearch
   delete cleaned.registrationMode
   delete cleaned.onboardingHistory
+  delete cleaned.analysisRunSearch
+  delete cleaned.analysisRunSchoolYear
+  delete cleaned.analysisRunSemester
+  delete cleaned.analysisRunAssessmentPeriod
+  delete cleaned.analysisRunStatus
+  delete cleaned.analysisRunPage
+  delete cleaned.analysisRunPageSize
   return cleaned
 }
 

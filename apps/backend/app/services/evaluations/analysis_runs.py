@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import (
     DataError,
     DisconnectionError,
@@ -96,6 +96,8 @@ class AnalysisRunDetail:
     period_label: str
     school_year_label: str
     semester: str
+    submission_count: int
+    qualitative_response_count: int
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -137,6 +139,8 @@ class AnalysisRunDetail:
             'period_label': self.period_label,
             'school_year_label': self.school_year_label,
             'semester': self.semester,
+            'submission_count': self.submission_count,
+            'qualitative_response_count': self.qualitative_response_count,
         }
 
 
@@ -152,6 +156,21 @@ class AnalysisRunListItem:
     period_label: str
     school_year_label: str
     semester: str
+    submission_count: int
+    qualitative_response_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunFilterMetadata:
+    school_year_labels: tuple[str, ...]
+    semesters: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunListResult:
+    items: tuple[AnalysisRunListItem, ...]
+    total: int
+    filters: AnalysisRunFilterMetadata
 
 
 @dataclass(frozen=True, slots=True)
@@ -348,6 +367,14 @@ def _period_load_options():
     )
 
 
+def _list_run_load_options():
+    return (
+        selectinload(EvaluationAnalysisRun.period)
+        .selectinload(EvaluationPeriod.term)
+        .selectinload(SchoolTerm.school_year),
+    )
+
+
 def _term_school_year_label(term: SchoolTerm | None) -> str:
     if term is None:
         return ''
@@ -392,6 +419,54 @@ def _period_labels(period: EvaluationPeriod | None) -> tuple[str, str, str]:
     else:
         period_label = f'{assessment_label} evaluation'
     return period_label, school_year_label, semester
+
+
+def _distinct_non_empty(values: list[str]) -> tuple[str, ...]:
+    ordered = dict.fromkeys(value for value in values if value)
+    return tuple(ordered.keys())
+
+
+def _normalize_run_filter(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _run_matches_list_filters(
+    *,
+    run: EvaluationAnalysisRun,
+    period_label: str,
+    school_year_label: str,
+    semester: str,
+    search: str | None,
+    school_year_filter: str | None,
+    semester_filter: str | None,
+    assessment_period_filter: str | None,
+    status_filter: AnalysisRunStatus | None,
+) -> bool:
+    if school_year_filter and school_year_label != school_year_filter:
+        return False
+    if semester_filter and semester != semester_filter:
+        return False
+    if assessment_period_filter and run.period.assessment_period != assessment_period_filter:
+        return False
+    if status_filter is not None and run.status is not status_filter:
+        return False
+    if not search:
+        return True
+    haystack = ' '.join(
+        fragment.lower()
+        for fragment in (
+            period_label,
+            school_year_label,
+            semester,
+            run.period.assessment_period if run.period is not None else '',
+            _assessment_period_label(run.period.assessment_period if run.period else None),
+        )
+        if fragment
+    )
+    return search.lower() in haystack
 
 
 class EvaluationAnalysisRunService(BaseEvaluationService):
@@ -586,37 +661,66 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         university_id: int,
         page: int,
         page_size: int,
-    ) -> tuple[tuple[AnalysisRunListItem, ...], int]:
-        total = int(
-            await self.session.scalar(
-                select(func.count(EvaluationAnalysisRun.id))
-                .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
-                .where(EvaluationPeriod.university_id == university_id)
-            )
-            or 0
-        )
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
+        status: AnalysisRunStatus | None = None,
+    ) -> AnalysisRunListResult:
         stmt = (
             select(EvaluationAnalysisRun)
             .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
-            .options(*_period_load_options())
+            .options(*_list_run_load_options())
             .where(EvaluationPeriod.university_id == university_id)
             .order_by(EvaluationAnalysisRun.triggered_at.desc(), EvaluationAnalysisRun.id.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
         )
         runs = (await self.session.execute(stmt)).scalars().all()
-        items: list[AnalysisRunListItem] = []
+        filter_metadata = AnalysisRunFilterMetadata(
+            school_year_labels=_distinct_non_empty(
+                [_period_labels(run.period)[1] for run in runs if run.period is not None]
+            ),
+            semesters=_distinct_non_empty(
+                [_period_labels(run.period)[2] for run in runs if run.period is not None]
+            ),
+        )
+
+        filtered_runs: list[tuple[EvaluationAnalysisRun, str, str, str]] = []
         for run in runs:
-            period_label, school_year_label, semester = _period_labels(run.period)
+            period_label, resolved_school_year, resolved_semester = _period_labels(run.period)
+            if _run_matches_list_filters(
+                run=run,
+                period_label=period_label,
+                school_year_label=resolved_school_year,
+                semester=resolved_semester,
+                search=_normalize_run_filter(search),
+                school_year_filter=_normalize_run_filter(school_year_label),
+                semester_filter=_normalize_run_filter(semester),
+                assessment_period_filter=_normalize_run_filter(assessment_period),
+                status_filter=status,
+            ):
+                filtered_runs.append((run, period_label, resolved_school_year, resolved_semester))
+
+        total = len(filtered_runs)
+        page_slice = filtered_runs[(page - 1) * page_size : page * page_size]
+        counts = await self._load_run_volume_counts(run_ids=[run.id for run, *_ in page_slice])
+        items: list[AnalysisRunListItem] = []
+        for run, period_label, resolved_school_year, resolved_semester in page_slice:
+            submission_count, qualitative_response_count = counts.get(run.id, (0, 0))
             items.append(
                 AnalysisRunListItem(
                     run=run,
                     period_label=period_label,
-                    school_year_label=school_year_label,
-                    semester=semester,
+                    school_year_label=resolved_school_year,
+                    semester=resolved_semester,
+                    submission_count=submission_count,
+                    qualitative_response_count=qualitative_response_count,
                 )
             )
-        return (tuple(items), total)
+        return AnalysisRunListResult(
+            items=tuple(items),
+            total=total,
+            filters=filter_metadata,
+        )
 
     async def get_run_detail_for_university(
         self,
@@ -675,6 +779,8 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             for source, count in keyphrase_fallback_rows
             if source is not None
         }
+        run_volume_counts = await self._load_run_volume_counts(run_ids=[run.id])
+        submission_count, qualitative_response_count = run_volume_counts.get(run.id, (0, 0))
         return self.build_run_detail(
             run=run,
             fallback_counts=AnalysisRunFallbackCounts(
@@ -687,7 +793,61 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                     AnalysisSource.PRIMARY_FALLBACK, 0
                 ),
             ),
+            submission_count=submission_count,
+            qualitative_response_count=qualitative_response_count,
         )
+
+    async def _load_run_volume_counts(
+        self,
+        *,
+        run_ids: list[int],
+    ) -> dict[int, tuple[int, int]]:
+        if not run_ids:
+            return {}
+
+        submission_rows = (
+            await self.session.execute(
+                select(
+                    EvaluationAnalysisRun.id,
+                    func.count(func.distinct(EvaluationSubmission.id)),
+                )
+                .select_from(EvaluationAnalysisRun)
+                .outerjoin(
+                    EvaluationAnalysisBatch,
+                    EvaluationAnalysisBatch.run_id == EvaluationAnalysisRun.id,
+                )
+                .outerjoin(
+                    EvaluationSubmission,
+                    and_(
+                        EvaluationSubmission.period_id == EvaluationAnalysisRun.period_id,
+                        EvaluationSubmission.id >= EvaluationAnalysisBatch.response_id_start,
+                        EvaluationSubmission.id <= EvaluationAnalysisBatch.response_id_end,
+                    ),
+                )
+                .where(EvaluationAnalysisRun.id.in_(run_ids))
+                .group_by(EvaluationAnalysisRun.id)
+            )
+        ).all()
+        qualitative_rows = (
+            await self.session.execute(
+                select(
+                    EvaluationAnalysisQualitativeResponse.run_id,
+                    func.count(EvaluationAnalysisQualitativeResponse.id),
+                )
+                .where(EvaluationAnalysisQualitativeResponse.run_id.in_(run_ids))
+                .group_by(EvaluationAnalysisQualitativeResponse.run_id)
+            )
+        ).all()
+
+        submission_counts = {int(run_id): int(count) for run_id, count in submission_rows}
+        qualitative_counts = {int(run_id): int(count) for run_id, count in qualitative_rows}
+        return {
+            run_id: (
+                submission_counts.get(run_id, 0),
+                qualitative_counts.get(run_id, 0),
+            )
+            for run_id in run_ids
+        }
 
     def reset_run_for_rerun(self, *, run: EvaluationAnalysisRun) -> None:
         if run.status is not AnalysisRunStatus.FAILED:
@@ -1001,6 +1161,8 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         *,
         run: EvaluationAnalysisRun,
         fallback_counts: AnalysisRunFallbackCounts | None = None,
+        submission_count: int = 0,
+        qualitative_response_count: int = 0,
     ) -> AnalysisRunDetail:
         period_label, school_year_label, semester = _period_labels(run.period)
         assessment_period = run.period.assessment_period if run.period is not None else 'evaluation'
@@ -1040,6 +1202,8 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             period_label=period_label,
             school_year_label=school_year_label,
             semester=semester,
+            submission_count=submission_count,
+            qualitative_response_count=qualitative_response_count,
         )
 
     @staticmethod

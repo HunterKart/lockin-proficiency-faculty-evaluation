@@ -124,7 +124,7 @@ This document is the surviving operational note for assigned-template behavior. 
 - Seeded dashboard records now carry full Academic Year, Semester, and Assessment Period metadata so Select Period filters populate consistently for the realistic and smoke QA datasets.
 - Department Head dashboard self scope is now covered by the realistic manual-QA seed because seeded department heads who must surface in self scope also carry `faculty` eligibility for evaluatee matching.
 - University Admin self scope is not part of the approved Dashboard contract and remains deferred.
-- Current dashboard sign-off is still pending human review even though the implementation tranche completed on `2026-04-08`.
+- Dashboard human sign-off completed during `IP-12` rollout validation on `2026-04-09` against the live Docker dev stack and the shared `Dashboard Manual QA University` seed.
 
 ## Dashboard Module Final Architecture
 

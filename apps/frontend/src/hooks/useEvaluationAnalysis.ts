@@ -29,6 +29,7 @@ import {
   getUniversityAnalysisTemplateDetail,
   listAnalysisRuns,
   rerunAnalysisRun,
+  type AnalysisRunStatus,
   type AnalysisResultDepartmentScope,
   type AnalysisResultEvaluatorSource,
   type AnalysisResultParams,
@@ -42,6 +43,11 @@ const ANALYSIS_RUNS_QUERY_KEY = [...ANALYSIS_QUERY_KEY, 'runs'] as const
 type AnalysisRunListQueryParams = {
   page?: number
   pageSize?: number
+  search?: string
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: string
+  status?: AnalysisRunStatus
 }
 
 type AnalysisResultQueryInput = {
@@ -109,6 +115,11 @@ export const analysisRunListQueryOptions = (params: AnalysisRunListQueryParams =
       listAnalysisRuns({
         page: params.page,
         page_size: params.pageSize,
+        search: params.search,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
+        status: params.status,
       }),
     placeholderData: keepPreviousData,
   })

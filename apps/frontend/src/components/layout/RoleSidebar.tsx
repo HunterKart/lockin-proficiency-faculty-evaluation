@@ -128,6 +128,13 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     delete next.templateSearch
     delete next.registrationMode
     delete next.onboardingHistory
+    delete next.analysisRunSearch
+    delete next.analysisRunSchoolYear
+    delete next.analysisRunSemester
+    delete next.analysisRunAssessmentPeriod
+    delete next.analysisRunStatus
+    delete next.analysisRunPage
+    delete next.analysisRunPageSize
     return next
   }
 

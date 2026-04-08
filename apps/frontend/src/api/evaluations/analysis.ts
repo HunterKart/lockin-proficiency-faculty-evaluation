@@ -36,6 +36,8 @@ export type AnalysisRunListItem = {
   completed_at: string | null
   form_config_type: 'shared' | 'separate' | null
   score_composition: AnalysisScoreComposition | null
+  submission_count: number
+  qualitative_response_count: number
   can_rerun: boolean
   requires_explicit_escalation: boolean
 }
@@ -50,6 +52,10 @@ export type AnalysisRunPagination = {
 export type AnalysisRunPage = {
   data: AnalysisRunListItem[]
   pagination: AnalysisRunPagination
+  filters: {
+    school_year_labels: string[]
+    semesters: string[]
+  }
 }
 
 export type AnalysisRunBatchSummary = {
@@ -556,6 +562,11 @@ export type UniversityTemplateDetailResponse =
 export type AnalysisRunListParams = {
   page?: number
   page_size?: number
+  search?: string
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
+  status?: AnalysisRunStatus
 }
 
 export type AnalysisResultParams = {
@@ -634,6 +645,26 @@ export async function listAnalysisRuns(
 
   if (typeof params.page_size === 'number') {
     query.page_size = String(params.page_size)
+  }
+
+  if (params.search) {
+    query.search = params.search
+  }
+
+  if (params.school_year_label) {
+    query.school_year_label = params.school_year_label
+  }
+
+  if (params.semester) {
+    query.semester = params.semester
+  }
+
+  if (params.assessment_period) {
+    query.assessment_period = params.assessment_period
+  }
+
+  if (params.status) {
+    query.status = params.status
   }
 
   const response = await apiClient.get<AnalysisRunPage>('/api/v1/evaluations/analysis/runs', {

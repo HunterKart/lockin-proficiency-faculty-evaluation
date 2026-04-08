@@ -1341,6 +1341,8 @@ export function createAnalysisRunsResponse(
         completed_at: '2026-04-06T08:05:00Z',
         form_config_type: 'shared',
         score_composition: 'composite',
+        submission_count: 18,
+        qualitative_response_count: 11,
         can_rerun: true,
         requires_explicit_escalation: false,
       },
@@ -1356,6 +1358,8 @@ export function createAnalysisRunsResponse(
         completed_at: '2026-03-01T08:04:00Z',
         form_config_type: 'shared',
         score_composition: 'composite',
+        submission_count: 42,
+        qualitative_response_count: 27,
         can_rerun: false,
         requires_explicit_escalation: false,
       },
@@ -1371,6 +1375,8 @@ export function createAnalysisRunsResponse(
         completed_at: '2026-04-01T09:07:00Z',
         form_config_type: 'separate',
         score_composition: 'composite',
+        submission_count: 12,
+        qualitative_response_count: 7,
         can_rerun: false,
         requires_explicit_escalation: true,
       },
@@ -1380,6 +1386,10 @@ export function createAnalysisRunsResponse(
       page_size: 5,
       total_items: 3,
       total_pages: 1,
+    },
+    filters: {
+      school_year_labels: ['AY 2025-2026'],
+      semesters: ['2nd Semester', '1st Semester', 'Summer'],
     },
     ...overrides,
   }
@@ -1621,6 +1631,7 @@ export function installAnalysisResultsHandlers({
 export function installAnalysisRunHandlers(options?: {
   runs?: AnalysisRunPage
   details?: Record<number, AnalysisRunDetail>
+  onListRunsRequest?: (request: Request) => void
 }) {
   const runState = {
     runs: options?.runs ?? createAnalysisRunsResponse(),
@@ -1645,9 +1656,57 @@ export function installAnalysisRunHandlers(options?: {
   }
 
   server.use(
-    http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/runs`, () =>
-      HttpResponse.json(runState.runs),
-    ),
+    http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/runs`, ({ request }) => {
+      options?.onListRunsRequest?.(request)
+
+      const url = new URL(request.url)
+      const search = url.searchParams.get('search')?.trim().toLowerCase() ?? ''
+      const schoolYear = url.searchParams.get('school_year_label')
+      const semester = url.searchParams.get('semester')
+      const assessmentPeriod = url.searchParams.get('assessment_period')
+      const status = url.searchParams.get('status')
+      const page = Number.parseInt(url.searchParams.get('page') ?? '1', 10) || 1
+      const pageSize = Number.parseInt(url.searchParams.get('page_size') ?? '5', 10) || 5
+
+      const filtered = runState.runs.data.filter((run) => {
+        if (schoolYear && run.school_year_label !== schoolYear) {
+          return false
+        }
+        if (semester && run.semester !== semester) {
+          return false
+        }
+        if (assessmentPeriod && run.assessment_period !== assessmentPeriod) {
+          return false
+        }
+        if (status && run.status !== status) {
+          return false
+        }
+        if (!search) {
+          return true
+        }
+        const haystack = [
+          run.period_label,
+          run.school_year_label,
+          run.semester,
+          run.assessment_period,
+        ]
+          .join(' ')
+          .toLowerCase()
+        return haystack.includes(search)
+      })
+
+      const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
+      return HttpResponse.json({
+        data: paged,
+        pagination: {
+          page,
+          page_size: pageSize,
+          total_items: filtered.length,
+          total_pages: Math.max(1, Math.ceil(filtered.length / pageSize)),
+        },
+        filters: runState.runs.filters,
+      })
+    }),
     http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/runs/:runId`, ({ params }) => {
       const runId = Number(params.runId)
       const detail = runState.details[runId]
@@ -1668,15 +1727,40 @@ export function installAnalysisRunHandlers(options?: {
       const nextDetail: AnalysisRunDetail = {
         ...detail,
         status: 'pending',
+        completed_at: null,
         can_rerun: false,
         requires_explicit_escalation: false,
+        has_incomplete_results_warning: false,
+        batch_summary: {
+          total: 0,
+          pending: 0,
+          in_progress: 0,
+          completed: 0,
+          skipped: 0,
+          failed: 0,
+        },
+        fallback_summary: {
+          response_gemini_count: 0,
+          response_primary_fallback_count: 0,
+          keyphrase_gemini_count: 0,
+          keyphrase_primary_fallback_count: 0,
+          total_fallback_count: 0,
+        },
+        error_count: 0,
+        error_summary: [],
       }
       runState.details[runId] = nextDetail
       runState.runs = {
         ...runState.runs,
         data: runState.runs.data.map((run) =>
           run.id === runId
-            ? { ...run, status: 'pending', can_rerun: false, requires_explicit_escalation: false }
+            ? {
+                ...run,
+                status: 'pending',
+                completed_at: null,
+                can_rerun: false,
+                requires_explicit_escalation: false,
+              }
             : run,
         ),
       }

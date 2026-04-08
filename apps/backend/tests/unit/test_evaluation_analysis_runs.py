@@ -112,6 +112,8 @@ def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None
         'period_label': 'Midterm evaluation for AY 2025 - 2026 · 1st Semester',
         'school_year_label': 'AY 2025 - 2026',
         'semester': '1st Semester',
+        'submission_count': 0,
+        'qualitative_response_count': 0,
     }
 
 

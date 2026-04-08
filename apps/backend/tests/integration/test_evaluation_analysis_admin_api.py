@@ -1,17 +1,32 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import app.api.v1.endpoints.evaluations_analysis as analysis_endpoint_module
 import app.services.evaluations.analysis_alerts as analysis_alerts_module
 import pytest
-from app.models.academic import SchoolTerm
+from app.models.academic import SchoolTerm, Subject, SubjectOffering, SubjectType
 from app.models.audit_log import AuditLog
-from app.models.evaluations import EvaluationPeriod, PeriodState, TemplateMode
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationSubmission,
+    EvaluationSubmissionItem,
+    EvaluationTask,
+    IntendedEvaluator,
+    PeriodState,
+    QuestionType,
+    TaskStatus,
+    TemplateMode,
+)
 from app.models.evaluations_analysis import (
     AnalysisBatchStatus,
+    AnalysisEvaluatorRole,
     AnalysisRunStatus,
+    AnalysisSentimentLabel,
+    AnalysisSource,
     EvaluationAnalysisBatch,
+    EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisRun,
 )
 from app.models.notification import Notification
@@ -23,7 +38,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from tests.api.conftest import ADMIN_PIN, AdminContext, _create_context_user, login_admin
-from tests.integration.test_evaluation_analysis_runs import _analysis_test_settings
+from tests.integration.test_evaluation_analysis_runs import (
+    _analysis_test_settings,
+    _create_template_version,
+)
 
 pytestmark = pytest.mark.anyio('asyncio')
 
@@ -87,13 +105,17 @@ async def _seed_run(
     batches_completed: int,
     batches_skipped: int,
     error_summary: list[dict] | None = None,
+    assessment_period: str = 'midterm',
+    school_year_label: str = 'AY 2025 - 2026',
+    semester: str = '1st Semester',
+    triggered_at: datetime | None = None,
 ) -> tuple[EvaluationPeriod, EvaluationAnalysisRun]:
-    reference_time = datetime.now(tz=UTC)
+    reference_time = triggered_at or datetime.now(tz=UTC)
     period = EvaluationPeriod(
         university_id=university.id,
         term_id=1,
         modality_id=2,
-        assessment_period='midterm',
+        assessment_period=assessment_period,
         state=PeriodState.ENDED,
         start_at=reference_time - timedelta(days=7),
         end_at=reference_time - timedelta(days=1),
@@ -102,10 +124,10 @@ async def _seed_run(
         created_by=creator_id,
         updated_by=creator_id,
         summary_snapshot={
-            'school_year_label': 'AY 2025 - 2026',
-            'semester': '1st Semester',
-            'assessment_period': 'midterm',
-            'assessment_period_label': 'Midterm',
+            'school_year_label': school_year_label,
+            'semester': semester,
+            'assessment_period': assessment_period,
+            'assessment_period_label': 'Midterm' if assessment_period == 'midterm' else 'Final',
         },
     )
     db_session.add(period)
@@ -127,6 +149,145 @@ async def _seed_run(
     db_session.add(run)
     await db_session.flush()
     return period, run
+
+
+async def _seed_run_volume_records(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    period: EvaluationPeriod,
+    run: EvaluationAnalysisRun,
+    evaluation_template_factory,
+    user_factory,
+    submission_count: int = 2,
+    qualitative_response_count: int = 2,
+) -> None:
+    template = await evaluation_template_factory(
+        university=university,
+        intended=IntendedEvaluator.SHARED,
+    )
+    template_version, question_ids = await _create_template_version(db_session, template=template)
+    open_ended_question_id = question_ids[-1]
+
+    faculty = await user_factory(
+        university=university,
+        username=f'analysis.admin-api.faculty.{run.id}',
+    )
+    subject = Subject(
+        university_id=university.id,
+        subject_name_abbreviated=f'ANA{run.id}',
+        subject_full_name=f'Analysis Admin Subject {run.id}',
+    )
+    db_session.add(subject)
+    await db_session.flush()
+
+    offering = SubjectOffering(
+        university_id=university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=period.term_id,
+        modality_id=period.modality_id,
+        edp_code=f'ANA-ADMIN-{run.id}',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add(offering)
+    await db_session.flush()
+
+    submission_ids: list[int] = []
+    submission_item_ids: list[int] = []
+    for index in range(submission_count):
+        evaluator = await user_factory(
+            university=university,
+            username=f'analysis.admin-api.student.{run.id}.{index}',
+        )
+        task = EvaluationTask(
+            period_id=period.id,
+            template_id=template.id,
+            template_version_id=template_version.id,
+            evaluator_id=evaluator.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            faculty_id=faculty.id,
+            identity_key=f'subject_offering:{offering.id}:{index}',
+            subject_id=subject.id,
+            subject_offering_id=offering.id,
+            status=TaskStatus.SUBMITTED,
+            due_at=period.end_at,
+            submitted_at=period.end_at,
+        )
+        db_session.add(task)
+        await db_session.flush()
+
+        submission = EvaluationSubmission(
+            task_id=task.id,
+            template_version_id=template_version.id,
+            period_id=period.id,
+            evaluator_id=evaluator.id,
+            evaluator_role=IntendedEvaluator.STUDENT,
+            faculty_id=faculty.id,
+            subject_id=subject.id,
+            subject_offering_id=offering.id,
+            submitted_at=period.end_at,
+        )
+        db_session.add(submission)
+        await db_session.flush()
+        submission_ids.append(submission.id)
+
+        submission_item = EvaluationSubmissionItem(
+            submission_id=submission.id,
+            template_question_id=open_ended_question_id,
+            question_prompt='General feedback',
+            criterion_title=None,
+            response_type=QuestionType.OPEN_ENDED,
+            text_value=f'Qualitative response {index} for run {run.id}',
+        )
+        db_session.add(submission_item)
+        await db_session.flush()
+        submission_item_ids.append(submission_item.id)
+
+    db_session.add(
+        EvaluationAnalysisBatch(
+            run_id=run.id,
+            batch_index=0,
+            status=AnalysisBatchStatus.COMPLETED,
+            response_id_start=min(submission_ids),
+            response_id_end=max(submission_ids),
+        )
+    )
+
+    for index in range(min(qualitative_response_count, len(submission_ids))):
+        db_session.add(
+            EvaluationAnalysisQualitativeResponse(
+                run_id=run.id,
+                period_id=period.id,
+                response_id=submission_ids[index],
+                submission_item_id=submission_item_ids[index],
+                template_question_id=open_ended_question_id,
+                faculty_id=faculty.id,
+                subject_id=subject.id,
+                subject_offering_id=offering.id,
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                raw_text=f'Qualitative response {index} for run {run.id}',
+                skipped=False,
+                truncated=False,
+                primary_sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                primary_sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                primary_confidence_score=Decimal('0.9000'),
+                sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                sentiment_distribution={
+                    'positive': 1.0,
+                    'neutral': 0.0,
+                    'negative': 0.0,
+                },
+                confidence_score=Decimal('0.9000'),
+                analysis_source=AnalysisSource.PRIMARY,
+                low_confidence=False,
+                qualitative_score=Decimal('0.9000'),
+            )
+        )
 
 
 async def _load_run_with_alert_context(
@@ -152,6 +313,8 @@ async def test_admin_run_list_and_detail_return_real_metadata(
     api_client: AsyncClient,
     db_session: AsyncSession,
     analysis_admin_context: AdminContext,
+    evaluation_template_factory,
+    user_factory,
 ) -> None:
     _, failed_run = await _seed_run(
         db_session,
@@ -163,7 +326,7 @@ async def test_admin_run_list_and_detail_return_real_metadata(
         batches_skipped=1,
         error_summary=[{'code': 'analysis_enqueue_failed'}],
     )
-    _, completed_run = await _seed_run(
+    completed_period, completed_run = await _seed_run(
         db_session,
         university=analysis_admin_context.university,
         creator_id=analysis_admin_context.user.id,
@@ -171,6 +334,8 @@ async def test_admin_run_list_and_detail_return_real_metadata(
         batch_count=1,
         batches_completed=1,
         batches_skipped=0,
+        assessment_period='final',
+        semester='2nd Semester',
     )
     _, partial_run = await _seed_run(
         db_session,
@@ -181,6 +346,14 @@ async def test_admin_run_list_and_detail_return_real_metadata(
         batches_completed=1,
         batches_skipped=1,
         error_summary=[{'code': 'ANALYSIS_BATCH_TRANSIENT_FAILURE'}],
+    )
+    await _seed_run_volume_records(
+        db_session,
+        university=analysis_admin_context.university,
+        period=completed_period,
+        run=completed_run,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
     )
     db_session.add_all(
         [
@@ -209,12 +382,19 @@ async def test_admin_run_list_and_detail_return_real_metadata(
     assert list_response.status_code == 200, list_response.text
     list_body = list_response.json()
     assert list_body['pagination']['total_items'] == 3
+    assert list_body['filters'] == {
+        'school_year_labels': ['AY 2025 - 2026'],
+        'semesters': ['1st Semester', '2nd Semester'],
+    }
     returned_statuses = {item['id']: item['status'] for item in list_body['data']}
     assert returned_statuses == {
         partial_run.id: 'completed_partial',
         completed_run.id: 'completed',
         failed_run.id: 'failed',
     }
+    completed_list_item = next(item for item in list_body['data'] if item['id'] == completed_run.id)
+    assert completed_list_item['submission_count'] == 2
+    assert completed_list_item['qualitative_response_count'] == 2
 
     detail_response = await api_client.get(f'/api/v1/evaluations/analysis/runs/{partial_run.id}')
     assert detail_response.status_code == 200, detail_response.text
@@ -243,6 +423,108 @@ async def test_admin_run_list_and_detail_return_real_metadata(
     assert detail_body['school_year_label'] == 'AY 2025 - 2026'
     assert detail_body['semester'] == '1st Semester'
     assert detail_body['assessment_period'] == 'midterm'
+
+    completed_detail_response = await api_client.get(
+        f'/api/v1/evaluations/analysis/runs/{completed_run.id}'
+    )
+    assert completed_detail_response.status_code == 200, completed_detail_response.text
+    completed_detail_body = completed_detail_response.json()
+    assert completed_detail_body['submission_count'] == 2
+    assert completed_detail_body['qualitative_response_count'] == 2
+    assert completed_detail_body['assessment_period'] == 'final'
+    assert completed_detail_body['semester'] == '2nd Semester'
+
+
+@pytest.mark.asyncio
+async def test_admin_run_list_supports_search_filters_and_filtered_pagination(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_admin_context: AdminContext,
+) -> None:
+    reference_time = datetime.now(tz=UTC)
+    await _seed_run(
+        db_session,
+        university=analysis_admin_context.university,
+        creator_id=analysis_admin_context.user.id,
+        status=AnalysisRunStatus.FAILED,
+        batch_count=1,
+        batches_completed=0,
+        batches_skipped=1,
+        assessment_period='midterm',
+        school_year_label='AY 2025 - 2026',
+        semester='1st Semester',
+        triggered_at=reference_time - timedelta(hours=1),
+    )
+    _, summer_run = await _seed_run(
+        db_session,
+        university=analysis_admin_context.university,
+        creator_id=analysis_admin_context.user.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=0,
+        assessment_period='final',
+        school_year_label='AY 2025 - 2026',
+        semester='Summer',
+        triggered_at=reference_time - timedelta(hours=2),
+    )
+    _, target_run = await _seed_run(
+        db_session,
+        university=analysis_admin_context.university,
+        creator_id=analysis_admin_context.user.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=0,
+        assessment_period='final',
+        school_year_label='AY 2026 - 2027',
+        semester='1st Semester',
+        triggered_at=reference_time - timedelta(hours=3),
+    )
+    await db_session.commit()
+
+    await login_admin(api_client, analysis_admin_context)
+
+    filtered_response = await api_client.get(
+        '/api/v1/evaluations/analysis/runs',
+        params={
+            'search': '2026 - 2027',
+            'school_year_label': 'AY 2026 - 2027',
+            'semester': '1st Semester',
+            'assessment_period': 'final',
+            'status': 'completed',
+            'page': 1,
+            'page_size': 1,
+        },
+    )
+    assert filtered_response.status_code == 200, filtered_response.text
+    filtered_body = filtered_response.json()
+    assert filtered_body['pagination'] == {
+        'page': 1,
+        'page_size': 1,
+        'total_items': 1,
+        'total_pages': 1,
+    }
+    assert [item['id'] for item in filtered_body['data']] == [target_run.id]
+    assert filtered_body['filters'] == {
+        'school_year_labels': ['AY 2025 - 2026', 'AY 2026 - 2027'],
+        'semesters': ['1st Semester', 'Summer'],
+    }
+
+    paged_response = await api_client.get(
+        '/api/v1/evaluations/analysis/runs',
+        params={'status': 'completed', 'page': 2, 'page_size': 1},
+    )
+    assert paged_response.status_code == 200, paged_response.text
+    paged_body = paged_response.json()
+    assert paged_body['pagination'] == {
+        'page': 2,
+        'page_size': 1,
+        'total_items': 2,
+        'total_pages': 2,
+    }
+    assert [item['id'] for item in paged_body['data']] == [target_run.id]
+    assert summer_run.id != target_run.id
 
 
 @pytest.mark.asyncio

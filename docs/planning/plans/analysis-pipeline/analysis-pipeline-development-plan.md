@@ -274,8 +274,8 @@ Approved bundle note:
 | `Shared RQ worker Redis hardening bundle` | `Session-approved recovery plan` | `N/A` | `Completed` | `2026-04-06: all checked-in workers now start through `python scripts/run_rq_worker.py` with worker-only Redis hardening via `RQ_WORKER_*`; focused backend pytest (`49 passed`), Ruff, `python3 scripts/infra_check.py`, and `npm --prefix apps/frontend run build` passed; `make ci` completed through repo-sanity, secret-scan, backend tests, frontend unit, and all frontend integration batches with passing output; Docker-backed QA confirmed a 10-plus-minute idle soak with no worker restarts or `Redis connection timeout, quitting...` logs plus normal queued-run and startup-reconciliation coverage on the checked-in topology.` |
 | `IP-9` | `implementation-prompts/ip-09-admin-run-management-apis-and-alerting.md` | `CP-9` | `Completed` | `2026-04-06: post-implementation QA hardened IP-9 so analysis alert emails are queued only after commit and enqueue-failure recovery can reuse the live session; the expanded admin API suite passed (`8 passed`), and the adjacent cross-phase regression sweep passed (`48 passed`).` |
 | `IP-10` | `implementation-prompts/ip-10-result-query-apis.md` | `CP-10` | `Completed` | `2026-04-06: IP-10 now exposes six normalized result-query endpoints under `/api/v1/evaluations/analysis/results/*`, reuses query-time evaluator-source derivation from retained intermediates, carries incomplete-result warning and explicit empty-state contracts, keeps frontend placeholder gaps as IP-11 adaptation work, and `pytest apps/backend/tests/integration/test_evaluation_analysis_results_api.py -q` passed (`5 passed`) with explicit success, empty, failure-path, omitted-period, and tenant-scoping coverage.` |
-| `IP-11` | `implementation-prompts/ip-11-frontend-wiring.md` | `CP-11` | `Completed` | `2026-04-06: the frontend now wires the university-admin analysis run-management screen plus the faculty, department-head, and university-admin results or insights surfaces to the frozen IP-9 and IP-10 contracts with explicit loading, empty, failure, and partial-run warning states, evaluator-source and department-id mapping, locked completed-run handling, and focused integration coverage; `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx` passed (`7 passed`), `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-admin-run-management.test.tsx` passed (`1 passed`), and `npm --prefix apps/frontend run build` passed.` |
-| `IP-12` | `implementation-prompts/ip-12-rollout-validation.md` | `CP-12` | `Planned` | `—` |
+| `IP-11` | `implementation-prompts/ip-11-frontend-wiring.md` | `CP-11` | `Completed` | `2026-04-06: the frontend now wires the university-admin analysis run-management screen plus the faculty, department-head, and university-admin results or insights surfaces to the frozen IP-9 and IP-10 contracts with explicit loading, empty, failure, and partial-run warning states, evaluator-source and department-id mapping, locked completed-run handling, and focused split integration coverage for records, template detail, and admin run management; the focused integration suites passed, and `npm --prefix apps/frontend run build` passed.` |
+| `IP-12` | `implementation-prompts/ip-12-rollout-validation.md` | `CP-12` | `Completed` | `2026-04-09: rollout validation is complete in Docker dev. The new rollout integration suite passed (`3 passed`), `make test-backend` passed (`625 passed`), the split results-flow suites plus admin run-management integration suite passed, `npm --prefix apps/frontend run build` passed after fixing the queued-rerun state copy, worker topology and asset self-check evidence were captured with a 10-plus-minute idle soak (`0 -> 0` restarts), and live dashboard, results, and admin manual QA passed while `Reports Center` and `AI Suggestions` remained explicitly deferred from activation.` |
 
 ### IP-0. Preliminary: resolve staged model metadata
 
@@ -969,7 +969,8 @@ Test guidance:
 
 - Test type: integration.
 - Test files:
-  - create `apps/frontend/src/test/evaluations/analysis-results-pages.test.tsx`
+  - create `apps/frontend/src/test/evaluations/analysis-results-records-overview-flow.test.tsx`
+  - create `apps/frontend/src/test/evaluations/analysis-results-template-detail-flow.test.tsx`
   - create `apps/frontend/src/test/evaluations/analysis-admin-run-management.test.tsx`
 - Assertion style:
   - tests should assert exact visible states for loading, empty, failure, and incomplete-result warnings
@@ -980,7 +981,7 @@ Test guidance:
 Observable milestone:
 
 - What to run:
-  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx`
+  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-records-overview-flow.test.tsx src/test/evaluations/analysis-results-template-detail-flow.test.tsx`
   - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-admin-run-management.test.tsx`
   - `npm --prefix apps/frontend run build`
 - Inputs: mocked API responses matching IP-10 contracts for success, empty, failure, and `COMPLETED/PARTIAL` warning cases.
@@ -1034,7 +1035,8 @@ Observable milestone:
 - What to run:
   - `pytest apps/backend/tests/integration/test_evaluation_analysis_rollout.py -q`
   - `make test-backend`
-  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-pages.test.tsx`
+  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-records-overview-flow.test.tsx src/test/evaluations/analysis-results-template-detail-flow.test.tsx`
+  - `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-admin-run-management.test.tsx`
 - Inputs: one normal-path period, one induced-failure run, and one reconciliation scenario in a feature-flagged validation environment.
 - Correct output:
   - all three validation paths pass

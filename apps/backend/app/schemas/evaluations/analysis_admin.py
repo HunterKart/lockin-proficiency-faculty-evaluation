@@ -28,15 +28,23 @@ class AnalysisRunListItem(BaseModel):
     completed_at: datetime | None = None
     form_config_type: TemplateMode | None = None
     score_composition: AnalysisScoreComposition | None = None
+    submission_count: int
+    qualitative_response_count: int
     can_rerun: bool
     requires_explicit_escalation: bool
 
     model_config = ConfigDict(use_enum_values=True)
 
 
+class AnalysisRunFilterOptions(BaseModel):
+    school_year_labels: list[str]
+    semesters: list[str]
+
+
 class AnalysisRunPage(BaseModel):
     data: list[AnalysisRunListItem]
     pagination: AnalysisRunPagination
+    filters: AnalysisRunFilterOptions
 
 
 class AnalysisRunBatchSummary(BaseModel):
