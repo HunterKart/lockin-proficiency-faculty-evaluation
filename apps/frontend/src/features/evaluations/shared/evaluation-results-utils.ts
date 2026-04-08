@@ -247,18 +247,3 @@ export function buildResultsSearchText(period: AnalysisResultPeriodRecordMetadat
     period.period_label,
   ]).toLowerCase()
 }
-
-export function getResultsRange(pagination: {
-  page: number
-  pageSize: number
-  totalItems: number
-}): { start: number; end: number } {
-  if (pagination.totalItems === 0) {
-    return { start: 0, end: 0 }
-  }
-
-  const start = (pagination.page - 1) * pagination.pageSize + 1
-  const end = Math.min(start + pagination.pageSize - 1, pagination.totalItems)
-
-  return { start, end }
-}

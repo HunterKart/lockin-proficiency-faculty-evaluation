@@ -43,6 +43,8 @@ describe('FacultyDirectoryPage', () => {
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getAllByText('AY 2025 - 2026 • 2nd Semester').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Final').length).toBeGreaterThan(0)
+    expect(screen.getByText(/Page 1 of/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
 
     await user.type(screen.getByPlaceholderText("Search teacher's name..."), 'UCLM-FAC-007')
 

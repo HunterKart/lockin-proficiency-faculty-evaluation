@@ -484,16 +484,6 @@ function getFlagTypeLabel(flagType: FlagType): string {
   return FLAG_TYPE_METADATA[flagType].label
 }
 
-function getResultsRange(pagination: TablePaginationState): { start: number; end: number } {
-  if (pagination.totalItems === 0) {
-    return { start: 0, end: 0 }
-  }
-
-  const start = (pagination.page - 1) * pagination.pageSize + 1
-  const end = Math.min(pagination.page * pagination.pageSize, pagination.totalItems)
-  return { start, end }
-}
-
 function createCsvBlob(rows: string[][]): Blob {
   const serialized = rows
     .map((row) =>
@@ -770,7 +760,6 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
     totalItems: filteredRecords.length,
     totalPages,
   }
-  const { start, end } = getResultsRange(pagination)
 
   const allVisibleSelected =
     paginatedRecords.length > 0 &&
@@ -1290,21 +1279,12 @@ export default function FlaggedEvaluationsPage(): JSX.Element {
               </div>
 
               <div className="border-t border-border px-5 py-4">
-                <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-                  <p className="text-sm text-muted-foreground">
-                    Showing <span className="font-semibold text-foreground">{start}</span> to{' '}
-                    <span className="font-semibold text-foreground">{end}</span> of{' '}
-                    <span className="font-semibold text-foreground">{filteredRecords.length}</span>{' '}
-                    results
-                  </p>
-                  <TablePagination
-                    pagination={pagination}
-                    onPageChange={setPage}
-                    onPageSizeChange={setPageSize}
-                    disabled={filteredRecords.length === 0}
-                    className="xl:ml-auto"
-                  />
-                </div>
+                <TablePagination
+                  pagination={pagination}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  disabled={filteredRecords.length === 0}
+                />
               </div>
             </section>
           </section>

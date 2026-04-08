@@ -184,16 +184,6 @@ export default function UniversityDirectoryPage(): JSX.Element {
   const showInitialLoading = isLoading && !data
   const showUpdating = useDelayedFlag(isFetching && Boolean(data), 250)
   const metrics = useMemo(() => buildMetrics(rows, totalItems), [rows, totalItems])
-  const summaryText =
-    statusFilter === 'all'
-      ? filteredRows.length === 0
-        ? 'Showing 0 results'
-        : `Showing ${(safePage - 1) * resolvedPageSize + 1} to ${Math.min(
-            (safePage - 1) * resolvedPageSize + filteredRows.length,
-            totalItems,
-          )} of ${totalItems} results`
-      : `Showing ${filteredRows.length} ${formatDirectoryStatus(statusFilter).toLowerCase()} universities on this page`
-
   const metricCards: DirectoryMetricCardDefinition[] = [
     {
       title: 'Total Universities',
@@ -506,25 +496,21 @@ export default function UniversityDirectoryPage(): JSX.Element {
 
             {filteredRows.length > 0 ? (
               <div className="border-t border-border bg-background px-4 py-4 sm:px-5">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <p className="text-sm text-muted-foreground">{summaryText}</p>
-                  <TablePagination
-                    pagination={{
-                      page: safePage,
-                      pageSize: resolvedPageSize,
-                      totalItems,
-                      totalPages,
-                    }}
-                    onPageChange={setPage}
-                    onPageSizeChange={(nextPageSize) => {
-                      setPageSize(nextPageSize)
-                      setPage(1)
-                    }}
-                    pageSizeOptions={PAGE_SIZE_OPTIONS}
-                    isUpdating={showUpdating}
-                    className="lg:min-w-[34rem]"
-                  />
-                </div>
+                <TablePagination
+                  pagination={{
+                    page: safePage,
+                    pageSize: resolvedPageSize,
+                    totalItems,
+                    totalPages,
+                  }}
+                  onPageChange={setPage}
+                  onPageSizeChange={(nextPageSize) => {
+                    setPageSize(nextPageSize)
+                    setPage(1)
+                  }}
+                  pageSizeOptions={PAGE_SIZE_OPTIONS}
+                  isUpdating={showUpdating}
+                />
               </div>
             ) : null}
           </div>

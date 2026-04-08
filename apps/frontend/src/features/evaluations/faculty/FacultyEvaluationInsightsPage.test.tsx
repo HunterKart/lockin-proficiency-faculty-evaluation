@@ -23,6 +23,21 @@ afterAll(() => {
 })
 
 describe('FacultyEvaluationInsightsPage', () => {
+  it('uses the shared pagination footer without a duplicate range summary on the list view', async () => {
+    installAnalysisResultsHandlers()
+
+    renderWithQueryClient(<FacultyEvaluationInsightsPage />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Evaluation Results', level: 2 }),
+    ).toBeInTheDocument()
+    expect(await screen.findAllByRole('button', { name: /View details for/i })).not.toHaveLength(0)
+    expect(
+      await screen.findByText((content) => /^Page \d+ of \d+ \(\d+ total\)$/.test(content)),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
+  })
+
   it('renders the revised three-screen flow without the old criteria switcher and restores the upper legend', async () => {
     installAnalysisResultsHandlers()
 

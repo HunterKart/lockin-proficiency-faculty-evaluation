@@ -267,14 +267,6 @@ export default function RequestsWorkbench(): JSX.Element {
     [approvedCount, inReviewCount, pendingCount, totalUniversities],
   )
 
-  const summaryText =
-    totalItems === 0
-      ? 'Showing 0 results'
-      : `Showing ${(safePage - 1) * resolvedPageSize + 1} to ${Math.min(
-          (safePage - 1) * resolvedPageSize + rows.length,
-          totalItems,
-        )} of ${totalItems} results`
-
   useEffect(() => {
     setPage(1)
   }, [debouncedSearch, statusFilter])
@@ -569,25 +561,21 @@ export default function RequestsWorkbench(): JSX.Element {
 
             {rows.length > 0 ? (
               <div className="border-t border-border bg-background px-4 py-4 sm:px-5">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <p className="text-sm text-muted-foreground">{summaryText}</p>
-                  <TablePagination
-                    pagination={{
-                      page: safePage,
-                      pageSize: resolvedPageSize,
-                      totalItems,
-                      totalPages,
-                    }}
-                    onPageChange={setPage}
-                    onPageSizeChange={(nextPageSize) => {
-                      setPageSize(nextPageSize)
-                      setPage(1)
-                    }}
-                    pageSizeOptions={PAGE_SIZE_OPTIONS}
-                    isUpdating={showUpdating}
-                    className="lg:min-w-[34rem]"
-                  />
-                </div>
+                <TablePagination
+                  pagination={{
+                    page: safePage,
+                    pageSize: resolvedPageSize,
+                    totalItems,
+                    totalPages,
+                  }}
+                  onPageChange={setPage}
+                  onPageSizeChange={(nextPageSize) => {
+                    setPageSize(nextPageSize)
+                    setPage(1)
+                  }}
+                  pageSizeOptions={PAGE_SIZE_OPTIONS}
+                  isUpdating={showUpdating}
+                />
               </div>
             ) : null}
           </div>

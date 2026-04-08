@@ -24,6 +24,21 @@ afterAll(() => {
 })
 
 describe('DepartmentHeadEvaluationInsightsPage', () => {
+  it('uses the shared pagination footer without a duplicate range summary on the list view', async () => {
+    installAnalysisResultsHandlers()
+
+    renderWithQueryClient(<DepartmentHeadEvaluationInsightsPage />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Evaluation Results', level: 2 }),
+    ).toBeInTheDocument()
+    expect(await screen.findAllByRole('button', { name: /View details for/i })).not.toHaveLength(0)
+    expect(
+      await screen.findByText((content) => /^Page \d+ of \d+ \(\d+ total\)$/.test(content)),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
+  })
+
   it('disables self scope when the backend marks it unavailable', async () => {
     installAnalysisResultsHandlers({
       departmentOverview: createDepartmentOverviewResponse({

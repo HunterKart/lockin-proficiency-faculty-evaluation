@@ -58,7 +58,6 @@ import {
   formatNormalizedResultsScore,
   formatResultsOverviewTerm,
   formatResultsPeriodTerm,
-  getResultsRange,
   type ResultsFeedbackTabValue,
 } from '@/features/evaluations/shared/evaluation-results-utils'
 import {
@@ -236,7 +235,6 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
     totalPages:
       filteredRecords.length === 0 ? 0 : Math.ceil(filteredRecords.length / screen1State.pageSize),
   }
-  const { start, end } = getResultsRange(pagination)
   const paginatedRecords = useMemo(() => {
     const startIndex = (screen1State.page - 1) * screen1State.pageSize
     return filteredRecords.slice(startIndex, startIndex + screen1State.pageSize)
@@ -518,13 +516,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
             </Table>
           </div>
 
-          <div className="flex flex-col gap-4 border-t border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              Showing <span className="font-semibold text-foreground">{start}</span> to{' '}
-              <span className="font-semibold text-foreground">{end}</span> of{' '}
-              <span className="font-semibold text-foreground">{filteredRecords.length}</span>{' '}
-              results
-            </p>
+          <div className="border-t border-border px-5 py-4">
             <TablePagination
               pagination={pagination}
               onPageChange={(page) =>

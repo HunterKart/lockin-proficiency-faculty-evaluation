@@ -227,6 +227,8 @@ describe('Super Admin registration requests workbench', () => {
     await screen.findByText(/Pending Requests/i)
     const table = await screen.findByRole('table', { name: /University registration requests/i })
     expect(within(table).getByText(/Sample Tech 101/i)).toBeInTheDocument()
+    expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
 
     await user.click(await screen.findByRole('button', { name: /Review Sample Tech 101/i }))
     expect(

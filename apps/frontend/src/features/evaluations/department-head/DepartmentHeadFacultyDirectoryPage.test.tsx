@@ -31,6 +31,8 @@ describe('DepartmentHeadFacultyDirectoryPage', () => {
     expect(screen.queryByRole('combobox', { name: 'Semester' })).not.toBeInTheDocument()
     expect(screen.getByText('UCLM-FAC-001')).toBeInTheDocument()
     expect(screen.getByText('Engr. Virginia Verdun')).toBeInTheDocument()
+    expect(screen.getByText(/Page 1 of/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
   })
 
   it('opens the selected faculty report with the required time and source filters', async () => {

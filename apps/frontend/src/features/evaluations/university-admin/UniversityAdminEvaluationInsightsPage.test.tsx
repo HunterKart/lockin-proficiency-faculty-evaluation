@@ -29,6 +29,21 @@ afterAll(() => {
 })
 
 describe('UniversityAdminEvaluationInsightsPage', () => {
+  it('uses the shared pagination footer without a duplicate range summary on the list view', async () => {
+    installAnalysisResultsHandlers()
+
+    renderWithQueryClient(<UniversityAdminEvaluationInsightsPage />)
+
+    expect(
+      await screen.findByRole('heading', { name: 'Evaluation Results', level: 2 }),
+    ).toBeInTheDocument()
+    expect(await screen.findAllByRole('button', { name: /View details for/i })).not.toHaveLength(0)
+    expect(
+      await screen.findByText((content) => /^Page \d+ of \d+ \(\d+ total\)$/.test(content)),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
+  })
+
   it('allows report entry without a preselected department and still locks university reports to the combined source', async () => {
     installAnalysisResultsHandlers()
     mswServer.use(
