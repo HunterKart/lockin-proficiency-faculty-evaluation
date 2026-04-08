@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.analysis_keyphrase_fakes import patch_generic_keyphrase_service
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 def _analysis_test_settings(**updates: object):

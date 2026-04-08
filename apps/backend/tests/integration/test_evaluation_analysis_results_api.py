@@ -52,7 +52,7 @@ from tests.integration.test_evaluation_analysis_ingestion import (
     _create_template,
 )
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 @dataclass(slots=True)

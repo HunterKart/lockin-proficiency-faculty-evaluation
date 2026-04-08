@@ -25,8 +25,6 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-pytestmark = pytest.mark.anyio('asyncio')
-
 ACCESS_CODE_ERROR = 'ACCESS_CODE_INVALID'
 password_helper = PasswordHelper()
 TEST_VERIFICATION_TOKEN = 'token'

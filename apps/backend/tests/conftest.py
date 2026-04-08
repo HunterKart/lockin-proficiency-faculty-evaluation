@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import time
@@ -81,6 +82,7 @@ from ._sqlite_utils import drop_all_tables  # noqa: E402
 pytest_plugins = ('respx', 'tests.integration.shared_fixtures')
 
 HARD_LOCK_AFTER = len(THROTTLE_LADDER) + 1
+SQLITE_WAKEUP_INTERVAL_SECONDS = 0.0001
 
 
 @pytest.fixture(scope='session')
@@ -179,6 +181,36 @@ def _seed_academic_reference_tables(connection) -> None:
             """
         )
     )
+
+
+async def _keep_event_loop_awake_for_aiosqlite(stop_event: asyncio.Event) -> None:
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=SQLITE_WAKEUP_INTERVAL_SECONDS)
+        except TimeoutError:
+            continue
+
+
+@pytest.fixture(scope='session')
+async def session_sqlite_event_loop_wakeup() -> AsyncGenerator[None, None]:
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(_keep_event_loop_awake_for_aiosqlite(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        await task
+
+
+@pytest.fixture
+async def sqlite_event_loop_wakeup() -> AsyncGenerator[None, None]:
+    stop_event = asyncio.Event()
+    task = asyncio.create_task(_keep_event_loop_awake_for_aiosqlite(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        await task
 
 
 @dataclass
@@ -627,7 +659,7 @@ class InMemoryThrottlingService:
 
 
 @pytest_asyncio.fixture(scope='session')
-async def engine() -> AsyncGenerator[AsyncEngine, None]:
+async def engine(session_sqlite_event_loop_wakeup: None) -> AsyncGenerator[AsyncEngine, None]:
     engine = create_async_engine(
         'sqlite+aiosqlite:///:memory:',
         connect_args={'check_same_thread': False},
@@ -653,7 +685,10 @@ async def db_session(
 
 
 @pytest_asyncio.fixture(autouse=True)
-async def clean_database(engine: AsyncEngine) -> AsyncGenerator[None, None]:
+async def clean_database(
+    engine: AsyncEngine,
+    sqlite_event_loop_wakeup: None,
+) -> AsyncGenerator[None, None]:
     async with engine.begin() as conn:
         await conn.exec_driver_sql('PRAGMA foreign_keys = OFF')
         await conn.run_sync(drop_all_tables)

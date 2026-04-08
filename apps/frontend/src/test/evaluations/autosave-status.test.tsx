@@ -56,7 +56,7 @@ describe('autosave status', () => {
     expect(screen.getByText('All changes saved')).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: 'Simulate Typing' }))
-    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    expect(screen.getByText('Unsaved Changes')).toBeVisible()
 
     act(() => {
       vi.advanceTimersByTime(300)
@@ -84,7 +84,7 @@ describe('autosave status', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Simulate Typing' }))
-    expect(screen.getByText('Unsaved changes')).toBeVisible()
+    expect(screen.getByText('Unsaved Changes')).toBeVisible()
 
     act(() => {
       vi.advanceTimersByTime(300)

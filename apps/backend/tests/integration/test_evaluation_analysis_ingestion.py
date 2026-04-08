@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
-import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
+import app.services.evaluations.analysis_sentiment as analysis_sentiment_service
 import pytest
 from app.core.config import settings
 from app.models.academic import Subject, SubjectOffering, SubjectType
@@ -52,7 +52,7 @@ from sqlalchemy.orm import selectinload
 
 from tests.integration.analysis_keyphrase_fakes import patch_noop_keyphrase_service
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 DEFAULT_TERM_ID = 1
 DEFAULT_MODALITY_ID = 2
@@ -152,7 +152,7 @@ def _patch_primary_sentiment_service(
 ) -> None:
     fake_service = _FakePrimarySentimentService(prepared_cases)
     monkeypatch.setattr(
-        analysis_ingestion_service.AuthoritativeSentimentService,
+        analysis_sentiment_service.AuthoritativeSentimentService,
         'from_settings',
         classmethod(lambda cls, *, settings: fake_service),
     )

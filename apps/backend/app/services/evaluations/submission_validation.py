@@ -58,6 +58,7 @@ RESPONSE_FLAG_EXACT_DUPLICATE = 'EXACT_DUPLICATE'
 RESPONSE_FLAG_HIGH_SIMILARITY = 'HIGH_SIMILARITY'
 
 SYMBOL_REPLACEMENTS = str.maketrans({'@': 'a', '0': 'o', '$': 's', '1': 'i'})
+AMBIGUOUS_AT_SYMBOL_REPLACEMENTS = str.maketrans({'@': 'u', '0': 'o', '$': 's', '1': 'i'})
 KEYBOARD_PATTERNS = (
     'qwerty',
     'asdf',
@@ -601,6 +602,7 @@ class SubmissionValidationService(BaseEvaluationService):
         question_id: int,
         text_variants: _NormalizedTextVariants,
     ) -> EvaluationTriggeredRule | None:
+        profanity_texts = self._profanity_text_candidates(text_variants)
         matches = sorted(
             {
                 term
@@ -609,9 +611,9 @@ class SubmissionValidationService(BaseEvaluationService):
                     *self.settings.evaluation_validation_severe_profanity_terms,
                 )
                 if term
-                and self._contains_masked_profanity(
-                    text_variants.profanity_text,
-                    term,
+                and any(
+                    self._contains_masked_profanity(profanity_text, term)
+                    for profanity_text in profanity_texts
                 )
             }
         )
@@ -629,6 +631,12 @@ class SubmissionValidationService(BaseEvaluationService):
                 'severity': 'block',
                 'matches': matches,
             },
+        )
+
+    def _profanity_text_candidates(self, text_variants: _NormalizedTextVariants) -> tuple[str, ...]:
+        return (
+            text_variants.profanity_text,
+            text_variants.general_text.translate(AMBIGUOUS_AT_SYMBOL_REPLACEMENTS),
         )
 
     def _contains_masked_profanity(self, text: str, term: str) -> bool:

@@ -25,7 +25,7 @@ from sqlalchemy.orm import selectinload
 from tests.api.conftest import ADMIN_PIN, AdminContext, _create_context_user, login_admin
 from tests.integration.test_evaluation_analysis_runs import _analysis_test_settings
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)

@@ -532,6 +532,7 @@ async def test_submit_returns_200_warn_when_confirmation_is_required(
     university_factory,
     evaluation_template_factory,
     roles: dict[RoleName, Role],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fixture = await _seed_student_execution_fixture(
         db_session,
@@ -539,7 +540,11 @@ async def test_submit_returns_200_warn_when_confirmation_is_required(
         evaluation_template_factory=evaluation_template_factory,
         roles=roles,
     )
+    fixture.task.started_at = datetime.now(UTC) - timedelta(seconds=5)
+    await db_session.commit()
     await login_context(api_client, fixture.owner)
+    submitted_at = fixture.task.started_at + timedelta(seconds=5)
+    monkeypatch.setattr('app.services.evaluations.execution.now', lambda: submitted_at)
 
     response = await api_client.post(
         f'/api/v1/me/evaluations/pending/{fixture.task.id}/submission',

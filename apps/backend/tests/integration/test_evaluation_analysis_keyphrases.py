@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
-import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
 import app.services.evaluations.analysis_keyphrases as analysis_keyphrase_service
 import app.services.evaluations.analysis_sentiment as analysis_sentiment_service
 import pytest
@@ -28,7 +27,7 @@ from tests.integration.test_evaluation_analysis_ingestion import (
     _seed_shared_period,
 )
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +152,7 @@ def _patch_authoritative_sentiment_service(
         gemini_enabled=gemini_enabled,
     )
     monkeypatch.setattr(
-        analysis_ingestion_service.AuthoritativeSentimentService,
+        analysis_sentiment_service.AuthoritativeSentimentService,
         'from_settings',
         classmethod(lambda cls, *, settings: fake_service),
     )
@@ -168,12 +167,12 @@ def _patch_keyphrase_service(
     authoritative_service: _FakeAuthoritativeSentimentService,
 ) -> None:
     monkeypatch.setattr(
-        analysis_ingestion_service.AnalysisKeyphraseService,
+        analysis_keyphrase_service.AnalysisKeyphraseService,
         'validate_runtime_assets',
         classmethod(lambda cls, *, settings: None),
     )
     monkeypatch.setattr(
-        analysis_ingestion_service.AnalysisKeyphraseService,
+        analysis_keyphrase_service.AnalysisKeyphraseService,
         'from_settings',
         classmethod(
             lambda cls, *, settings, sentiment_service: (

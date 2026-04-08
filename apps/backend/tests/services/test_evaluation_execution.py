@@ -26,7 +26,7 @@ from app.models.evaluations import (
 )
 from app.models.university import University
 from app.models.user import User
-from app.schemas.evaluations.execution import EvaluationSubmitRequest
+from app.schemas.evaluations.execution import EvaluationDraftUpsertRequest, EvaluationSubmitRequest
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.execution import (
     EvaluationConflictError,
@@ -767,7 +767,9 @@ async def test_submit_returns_warn_for_fast_completion_and_requires_confirmation
     assert acknowledged_warning_codes(warning_result.validation) == ['too_fast_completion']
     assert task.draft is not None
     assert task.draft.draft_payload['validation_state']['outcome'] == 'warn'
-    assert task.draft.draft_payload['last_validated_at'] == submitted_at.isoformat()
+    assert (
+        task.draft.draft_payload['last_validated_at'] == ensure_timezone(submitted_at).isoformat()
+    )
     assert (
         await db_session.scalar(
             select(EvaluationSubmission.id).where(EvaluationSubmission.task_id == task.id)
@@ -1099,7 +1101,7 @@ async def test_submit_warns_for_uniform_likert_answers_on_small_template(
         payload=EvaluationSubmitRequest(
             responses=_build_submit_responses(
                 question_ids=question_ids,
-                likert_values=[1, 1, 1, 1],
+                likert_values=[1, 1, 1, 1, 1],
             )
         ),
     )
@@ -1119,7 +1121,7 @@ async def test_submit_warns_for_uniform_likert_answers_on_small_template(
         payload=EvaluationSubmitRequest(
             responses=_build_submit_responses(
                 question_ids=question_ids,
-                likert_values=[1, 1, 1, 1],
+                likert_values=[1, 1, 1, 1, 1],
             ),
             acknowledged_warning_codes=acknowledged_warning_codes(warning_result.validation),
         ),
@@ -1372,7 +1374,7 @@ async def test_submit_warn_only_rules_do_not_escalate_to_block_at_high_score(
             'block',
         ),
         (
-            '123123123123123123123123123',
+            '123123123123123123123123123123',
             'symbols_only',
             'avoid_symbols_only',
             'block',
@@ -1396,19 +1398,19 @@ async def test_submit_warn_only_rules_do_not_escalate_to_block_at_high_score(
             'block',
         ),
         (
-            'f@ck this subject',
+            'f@ck this subject because it was bad',
             'profanity',
             'inappropriate_language_warning',
             'block',
         ),
         (
-            'f.u.c.k this class',
+            'f.u.c.k this class because it was bad',
             'profanity',
             'inappropriate_language_warning',
             'block',
         ),
         (
-            'f u c k this instructor',
+            'f u c k this instructor was very bad',
             'profanity',
             'inappropriate_language_warning',
             'block',
@@ -1750,12 +1752,12 @@ async def test_save_draft_allows_short_open_ended_response(
         evaluator_id=student.id,
         evaluator_role=IntendedEvaluator.STUDENT,
         evaluation_id=task.id,
-        payload={
-            'responses': [
+        payload=EvaluationDraftUpsertRequest(
+            responses=[
                 {'question_id': question_ids[0], 'likert_value': 4},
                 {'question_id': open_ended_question_id, 'text_value': 'too short'},
-            ]
-        },
+            ],
+        ),
     )
 
     open_ended_response = next(

@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
-import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
 import app.services.evaluations.analysis_sentiment as analysis_sentiment_service
 import pytest
 from app.models.evaluations_analysis import (
@@ -29,7 +28,7 @@ from tests.integration.test_evaluation_analysis_ingestion import (
     _seed_shared_period,
 )
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +122,7 @@ def _patch_authoritative_sentiment_service(
         gemini_enabled=gemini_enabled,
     )
     monkeypatch.setattr(
-        analysis_ingestion_service.AuthoritativeSentimentService,
+        analysis_sentiment_service.AuthoritativeSentimentService,
         'from_settings',
         classmethod(lambda cls, *, settings: fake_service),
     )

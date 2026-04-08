@@ -74,6 +74,10 @@ const PROFANITY_SYMBOL_REPLACEMENTS: Record<string, string> = {
   $: 's',
   '1': 'i',
 }
+const PROFANITY_AMBIGUOUS_AT_SYMBOL_REPLACEMENTS: Record<string, string> = {
+  ...PROFANITY_SYMBOL_REPLACEMENTS,
+  '@': 'u',
+}
 const LOCAL_VALIDATION_KEYBOARD_PATTERNS = [
   'qwerty',
   'asdf',
@@ -276,29 +280,21 @@ function getDisplayableValidationRules(
   return validation.triggered_rules.filter((rule) => rule.action !== 'log')
 }
 
-function getDefaultValidationIssueTarget(
-  validation: EvaluationValidationSummary | null,
-  likertQuestionIds: number[],
-): ValidationIssueTarget {
-  if (!validation) {
-    return { kind: 'header' }
-  }
-
-  const prioritizedRule =
-    validation.triggered_rules.find((rule) => rule.action === 'block' && rule.action !== 'log') ??
-    validation.triggered_rules.find((rule) => rule.action === 'warn' && rule.action !== 'log')
-
-  if (!prioritizedRule) {
-    return { kind: 'header' }
-  }
-
-  return getTriggeredRuleTarget(prioritizedRule, likertQuestionIds)
-}
-
 function normalizeProfanityText(value: string): string {
   return value
     .toLowerCase()
     .replace(/[@0$1]/g, (character) => PROFANITY_SYMBOL_REPLACEMENTS[character] ?? character)
+}
+
+function getProfanityTextCandidates(value: string): string[] {
+  const normalizedValue = value.toLowerCase()
+  return [
+    normalizeProfanityText(normalizedValue),
+    normalizedValue.replace(
+      /[@0$1]/g,
+      (character) => PROFANITY_AMBIGUOUS_AT_SYMBOL_REPLACEMENTS[character] ?? character,
+    ),
+  ]
 }
 
 function containsMaskedProfanityLocal(text: string, term: string): boolean {
@@ -571,7 +567,7 @@ function isPinnedBlockRuleResolved(
   }
 
   if (rule.code === 'profanity') {
-    const normalizedCurrentText = normalizeProfanityText(currentText)
+    const profanityTextCandidates = getProfanityTextCandidates(currentText)
     const matches = Array.isArray(rule.metadata.matches)
       ? rule.metadata.matches.filter((match): match is string => typeof match === 'string')
       : []
@@ -580,7 +576,9 @@ function isPinnedBlockRuleResolved(
       return false
     }
 
-    return matches.every((term) => !containsMaskedProfanityLocal(normalizedCurrentText, term))
+    return matches.every((term) =>
+      profanityTextCandidates.every((text) => !containsMaskedProfanityLocal(text, term)),
+    )
   }
 
   if (rule.code === 'gibberish') {

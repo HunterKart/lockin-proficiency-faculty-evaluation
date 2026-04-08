@@ -6,6 +6,7 @@ from decimal import Decimal
 import app.jobs.evaluation_analysis as analysis_jobs
 import app.jobs.evaluations as lifecycle_jobs
 import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
+import app.services.evaluations.analysis_sentiment as analysis_sentiment_service
 import pytest
 from app.core.config import settings
 from app.models.academic import Subject, SubjectOffering, SubjectType
@@ -65,7 +66,7 @@ from tests.integration.test_evaluation_analysis_ingestion import (
     _patch_task_materialization,
 )
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 class _FakeAuthoritativeSentimentService:
@@ -103,7 +104,7 @@ def _patch_authoritative_sentiment_service(
         results=results,
     )
     monkeypatch.setattr(
-        analysis_ingestion_service.AuthoritativeSentimentService,
+        analysis_sentiment_service.AuthoritativeSentimentService,
         'from_settings',
         classmethod(lambda cls, *, settings: fake_service),
     )

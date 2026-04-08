@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
+import app.services.evaluations.analysis_keyphrases as analysis_keyphrase_service
 from app.services.evaluations.analysis_keyphrases import KeyphraseAnalysisResult
 
 
@@ -35,12 +35,12 @@ class FakeKeyphraseService:
 def patch_noop_keyphrase_service(monkeypatch) -> FakeKeyphraseService:
     fake_service = FakeKeyphraseService(result_factory=lambda text, parent: ())
     monkeypatch.setattr(
-        analysis_ingestion_service.AnalysisKeyphraseService,
+        analysis_keyphrase_service.AnalysisKeyphraseService,
         'validate_runtime_assets',
         classmethod(lambda cls, *, settings: None),
     )
     monkeypatch.setattr(
-        analysis_ingestion_service.AnalysisKeyphraseService,
+        analysis_keyphrase_service.AnalysisKeyphraseService,
         'from_settings',
         classmethod(lambda cls, *, settings, sentiment_service: fake_service),
     )
@@ -111,12 +111,12 @@ def patch_generic_keyphrase_service(
 
     fake_service = FakeKeyphraseService(result_factory=_result_factory)
     monkeypatch.setattr(
-        analysis_ingestion_service.AnalysisKeyphraseService,
+        analysis_keyphrase_service.AnalysisKeyphraseService,
         'validate_runtime_assets',
         classmethod(lambda cls, *, settings: None),
     )
     monkeypatch.setattr(
-        analysis_ingestion_service.AnalysisKeyphraseService,
+        analysis_keyphrase_service.AnalysisKeyphraseService,
         'from_settings',
         classmethod(lambda cls, *, settings, sentiment_service: fake_service),
     )

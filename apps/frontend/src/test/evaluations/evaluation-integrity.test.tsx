@@ -697,7 +697,7 @@ describe('faculty evaluation submission validation', () => {
       },
     })
     const onSubmitEvaluation = vi
-      .fn(async (_payload: EvaluationSubmitRequest) => buildSubmittedResult(warningValidation))
+      .fn(async () => buildSubmittedResult(warningValidation))
       .mockResolvedValueOnce({
         outcome: 'warn',
         evaluation_id: 501,
