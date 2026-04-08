@@ -227,6 +227,8 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices('GEMINI_API_KEY', 'GOOGLE_GENAI_API_KEY'),
     )
+    gemini_api_keys_sentiment: Annotated[list[str], NoDecode()] = Field(default_factory=list)
+    gemini_api_keys_ai_suggestions: Annotated[list[str], NoDecode()] = Field(default_factory=list)
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
     environment: str = 'development'
     turnstile_enabled: bool = False
@@ -292,6 +294,32 @@ class Settings(BaseSettings):
                     return []
             return [entry.strip() for entry in candidate.split(',') if entry.strip()]
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
+
+    @field_validator(
+        'gemini_api_keys_sentiment',
+        'gemini_api_keys_ai_suggestions',
+        mode='before',
+    )
+    @classmethod
+    def parse_gemini_api_key_pool(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, (list, tuple, set)):
+            return [str(entry).strip() for entry in value if str(entry).strip()]
+        if isinstance(value, str):
+            candidate = value.strip()
+            if not candidate:
+                return []
+            if candidate.startswith('['):
+                try:
+                    parsed = json.loads(candidate)
+                except json.JSONDecodeError as exc:
+                    raise ValueError('Gemini API key pools must be valid JSON arrays.') from exc
+                if not isinstance(parsed, list):
+                    raise TypeError('Gemini API key pools must be JSON arrays or comma-delimited.')
+                return [str(entry).strip() for entry in parsed if str(entry).strip()]
+            return [entry.strip() for entry in candidate.split(',') if entry.strip()]
+        raise TypeError('Gemini API key pools must be string or list-like.')
 
     @field_validator('evaluation_default_start_time', 'evaluation_default_end_time')
     @classmethod

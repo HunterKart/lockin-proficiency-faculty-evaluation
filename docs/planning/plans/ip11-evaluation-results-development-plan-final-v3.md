@@ -2,13 +2,11 @@
 
 **Phase:** IP-11 (Extended Scope)
 **Module:** Evaluation Results — Faculty, Department Head, University Admin
-**Status:** In Progress
+**Status:** Completed
 **Last Updated:** 2026-04-08
-**Dependency:** Dashboard module has been restored and live-wired, but human sign-off
-is still pending after the `2026-04-08` dashboard hardening and documentation-sync
-pass. This plan must not begin execution until dashboard sign-off is explicit and
-the seeded sentiment-distribution follow-up is either resolved or explicitly
-accepted as non-blocking.
+**Dependency:** Dashboard sign-off and explicit continuation for this Evaluation
+Results tranche were supplied on `2026-04-08`, after which implementation,
+validation, and documentation sync were completed in full.
 
 ---
 
@@ -809,6 +807,7 @@ and the current stop point awaiting human review.
 
 | Date | Phase / Screen | Status | Summary | Commands & Outcomes | Files Changed |
 | ---- | -------------- | ------ | ------- | ------------------- | ------------- |
+| 2026-04-08 | Phases 1-4 / Screens 1-3 | Completed | Restored the approved three-screen Evaluation Results flow for Faculty, Department Head, and University Admin; wired Screen 1 to `records`, Screen 2 to `overview`, Screen 3 to `template-detail`; preserved Screen 3 institution header with authenticated `university_name`; and replaced the regressed single-screen tests with focused unit and integration coverage. | `pytest -q apps/backend/tests/integration/auth/test_me.py apps/backend/tests/test_users_profile.py` -> passed (14 tests); `npm --prefix apps/frontend run test:unit -- --run src/features/evaluations/faculty/FacultyEvaluationInsightsPage.test.tsx src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.test.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.test.tsx` -> passed (4 tests); `npm --prefix apps/frontend run test:integration -- --run src/test/evaluations/analysis-results-records-overview-flow.test.tsx src/test/evaluations/analysis-results-template-detail-flow.test.tsx` -> passed (4 tests); `npm --prefix apps/frontend run typecheck -- --pretty false` -> passed; `npm --prefix apps/frontend run lint -- src/features/evaluations/faculty/FacultyEvaluationInsightsPage.tsx src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.tsx src/features/evaluations/shared/evaluation-results-components.tsx src/features/evaluations/shared/evaluation-results-utils.ts src/hooks/useEvaluationAnalysis.ts src/api/evaluations/analysis.ts src/api/auth.ts src/test/evaluations/analysis-pages.helpers.tsx src/test/api/evaluations.ts src/features/evaluations/faculty/FacultyEvaluationInsightsPage.test.tsx src/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage.test.tsx src/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage.test.tsx src/test/evaluations/analysis-results-records-overview-flow.test.tsx src/test/evaluations/analysis-results-template-detail-flow.test.tsx` -> passed; `npm --prefix apps/frontend run build` -> passed. | Backend auth schema/endpoint/tests; frontend analysis API/hooks/pages/shared components/test helpers; planning and AGENTS docs |
 
 ---
 
@@ -821,3 +820,38 @@ and the current stop point awaiting human review.
 | Cross-period aggregated scores | Adds backend complexity beyond current contracts     | Future planning phase  |
 | Language detection             | Deferred in feature spec v2.1                        | Future version         |
 | Partial-batch resume           | Deferred in feature spec                             | Future version         |
+
+## 12. Execution Status — IP-11
+
+- [done] Confirmed the approved baseline commit `da5e390ab3d5cf81e41458f51c0e975cbbb1acfc` is reachable in the repository.
+- [done] Confirmed the shared backend prerequisite tranche is present, non-stubbed, and exposes the expected `records`, `overview`, and `template-detail` contract families.
+- [done] Confirmed the Dashboard reference commits `32611b24c7bb4c2277ad9b5d6483d297424a5507` and `80de3690738d192cb670397b49c266e2272afa86` are reachable and reviewed them for reusable table, filter, and retained-query patterns.
+- [done] Inspected the current Evaluation Results implementation, related routes, hooks, API clients, shared helpers, and tests.
+- [done] Inspected the approved `da5e390` baseline for Screen 1, Screen 2, and Screen 3 behavior across all three roles.
+- [done] Restored the approved Screen 1, Screen 2, and Screen 3 structures and replaced the regressed single-screen readers with the role-specific three-screen flow.
+- [done] Reapplied only safe carry-forward IP-11 plumbing from the shared audit, keeping the analysis API and query layers while discarding the regressed page bodies and assertions.
+- [done] Wired Screen 1 to `records`, Screen 2 to `overview`, and Screen 3 to `template-detail` for Faculty, Department Head, and University Admin.
+- [done] Added and updated focused unit and integration tests for records behavior, overview feedback and anonymous remarks, template-detail rendering, locked text-source handling, and route/navigation behavior.
+- [done] Ran targeted backend and frontend validation, including the focused test suites, typecheck, lint, and frontend build.
+- [done] Reviewed the final diff for design drift, contract drift, broken navigation, and scope creep before documentation sync.
+- [done] Updated the audit, this plan, the frontend AGENTS guide, and the tranche log to reflect the completed tranche.
+
+## 13. Validation Verdict — IP-11
+
+- PASS: Screen 1 record tables, search/filter behavior, pagination, and eye-icon drilldown are live and role-correct.
+- PASS: Screen 2 overview cards, comparison states, criteria breakdown filters, student feedback, and anonymous department-head remarks are wired to `overview` and respect the locked text-display rules.
+- PASS: Screen 3 template-based report rendering, role-aware filters, subject/scope constraints, and incomplete-result warning behavior are wired to `template-detail`.
+- PASS: Locked text-source behavior is enforced in focused integration coverage: the UI renders contract `text`, preserves line breaks, and does not expose `raw_text` or author identity chrome.
+- PASS: Route and state transitions preserve period context and screen-to-screen navigation without reintroducing the regressed single-screen flow.
+
+## 14. Implementation Decisions — IP-11
+
+- Screen 3 keeps the approved institution-name header, and the frontend sources it from authenticated `/api/v1/auth/me.university_name` so the header is reusable without widening analysis-result contracts or leaking cross-scope data.
+- University-admin Screen 3 keeps evaluator source locked to `combined` at university scope because the shared `template-detail` contract family and the locked product rule both require that restriction.
+- Department-head Screen 2 and Screen 3 scope selection stays frontend-owned because the current `overview` and `template-detail` response metadata is not sufficient to distinguish self views from department views reliably.
+- University-admin Screen 2 issues a second university-scope `overview` query when needed so the department selector is driven by contract-owned `available_departments` metadata instead of a derived or duplicated frontend source.
+- Screen 3 does not restore the baseline export and detailed-comments actions in IP-11 because those flows remain deferred until dedicated report/export contracts are planned and shipped.
+
+## 15. Closing Commit — IP-11
+
+- Closing implementation commit SHA: `e1194a80d9e6c0851d86b670a35463d5ea5e60b8`

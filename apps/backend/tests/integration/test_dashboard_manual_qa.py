@@ -85,6 +85,8 @@ async def test_dashboard_manual_qa_runner_builds_displayable_results(
     assert summary.scope_verification.department_head_department is True
     assert summary.scope_verification.university_admin_university is True
     assert summary.scope_verification.university_admin_department is True
+    assert summary.surface_verification.dashboard is True
+    assert summary.surface_verification.evaluation_results is True
     assert len(summary.periods) == 3
     assert all(period.submissions_created > 0 for period in summary.periods)
     assert all(period.school_year_label == 'AY 2025 - 2026' for period in summary.periods)

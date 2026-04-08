@@ -119,7 +119,7 @@ This document is the surviving operational note for assigned-template behavior. 
 - The Dashboard module is restored and live-wired for Faculty, Department Head, and University Admin against the shared `results/*/dashboard` contract family.
 - Dashboard score displays now intentionally render normalized backend values on a `0–100` display scale, not as `0–1` floats and not as percentages.
 - Dashboard period-filter changes now retain the previous snapshot during refetch so the UI does not flash empty while a new period loads.
-- The dashboard realistic manual-QA runner at `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md` drives the real evaluator submission -> lifecycle end -> analysis -> dashboard visibility flow, now prints seeded period labels plus persisted sentiment and Gemini/fallback counts per processed period, and also supports `--report-json` for machine-readable verification.
+- The dashboard realistic manual-QA runner at `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md` drives the real evaluator submission -> lifecycle end -> analysis -> dashboard and Evaluation Results visibility flow, now prints seeded period labels plus persisted sentiment and Gemini/fallback counts per processed period, emits explicit Dashboard plus Evaluation Results surface-verification flags, and also supports `--report-json` for machine-readable verification.
 - The dashboard manual-QA seed corpus now intentionally exercises positive, neutral, and negative response sentiment at the response level; the earlier positive/neutral-only skew was traced to overly mild low-score seed text and high floor Likert baselines, not to a broken primary sentiment model, and the realistic Docker rerun on `2026-04-08` confirmed that response rows persist all three labels directly from the primary model.
 - Seeded dashboard records now carry full Academic Year, Semester, and Assessment Period metadata so Select Period filters populate consistently for the realistic and smoke QA datasets.
 - Department Head dashboard self scope is now covered by the realistic manual-QA seed because seeded department heads who must surface in self scope also carry `faculty` eligibility for evaluatee matching.
@@ -188,6 +188,7 @@ This document is the surviving operational note for assigned-template behavior. 
   - dashboard consumes the aggregated keyword summary produced by the analysis pipeline
 - Fallback observability:
   - the dashboard manual-QA runner surfaces persisted response and keyphrase Gemini or primary-fallback counts per period
+  - sentiment fallback now supports a dedicated ordered Gemini key pool, while AI Suggestions keeps a separate reserved Gemini pool for its later deferred live implementation
 
 ## Dashboard Seed Coverage Expectations
 

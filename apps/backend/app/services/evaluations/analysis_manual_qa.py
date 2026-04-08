@@ -132,6 +132,7 @@ async def run_analysis_pipeline_qa(
             session=session,
             period_id=period_id,
             reference_time=period_end_at + timedelta(minutes=10),
+            enqueue_analysis=False,
         )
         if lifecycle_result.action not in {'ended', 'noop'}:
             raise RuntimeError(

@@ -15,6 +15,7 @@ It extends the existing evaluator-execution QA seed family with an analysis-spec
   - `analysis-worker` handles `python scripts/run_rq_worker.py analysis`
   - `analysis-ml-worker` handles `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`
 - The seeded verifier below runs the analysis pipeline in-process and does not itself require the queue workers, but startup-reconciliation and rollout checks should verify the split workers are up via `docker compose -f infra/docker-compose.dev.yml ps`.
+- The in-process verifier suppresses lifecycle auto-enqueue before it runs analysis inline, so Docker-backed QA can leave live queue workers up without racing on the same `evaluation_analysis_runs` row.
 - The staged sentiment-model release exists at `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.
 - Before local backend QA, run `make setup`, `make bootstrap-backend`, or `make bootstrap-analysis-assets` at least once so backend dependency sync installs the locked spaCy pipeline and bootstrap can cache the remaining keyphrase assets.
 - Before Docker-backed QA after dependency or Dockerfile changes, rebuild the backend and worker images with `make build` so the image contains the same keyphrase assets.
@@ -80,6 +81,7 @@ Expected successful behavior:
 - the verifier now proves the materialized faculty, subject, department, and university result rows rather than only checking Phase 1 intermediates
 - with `analysis_pipeline_gemini_enabled=false`, every seeded qualitative row remains `analysis_source = primary` with `low_confidence = false`
 - with `analysis_pipeline_gemini_enabled=true`, the shared seeded below-threshold row resolves to `analysis_source = gemini` on Gemini success or `analysis_source = primary_fallback` on Gemini/config failure; `low_confidence = true` is allowed only for `primary_fallback`
+- when Gemini quota is exhausted across the configured sentiment key pool, the verifier may still pass with `analysis_source = primary_fallback`; treat that as degraded-but-valid QA rather than an automatic pipeline failure
 - with `analysis_pipeline_gemini_enabled=true` and a valid Gemini API key, the separate seeded sanitized row now persists a Gemini-routed keyphrase row for `had uneven`
 - running the verification must not create new pending evaluator rows for the seeded student or department-head QA accounts
 - because the analysis QA slice reuses the same evaluator accounts, Evaluation History may contain extra submitted rows after seeding, but the pending queues must stay clean

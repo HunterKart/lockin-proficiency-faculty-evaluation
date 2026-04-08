@@ -61,6 +61,7 @@ from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.schemas.evaluations.analysis_results import (
     AnalysisResultDepartmentScope,
+    AnalysisResultEvaluatorSource,
     AnalysisResultUniversityScope,
 )
 from app.schemas.evaluations.execution import EvaluationSubmitRequest
@@ -253,6 +254,12 @@ class DashboardManualQaScopeVerificationSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class DashboardManualQaSurfaceVerificationSummary:
+    dashboard: bool
+    evaluation_results: bool
+
+
+@dataclass(frozen=True, slots=True)
 class DashboardManualQaSummary:
     alembic_head_revision: str
     university_id: int
@@ -268,6 +275,7 @@ class DashboardManualQaSummary:
     faculty_accounts: tuple[DashboardManualQaAccountSummary, ...]
     evaluatee_coverage: DashboardManualQaEvaluateeCoverageSummary
     scope_verification: DashboardManualQaScopeVerificationSummary
+    surface_verification: DashboardManualQaSurfaceVerificationSummary
     periods: tuple[DashboardManualQaPeriodSummary, ...]
 
 
@@ -445,6 +453,7 @@ async def run_dashboard_manual_qa(
             session=session,
             period_id=period.id,
             reference_time=period.end_at + timedelta(minutes=30),
+            enqueue_analysis=False,
         )
         if lifecycle_result.action not in {'ended', 'noop'}:
             raise RuntimeError(
@@ -522,7 +531,7 @@ async def run_dashboard_manual_qa(
         )
         await session.commit()
 
-    scope_verification = await _verify_results_visibility(
+    scope_verification, surface_verification = await _verify_results_visibility(
         session,
         qa_settings=qa_settings,
         admin=admin,
@@ -574,6 +583,7 @@ async def run_dashboard_manual_qa(
             department_head_evaluatee_count=len(departments),
         ),
         scope_verification=scope_verification,
+        surface_verification=surface_verification,
         periods=tuple(period_summaries),
     )
 
@@ -1673,7 +1683,10 @@ async def _verify_results_visibility(
     departments: list[_DepartmentSeed],
     expected_record_count: int,
     expected_department_count: int,
-) -> DashboardManualQaScopeVerificationSummary:
+) -> tuple[
+    DashboardManualQaScopeVerificationSummary,
+    DashboardManualQaSurfaceVerificationSummary,
+]:
     results_service = EvaluationAnalysisResultsService(session=session, settings=qa_settings)
 
     university_records = await results_service.get_university_records(user=admin)
@@ -1706,6 +1719,7 @@ async def _verify_results_visibility(
     department_head_department_verified = False
     faculty_self_verified = False
     university_admin_department_verified = False
+    evaluation_results_verified = False
 
     for department_seed in departments:
         department_records = await results_service.get_department_records(user=department_seed.head)
@@ -1780,6 +1794,116 @@ async def _verify_results_visibility(
             )
         university_admin_department_verified = True
 
+        department_overview = await results_service.get_department_overview(
+            user=department_seed.head,
+            period_id=department_records.records[0].period.period_id,
+            scope=AnalysisResultDepartmentScope.DEPARTMENT,
+        )
+        if department_overview.empty_state.is_empty:
+            raise RuntimeError(
+                f'Dashboard QA department overview is empty for {department_seed.department.name}.'
+            )
+        if _feedback_bucket_count(department_overview.collections.student_feedback) < 1:
+            raise RuntimeError(
+                'Dashboard QA department overview is missing student feedback for '
+                f'{department_seed.department.name}.'
+            )
+
+        department_template_detail = await results_service.get_department_template_detail(
+            user=department_seed.head,
+            period_id=department_records.records[0].period.period_id,
+            scope=AnalysisResultDepartmentScope.DEPARTMENT,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            subject_id=None,
+        )
+        if department_template_detail.empty_state.is_empty:
+            raise RuntimeError(
+                'Dashboard QA department template detail is empty for '
+                f'{department_seed.department.name}.'
+            )
+        if not _template_detail_has_content(department_template_detail):
+            raise RuntimeError(
+                'Dashboard QA department template detail is missing sections for '
+                f'{department_seed.department.name}.'
+            )
+
+        department_self_overview = await results_service.get_department_overview(
+            user=department_seed.head,
+            period_id=department_records.records[0].period.period_id,
+            scope=AnalysisResultDepartmentScope.SELF,
+        )
+        if department_self_overview.empty_state.is_empty:
+            raise RuntimeError(
+                'Dashboard QA department-head self overview is empty for '
+                f'{department_seed.department.name}.'
+            )
+        if _feedback_bucket_count(department_self_overview.collections.student_feedback) < 1:
+            raise RuntimeError(
+                'Dashboard QA department-head self overview is missing student feedback for '
+                f'{department_seed.department.name}.'
+            )
+
+        department_self_template_detail = await results_service.get_department_template_detail(
+            user=department_seed.head,
+            period_id=department_records.records[0].period.period_id,
+            scope=AnalysisResultDepartmentScope.SELF,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+            subject_id=None,
+        )
+        if department_self_template_detail.empty_state.is_empty:
+            raise RuntimeError(
+                'Dashboard QA department-head self template detail is empty for '
+                f'{department_seed.department.name}.'
+            )
+        if len(department_self_template_detail.subject_options) < 1:
+            raise RuntimeError(
+                'Dashboard QA department-head self template detail is missing subject options for '
+                f'{department_seed.department.name}.'
+            )
+        if not _template_detail_has_content(department_self_template_detail):
+            raise RuntimeError(
+                'Dashboard QA department-head self template detail is missing sections for '
+                f'{department_seed.department.name}.'
+            )
+
+        admin_department_overview = await results_service.get_university_overview(
+            user=admin,
+            period_id=department_records.records[0].period.period_id,
+            scope=AnalysisResultUniversityScope.DEPARTMENT,
+            department_id=department_seed.department.id,
+        )
+        if admin_department_overview is None or admin_department_overview.empty_state.is_empty:
+            raise RuntimeError(
+                'Dashboard QA admin department overview is empty for '
+                f'{department_seed.department.name}.'
+            )
+        if _feedback_bucket_count(admin_department_overview.collections.student_feedback) < 1:
+            raise RuntimeError(
+                'Dashboard QA admin department overview is missing student feedback for '
+                f'{department_seed.department.name}.'
+            )
+
+        admin_department_template_detail = await results_service.get_university_template_detail(
+            user=admin,
+            period_id=department_records.records[0].period.period_id,
+            scope=AnalysisResultUniversityScope.DEPARTMENT,
+            department_id=department_seed.department.id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+        )
+        if (
+            admin_department_template_detail is None
+            or admin_department_template_detail.empty_state.is_empty
+        ):
+            raise RuntimeError(
+                'Dashboard QA admin department template detail is empty for '
+                f'{department_seed.department.name}.'
+            )
+        if not _template_detail_has_content(admin_department_template_detail):
+            raise RuntimeError(
+                'Dashboard QA admin department template detail is missing sections for '
+                f'{department_seed.department.name}.'
+            )
+
         for faculty in department_seed.faculty:
             faculty_records = await results_service.get_faculty_records(user=faculty)
             if (
@@ -1808,12 +1932,97 @@ async def _verify_results_visibility(
                 )
             faculty_self_verified = True
 
-    return DashboardManualQaScopeVerificationSummary(
-        faculty_self=faculty_self_verified,
-        department_head_self=department_head_self_verified,
-        department_head_department=department_head_department_verified,
-        university_admin_university=True,
-        university_admin_department=university_admin_department_verified,
+            faculty_overview = await results_service.get_faculty_overview(
+                user=faculty,
+                period_id=faculty_records.records[0].period.period_id,
+            )
+            if faculty_overview.empty_state.is_empty:
+                raise RuntimeError(
+                    f'Dashboard QA faculty overview is empty for {_display_name(faculty)}.'
+                )
+            if _feedback_bucket_count(faculty_overview.collections.student_feedback) < 1:
+                raise RuntimeError(
+                    'Dashboard QA faculty overview is missing student feedback for '
+                    f'{_display_name(faculty)}.'
+                )
+            if len(faculty_overview.collections.department_head_remarks) < 1:
+                raise RuntimeError(
+                    'Dashboard QA faculty overview is missing department remarks for '
+                    f'{_display_name(faculty)}.'
+                )
+
+            faculty_template_detail = await results_service.get_faculty_template_detail(
+                user=faculty,
+                period_id=faculty_records.records[0].period.period_id,
+                evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+                subject_id=None,
+            )
+            if faculty_template_detail.empty_state.is_empty:
+                raise RuntimeError(
+                    f'Dashboard QA faculty template detail is empty for {_display_name(faculty)}.'
+                )
+            if len(faculty_template_detail.subject_options) < 1:
+                raise RuntimeError(
+                    'Dashboard QA faculty template detail is missing subject options for '
+                    f'{_display_name(faculty)}.'
+                )
+            if not _template_detail_has_content(faculty_template_detail):
+                raise RuntimeError(
+                    'Dashboard QA faculty template detail is missing sections for '
+                    f'{_display_name(faculty)}.'
+                )
+
+        evaluation_results_verified = True
+
+    university_latest_period_id = university_records.records[0].period.period_id
+    university_overview = await results_service.get_university_overview(
+        user=admin,
+        period_id=university_latest_period_id,
+        scope=AnalysisResultUniversityScope.UNIVERSITY,
+        department_id=None,
+    )
+    if university_overview is None or university_overview.empty_state.is_empty:
+        raise RuntimeError('Dashboard QA university overview is empty.')
+    if _feedback_bucket_count(university_overview.collections.feedback) < 1:
+        raise RuntimeError('Dashboard QA university overview is missing combined feedback.')
+
+    university_template_detail = await results_service.get_university_template_detail(
+        user=admin,
+        period_id=university_latest_period_id,
+        scope=AnalysisResultUniversityScope.UNIVERSITY,
+        department_id=None,
+        evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+    )
+    if university_template_detail is None or university_template_detail.empty_state.is_empty:
+        raise RuntimeError('Dashboard QA university template detail is empty.')
+    if not _template_detail_has_content(university_template_detail):
+        raise RuntimeError('Dashboard QA university template detail is missing sections.')
+
+    return (
+        DashboardManualQaScopeVerificationSummary(
+            faculty_self=faculty_self_verified,
+            department_head_self=department_head_self_verified,
+            department_head_department=department_head_department_verified,
+            university_admin_university=True,
+            university_admin_department=university_admin_department_verified,
+        ),
+        DashboardManualQaSurfaceVerificationSummary(
+            dashboard=True,
+            evaluation_results=evaluation_results_verified,
+        ),
+    )
+
+
+def _feedback_bucket_count(buckets: object) -> int:
+    return sum(len(getattr(buckets, label, [])) for label in ('positive', 'neutral', 'negative'))
+
+
+def _template_detail_has_content(response: object) -> bool:
+    sections = getattr(getattr(response, 'collections', None), 'sections', [])
+    return any(
+        len(getattr(section, 'criteria', [])) > 0
+        or len(getattr(section, 'open_ended_questions', [])) > 0
+        for section in sections
     )
 
 

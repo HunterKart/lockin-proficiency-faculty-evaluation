@@ -264,6 +264,12 @@ export type AnalysisDepartmentOption = {
   department_name: string
 }
 
+export type AnalysisSubjectOption = {
+  subject_id: number
+  subject_code: string | null
+  subject_name: string
+}
+
 type AnalysisResultEnvelope<Scope, Summary, Collections> = {
   scope: Scope
   period: AnalysisResultPeriodMetadata
@@ -398,6 +404,152 @@ export type DepartmentDashboardResponse = AnalysisDashboardEnvelope<DepartmentSc
 
 export type UniversityDashboardResponse = AnalysisDashboardEnvelope<UniversityScopeMetadata>
 
+export type AnalysisTextResponseItem = {
+  analysis_response_id: number
+  template_question_id: number | null
+  prompt: string | null
+  evaluator_role: 'student' | 'department_head'
+  text: string
+  sentiment_label: AnalysisSentimentLabel | null
+  qualitative_score: number | null
+  analysis_source: 'primary' | 'gemini' | 'primary_fallback'
+  low_confidence: boolean
+  truncated: boolean
+  skipped: boolean
+  skip_reason:
+    | 'empty_response'
+    | 'below_minimum_length'
+    | 'sanitized_empty'
+    | 'analysis_failed'
+    | null
+  keyphrases: QualitativeResponseKeyphraseItem[]
+}
+
+export type AnalysisFeedbackBuckets = {
+  positive: AnalysisTextResponseItem[]
+  neutral: AnalysisTextResponseItem[]
+  negative: AnalysisTextResponseItem[]
+}
+
+export type AnalysisOverviewCriteriaSection = {
+  label: string
+  evaluator_source: AnalysisResultEvaluatorSource
+  criteria: CriterionScoreItem[]
+}
+
+export type AnalysisOverviewCriteriaBreakdown = {
+  template_mode: 'shared' | 'separate' | null
+  combined_sections: AnalysisOverviewCriteriaSection[]
+  student_sections: AnalysisOverviewCriteriaSection[]
+  department_head_sections: AnalysisOverviewCriteriaSection[]
+}
+
+export type AnalysisOverviewSummary = {
+  academic_term_label: string | null
+  respondents_count: number
+  overall_score: number | null
+}
+
+export type AnalysisOverviewCollections = {
+  comparison_chart: AnalysisDashboardComparison
+  criteria_breakdown: AnalysisOverviewCriteriaBreakdown
+  student_feedback: AnalysisFeedbackBuckets
+  department_head_remarks: AnalysisTextResponseItem[]
+  feedback: AnalysisFeedbackBuckets
+}
+
+type AnalysisOverviewEnvelope<Scope> = {
+  scope: Scope
+  period: AnalysisResultPeriodMetadata
+  incomplete_result_warning: AnalysisResultWarningState
+  empty_state: AnalysisResultEmptyState
+  summary: AnalysisOverviewSummary
+  collections: AnalysisOverviewCollections
+  available_departments: AnalysisDepartmentOption[]
+  self_available: boolean | null
+}
+
+export type FacultyOverviewResponse = AnalysisOverviewEnvelope<FacultyScopeMetadata>
+
+export type DepartmentOverviewResponse = AnalysisOverviewEnvelope<DepartmentScopeMetadata>
+
+export type UniversityOverviewResponse = AnalysisOverviewEnvelope<UniversityScopeMetadata>
+
+export type AnalysisTemplateQuestionMetric = {
+  template_question_id: number | null
+  prompt: string
+  question_type: string
+  average_score: number | null
+  response_count: number
+}
+
+export type AnalysisTemplateOpenEndedQuestion = {
+  template_question_id: number | null
+  prompt: string
+  average_qualitative_score: number | null
+  responses: AnalysisTextResponseItem[]
+}
+
+export type AnalysisTemplateCriterionMetric = {
+  criterion_id: number
+  title: string
+  description: string | null
+  average_score: number | null
+  questions: AnalysisTemplateQuestionMetric[]
+}
+
+export type AnalysisResultContextLabel = 'overall' | 'selected_subject'
+
+export type AnalysisTemplateDetailSection = {
+  label: string
+  evaluator_source: AnalysisResultEvaluatorSource
+  template_id: number | null
+  template_name: string | null
+  context_label: AnalysisResultContextLabel
+  criteria: AnalysisTemplateCriterionMetric[]
+  open_ended_questions: AnalysisTemplateOpenEndedQuestion[]
+}
+
+export type AnalysisTemplateDetailSummary = {
+  template_mode: 'shared' | 'separate' | null
+  respondents_count: number
+  overall_numerical_score: number | null
+  overall_numerical_score_context: AnalysisResultContextLabel
+  qualitative_score: number | null
+  qualitative_score_context: AnalysisResultContextLabel
+  dominant_sentiment: AnalysisSentimentLabel | null
+  sentiment_distribution: SentimentDistributionItem[]
+  overall_evaluation_score: number | null
+  overall_evaluation_score_context: AnalysisResultContextLabel
+}
+
+export type AnalysisTemplateDetailCollections = {
+  sections: AnalysisTemplateDetailSection[]
+}
+
+type AnalysisTemplateDetailEnvelope<Scope> = {
+  scope: Scope
+  period: AnalysisResultPeriodMetadata
+  evaluator_source: AnalysisResultEvaluatorSourceState
+  incomplete_result_warning: AnalysisResultWarningState
+  empty_state: AnalysisResultEmptyState
+  summary: AnalysisTemplateDetailSummary
+  collections: AnalysisTemplateDetailCollections
+  available_departments: AnalysisDepartmentOption[]
+  self_available: boolean | null
+  subject_options: AnalysisSubjectOption[]
+  selected_subject_id: number | null
+}
+
+export type FacultyTemplateDetailResponse =
+  AnalysisTemplateDetailEnvelope<FacultyScopeMetadata>
+
+export type DepartmentTemplateDetailResponse =
+  AnalysisTemplateDetailEnvelope<DepartmentScopeMetadata>
+
+export type UniversityTemplateDetailResponse =
+  AnalysisTemplateDetailEnvelope<UniversityScopeMetadata>
+
 export type AnalysisRunListParams = {
   page?: number
   page_size?: number
@@ -405,6 +557,41 @@ export type AnalysisRunListParams = {
 
 export type AnalysisResultParams = {
   period_id?: number
+  evaluator_source?: AnalysisResultEvaluatorSource
+}
+
+export type FacultyOverviewParams = {
+  period_id: number
+}
+
+export type DepartmentOverviewParams = {
+  period_id: number
+  scope?: AnalysisResultDepartmentScope
+}
+
+export type UniversityOverviewParams = {
+  period_id: number
+  scope?: AnalysisResultUniversityScope
+  department_id?: number
+}
+
+export type FacultyTemplateDetailParams = {
+  period_id: number
+  evaluator_source?: AnalysisResultEvaluatorSource
+  subject_id?: number
+}
+
+export type DepartmentTemplateDetailParams = {
+  period_id: number
+  scope?: AnalysisResultDepartmentScope
+  evaluator_source?: AnalysisResultEvaluatorSource
+  subject_id?: number
+}
+
+export type UniversityTemplateDetailParams = {
+  period_id: number
+  scope?: AnalysisResultUniversityScope
+  department_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
@@ -575,6 +762,78 @@ export async function getFacultyAnalysisDashboard(
     '/api/v1/evaluations/analysis/results/faculty/dashboard',
     {
       params: buildResultParams(params),
+    },
+  )
+  return response.data
+}
+
+export async function getFacultyAnalysisOverview(
+  params: FacultyOverviewParams,
+): Promise<FacultyOverviewResponse> {
+  const response = await apiClient.get<FacultyOverviewResponse>(
+    '/api/v1/evaluations/analysis/results/faculty/overview',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getDepartmentAnalysisOverview(
+  params: DepartmentOverviewParams,
+): Promise<DepartmentOverviewResponse> {
+  const response = await apiClient.get<DepartmentOverviewResponse>(
+    '/api/v1/evaluations/analysis/results/department/overview',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getUniversityAnalysisOverview(
+  params: UniversityOverviewParams,
+): Promise<UniversityOverviewResponse> {
+  const response = await apiClient.get<UniversityOverviewResponse>(
+    '/api/v1/evaluations/analysis/results/university/overview',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getFacultyAnalysisTemplateDetail(
+  params: FacultyTemplateDetailParams,
+): Promise<FacultyTemplateDetailResponse> {
+  const response = await apiClient.get<FacultyTemplateDetailResponse>(
+    '/api/v1/evaluations/analysis/results/faculty/template-detail',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getDepartmentAnalysisTemplateDetail(
+  params: DepartmentTemplateDetailParams,
+): Promise<DepartmentTemplateDetailResponse> {
+  const response = await apiClient.get<DepartmentTemplateDetailResponse>(
+    '/api/v1/evaluations/analysis/results/department/template-detail',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getUniversityAnalysisTemplateDetail(
+  params: UniversityTemplateDetailParams,
+): Promise<UniversityTemplateDetailResponse> {
+  const response = await apiClient.get<UniversityTemplateDetailResponse>(
+    '/api/v1/evaluations/analysis/results/university/template-detail',
+    {
+      params,
     },
   )
   return response.data

@@ -12,6 +12,12 @@ import torch
 import yaml
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
+from app.services.evaluations.gemini_pool import (
+    GEMINI_POOL_SENTIMENT,
+    GeminiApiKeyPool,
+    should_retry_with_next_gemini_key,
+)
+
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
 _REQUIRED_RELEASE_FILES = (
     'artifact-manifest.json',
@@ -472,21 +478,35 @@ class GeminiSentimentFallbackService:
         self,
         *,
         api_key: str | None,
+        api_keys: list[str] | tuple[str, ...] | None = None,
         model_name: str,
+        pool_name: str = GEMINI_POOL_SENTIMENT,
         client_factory: Any | None = None,
         config_factory: Any | None = None,
     ) -> None:
-        self.api_key = api_key.strip() if isinstance(api_key, str) else None
         self.model_name = model_name
+        self.pool_name = pool_name
         self._client_factory = client_factory or _build_gemini_client
         self._config_factory = config_factory or _build_gemini_generate_content_config
-        self._client: Any | None = None
+        configured_api_keys = [
+            key.strip() for key in (api_keys or []) if isinstance(key, str) and key.strip()
+        ]
+        if not configured_api_keys and isinstance(api_key, str) and api_key.strip():
+            configured_api_keys = [api_key.strip()]
+        self._api_keys = tuple(configured_api_keys)
+        self._clients: dict[str, Any] = {}
 
     @classmethod
     def from_settings(cls, *, settings: Any) -> GeminiSentimentFallbackService:
+        pool = GeminiApiKeyPool.from_settings(
+            settings=settings,
+            pool_name=GEMINI_POOL_SENTIMENT,
+        )
         return cls(
-            api_key=settings.gemini_api_key,
+            api_key=None,
+            api_keys=pool.api_keys,
             model_name=settings.analysis_pipeline_gemini_model,
+            pool_name=pool.pool_name,
         )
 
     def infer(
@@ -497,66 +517,89 @@ class GeminiSentimentFallbackService:
     ) -> GeminiSentimentInferenceResult:
         if not text.strip():
             return neutral_gemini_sentiment_result()
-        if not self.api_key:
+        if not self._api_keys:
             raise GeminiSentimentError(
                 'Gemini API key is not configured.',
                 error_category='missing_api_key',
             )
 
-        started_at = perf_counter()
-        response: Any | None = None
-        try:
-            response = self._get_client().models.generate_content(
-                model=self.model_name,
-                contents=build_gemini_sentiment_prompt(text),
-                config=self._config_factory(),
-            )
-            payload = self._extract_payload(response)
-            result = self._normalize_payload(payload)
-        except GeminiSentimentError as exc:
-            self._log_request(
-                metadata=metadata,
-                outcome='failed',
-                latency_ms=self._latency_ms(started_at),
-                response=response,
-                error_category=exc.error_category,
-                exception_type=type(exc).__name__,
-                exception_message=str(exc),
-            )
-            raise
-        except Exception as exc:
-            self._log_request(
-                metadata=metadata,
-                outcome='failed',
-                latency_ms=self._latency_ms(started_at),
-                response=response,
-                error_category='client_error',
-                exception_type=type(exc).__name__,
-                exception_message=str(exc),
-            )
-            raise GeminiSentimentError(
-                'Gemini sentiment request failed.',
-                error_category='client_error',
-            ) from exc
-
-        self._log_request(
-            metadata=metadata,
-            outcome='success',
-            latency_ms=self._latency_ms(started_at),
-            response=response,
-        )
-        return result
-
-    def _get_client(self) -> Any:
-        if self._client is None:
+        last_retryable_error: Exception | None = None
+        total_keys = len(self._api_keys)
+        for attempt_index, api_key in enumerate(self._api_keys, start=1):
+            started_at = perf_counter()
+            response: Any | None = None
             try:
-                self._client = self._client_factory(api_key=self.api_key)
+                response = self._get_client(api_key=api_key).models.generate_content(
+                    model=self.model_name,
+                    contents=build_gemini_sentiment_prompt(text),
+                    config=self._config_factory(),
+                )
+                payload = self._extract_payload(response)
+                result = self._normalize_payload(payload)
+            except GeminiSentimentError as exc:
+                self._log_request(
+                    metadata=metadata,
+                    outcome='failed',
+                    latency_ms=self._latency_ms(started_at),
+                    response=response,
+                    error_category=exc.error_category,
+                    exception_type=type(exc).__name__,
+                    exception_message=str(exc),
+                    attempt_index=attempt_index,
+                    total_keys=total_keys,
+                )
+                raise
+            except Exception as exc:
+                retry_next_key = attempt_index < total_keys and should_retry_with_next_gemini_key(
+                    exc
+                )
+                self._log_request(
+                    metadata=metadata,
+                    outcome='failed',
+                    latency_ms=self._latency_ms(started_at),
+                    response=response,
+                    error_category='client_error',
+                    exception_type=type(exc).__name__,
+                    exception_message=str(exc),
+                    attempt_index=attempt_index,
+                    total_keys=total_keys,
+                    retry_next_key=retry_next_key,
+                )
+                if retry_next_key:
+                    last_retryable_error = exc
+                    continue
+                raise GeminiSentimentError(
+                    'Gemini sentiment request failed.',
+                    error_category='client_error',
+                ) from exc
+
+            self._log_request(
+                metadata=metadata,
+                outcome='success',
+                latency_ms=self._latency_ms(started_at),
+                response=response,
+                attempt_index=attempt_index,
+                total_keys=total_keys,
+            )
+            return result
+
+        raise GeminiSentimentError(
+            'Gemini sentiment request failed.',
+            error_category='client_error',
+        ) from last_retryable_error
+
+    def _get_client(self, *, api_key: str) -> Any:
+        client = self._clients.get(api_key)
+        if client is None:
+            try:
+                client = self._client_factory(api_key=api_key)
             except Exception as exc:
                 raise GeminiSentimentError(
                     'Gemini client initialization failed.',
                     error_category='client_initialization_failed',
                 ) from exc
-        return self._client
+            self._clients[api_key] = client
+        return client
 
     def _extract_payload(self, response: Any) -> object:
         if isinstance(response.parsed, dict):
@@ -627,14 +670,19 @@ class GeminiSentimentFallbackService:
         outcome: str,
         latency_ms: int,
         response: Any | None,
+        attempt_index: int,
+        total_keys: int,
         error_category: str | None = None,
         exception_type: str | None = None,
         exception_message: str | None = None,
+        retry_next_key: bool = False,
     ) -> None:
         log_fields: dict[str, object] = {
             'event': 'analysis_gemini_sentiment_fallback',
+            'pool_name': self.pool_name,
             'model_name': self.model_name,
-            'attempt_count': 1,
+            'attempt_count': attempt_index,
+            'key_count': total_keys,
             'outcome': outcome,
             'latency_ms': latency_ms,
         }
@@ -661,6 +709,8 @@ class GeminiSentimentFallbackService:
             log_fields['exception_type'] = exception_type
         if exception_message:
             log_fields['exception_message'] = exception_message
+        if retry_next_key:
+            log_fields['retry_next_key'] = True
         log_method = logger.info if outcome == 'success' else logger.warning
         analysis_target = 'response'
         if metadata is not None:
@@ -675,6 +725,9 @@ class GeminiSentimentFallbackService:
             message = f'{message} [{exception_type}]'
         if exception_message:
             message = f'{message} {exception_message.strip()}'
+        message = f'{message} (pool={self.pool_name} key={attempt_index}/{total_keys})'
+        if retry_next_key:
+            message = f'{message} retrying next key'
         log_method(f'{message}.', extra=log_fields)
 
     def _latency_ms(self, started_at: float) -> int:

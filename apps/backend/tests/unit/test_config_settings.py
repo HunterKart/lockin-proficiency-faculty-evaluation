@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from app.core.config import Settings
+from pydantic_settings import SettingsError
 
 
 def test_settings_reads_gemini_api_key_from_current_name(monkeypatch) -> None:
@@ -20,6 +21,32 @@ def test_settings_reads_gemini_api_key_from_legacy_name(monkeypatch) -> None:
     settings = Settings(_env_file=None)
 
     assert settings.gemini_api_key == 'legacy-key'
+
+
+def test_settings_reads_sentiment_gemini_key_pool_from_json_array(monkeypatch) -> None:
+    monkeypatch.setenv('GEMINI_API_KEYS_SENTIMENT', '["key-1", "key-2", "key-3"]')
+
+    settings = Settings(_env_file=None)
+
+    assert settings.gemini_api_keys_sentiment == ['key-1', 'key-2', 'key-3']
+
+
+def test_settings_reads_ai_suggestions_gemini_key_pool_from_json_array(monkeypatch) -> None:
+    monkeypatch.setenv('GEMINI_API_KEYS_AI_SUGGESTIONS', '["key-a", "key-b", "key-c"]')
+
+    settings = Settings(_env_file=None)
+
+    assert settings.gemini_api_keys_ai_suggestions == ['key-a', 'key-b', 'key-c']
+
+
+def test_settings_rejects_invalid_json_gemini_key_pool(monkeypatch) -> None:
+    monkeypatch.setenv('GEMINI_API_KEYS_SENTIMENT', '["key-1",]')
+
+    with pytest.raises(
+        SettingsError,
+        match='error parsing value for field "gemini_api_keys_sentiment"',
+    ):
+        Settings(_env_file=None)
 
 
 def test_settings_reads_mail_transport_flags(monkeypatch) -> None:

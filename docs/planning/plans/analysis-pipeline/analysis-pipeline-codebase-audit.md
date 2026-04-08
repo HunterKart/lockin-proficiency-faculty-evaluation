@@ -451,3 +451,46 @@ Evaluation Results module:
   `EvaluationSubmissionItem.text_value`, forbids UI fallback to analysis `raw_text`,
   and routes live work through the shared backend prerequisite tranche instead of the
   current IP-10 endpoints alone
+
+## 13. Post-Implementation State — IP-11 (2026-04-08)
+
+This section supersedes the branch-head-specific statements above for the completed
+Evaluation Results tranche.
+
+### 13.1 Final screen wiring
+
+| Role | Screen 1 | Screen 2 | Screen 3 |
+| --- | --- | --- | --- |
+| Faculty | `useFacultyAnalysisRecords(...)` -> `GET /api/v1/evaluations/analysis-results/faculty/records` -> `records` | `facultyAnalysisOverviewQueryOptions(...)` -> `GET /api/v1/evaluations/analysis-results/faculty/overview` -> `overview` | `facultyAnalysisTemplateDetailQueryOptions(...)` -> `GET /api/v1/evaluations/analysis-results/faculty/template-detail` -> `template-detail` |
+| Department Head | `useDepartmentAnalysisRecords(...)` -> `GET /api/v1/evaluations/analysis-results/department/records` -> `records` | `departmentAnalysisOverviewQueryOptions(...)` -> `GET /api/v1/evaluations/analysis-results/department/overview` -> `overview` | `departmentAnalysisTemplateDetailQueryOptions(...)` -> `GET /api/v1/evaluations/analysis-results/department/template-detail` -> `template-detail` |
+| University Admin | `useUniversityAnalysisRecords(...)` -> `GET /api/v1/evaluations/analysis-results/university/records` -> `records` | `universityAnalysisOverviewQueryOptions(...)` -> `GET /api/v1/evaluations/analysis-results/university/overview` -> `overview` | `universityAnalysisTemplateDetailQueryOptions(...)` -> `GET /api/v1/evaluations/analysis-results/university/template-detail` -> `template-detail` |
+
+Shared implementation result:
+
+- Screen 2 feedback and remark surfaces now render only contract `text` fields from
+  `overview`, which the backend supplies from `EvaluationSubmissionItem.text_value`.
+- Screen 3 template sections and summary render only `template-detail` content; no
+  Evaluation Results surface reads analysis `raw_text`.
+- Feedback and remark collections remain anonymous in the frontend even when the
+  backend response carries non-display metadata.
+
+### 13.2 Necessary deviations from the pre-implementation audit
+
+- The restored Screen 3 header keeps the approved university-name line, but it is
+  sourced from authenticated `/api/v1/auth/me` profile data via a new optional
+  `university_name` field instead of analysis-result payloads so the header stays
+  reusable and does not widen the result contracts.
+- University-admin Screen 2 composes a university-scope `overview` request alongside
+  the active summary request when needed so the department selector is driven by the
+  contract-owned `available_departments` metadata instead of a frontend-derived list.
+- Department-head self versus department display state is preserved in the page
+  controller because the current `overview` and `template-detail` scope metadata does
+  not distinguish self views cleanly enough to drive the UI by itself.
+
+### 13.3 Remaining future-tranche items
+
+- Reports Center export wiring and the baseline detailed-comments action remain
+  deferred because dedicated report/export contracts are still out of scope.
+- The later `Faculty Directory` module remains a separate tranche; it can reuse the
+  secured institution header pattern and the explicit contract-family wiring, but it
+  was not implemented here.

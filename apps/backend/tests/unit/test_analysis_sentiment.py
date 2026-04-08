@@ -22,6 +22,7 @@ from app.services.evaluations.analysis_sentiment import (
     resolve_model_release_path,
     should_route_to_gemini_fallback,
 )
+from google.genai import errors as genai_errors
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 STAGED_RELEASE_PATH = (
@@ -608,7 +609,8 @@ def test_gemini_fallback_service_logs_success_with_outcome_and_target(caplog) ->
             metadata={'analysis_target': 'keyphrase'},
         )
 
-    assert 'Gemini sentiment fallback success (keyphrase).' in caplog.text
+    assert 'Gemini sentiment fallback success (keyphrase)' in caplog.text
+    assert '(pool=sentiment key=1/1).' in caplog.text
 
 
 def test_gemini_fallback_service_logs_failure_with_error_category(caplog) -> None:
@@ -624,9 +626,69 @@ def test_gemini_fallback_service_logs_failure_with_error_category(caplog) -> Non
             service.infer('Needs fallback.', metadata={'analysis_target': 'response'})
 
     assert (
-        'Gemini sentiment fallback failed (response): client_error [RuntimeError] boom.'
+        'Gemini sentiment fallback failed (response): client_error [RuntimeError] boom'
         in caplog.text
     )
+    assert '(pool=sentiment key=1/1).' in caplog.text
+
+
+def test_gemini_fallback_service_uses_next_key_after_quota_error() -> None:
+    quota_error = genai_errors.ClientError(
+        429,
+        {'error': {'code': 429, 'status': 'RESOURCE_EXHAUSTED', 'message': 'quota hit'}},
+    )
+    first_client = _GeminiClientSpy(error=quota_error)
+    second_client = _GeminiClientSpy(
+        response=_GeminiResponseStub(parsed={'positive': 0.1, 'neutral': 0.8, 'negative': 0.1})
+    )
+    clients = iter([first_client, second_client])
+    service = GeminiSentimentFallbackService(
+        api_key=None,
+        api_keys=['key-1', 'key-2'],
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: next(clients),
+    )
+
+    result = service.infer('Below threshold feedback.')
+
+    assert result == GeminiSentimentInferenceResult(
+        sentiment_label='neutral',
+        confidence_score=0.8,
+        sentiment_distribution={'positive': 0.1, 'neutral': 0.8, 'negative': 0.1},
+    )
+    assert len(first_client.calls) == 1
+    assert len(second_client.calls) == 1
+
+
+def test_gemini_fallback_service_does_not_rotate_after_non_retryable_auth_error() -> None:
+    forbidden_error = genai_errors.ClientError(
+        403,
+        {'error': {'code': 403, 'status': 'PERMISSION_DENIED', 'message': 'bad key'}},
+    )
+    first_client = _GeminiClientSpy(error=forbidden_error)
+    service = GeminiSentimentFallbackService(
+        api_key=None,
+        api_keys=['key-1', 'key-2'],
+        model_name='gemini-2.5-flash-lite',
+        client_factory=lambda **kwargs: first_client,
+    )
+
+    with pytest.raises(GeminiSentimentError, match='Gemini sentiment request failed.'):
+        service.infer('Below threshold feedback.')
+
+    assert len(first_client.calls) == 1
+
+
+def test_gemini_fallback_service_from_settings_prefers_sentiment_pool_over_legacy_key() -> None:
+    settings = SimpleNamespace(
+        gemini_api_keys_sentiment=['pool-key-1', 'pool-key-2'],
+        gemini_api_key='legacy-key',
+        analysis_pipeline_gemini_model='gemini-2.5-flash-lite',
+    )
+
+    service = GeminiSentimentFallbackService.from_settings(settings=settings)
+
+    assert service._api_keys == ('pool-key-1', 'pool-key-2')
 
 
 @pytest.mark.parametrize(

@@ -56,6 +56,11 @@ def _print_summary(summary) -> None:
         f'university_admin_university={summary.scope_verification.university_admin_university}',
         f'university_admin_department={summary.scope_verification.university_admin_department}',
     )
+    print(
+        '  Surface verification:',
+        f'dashboard={summary.surface_verification.dashboard}',
+        f'evaluation_results={summary.surface_verification.evaluation_results}',
+    )
     print('')
     print('Periods:')
     for period in summary.periods:

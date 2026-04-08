@@ -35,6 +35,11 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Use shadcn/ui through the CLI, keep `components.json` accurate, and compose from existing components instead of forking generated source.
 - Use `src/api/client.ts` for HTTP and keep `VITE_API_BASE_URL` environment-driven.
 - Use TanStack Query for server state and TanStack Router for navigation.
+- Evaluation Results uses a locked three-screen query flow: Screen 1 `records`,
+  Screen 2 `overview`, Screen 3 `template-detail`. Keep route, scope, and filter
+  state in the role page controller and keep shared cards/report sections
+  contract-agnostic. Canonical examples: `src/hooks/useEvaluationAnalysis.ts` and
+  the three `*EvaluationInsightsPage.tsx` files.
 - When touching auth flows, use `clearAuthSessionCache`, `resetAuthEnvironment`, `sessionQueryOptions`, and `ensureSession`; refetch session state before navigation.
 - Public-route auth shells should only probe `["auth","session"]` when the route requires auth or browser-local hints suggest a session may still exist. Keep the remembered-session hint in sync with remember-me login success, logout, and session-expiry cleanup.
 - Use the headless logger in `src/lib/logger.ts`; do not call `console.*` directly in app code.
@@ -72,6 +77,10 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Reuse the shared setup files instead of re-implementing jsdom polyfills or cleanup in individual tests.
 - Keep integration suites behavior-scoped. Prefer several smaller files grouped by user flow or concern over one large catch-all route test file.
 - Extract repeated route bootstrapping, React Query wiring, MSW defaults, fixtures, and common readiness waits into nearby `*.helpers.ts` or `*.helpers.tsx` modules instead of duplicating large setup blocks across files.
+- For Evaluation Results contract tests, extend
+  `src/test/evaluations/analysis-pages.helpers.tsx` and
+  `src/test/api/evaluations.ts` with shared `overview` and `template-detail`
+  fixtures or handlers instead of inlining ad hoc response payloads in each test.
 - Use the shared setup to clear browser storage, auth hints, timers, query clients, and global stubs between tests; do not rely on file order or residue from earlier cases.
 - `npm --prefix apps/frontend run test:integration -- --run` goes through the batched integration runner for whole-suite execution. If you pass explicit file targets, the runner preserves direct execution for focused debugging.
 - If an integration file becomes a repeat timeout hotspot or starts mixing unrelated behaviors, split it before adding more cases. Prefer behavior-based slices and shared helpers over global timeout increases.

@@ -87,6 +87,7 @@ Current implementation state:
 
 - routed placeholder or demo UI exists
 - live Gemini-backed backend integration for this module is deferred
+- a dedicated Gemini API-key pool is now reserved in backend configuration for this module, but no live consumer uses it yet
 
 ## Key Implementation Notes
 

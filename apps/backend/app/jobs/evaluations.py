@@ -278,12 +278,14 @@ async def run_end_job(
     session: AsyncSession,
     period_id: int,
     reference_time: datetime | None = None,
+    enqueue_analysis: bool = True,
 ) -> AssignmentLifecycleJobResult:
     return await _run_lifecycle_job(
         session=session,
         period_id=period_id,
         reference_time=reference_time,
         target='end',
+        enqueue_analysis=enqueue_analysis,
     )
 
 
@@ -324,6 +326,7 @@ def activate_assignment_period_job(
             period_id=period_id,
             reference_time_iso=reference_time_iso,
             target='activate',
+            enqueue_analysis=True,
             session_factory=async_session_factory,
         )
     )
@@ -340,6 +343,7 @@ def end_assignment_period_job(
             period_id=period_id,
             reference_time_iso=reference_time_iso,
             target='end',
+            enqueue_analysis=True,
             session_factory=async_session_factory,
         )
     )
@@ -380,6 +384,7 @@ async def _run_lifecycle_job_in_new_session(
     period_id: int,
     reference_time_iso: str | None,
     target: str,
+    enqueue_analysis: bool,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AssignmentLifecycleJobResult:
     reference_time = (
@@ -396,6 +401,7 @@ async def _run_lifecycle_job_in_new_session(
             session=session,
             period_id=period_id,
             reference_time=reference_time,
+            enqueue_analysis=enqueue_analysis,
         )
 
 
@@ -436,6 +442,7 @@ async def _run_lifecycle_job(
     period_id: int,
     reference_time: datetime | None,
     target: str,
+    enqueue_analysis: bool = True,
 ) -> AssignmentLifecycleJobResult:
     period = await _load_period_for_job(session=session, period_id=period_id)
     if period is None:
@@ -528,7 +535,7 @@ async def _run_lifecycle_job(
                 analysis_run_period_id = resolved_period_id
 
     await session.commit()
-    if analysis_run_period_id is not None:
+    if analysis_run_period_id is not None and enqueue_analysis:
         try:
             queue_period_analysis_job(period_id=analysis_run_period_id, request_id=None)
         except Exception as exc:

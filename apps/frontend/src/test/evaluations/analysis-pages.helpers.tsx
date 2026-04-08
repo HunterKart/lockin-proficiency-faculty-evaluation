@@ -5,22 +5,80 @@ import type {
   AnalysisRunDetail,
   AnalysisRunPage,
   DepartmentDetailResponse,
+  DepartmentOverviewResponse,
   DepartmentRecordsResponse,
   DepartmentSummaryResponse,
+  DepartmentTemplateDetailResponse,
   FacultyDashboardResponse,
   FacultyDetailResponse,
+  FacultyOverviewResponse,
   FacultyRecordsResponse,
   FacultySummaryResponse,
+  FacultyTemplateDetailResponse,
   UniversityDashboardResponse,
   UniversityDetailResponse,
+  UniversityOverviewResponse,
   UniversityRecordsResponse,
   UniversitySummaryResponse,
+  UniversityTemplateDetailResponse,
 } from '@/api/evaluations/analysis'
 import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
 export const API_BASE_URL = getTestApiBase()
+
+function createStudentTextResponse(
+  overrides: Partial<
+    FacultyOverviewResponse['collections']['student_feedback']['positive'][number]
+  > = {},
+) {
+  return {
+    analysis_response_id: 701,
+    evaluator_role: 'student' as const,
+    text: 'Student kept line 1\nStudent kept line 2',
+    sentiment_label: 'positive' as const,
+    qualitative_score: 0.91,
+    analysis_source: 'primary' as const,
+    low_confidence: false,
+    truncated: false,
+    skipped: false,
+    skip_reason: null,
+    keyphrases: [
+      {
+        keyphrase_text: 'clear explanations',
+        normalized_keyphrase: 'clear explanations',
+        sentiment_label: 'positive' as const,
+      },
+    ],
+    ...overrides,
+  }
+}
+
+function createDepartmentHeadTextResponse(
+  overrides: Partial<FacultyOverviewResponse['collections']['department_head_remarks'][number]> = {},
+) {
+  return {
+    analysis_response_id: 801,
+    evaluator_role: 'department_head' as const,
+    text: 'Department kept line 1\nDepartment kept line 2',
+    sentiment_label: 'neutral' as const,
+    qualitative_score: 0.63,
+    analysis_source: 'primary' as const,
+    low_confidence: false,
+    truncated: false,
+    skipped: false,
+    skip_reason: null,
+    keyphrases: [
+      {
+        keyphrase_text: 'needs faster feedback',
+        normalized_keyphrase: 'needs faster feedback',
+        sentiment_label: 'neutral' as const,
+      },
+    ],
+    ...overrides,
+  }
+}
 
 export function createFacultySummaryResponse(
   overrides: Partial<FacultySummaryResponse> = {},
@@ -389,6 +447,617 @@ export function createUniversityRecordsResponse(
   }
 }
 
+export function createFacultyOverviewResponse(
+  overrides: Partial<FacultyOverviewResponse> = {},
+): FacultyOverviewResponse {
+  return {
+    scope: createFacultySummaryResponse().scope,
+    period: createFacultySummaryResponse().period,
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      academic_term_label: 'AY 2025-2026 • 2nd Semester • Finals',
+      respondents_count: 28,
+      overall_score: 0.842,
+    },
+    collections: {
+      comparison_chart: {
+        title: 'Your Score vs Department Average',
+        items: [
+          { label: 'Your Score', overall_score: 0.842, highlighted: true },
+          { label: 'Department Average', overall_score: 0.816, highlighted: false },
+        ],
+        is_single_member_scope: false,
+      },
+      criteria_breakdown: {
+        template_mode: 'separate',
+        combined_sections: [
+          {
+            label: 'Student Evaluation',
+            evaluator_source: 'student',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.51 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.33 },
+            ],
+          },
+          {
+            label: 'Department Head Evaluation',
+            evaluator_source: 'department_head',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.68 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.49 },
+            ],
+          },
+        ],
+        student_sections: [
+          {
+            label: 'Student Evaluation',
+            evaluator_source: 'student',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.51 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.33 },
+            ],
+          },
+        ],
+        department_head_sections: [
+          {
+            label: 'Department Head Evaluation',
+            evaluator_source: 'department_head',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.68 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.49 },
+            ],
+          },
+        ],
+      },
+      student_feedback: {
+        positive: [createStudentTextResponse()],
+        neutral: [
+          createStudentTextResponse({
+            analysis_response_id: 702,
+            text: 'Student neutral line 1\nStudent neutral line 2',
+            sentiment_label: 'neutral',
+            qualitative_score: 0.58,
+          }),
+        ],
+        negative: [
+          createStudentTextResponse({
+            analysis_response_id: 703,
+            text: 'Student concern line 1\nStudent concern line 2',
+            sentiment_label: 'negative',
+            qualitative_score: 0.32,
+          }),
+        ],
+      },
+      department_head_remarks: [createDepartmentHeadTextResponse()],
+      feedback: {
+        positive: [],
+        neutral: [],
+        negative: [],
+      },
+    },
+    available_departments: [],
+    self_available: null,
+    ...overrides,
+  }
+}
+
+export function createDepartmentOverviewResponse(
+  overrides: Partial<DepartmentOverviewResponse> = {},
+): DepartmentOverviewResponse {
+  return {
+    scope: createDepartmentSummaryResponse().scope,
+    period: createFacultySummaryResponse().period,
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      academic_term_label: 'AY 2025-2026 • 2nd Semester • Finals',
+      respondents_count: 124,
+      overall_score: 0.802,
+    },
+    collections: {
+      comparison_chart: {
+        title: 'Department vs University Average',
+        items: [
+          { label: 'Department', overall_score: 0.802, highlighted: true },
+          { label: 'University Average', overall_score: 0.789, highlighted: false },
+        ],
+        is_single_member_scope: false,
+      },
+      criteria_breakdown: {
+        template_mode: 'separate',
+        combined_sections: [
+          {
+            label: 'Student Evaluation',
+            evaluator_source: 'student',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.32 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.18 },
+            ],
+          },
+          {
+            label: 'Department Head Evaluation',
+            evaluator_source: 'department_head',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.11 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.04 },
+            ],
+          },
+        ],
+        student_sections: [
+          {
+            label: 'Student Evaluation',
+            evaluator_source: 'student',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.32 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.18 },
+            ],
+          },
+        ],
+        department_head_sections: [
+          {
+            label: 'Department Head Evaluation',
+            evaluator_source: 'department_head',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.11 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.04 },
+            ],
+          },
+        ],
+      },
+      student_feedback: {
+        positive: [createStudentTextResponse()],
+        neutral: [],
+        negative: [
+          createStudentTextResponse({
+            analysis_response_id: 704,
+            text: 'Department concern line 1\nDepartment concern line 2',
+            sentiment_label: 'negative',
+            qualitative_score: 0.35,
+          }),
+        ],
+      },
+      department_head_remarks: [createDepartmentHeadTextResponse()],
+      feedback: {
+        positive: [],
+        neutral: [],
+        negative: [],
+      },
+    },
+    available_departments: [],
+    self_available: true,
+    ...overrides,
+  }
+}
+
+export function createUniversityOverviewResponse(
+  overrides: Partial<UniversityOverviewResponse> = {},
+): UniversityOverviewResponse {
+  return {
+    scope: createUniversitySummaryResponse().scope,
+    period: createFacultySummaryResponse().period,
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      academic_term_label: 'AY 2025-2026 • 2nd Semester • Finals',
+      respondents_count: 421,
+      overall_score: 0.789,
+    },
+    collections: {
+      comparison_chart: {
+        title: 'Department Scores',
+        items: [
+          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
+          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+        ],
+        is_single_member_scope: false,
+      },
+      criteria_breakdown: {
+        template_mode: 'shared',
+        combined_sections: [
+          {
+            label: 'Combined',
+            evaluator_source: 'combined',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.18 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.03 },
+            ],
+          },
+        ],
+        student_sections: [
+          {
+            label: 'Students',
+            evaluator_source: 'student',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.22 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 4.08 },
+            ],
+          },
+        ],
+        department_head_sections: [
+          {
+            label: 'Department Head',
+            evaluator_source: 'department_head',
+            criteria: [
+              { criterion_id: 1, criterion_title: 'Teaching effectiveness', average_score: 4.04 },
+              { criterion_id: 2, criterion_title: 'Assessment clarity', average_score: 3.97 },
+            ],
+          },
+        ],
+      },
+      student_feedback: {
+        positive: [],
+        neutral: [],
+        negative: [],
+      },
+      department_head_remarks: [],
+      feedback: {
+        positive: [
+          createStudentTextResponse(),
+          createDepartmentHeadTextResponse({
+            analysis_response_id: 802,
+            text: 'University dept-head line 1\nUniversity dept-head line 2',
+            sentiment_label: 'positive',
+          }),
+        ],
+        neutral: [
+          createStudentTextResponse({
+            analysis_response_id: 705,
+            text: 'University neutral line 1\nUniversity neutral line 2',
+            sentiment_label: 'neutral',
+          }),
+        ],
+        negative: [],
+      },
+    },
+    available_departments: [
+      { department_id: 12, department_name: 'College of Computer Studies' },
+      { department_id: 18, department_name: 'College of Nursing' },
+    ],
+    self_available: null,
+    ...overrides,
+  }
+}
+
+export function createFacultyTemplateDetailResponse(
+  overrides: Partial<FacultyTemplateDetailResponse> = {},
+): FacultyTemplateDetailResponse {
+  return {
+    scope: createFacultySummaryResponse().scope,
+    period: createFacultySummaryResponse().period,
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      template_mode: 'separate',
+      respondents_count: 28,
+      overall_numerical_score: 0.842,
+      overall_numerical_score_context: 'overall',
+      qualitative_score: 0.81,
+      qualitative_score_context: 'overall',
+      dominant_sentiment: 'positive',
+      sentiment_distribution: [
+        { label: 'positive', count: 20, percentage: 71.4 },
+        { label: 'neutral', count: 6, percentage: 21.4 },
+        { label: 'negative', count: 2, percentage: 7.1 },
+      ],
+      overall_evaluation_score: 0.842,
+      overall_evaluation_score_context: 'overall',
+    },
+    collections: {
+      sections: [
+        {
+          label: 'Student Evaluation',
+          evaluator_source: 'student',
+          template_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          context_label: 'overall',
+          criteria: [
+            {
+              criterion_id: 1,
+              title: 'Teaching effectiveness',
+              description: 'Explains concepts clearly and keeps the class engaged.',
+              average_score: 4.51,
+              questions: [
+                {
+                  template_question_id: 101,
+                  prompt: 'Explains concepts clearly.',
+                  question_type: 'likert',
+                  average_score: 4.54,
+                  response_count: 28,
+                },
+                {
+                  template_question_id: 102,
+                  prompt: 'Uses activities that support understanding.',
+                  question_type: 'likert',
+                  average_score: 4.48,
+                  response_count: 28,
+                },
+              ],
+            },
+          ],
+          open_ended_questions: [
+            {
+              template_question_id: 201,
+              prompt: 'What helped your learning the most?',
+              average_qualitative_score: 4.18,
+              responses: [createStudentTextResponse()],
+            },
+          ],
+        },
+        {
+          label: 'Department Head Evaluation',
+          evaluator_source: 'department_head',
+          template_id: 2,
+          template_name: 'Department Head Evaluation',
+          context_label: 'overall',
+          criteria: [
+            {
+              criterion_id: 2,
+              title: 'Professional practice',
+              description: 'Demonstrates instructional leadership and course stewardship.',
+              average_score: 4.62,
+              questions: [
+                {
+                  template_question_id: 202,
+                  prompt: 'Sets expectations clearly.',
+                  question_type: 'likert',
+                  average_score: 4.62,
+                  response_count: 1,
+                },
+              ],
+            },
+          ],
+          open_ended_questions: [
+            {
+              template_question_id: 2021,
+              prompt: 'What should this faculty member improve next?',
+              average_qualitative_score: 3.95,
+              responses: [createDepartmentHeadTextResponse()],
+            },
+          ],
+        },
+      ],
+    },
+    available_departments: [],
+    self_available: null,
+    subject_options: [
+      { subject_id: 77, subject_code: 'CS-401', subject_name: 'Distributed Systems' },
+      { subject_id: 78, subject_code: 'CS-450', subject_name: 'Software Architecture' },
+    ],
+    selected_subject_id: null,
+    ...overrides,
+  }
+}
+
+export function createDepartmentTemplateDetailResponse(
+  overrides: Partial<DepartmentTemplateDetailResponse> = {},
+): DepartmentTemplateDetailResponse {
+  return {
+    scope: createDepartmentSummaryResponse().scope,
+    period: createFacultySummaryResponse().period,
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      template_mode: 'separate',
+      respondents_count: 124,
+      overall_numerical_score: 0.802,
+      overall_numerical_score_context: 'overall',
+      qualitative_score: 0.76,
+      qualitative_score_context: 'overall',
+      dominant_sentiment: 'positive',
+      sentiment_distribution: [
+        { label: 'positive', count: 88, percentage: 70.9 },
+        { label: 'neutral', count: 26, percentage: 21.0 },
+        { label: 'negative', count: 10, percentage: 8.1 },
+      ],
+      overall_evaluation_score: 0.802,
+      overall_evaluation_score_context: 'overall',
+    },
+    collections: {
+      sections: [
+        {
+          label: 'Student Evaluation',
+          evaluator_source: 'student',
+          template_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          context_label: 'overall',
+          criteria: [
+            {
+              criterion_id: 1,
+              title: 'Teaching effectiveness',
+              description: 'Department-level student responses.',
+              average_score: 4.32,
+              questions: [
+                {
+                  template_question_id: 301,
+                  prompt: 'Explains concepts clearly.',
+                  question_type: 'likert',
+                  average_score: 4.33,
+                  response_count: 124,
+                },
+              ],
+            },
+          ],
+          open_ended_questions: [
+            {
+              template_question_id: 401,
+              prompt: 'What should faculty keep doing?',
+              average_qualitative_score: 4.1,
+              responses: [createStudentTextResponse()],
+            },
+          ],
+        },
+        {
+          label: 'Department Head Evaluation',
+          evaluator_source: 'department_head',
+          template_id: 2,
+          template_name: 'Department Head Evaluation',
+          context_label: 'overall',
+          criteria: [
+            {
+              criterion_id: 2,
+              title: 'Instructional leadership',
+              description: 'Department-head criteria for the department aggregate.',
+              average_score: 4.04,
+              questions: [
+                {
+                  template_question_id: 302,
+                  prompt: 'Supports academic standards.',
+                  question_type: 'likert',
+                  average_score: 4.04,
+                  response_count: 3,
+                },
+              ],
+            },
+          ],
+          open_ended_questions: [
+            {
+              template_question_id: 402,
+              prompt: 'Department leadership note',
+              average_qualitative_score: 3.8,
+              responses: [createDepartmentHeadTextResponse()],
+            },
+          ],
+        },
+      ],
+    },
+    available_departments: [],
+    self_available: true,
+    subject_options: [
+      { subject_id: 77, subject_code: 'CS-401', subject_name: 'Distributed Systems' },
+      { subject_id: 78, subject_code: 'CS-450', subject_name: 'Software Architecture' },
+    ],
+    selected_subject_id: null,
+    ...overrides,
+  }
+}
+
+export function createUniversityTemplateDetailResponse(
+  overrides: Partial<UniversityTemplateDetailResponse> = {},
+): UniversityTemplateDetailResponse {
+  return {
+    scope: createUniversitySummaryResponse().scope,
+    period: createFacultySummaryResponse().period,
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    incomplete_result_warning: {
+      has_warning: false,
+      run_status: null,
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    summary: {
+      template_mode: 'shared',
+      respondents_count: 421,
+      overall_numerical_score: 0.789,
+      overall_numerical_score_context: 'overall',
+      qualitative_score: 0.75,
+      qualitative_score_context: 'overall',
+      dominant_sentiment: 'positive',
+      sentiment_distribution: [
+        { label: 'positive', count: 300, percentage: 71.2 },
+        { label: 'neutral', count: 82, percentage: 19.5 },
+        { label: 'negative', count: 39, percentage: 9.3 },
+      ],
+      overall_evaluation_score: 0.789,
+      overall_evaluation_score_context: 'overall',
+    },
+    collections: {
+      sections: [
+        {
+          label: 'Combined',
+          evaluator_source: 'combined',
+          template_id: 1,
+          template_name: 'Student Faculty Evaluation',
+          context_label: 'overall',
+          criteria: [
+            {
+              criterion_id: 1,
+              title: 'Teaching effectiveness',
+              description: 'Institution-wide shared-template aggregate.',
+              average_score: 4.18,
+              questions: [
+                {
+                  template_question_id: 501,
+                  prompt: 'Explains concepts clearly.',
+                  question_type: 'likert',
+                  average_score: 4.18,
+                  response_count: 421,
+                },
+              ],
+            },
+          ],
+          open_ended_questions: [
+            {
+              template_question_id: 601,
+              prompt: 'What stood out this term?',
+              average_qualitative_score: 4.02,
+              responses: [
+                createStudentTextResponse(),
+                createDepartmentHeadTextResponse({
+                  analysis_response_id: 803,
+                  text: 'Institution remark line 1\nInstitution remark line 2',
+                  sentiment_label: 'positive',
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    available_departments: [
+      { department_id: 12, department_name: 'College of Computer Studies' },
+      { department_id: 18, department_name: 'College of Nursing' },
+    ],
+    self_available: null,
+    subject_options: [],
+    selected_subject_id: null,
+    ...overrides,
+  }
+}
+
 export function createFacultyDashboardResponse(
   overrides: Partial<FacultyDashboardResponse> = {},
 ): FacultyDashboardResponse {
@@ -734,51 +1403,75 @@ export function installAnalysisResultsHandlers({
   facultyDashboard = createFacultyDashboardResponse(),
   facultySummary = createFacultySummaryResponse(),
   facultyDetail = createFacultyDetailResponse(),
+  facultyOverview = createFacultyOverviewResponse(),
+  facultyTemplateDetail = createFacultyTemplateDetailResponse(),
   departmentRecords = createDepartmentRecordsResponse(),
   departmentDashboard = createDepartmentDashboardResponse(),
   departmentSummary = createDepartmentSummaryResponse(),
   departmentDetail = createDepartmentDetailResponse(),
+  departmentOverview = createDepartmentOverviewResponse(),
+  departmentTemplateDetail = createDepartmentTemplateDetailResponse(),
   universityRecords = createUniversityRecordsResponse(),
   universityDashboard = createUniversityDashboardResponse(),
   universitySummary = createUniversitySummaryResponse(),
   universityDetail = createUniversityDetailResponse(),
+  universityOverview = createUniversityOverviewResponse(),
+  universityTemplateDetail = createUniversityTemplateDetailResponse(),
   onFacultyRecordsRequest,
   onFacultyDashboardRequest,
   onFacultySummaryRequest,
   onFacultyDetailRequest,
+  onFacultyOverviewRequest,
+  onFacultyTemplateDetailRequest,
   onDepartmentRecordsRequest,
   onDepartmentDashboardRequest,
   onDepartmentSummaryRequest,
   onDepartmentDetailRequest,
+  onDepartmentOverviewRequest,
+  onDepartmentTemplateDetailRequest,
   onUniversityRecordsRequest,
   onUniversityDashboardRequest,
   onUniversitySummaryRequest,
   onUniversityDetailRequest,
+  onUniversityOverviewRequest,
+  onUniversityTemplateDetailRequest,
 }: {
   facultyRecords?: FacultyRecordsResponse
   facultyDashboard?: FacultyDashboardResponse
   facultySummary?: FacultySummaryResponse
   facultyDetail?: FacultyDetailResponse
+  facultyOverview?: FacultyOverviewResponse
+  facultyTemplateDetail?: FacultyTemplateDetailResponse
   departmentRecords?: DepartmentRecordsResponse
   departmentDashboard?: DepartmentDashboardResponse
   departmentSummary?: DepartmentSummaryResponse
   departmentDetail?: DepartmentDetailResponse
+  departmentOverview?: DepartmentOverviewResponse
+  departmentTemplateDetail?: DepartmentTemplateDetailResponse
   universityRecords?: UniversityRecordsResponse
   universityDashboard?: UniversityDashboardResponse
   universitySummary?: UniversitySummaryResponse
   universityDetail?: UniversityDetailResponse
+  universityOverview?: UniversityOverviewResponse
+  universityTemplateDetail?: UniversityTemplateDetailResponse
   onFacultyRecordsRequest?: (request: Request) => void
   onFacultyDashboardRequest?: (request: Request) => void
   onFacultySummaryRequest?: (request: Request) => void
   onFacultyDetailRequest?: (request: Request) => void
+  onFacultyOverviewRequest?: (request: Request) => void
+  onFacultyTemplateDetailRequest?: (request: Request) => void
   onDepartmentRecordsRequest?: (request: Request) => void
   onDepartmentDashboardRequest?: (request: Request) => void
   onDepartmentSummaryRequest?: (request: Request) => void
   onDepartmentDetailRequest?: (request: Request) => void
+  onDepartmentOverviewRequest?: (request: Request) => void
+  onDepartmentTemplateDetailRequest?: (request: Request) => void
   onUniversityRecordsRequest?: (request: Request) => void
   onUniversityDashboardRequest?: (request: Request) => void
   onUniversitySummaryRequest?: (request: Request) => void
   onUniversityDetailRequest?: (request: Request) => void
+  onUniversityOverviewRequest?: (request: Request) => void
+  onUniversityTemplateDetailRequest?: (request: Request) => void
 } = {}) {
   server.use(
     http.get(
@@ -810,6 +1503,20 @@ export function installAnalysisResultsHandlers({
       },
     ),
     http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/overview`,
+      ({ request }) => {
+        onFacultyOverviewRequest?.(request)
+        return HttpResponse.json(facultyOverview)
+      },
+    ),
+    http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/template-detail`,
+      ({ request }) => {
+        onFacultyTemplateDetailRequest?.(request)
+        return HttpResponse.json(facultyTemplateDetail)
+      },
+    ),
+    http.get(
       `${API_BASE_URL}/api/v1/evaluations/analysis/results/department/records`,
       ({ request }) => {
         onDepartmentRecordsRequest?.(request)
@@ -838,6 +1545,20 @@ export function installAnalysisResultsHandlers({
       },
     ),
     http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/department/overview`,
+      ({ request }) => {
+        onDepartmentOverviewRequest?.(request)
+        return HttpResponse.json(departmentOverview)
+      },
+    ),
+    http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/department/template-detail`,
+      ({ request }) => {
+        onDepartmentTemplateDetailRequest?.(request)
+        return HttpResponse.json(departmentTemplateDetail)
+      },
+    ),
+    http.get(
       `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/records`,
       ({ request }) => {
         onUniversityRecordsRequest?.(request)
@@ -863,6 +1584,20 @@ export function installAnalysisResultsHandlers({
       ({ request }) => {
         onUniversityDetailRequest?.(request)
         return HttpResponse.json(universityDetail)
+      },
+    ),
+    http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/overview`,
+      ({ request }) => {
+        onUniversityOverviewRequest?.(request)
+        return HttpResponse.json(universityOverview)
+      },
+    ),
+    http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/template-detail`,
+      ({ request }) => {
+        onUniversityTemplateDetailRequest?.(request)
+        return HttpResponse.json(universityTemplateDetail)
       },
     ),
   )

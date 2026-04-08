@@ -1,289 +1,863 @@
-import { useState, type JSX } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { ArrowLeft, Eye, Search } from 'lucide-react'
 
+import { fetchCurrentUserProfile } from '@/api/auth'
+import type {
+  AnalysisResultDepartmentScope,
+  AnalysisResultUiEvaluatorSource,
+  DepartmentRecordItem,
+} from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
-import { SelectField } from '@/components/ui/select-field'
+import { Input } from '@/components/ui/input'
+import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import {
-  AnalysisCriterionScoresTable,
-  AnalysisFacultyResultsTable,
-  AnalysisMetricCard,
-  AnalysisMetricGrid,
-  AnalysisQualitativeResponsesTable,
-  AnalysisSectionCard,
-  AnalysisSubjectResultsTable,
-} from '@/features/evaluations/shared/AnalysisResultSections'
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import {
   AnalysisLoadingState,
   AnalysisSurfaceState,
-  AnalysisWarningState,
 } from '@/features/evaluations/shared/AnalysisSurfaceState'
 import {
   ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS,
-  formatAnalysisEmptyStateReason,
-  formatAnalysisNormalizedScore,
-  formatAnalysisPeriodLine,
-  formatAnalysisScoreComposition,
-  formatAnalysisSentiment,
-  resolveAnalysisErrorMessage,
   toAnalysisApiEvaluatorSource,
-  type AnalysisResultUiEvaluatorSource,
 } from '@/features/evaluations/shared/analysis-contract'
 import {
-  redirectToReportCenter,
-  toReportCenterAcademicYear,
-  toReportCenterEvaluationSource,
-  toReportCenterPeriod,
-  toReportCenterSemester,
-} from '@/features/evaluations/shared/report-center-prefill'
+  buildDashboardAcademicYearOptions,
+  buildDashboardAssessmentOptions,
+  buildDashboardSemesterOptions,
+} from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
-  departmentAnalysisDetailQueryOptions,
-  departmentAnalysisSummaryQueryOptions,
-  facultyAnalysisDetailQueryOptions,
-  facultyAnalysisSummaryQueryOptions,
+  ResultsComparisonCard,
+  ResultsCriteriaBreakdownCard,
+  ResultsFeedbackBucketsCard,
+  ResultsLegendCard,
+  ResultsMetricCards,
+  ResultsRemarksCard,
+  ResultsReportHeader,
+  ResultsSegmentedControl,
+  ResultsTemplateSections,
+  ResultsTemplateSummaryFooter,
+  ResultsWarningBanner,
+} from '@/features/evaluations/shared/evaluation-results-components'
+import {
+  buildResultsSearchText,
+  formatNormalizedResultsScore,
+  formatResultsOverviewTerm,
+  formatResultsPeriodTerm,
+  getResultsRange,
+} from '@/features/evaluations/shared/evaluation-results-utils'
+import {
+  dashboardAcademicYearFilterContainerClassName,
+  dashboardControlBarContainerClassName,
+  dashboardControlBarContentClassName,
+  dashboardControlBarLeftGroupClassName,
+  dashboardControlBarRightGroupClassName,
+  dashboardEnabledTriggerClassName,
+  dashboardFilterLabelClassName,
+  dashboardPeriodFilterContainerClassName,
+  dashboardSemesterFilterContainerClassName,
+} from '@/features/evaluations/shared/dashboard-control-bar'
+import {
+  departmentAnalysisOverviewQueryOptions,
+  departmentAnalysisTemplateDetailQueryOptions,
+  useDepartmentAnalysisRecords,
 } from '@/hooks/useEvaluationAnalysis'
 
-type DepartmentHeadScope = 'department' | 'self'
+type ViewMode = 'list' | 'summary' | 'report'
+type ScopeValue = Extract<AnalysisResultDepartmentScope, 'department' | 'self'>
+
+type Screen1State = {
+  search: string
+  academicYear: string
+  semester: string
+  assessmentPeriod: string
+  page: number
+  pageSize: number
+}
+
+type SummaryState = {
+  scope: ScopeValue
+  criteriaSource: AnalysisResultUiEvaluatorSource
+  criteriaPage: number
+  feedbackPages: {
+    positive: number
+    neutral: number
+    negative: number
+  }
+  remarkPage: number
+}
+
+type ReportState = {
+  scope: ScopeValue
+  evaluatorSource: AnalysisResultUiEvaluatorSource
+  subjectValue: string
+  sectionPage: number
+  legendExpanded: boolean
+}
+
+const DEFAULT_PAGE_SIZE = 5
+const OVERALL_SUBJECT_VALUE = 'overall'
+const EMPTY_RECORDS: DepartmentRecordItem[] = []
+
+function createDefaultSummaryState(): SummaryState {
+  return {
+    scope: 'department',
+    criteriaSource: 'combined',
+    criteriaPage: 0,
+    feedbackPages: {
+      positive: 0,
+      neutral: 0,
+      negative: 0,
+    },
+    remarkPage: 0,
+  }
+}
+
+function createDefaultReportState(summaryState?: SummaryState): ReportState {
+  return {
+    scope: summaryState?.scope ?? 'department',
+    evaluatorSource: summaryState?.criteriaSource ?? 'combined',
+    subjectValue: OVERALL_SUBJECT_VALUE,
+    sectionPage: 0,
+    legendExpanded: true,
+  }
+}
 
 export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
-  const [scope, setScope] = useState<DepartmentHeadScope>('department')
-  const [evaluatorSource, setEvaluatorSource] =
-    useState<AnalysisResultUiEvaluatorSource>('combined')
+  const [viewMode, setViewMode] = useState<ViewMode>('list')
+  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [screen1State, setScreen1State] = useState<Screen1State>({
+    search: '',
+    academicYear: '',
+    semester: '',
+    assessmentPeriod: '',
+    page: 1,
+    pageSize: DEFAULT_PAGE_SIZE,
+  })
+  const [summaryState, setSummaryState] = useState<SummaryState>(createDefaultSummaryState())
+  const [reportState, setReportState] = useState<ReportState>(createDefaultReportState())
 
-  const selfSummaryQuery = useQuery({
-    ...facultyAnalysisSummaryQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
+  const deferredSearch = useDeferredValue(screen1State.search.trim().toLowerCase())
+
+  const recordsQuery = useDepartmentAnalysisRecords()
+  const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const selectedRecord = useMemo(
+    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
+    [records, selectedPeriodId],
+  )
+
+  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const semesterOptions = useMemo(
+    () => buildDashboardSemesterOptions(records, screen1State.academicYear),
+    [records, screen1State.academicYear],
+  )
+  const assessmentOptions = useMemo(
+    () =>
+      buildDashboardAssessmentOptions(
+        records,
+        screen1State.academicYear,
+        screen1State.semester,
+      ),
+    [records, screen1State.academicYear, screen1State.semester],
+  )
+
+  const filteredRecords = useMemo(() => {
+    return records.filter((record) => {
+      const matchesSearch =
+        deferredSearch.length === 0 || buildResultsSearchText(record.period).includes(deferredSearch)
+      if (!matchesSearch) {
+        return false
+      }
+      if (
+        screen1State.academicYear &&
+        record.period.school_year_label !== screen1State.academicYear
+      ) {
+        return false
+      }
+      if (screen1State.semester && record.period.semester !== screen1State.semester) {
+        return false
+      }
+      if (
+        screen1State.assessmentPeriod &&
+        record.period.assessment_period !== screen1State.assessmentPeriod
+      ) {
+        return false
+      }
+      return true
+    })
+  }, [
+    records,
+    deferredSearch,
+    screen1State.academicYear,
+    screen1State.assessmentPeriod,
+    screen1State.semester,
+  ])
+
+  useEffect(() => {
+    setScreen1State((current) => ({
+      ...current,
+      page: 1,
+    }))
+  }, [
+    deferredSearch,
+    screen1State.academicYear,
+    screen1State.semester,
+    screen1State.assessmentPeriod,
+    screen1State.pageSize,
+  ])
+
+  const pagination: TablePaginationState = {
+    page: screen1State.page,
+    pageSize: screen1State.pageSize,
+    totalItems: filteredRecords.length,
+    totalPages:
+      filteredRecords.length === 0
+        ? 0
+        : Math.ceil(filteredRecords.length / screen1State.pageSize),
+  }
+  const { start, end } = getResultsRange(pagination)
+  const paginatedRecords = useMemo(() => {
+    const startIndex = (screen1State.page - 1) * screen1State.pageSize
+    return filteredRecords.slice(startIndex, startIndex + screen1State.pageSize)
+  }, [filteredRecords, screen1State.page, screen1State.pageSize])
+
+  const summaryQuery = useQuery({
+    ...departmentAnalysisOverviewQueryOptions({
+      periodId: selectedPeriodId ?? 0,
+      scope: summaryState.scope,
     }),
-    enabled: scope === 'self',
+    enabled: viewMode === 'summary' && selectedPeriodId != null,
   })
-  const selfDetailQuery = useQuery({
-    ...facultyAnalysisDetailQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
+  const reportQuery = useQuery({
+    ...departmentAnalysisTemplateDetailQueryOptions({
+      periodId: selectedPeriodId ?? 0,
+      scope: reportState.scope,
+      evaluatorSource: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
+      subjectId:
+        reportState.scope === 'self' && reportState.subjectValue !== OVERALL_SUBJECT_VALUE
+          ? Number(reportState.subjectValue)
+          : undefined,
     }),
-    enabled: scope === 'self',
+    enabled: viewMode === 'report' && selectedPeriodId != null,
   })
-  const departmentSummaryQuery = useQuery({
-    ...departmentAnalysisSummaryQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
-    }),
-    enabled: scope === 'department',
-  })
-  const departmentDetailQuery = useQuery({
-    ...departmentAnalysisDetailQueryOptions({
-      evaluatorSource: toAnalysisApiEvaluatorSource(evaluatorSource),
-    }),
-    enabled: scope === 'department',
+  const profileQuery = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: fetchCurrentUserProfile,
+    enabled: viewMode === 'report',
   })
 
-  const selfSummary = selfSummaryQuery.data
-  const selfDetail = selfDetailQuery.data
-  const departmentSummary = departmentSummaryQuery.data
-  const departmentDetail = departmentDetailQuery.data
-  const activeSummaryQuery = scope === 'self' ? selfSummaryQuery : departmentSummaryQuery
-  const activeDetailQuery = scope === 'self' ? selfDetailQuery : departmentDetailQuery
-  const response = activeSummaryQuery.data
-  const activeError = activeSummaryQuery.error ?? activeDetailQuery.error
+  const summaryResponse = summaryQuery.data ?? null
+  const reportResponse = reportQuery.data ?? null
+  const selfAvailable =
+    summaryResponse?.self_available ??
+    reportResponse?.self_available ??
+    false
 
-  function handleOpenReportCenter(): void {
-    if (!response) {
+  const reportSubjectVisible =
+    reportState.scope === 'self' && reportState.evaluatorSource !== 'dept_head'
+  const reportSubjectOptions = useMemo<SelectFieldOption[]>(() => {
+    return [
+      { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
+      ...(reportResponse?.subject_options ?? []).map((subject) => ({
+        value: String(subject.subject_id),
+        label: subject.subject_code
+          ? `${subject.subject_code} • ${subject.subject_name}`
+          : subject.subject_name,
+      })),
+    ]
+  }, [reportResponse])
+
+  useEffect(() => {
+    if (!reportSubjectVisible && reportState.subjectValue !== OVERALL_SUBJECT_VALUE) {
+      setReportState((current) => ({
+        ...current,
+        subjectValue: OVERALL_SUBJECT_VALUE,
+      }))
+    }
+  }, [reportState.subjectValue, reportSubjectVisible])
+
+  useEffect(() => {
+    if (viewMode !== 'report') {
       return
     }
 
-    if (scope === 'self' && response.scope.scope === 'faculty') {
-      redirectToReportCenter({
-        reportType: 'summary',
-        scope: 'self',
-        academicYear: toReportCenterAcademicYear(response.period.school_year_label ?? ''),
-        semester: toReportCenterSemester(response.period.semester ?? ''),
-        period: toReportCenterPeriod(response.period.assessment_period ?? ''),
-        evaluationSource: toReportCenterEvaluationSource(evaluatorSource),
-        facultyName: response.scope.faculty_name,
-        origin: 'evaluation_result',
-      })
-      return
+    const validValues = new Set(reportSubjectOptions.map((option) => option.value))
+    if (!validValues.has(reportState.subjectValue)) {
+      setReportState((current) => ({
+        ...current,
+        subjectValue: OVERALL_SUBJECT_VALUE,
+      }))
     }
+  }, [reportState.subjectValue, reportSubjectOptions, viewMode])
 
-    if (response.scope.scope === 'department') {
-      redirectToReportCenter({
-        reportType: 'summary',
-        scope: 'department',
-        academicYear: toReportCenterAcademicYear(response.period.school_year_label ?? ''),
-        semester: toReportCenterSemester(response.period.semester ?? ''),
-        period: toReportCenterPeriod(response.period.assessment_period ?? ''),
-        evaluationSource: toReportCenterEvaluationSource(evaluatorSource),
-        departmentName: response.scope.department_name,
-        origin: 'evaluation_result',
-      })
-    }
+  function openRecord(record: DepartmentRecordItem): void {
+    setSelectedPeriodId(record.period.period_id ?? null)
+    const nextSummaryState = createDefaultSummaryState()
+    setSummaryState(nextSummaryState)
+    setReportState(createDefaultReportState(nextSummaryState))
+    setViewMode('summary')
   }
 
-  return (
-    <section className="space-y-6">
-      <PageSectionIntro
-        eyebrow="Evaluation Analytics"
-        title="Evaluation Result"
-        description="Inspect the department aggregate or your own faculty detail using the frozen analysis results contract."
-        actions={
-          <>
-            <div className="inline-flex rounded-lg border border-border bg-card p-1 shadow-sm">
-              <Button
-                type="button"
-                variant={scope === 'department' ? 'default' : 'ghost'}
-                className="px-3"
-                onClick={() => setScope('department')}
-              >
-                Department
-              </Button>
-              <Button
-                type="button"
-                variant={scope === 'self' ? 'default' : 'ghost'}
-                className="px-3"
-                onClick={() => setScope('self')}
-              >
-                Self
-              </Button>
+  function handleOpenDetailedResults(): void {
+    setReportState(createDefaultReportState(summaryState))
+    setViewMode('report')
+  }
+
+  function renderListView(): JSX.Element {
+    return (
+      <section className="space-y-6">
+        <PageSectionIntro
+          eyebrow="Evaluation Analytics"
+          title="Evaluation Results"
+          description="Browse department evaluation periods and open the approved summary and template-detail flow for each one."
+        />
+
+        <section className={dashboardControlBarContainerClassName}>
+          <div className={dashboardControlBarContentClassName}>
+            <div className={dashboardControlBarLeftGroupClassName}>
+              <div className="relative w-full min-[1280px]:w-[22rem]">
+                <label htmlFor="department-head-evaluation-results-search" className="sr-only">
+                  Search evaluation results
+                </label>
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="department-head-evaluation-results-search"
+                  value={screen1State.search}
+                  onChange={(event) =>
+                    setScreen1State((current) => ({
+                      ...current,
+                      search: event.target.value,
+                    }))
+                  }
+                  placeholder="Search Evaluation Results..."
+                  className="h-11 rounded-xl pl-10"
+                />
+              </div>
             </div>
-            <SelectField
-              label="Evaluation Source"
-              options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
-              value={evaluatorSource}
-              onValueChange={(value) =>
-                setEvaluatorSource(value as AnalysisResultUiEvaluatorSource)
+
+            <div className={dashboardControlBarRightGroupClassName}>
+              <SelectField
+                id="department-head-evaluation-results-academic-year"
+                label="Academic Year"
+                value={screen1State.academicYear}
+                onValueChange={(value) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    academicYear: value,
+                    semester: '',
+                    assessmentPeriod: '',
+                  }))
+                }
+                options={academicYearOptions}
+                placeholder="Academic Year"
+                containerClassName={dashboardAcademicYearFilterContainerClassName}
+                labelClassName={dashboardFilterLabelClassName}
+                triggerClassName={dashboardEnabledTriggerClassName}
+              />
+              <SelectField
+                id="department-head-evaluation-results-semester"
+                label="Semester"
+                value={screen1State.semester}
+                onValueChange={(value) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    semester: value,
+                    assessmentPeriod: '',
+                  }))
+                }
+                options={semesterOptions}
+                placeholder="Semester"
+                containerClassName={dashboardSemesterFilterContainerClassName}
+                labelClassName={dashboardFilterLabelClassName}
+                triggerClassName={dashboardEnabledTriggerClassName}
+              />
+              <SelectField
+                id="department-head-evaluation-results-assessment-period"
+                label="Assessment Period"
+                value={screen1State.assessmentPeriod}
+                onValueChange={(value) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    assessmentPeriod: value,
+                  }))
+                }
+                options={assessmentOptions}
+                placeholder="Assessment Period"
+                containerClassName={dashboardPeriodFilterContainerClassName}
+                labelClassName={dashboardFilterLabelClassName}
+                triggerClassName={dashboardEnabledTriggerClassName}
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+          <div className="overflow-x-auto">
+            <Table className="min-w-[760px]" aria-label="Department evaluation results records">
+              <TableHeader className="bg-muted/40">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="px-5 py-4 text-primary">Academic Year</TableHead>
+                  <TableHead className="px-5 py-4 text-primary">Semester</TableHead>
+                  <TableHead className="px-5 py-4 text-primary">Assessment Period</TableHead>
+                  <TableHead className="px-5 py-4 text-primary">
+                    Overall Department Rating
+                  </TableHead>
+                  <TableHead className="px-5 py-4 text-right text-primary">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recordsQuery.isPending ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="px-5 py-10">
+                      <AnalysisLoadingState label="Loading department evaluation result records." />
+                    </TableCell>
+                  </TableRow>
+                ) : recordsQuery.isError ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="px-5 py-10">
+                      <AnalysisSurfaceState
+                        title="We couldn’t load the department evaluation results"
+                        description="Try again after confirming the records contract is reachable."
+                        tone="error"
+                      />
+                    </TableCell>
+                  </TableRow>
+                ) : paginatedRecords.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="px-5 py-12 text-center text-sm text-muted-foreground">
+                      No evaluation result records matched the current search and filters.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  paginatedRecords.map((record) => (
+                    <TableRow key={record.period.period_id ?? record.period.run_id} className="h-[4.9rem]">
+                      <TableCell className="px-5 py-4 font-medium text-foreground">
+                        {record.period.school_year_label ?? '—'}
+                      </TableCell>
+                      <TableCell className="px-5 py-4">{record.period.semester ?? '—'}</TableCell>
+                      <TableCell className="px-5 py-4">
+                        {record.period.assessment_period_label ?? '—'}
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
+                        {formatNormalizedResultsScore(record.overall_score)}
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          title="View Evaluation Results"
+                          aria-label={`View details for ${formatResultsPeriodTerm(record.period)}`}
+                          onClick={() => openRecord(record)}
+                          className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                        >
+                          <Eye className="size-5" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="flex flex-col gap-4 border-t border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-muted-foreground">
+              Showing <span className="font-semibold text-foreground">{start}</span> to{' '}
+              <span className="font-semibold text-foreground">{end}</span> of{' '}
+              <span className="font-semibold text-foreground">{filteredRecords.length}</span>{' '}
+              results
+            </p>
+            <TablePagination
+              pagination={pagination}
+              onPageChange={(page) =>
+                setScreen1State((current) => ({
+                  ...current,
+                  page,
+                }))
               }
-              className="w-full min-w-0 sm:w-56"
+              onPageSizeChange={(pageSize) =>
+                setScreen1State((current) => ({
+                  ...current,
+                  pageSize,
+                }))
+              }
+              disabled={filteredRecords.length === 0}
+              isUpdating={screen1State.search.trim().toLowerCase() !== deferredSearch}
+              updatingLabel="Refreshing results"
             />
+          </div>
+        </section>
+      </section>
+    )
+  }
+
+  function renderSummaryView(): JSX.Element {
+    const response = summaryResponse
+    const pageHeading = response
+      ? formatResultsOverviewTerm(response.period)
+      : selectedRecord
+        ? formatResultsPeriodTerm(selectedRecord.period)
+        : 'Selected Period'
+    const selfScopeDisabled = !selfAvailable
+
+    return (
+      <div className="mx-auto max-w-[1440px] space-y-6 pb-8">
+        <section className="space-y-4">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => setViewMode('list')}
+                aria-label="Back to Evaluation Results"
+                className="size-12 rounded-full border-primary/20 bg-card text-primary shadow-sm hover:bg-primary/5"
+              >
+                <ArrowLeft className="size-5" />
+              </Button>
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold tracking-[0.12em] text-primary uppercase">
+                  Evaluation Details
+                </p>
+                <h2 className="text-3xl font-semibold tracking-tight text-foreground sm:text-[2.1rem]">
+                  {pageHeading}
+                </h2>
+              </div>
+            </div>
+
             <Button
               type="button"
-              variant="outline"
-              onClick={handleOpenReportCenter}
-              disabled={!response}
+              size="lg"
+              onClick={handleOpenDetailedResults}
+              disabled={!response || response.empty_state.is_empty}
+              className="h-11 rounded-xl px-5 self-start lg:self-center"
             >
-              Open Reports Center
+              View Detailed Results
             </Button>
+          </div>
+
+          <section className="rounded-[1.25rem] border border-border bg-background/80 px-4 py-4 shadow-sm sm:px-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <ResultsSegmentedControl
+                label="Evaluation Scope"
+                value={summaryState.scope}
+                options={[
+                  { value: 'department', label: 'Department' },
+                  { value: 'self', label: 'Self', disabled: selfScopeDisabled },
+                ]}
+                onChange={(scope) =>
+                  setSummaryState((current) => ({
+                    ...current,
+                    scope,
+                    feedbackPages: { positive: 0, neutral: 0, negative: 0 },
+                    remarkPage: 0,
+                    criteriaPage: 0,
+                  }))
+                }
+              />
+            </div>
+          </section>
+        </section>
+
+        {summaryQuery.isPending ? (
+          <AnalysisLoadingState label="Loading the department-head evaluation overview for the selected period." />
+        ) : null}
+
+        {summaryQuery.error ? (
+          <AnalysisSurfaceState
+            title="We couldn’t load the evaluation overview"
+            description="Try again after confirming the overview contract is reachable."
+            tone="error"
+          />
+        ) : null}
+
+        {response?.incomplete_result_warning.has_warning ? (
+          <ResultsWarningBanner description="At least one analysis batch failed for this period, so the summary and qualitative collections may be incomplete until the pipeline is rerun." />
+        ) : null}
+
+        {response?.empty_state.is_empty ? (
+          <AnalysisSurfaceState
+            title="No evaluation overview is available yet"
+            description="This period does not have a materialized evaluation overview for the selected scope."
+          />
+        ) : null}
+
+        {response && !response.empty_state.is_empty ? (
+          <>
+            <ResultsMetricCards
+              academicTermLabel={response.summary.academic_term_label ?? formatResultsOverviewTerm(response.period)}
+              respondentsCount={response.summary.respondents_count}
+              overallScore={response.summary.overall_score}
+            />
+
+            <section className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
+              <ResultsComparisonCard
+                title={
+                  response.collections.comparison_chart.title ||
+                  (summaryState.scope === 'self'
+                    ? 'Your Score vs Department Average'
+                    : 'Department vs University Average')
+                }
+                comparison={response.collections.comparison_chart}
+              />
+              <ResultsCriteriaBreakdownCard
+                breakdown={response.collections.criteria_breakdown}
+                source={summaryState.criteriaSource}
+                onSourceChange={(criteriaSource) =>
+                  setSummaryState((current) => ({
+                    ...current,
+                    criteriaSource,
+                    criteriaPage: 0,
+                  }))
+                }
+                pageIndex={summaryState.criteriaPage}
+                onPageChange={(criteriaPage) =>
+                  setSummaryState((current) => ({
+                    ...current,
+                    criteriaPage,
+                  }))
+                }
+              />
+            </section>
+
+            <section className="grid gap-4 xl:grid-cols-[1.15fr_1fr]">
+              <ResultsFeedbackBucketsCard
+                title="Student Feedback"
+                subtitle={
+                  summaryState.scope === 'self'
+                    ? 'Your received student feedback is grouped by sentiment and rendered from the original text body.'
+                    : 'Department-wide student feedback is grouped by sentiment and rendered from the original text body.'
+                }
+                buckets={response.collections.student_feedback}
+                pages={summaryState.feedbackPages}
+                onPageChange={(tone, nextPage) =>
+                  setSummaryState((current) => ({
+                    ...current,
+                    feedbackPages: {
+                      ...current.feedbackPages,
+                      [tone]: nextPage,
+                    },
+                  }))
+                }
+                emptyMessage="No student feedback is available for this scope."
+              />
+              <ResultsRemarksCard
+                title="Department Head Remark"
+                subtitle={
+                  summaryState.scope === 'self'
+                    ? 'Remarks stay anonymous and use the original submitted text.'
+                    : 'Department-wide department-head remarks stay anonymous and use the original submitted text.'
+                }
+                remarks={response.collections.department_head_remarks}
+                page={summaryState.remarkPage}
+                onPageChange={(remarkPage) =>
+                  setSummaryState((current) => ({
+                    ...current,
+                    remarkPage,
+                  }))
+                }
+                emptyMessage="No department-head remarks are available for this scope."
+              />
+            </section>
           </>
-        }
-      />
+        ) : null}
+      </div>
+    )
+  }
 
-      {activeSummaryQuery.isPending || activeDetailQuery.isPending ? (
-        <AnalysisLoadingState label="Loading the selected analysis scope." />
-      ) : null}
+  function renderReportView(): JSX.Element {
+    const response = reportResponse
+    const universityName = profileQuery.data?.university_name?.trim() || 'Loading university...'
+    const facultyName = `${profileQuery.data?.first_name ?? ''} ${profileQuery.data?.last_name ?? ''}`.trim()
+    const termLine = response ? formatResultsOverviewTerm(response.period) : 'Loading period...'
+    const reportSelfScopeDisabled = !selfAvailable
+    const identityLabel = reportState.scope === 'self' ? 'Faculty Name' : 'Department Name'
+    const identityValue =
+      reportState.scope === 'self'
+        ? facultyName || 'Loading faculty...'
+        : response?.scope.department_name ?? 'Loading department...'
+    const identitySubtext =
+      reportState.scope === 'self'
+        ? response?.scope.department_name ?? undefined
+        : 'Department aggregate view'
 
-      {activeError ? (
-        <AnalysisSurfaceState
-          title="We couldn’t load this evaluation detail"
-          description={resolveAnalysisErrorMessage(
-            activeError,
-            'Try again after confirming the selected scope is available to your department-head account.',
-          )}
-          tone="error"
-        />
-      ) : null}
+    return (
+      <div className="mx-auto max-w-[1440px] pb-8">
+        <section className="mx-auto max-w-[1220px] rounded-[1.75rem] border border-border bg-card px-4 py-6 shadow-sm sm:px-8 sm:py-8">
+          <ResultsReportHeader
+            universityName={universityName}
+            termLine={termLine}
+            backButtonLabel="Back to Evaluation Summary"
+            onBack={() => setViewMode('summary')}
+            identityLabel={identityLabel}
+            identityValue={identityValue}
+            identitySubtext={identitySubtext}
+          />
 
-      {response?.incomplete_result_warning.has_warning ? (
-        <AnalysisWarningState
-          title="This detail view reflects a partial run"
-          description="The latest analysis run for this slice completed with partial output. Treat the detail as advisory until an admin reviews the run."
-        />
-      ) : null}
+          {reportQuery.isPending || profileQuery.isPending ? (
+            <div className="mt-8">
+              <AnalysisLoadingState label="Loading the template-based evaluation report." />
+            </div>
+          ) : null}
 
-      {response?.empty_state.is_empty ? (
-        <AnalysisSurfaceState
-          title="No analysis detail is available for this scope"
-          description={formatAnalysisEmptyStateReason(response.empty_state.reason)}
-        />
-      ) : null}
-
-      {selfSummary &&
-      selfDetail &&
-      scope === 'self' &&
-      !selfSummary.empty_state.is_empty &&
-      selfSummary.scope.scope === 'faculty' ? (
-        <>
-          <AnalysisMetricGrid>
-            <AnalysisMetricCard
-              label="Overall score"
-              value={formatAnalysisNormalizedScore(selfSummary.summary.overall_score)}
-              hint={formatAnalysisPeriodLine(selfSummary.period)}
-            />
-            <AnalysisMetricCard
-              label="Quantitative score"
-              value={formatAnalysisNormalizedScore(
-                selfSummary.summary.quantitative_score_normalized,
-              )}
-              hint={formatAnalysisScoreComposition(selfSummary.summary.score_composition)}
-            />
-            <AnalysisMetricCard
-              label="Qualitative score"
-              value={formatAnalysisNormalizedScore(selfSummary.summary.qualitative_score)}
-              hint={`Dominant sentiment: ${formatAnalysisSentiment(selfSummary.summary.dominant_sentiment)}`}
-            />
-            <AnalysisMetricCard
-              label="Qualitative responses"
-              value={selfDetail.collections.qualitative_responses.length}
-              hint={`${selfDetail.collections.subject_results.length} subject-level rows`}
-            />
-          </AnalysisMetricGrid>
-
-          <div className="grid gap-5 xl:grid-cols-[0.95fr_1.05fr]">
-            <AnalysisSectionCard title="Criterion overview">
-              <AnalysisCriterionScoresTable criteria={selfSummary.collections.criterion_scores} />
-            </AnalysisSectionCard>
-            <AnalysisSectionCard title="Subject results">
-              <AnalysisSubjectResultsTable subjects={selfDetail.collections.subject_results} />
-            </AnalysisSectionCard>
-          </div>
-
-          <AnalysisSectionCard title="Qualitative responses">
-            <AnalysisQualitativeResponsesTable
-              responses={selfDetail.collections.qualitative_responses}
-            />
-          </AnalysisSectionCard>
-        </>
-      ) : null}
-
-      {departmentSummary &&
-      departmentDetail &&
-      scope === 'department' &&
-      !departmentSummary.empty_state.is_empty &&
-      departmentSummary.scope.scope === 'department' ? (
-        <>
-          <AnalysisMetricGrid>
-            <AnalysisMetricCard
-              label="Overall department score"
-              value={formatAnalysisNormalizedScore(departmentSummary.summary.overall_score)}
-              hint={formatAnalysisPeriodLine(departmentSummary.period)}
-            />
-            <AnalysisMetricCard
-              label="Faculty evaluated"
-              value={departmentSummary.summary.faculty_evaluated_count}
-              hint={`${departmentSummary.summary.faculty_total_count} faculty in scope`}
-            />
-            <AnalysisMetricCard
-              label="Dominant sentiment"
-              value={formatAnalysisSentiment(departmentSummary.summary.dominant_sentiment)}
-              hint={formatAnalysisScoreComposition(departmentSummary.summary.score_composition)}
-            />
-            <AnalysisMetricCard
-              label="Department"
-              value={departmentSummary.scope.department_name}
-              hint="Materialized from the normalized department detail endpoint."
-            />
-          </AnalysisMetricGrid>
-
-          <div className="grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
-            <AnalysisSectionCard title="Criterion overview">
-              <AnalysisCriterionScoresTable
-                criteria={departmentSummary.collections.criterion_scores}
+          {reportQuery.error ? (
+            <div className="mt-8">
+              <AnalysisSurfaceState
+                title="We couldn’t load the evaluation report"
+                description="Try again after confirming the template-detail contract is reachable."
+                tone="error"
               />
-            </AnalysisSectionCard>
-            <AnalysisSectionCard title="Faculty results">
-              <AnalysisFacultyResultsTable
-                facultyResults={departmentDetail.collections.faculty_results}
+            </div>
+          ) : null}
+
+          {response?.incomplete_result_warning.has_warning ? (
+            <div className="mt-8">
+              <ResultsWarningBanner description="This template report is backed by the same incomplete analysis run shown on the summary screen, so qualitative detail may still be partial." />
+            </div>
+          ) : null}
+
+          {response?.empty_state.is_empty ? (
+            <div className="mt-8">
+              <AnalysisSurfaceState
+                title="No template-based evaluation report is available yet"
+                description="This period does not have a materialized template-detail report for the selected scope."
               />
-            </AnalysisSectionCard>
-          </div>
-        </>
-      ) : null}
-    </section>
-  )
+            </div>
+          ) : null}
+
+          {response && !response.empty_state.is_empty ? (
+            <>
+              <section className="mt-8 rounded-[1.25rem] border border-border bg-card p-5 shadow-sm">
+                <div className="grid gap-4 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-end lg:gap-6">
+                  <div className="sm:min-w-[11.5rem]">
+                    <div className="flex h-11 items-center rounded-xl border border-border bg-background/70 px-4">
+                      <span className="text-sm text-muted-foreground">Respondents:</span>
+                      <span className="ml-2 text-lg font-semibold tracking-tight text-foreground">
+                        {response.summary.respondents_count}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-4 lg:items-center lg:justify-center">
+                    <div className="space-y-1">
+                      <span className="text-sm font-medium text-muted-foreground">
+                        Evaluation Source
+                      </span>
+                      <ResultsSegmentedControl
+                        label="Evaluation Source"
+                        value={reportState.evaluatorSource}
+                        options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
+                        onChange={(evaluatorSource) =>
+                          setReportState((current) => ({
+                            ...current,
+                            evaluatorSource,
+                            subjectValue:
+                              current.scope === 'self' && evaluatorSource !== 'dept_head'
+                                ? current.subjectValue
+                                : OVERALL_SUBJECT_VALUE,
+                            sectionPage: 0,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    {reportSubjectVisible ? (
+                      <SelectField
+                        id="department-head-evaluation-report-subject"
+                        label="Subject"
+                        value={reportState.subjectValue}
+                        onValueChange={(subjectValue) =>
+                          setReportState((current) => ({
+                            ...current,
+                            subjectValue,
+                            sectionPage: 0,
+                          }))
+                        }
+                        options={reportSubjectOptions}
+                        placeholder="Select Subject"
+                        containerClassName="w-full min-w-0 lg:w-[20rem]"
+                        triggerClassName={dashboardEnabledTriggerClassName}
+                      />
+                    ) : null}
+                  </div>
+
+                  <div className="flex w-full justify-start lg:w-auto lg:justify-end">
+                    <ResultsSegmentedControl
+                      label="Evaluation Scope"
+                      value={reportState.scope}
+                      options={[
+                        { value: 'department', label: 'Department' },
+                        { value: 'self', label: 'Self', disabled: reportSelfScopeDisabled },
+                      ]}
+                      onChange={(scope) =>
+                        setReportState((current) => ({
+                          ...current,
+                          scope,
+                          evaluatorSource: current.evaluatorSource,
+                          subjectValue:
+                            scope === 'self' && current.evaluatorSource !== 'dept_head'
+                              ? current.subjectValue
+                              : OVERALL_SUBJECT_VALUE,
+                          sectionPage: 0,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+              </section>
+
+              <div className="mt-4">
+                <ResultsLegendCard
+                  expanded={reportState.legendExpanded}
+                  onToggle={() =>
+                    setReportState((current) => ({
+                      ...current,
+                      legendExpanded: !current.legendExpanded,
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="mt-6">
+                <ResultsTemplateSections
+                  sections={response.collections.sections}
+                  templateMode={response.summary.template_mode}
+                  pageIndex={reportState.sectionPage}
+                  onPageChange={(sectionPage) =>
+                    setReportState((current) => ({
+                      ...current,
+                      sectionPage,
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="mt-6">
+                <ResultsTemplateSummaryFooter summary={response.summary} />
+              </div>
+            </>
+          ) : null}
+        </section>
+      </div>
+    )
+  }
+
+  if (viewMode === 'summary') {
+    return renderSummaryView()
+  }
+
+  if (viewMode === 'report') {
+    return renderReportView()
+  }
+
+  return renderListView()
 }

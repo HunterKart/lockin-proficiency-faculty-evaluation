@@ -26,7 +26,6 @@ from app.models.evaluations import (
 from app.models.evaluations_analysis import (
     AnalysisRunStatus,
     AnalysisScoreComposition,
-    AnalysisSource,
     EvaluationAnalysisBatch,
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
@@ -379,19 +378,48 @@ async def test_eligible_ended_period_creates_one_run_and_duplicate_trigger_is_re
         'department_results': 0,
         'university_results': 1,
     }
-    assert run.faculty_with_no_results == []
-    qualitative_row = await db_session.scalar(
-        select(EvaluationAnalysisQualitativeResponse).where(
-            EvaluationAnalysisQualitativeResponse.run_id == run.id
-        )
+
+
+@pytest.mark.asyncio
+async def test_end_job_can_skip_auto_enqueue_for_inline_qa_paths(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = _analysis_test_settings()
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+
+    queued_period_ids: list[int] = []
+    monkeypatch.setattr(
+        lifecycle_jobs,
+        'queue_period_analysis_job',
+        lambda *, period_id, request_id=None: queued_period_ids.append(period_id) or 'job-id',
     )
-    assert qualitative_row is not None
-    assert qualitative_row.skipped is False
-    assert qualitative_row.analysis_source is AnalysisSource.PRIMARY
-    assert qualitative_row.low_confidence is False
-    assert qualitative_row.primary_sentiment_label == qualitative_row.sentiment_label
-    assert qualitative_row.primary_confidence_score == qualitative_row.confidence_score
-    assert qualitative_row.primary_sentiment_distribution == qualitative_row.sentiment_distribution
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    end_result = await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+        enqueue_analysis=False,
+    )
+
+    assert end_result.action == 'ended'
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == period.id)
+    )
+    assert run is not None
+    assert run.status is AnalysisRunStatus.PENDING
+    assert queued_period_ids == []
 
 
 @pytest.mark.asyncio

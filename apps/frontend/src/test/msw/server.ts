@@ -49,6 +49,7 @@ const geoCitiesByCountry: Record<string, { id: number; name: string }[]> = {
 
 const defaultProfile = {
   university_id: 1,
+  university_name: 'University of Cebu: Lapu-Lapu and Mandaue',
   school_id: 'S-1000',
   first_name: 'Student',
   last_name: 'One',

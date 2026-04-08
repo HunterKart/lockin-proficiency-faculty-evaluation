@@ -10,7 +10,8 @@ Use this checklist when `IP-6a` lands.
 - Use a backend environment with `analysis_pipeline_enabled=true`.
 - For Gemini-success verification, also set:
   - `analysis_pipeline_gemini_enabled=true`
-  - `GEMINI_API_KEY=<your-gemini-developer-api-key>` or `GOOGLE_GENAI_API_KEY=<your-gemini-developer-api-key>`
+  - `GEMINI_API_KEYS_SENTIMENT=["<your-sentiment-gemini-key-1>","<your-sentiment-gemini-key-2>"]`
+    or the legacy single-key fallback `GEMINI_API_KEY=<your-gemini-developer-api-key>` / `GOOGLE_GENAI_API_KEY=<your-gemini-developer-api-key>`
 - Prepare one below-threshold answer and one deterministic Gemini-failure scenario.
 
 ## Automated Evidence Recorded
@@ -60,7 +61,7 @@ Expected result:
 cd apps/backend
 export ANALYSIS_PIPELINE_ENABLED=true
 export ANALYSIS_PIPELINE_GEMINI_ENABLED=true
-export GEMINI_API_KEY='<your-gemini-developer-api-key>'
+export GEMINI_API_KEYS_SENTIMENT='["<your-sentiment-gemini-key-1>","<your-sentiment-gemini-key-2>"]'
 ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
 ```
 
@@ -131,6 +132,7 @@ Expected result:
 
 - the runner still completes successfully
 - the shared below-threshold row resolves to `primary_fallback`
+- if a quota error happens on one configured sentiment key, the runtime may retry a later sentiment-pool key before settling on `primary_fallback`
 
 2. Re-run the SQL inspection from the success path.
 

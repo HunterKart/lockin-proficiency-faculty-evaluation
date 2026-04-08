@@ -249,6 +249,7 @@ export async function logout(): Promise<LogoutResult> {
 
 export type CurrentUserProfile = {
   university_id: number
+  university_name?: string | null
   school_id: string
   first_name: string
   last_name: string
