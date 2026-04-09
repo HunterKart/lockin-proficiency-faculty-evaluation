@@ -1618,7 +1618,11 @@ async def test_generate_data_export_returns_xlsx_attachment(
     assert workbook.sheetnames == ['Raw Evaluation Results', 'Summary and Analysis']
     raw_sheet = workbook['Raw Evaluation Results']
     summary_sheet = workbook['Summary and Analysis']
-    assert raw_sheet['A1'].value == 'Period'
+    assert raw_sheet['A1'].value == 'Academic Year'
+    assert raw_sheet['B1'].value == 'Semester'
+    assert raw_sheet['A2'].value == '2024 - 2025'
+    assert raw_sheet.row_dimensions[1].height == 18
+    assert raw_sheet.row_dimensions[2].height == 16
     assert summary_sheet['A1'].value == 'Report Type'
     assert summary_sheet['B1'].value == 'Data Export'
 

@@ -1857,7 +1857,6 @@ class EvaluationReportsService(FacultyDirectoryService):
     ) -> None:
         question_columns = self._question_columns(submissions)
         headers = [
-            'Period',
             'Academic Year',
             'Semester',
             'Assessment Period',
@@ -1880,7 +1879,6 @@ class EvaluationReportsService(FacultyDirectoryService):
             faculty_meta = faculty_map.get(int(submission.faculty_id), {})
             item_map = self._submission_item_map(submission, question_columns)
             row = [
-                self._period_title(period),
                 (
                     f'{school_year.year_start} - {school_year.year_end}'
                     if school_year is not None
@@ -1899,6 +1897,7 @@ class EvaluationReportsService(FacultyDirectoryService):
             sheet.append(row)
 
         self._autosize_columns(sheet)
+        self._apply_compact_raw_sheet_layout(sheet)
 
     def _populate_summary_sheet(
         self,
@@ -1999,6 +1998,16 @@ class EvaluationReportsService(FacultyDirectoryService):
             cell.font = Font(bold=True)
             cell.fill = fill
             cell.alignment = Alignment(horizontal='center', vertical='center', wrap_text=True)
+
+    def _apply_compact_raw_sheet_layout(self, sheet) -> None:
+        sheet.row_dimensions[1].height = 18
+        for cell in sheet[1]:
+            cell.alignment = Alignment(horizontal='left', vertical='center', wrap_text=False)
+
+        for row_index in range(2, sheet.max_row + 1):
+            sheet.row_dimensions[row_index].height = 16
+            for cell in sheet[row_index]:
+                cell.alignment = Alignment(vertical='center', wrap_text=False)
 
     def _question_columns(self, submissions: list[EvaluationSubmission]) -> list[_QuestionColumn]:
         columns: list[_QuestionColumn] = []
