@@ -316,6 +316,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             evaluation_source=payload.evaluation_source,
             subject=payload.subject,
             department_name=payload.department_name,
+            faculty_user_id=payload.faculty_user_id,
             faculty_id=payload.faculty_school_id,
             faculty_name=payload.faculty_name,
         )

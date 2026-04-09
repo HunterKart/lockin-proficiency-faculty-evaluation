@@ -25,6 +25,7 @@ import type {
   FacultyDirectoryListResponse,
   FacultyDirectoryResolvedReportContext,
 } from '@/api/evaluations/faculty-directory'
+import type { ReportSummaryPreviewResponse } from '@/api/evaluations/reports'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
@@ -1231,6 +1232,63 @@ function createDefaultUniversityAnalysisTemplateDetail(): UniversityTemplateDeta
     self_available: null,
     subject_options: [],
     selected_subject_id: null,
+  }
+}
+
+export function createDefaultReportSummaryPreviewResponse(
+  scope: 'self' | 'department' | 'university' = 'university',
+): ReportSummaryPreviewResponse {
+  const templateDetail =
+    scope === 'self'
+      ? createDefaultFacultyAnalysisTemplateDetail()
+      : scope === 'department'
+        ? createDefaultDepartmentAnalysisTemplateDetail()
+        : createDefaultUniversityAnalysisTemplateDetail()
+  const identity =
+    scope === 'self'
+      ? {
+          label: 'Faculty Name',
+          value: templateDetail.scope.faculty_name,
+          subtext: templateDetail.scope.department_name,
+        }
+      : scope === 'department'
+        ? {
+            label: 'Department',
+            value: templateDetail.scope.department_name,
+            subtext: null,
+          }
+        : {
+            label: 'Coverage',
+            value: 'University-wide Summary',
+            subtext: null,
+          }
+
+  return {
+    university_name: 'Dashboard Manual QA University',
+    report_title: 'Faculty Evaluation Summary Report',
+    identity,
+    legend: [
+      { label: 'Excellence', range: '4.20 - 5.00', tone: 'primary' },
+      { label: 'Very Satisfactory', range: '3.40 - 4.19', tone: 'emerald' },
+      { label: 'Satisfactory', range: '2.60 - 3.39', tone: 'sky' },
+      { label: 'Not Bad', range: '1.80 - 2.59', tone: 'amber' },
+      { label: 'Need Improvement', range: '1.00 - 1.79', tone: 'rose' },
+    ],
+    periods: [
+      {
+        period_id: templateDetail.period.period_id ?? 300,
+        title: '2025 - 2026 · 2nd Semester · Final',
+        template_detail: {
+          period: templateDetail.period,
+          evaluator_source: templateDetail.evaluator_source,
+          incomplete_result_warning: templateDetail.incomplete_result_warning,
+          empty_state: templateDetail.empty_state,
+          summary: templateDetail.summary,
+          collections: templateDetail.collections,
+          selected_subject_id: templateDetail.selected_subject_id,
+        },
+      },
+    ],
   }
 }
 
@@ -2786,6 +2844,7 @@ function createFacultyDirectoryResolvedContext(
       evaluation_source: 'combined',
       subject: 'CS-401',
       department_name: 'College of Computer Studies',
+      faculty_user_id: 11,
       faculty_id: 'UCLM-FAC-001',
       faculty_name: 'Dr. Alexander Y. Bucol',
       origin: 'faculty_directory',
@@ -2807,6 +2866,7 @@ function createFacultyDirectoryResolvedContext(
       evaluation_source: 'combined',
       subject: null,
       department_name: faculty.department_name,
+      faculty_user_id: faculty.faculty_user_id,
       faculty_id: faculty.faculty_id,
       faculty_name: faculty.full_name,
       origin: 'faculty_directory',
@@ -2814,6 +2874,201 @@ function createFacultyDirectoryResolvedContext(
   }
 
   return null
+}
+
+function createMockReportTimeframes() {
+  return {
+    academic_years: [
+      {
+        value: '2025-2026',
+        label: '2025 - 2026',
+        available: true,
+        disabled_reason: null,
+      },
+      {
+        value: '2024-2025',
+        label: '2024 - 2025',
+        available: true,
+        disabled_reason: null,
+      },
+    ],
+    semesters: {
+      '2025-2026': [
+        {
+          value: 'first-semester',
+          label: '1st Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'second-semester',
+          label: '2nd Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'summer',
+          label: 'Summer',
+          available: false,
+          disabled_reason: 'No completed evaluation data is available.',
+        },
+      ],
+      '2024-2025': [
+        {
+          value: 'first-semester',
+          label: '1st Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'second-semester',
+          label: '2nd Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'summer',
+          label: 'Summer',
+          available: false,
+          disabled_reason: 'No completed evaluation data is available.',
+        },
+      ],
+    },
+    periods: {
+      '2025-2026': {
+        'first-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        'second-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        summer: [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: false,
+            disabled_reason: 'No completed midterm evaluation data is available.',
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: false,
+            disabled_reason: 'No completed final evaluation data is available.',
+          },
+        ],
+      },
+      '2024-2025': {
+        'first-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        'second-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        summer: [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: false,
+            disabled_reason: 'No completed midterm evaluation data is available.',
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: false,
+            disabled_reason: 'No completed final evaluation data is available.',
+          },
+        ],
+      },
+    },
+  }
+}
+
+function createMockReportDepartments() {
+  return {
+    departments: [
+      {
+        value: '12',
+        label: 'College of Computer Studies',
+        available: true,
+        disabled_reason: null,
+      },
+      {
+        value: '18',
+        label: 'College of Business and Accountancy',
+        available: true,
+        disabled_reason: null,
+      },
+      {
+        value: '29',
+        label: 'Maritime',
+        available: false,
+        disabled_reason: 'No completed evaluation data is available for this department.',
+      },
+    ],
+  }
+}
+
+function createMockReportSubjects() {
+  return {
+    subjects: [
+      {
+        value: 'CS-401',
+        label: 'CS-401 · Distributed Systems',
+        code: 'CS-401',
+        name: 'Distributed Systems',
+      },
+      {
+        value: 'CS-450',
+        label: 'CS-450 · Software Architecture',
+        code: 'CS-450',
+        name: 'Software Architecture',
+      },
+    ],
+  }
 }
 
 export function getEvaluationHandlers(): HttpHandler[] {
@@ -2889,6 +3144,82 @@ export function getEvaluationHandlers(): HttpHandler[] {
         },
         { status: 200 },
       )
+    }),
+    http.get(`${API_BASE_URL}/reports/available-timeframes`, () =>
+      HttpResponse.json(createMockReportTimeframes(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/reports/available-sources`, ({ request }) => {
+      const url = new URL(request.url)
+      const scope = url.searchParams.get('scope')
+      const departmentId = url.searchParams.get('department_id')
+      if (scope === 'department' && departmentId === '29') {
+        return HttpResponse.json(
+          {
+            combined: false,
+            students: false,
+            department_head: false,
+          },
+          { status: 200 },
+        )
+      }
+      return HttpResponse.json(
+        {
+          combined: true,
+          students: true,
+          department_head: true,
+        },
+        { status: 200 },
+      )
+    }),
+    http.get(`${API_BASE_URL}/reports/available-subjects`, ({ request }) => {
+      const url = new URL(request.url)
+      const source = url.searchParams.get('source')
+      if (source === 'department_head') {
+        return HttpResponse.json({ subjects: [] }, { status: 200 })
+      }
+      return HttpResponse.json(createMockReportSubjects(), { status: 200 })
+    }),
+    http.get(`${API_BASE_URL}/reports/available-departments`, () =>
+      HttpResponse.json(createMockReportDepartments(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/reports/summary-preview`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        scope?: 'self' | 'department' | 'university'
+        faculty_user_id?: number
+      }
+      const response = createDefaultReportSummaryPreviewResponse(payload.scope ?? 'university')
+      if (payload.scope === 'self' && payload.faculty_user_id === 11) {
+        response.identity = {
+          label: 'Faculty Name',
+          value: 'Dr. Alexander Y. Bucol',
+          subtext: 'College of Computer Studies',
+        }
+      }
+      return HttpResponse.json(response, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/reports/generate`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        report_type: 'summary' | 'data_export'
+        scope: string
+        academic_year: string
+      }
+      const bytes = new TextEncoder().encode(
+        payload.report_type === 'summary' ? 'Mock summary report payload' : 'Mock workbook payload',
+      )
+      const filename =
+        payload.report_type === 'summary'
+          ? `faculty-evaluation-summary-${payload.academic_year}.pdf`
+          : `faculty-evaluation-data-export-${payload.academic_year}.xlsx`
+      return HttpResponse.arrayBuffer(bytes.buffer, {
+        status: 200,
+        headers: {
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Type':
+            payload.report_type === 'summary'
+              ? 'application/pdf'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      })
     }),
     http.get(`${API_BASE_URL}/evaluations/analysis/results/faculty/records`, () =>
       HttpResponse.json(createDefaultFacultyAnalysisRecords(), { status: 200 }),
