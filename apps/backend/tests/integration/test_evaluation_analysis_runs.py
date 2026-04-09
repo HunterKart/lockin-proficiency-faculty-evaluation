@@ -682,11 +682,7 @@ async def test_preflight_failure_rejects_invalid_or_unhydrated_release_files_bef
     release_root = tmp_path / release_name
     release_root.mkdir()
 
-    pointer_text = (
-        'version https://git-lfs.github.com/spec/v1\n'
-        'oid sha256:test\n'
-        'size 147\n'
-    )
+    pointer_text = 'version https://git-lfs.github.com/spec/v1\noid sha256:test\nsize 147\n'
     (release_root / 'artifact-manifest.json').write_text('{}', encoding='utf-8')
     (release_root / 'config.json').write_text('{}', encoding='utf-8')
     (release_root / 'label_map.json').write_text(pointer_text, encoding='utf-8')
