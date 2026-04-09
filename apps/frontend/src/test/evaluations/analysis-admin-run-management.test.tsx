@@ -142,6 +142,7 @@ describe('analysis admin run management integration', () => {
     const user = userEvent.setup()
 
     expect(await screen.findByRole('heading', { name: 'Analysis Runs' })).toBeInTheDocument()
+    expect(await screen.findByText('Evaluation Period')).toBeVisible()
     const detailButtons = await screen.findAllByRole('button', {
       name: /View analysis run details/i,
     })
@@ -153,13 +154,15 @@ describe('analysis admin run management integration', () => {
     expect(failedRunRow).toHaveTextContent('evaluation submissions')
     expect(failedRunRow).toHaveTextContent('19')
     expect(failedRunRow).toHaveTextContent('qualitative responses')
+    expect(failedRunRow).toHaveTextContent('AY 2025 - 2026 · 1st Semester · Midterm')
 
     await user.click(detailButtons[0])
 
-    const failedDialog = await screen.findByRole('dialog', { name: /Analysis run details/i })
+    const failedDialog = await screen.findByRole('dialog', { name: 'Analysis Run Details' })
     expect(within(failedDialog).getByText(/^Evaluation submissions$/i)).toBeVisible()
     expect(within(failedDialog).getByText('32')).toBeVisible()
     expect(within(failedDialog).getByText(/^Qualitative responses$/i)).toBeVisible()
+    expect(within(failedDialog).getByText('AY 2025 - 2026 · 1st Semester · Midterm')).toBeVisible()
     expect(
       within(failedDialog).getByText(
         /These metrics refer to processing batches, not individual responses/i,
@@ -185,7 +188,7 @@ describe('analysis admin run management integration', () => {
 
     await user.click(detailButtons[1])
 
-    const partialDialog = await screen.findByRole('dialog', { name: /Analysis run details/i })
+    const partialDialog = await screen.findByRole('dialog', { name: 'Analysis Run Details' })
     expect(within(partialDialog).getByText(/ANALYSIS_BATCH_TRANSIENT_FAILURE/i)).toBeVisible()
     expect(within(partialDialog).getByRole('button', { name: /Escalate to failed/i })).toBeVisible()
     expect(
@@ -200,7 +203,7 @@ describe('analysis admin run management integration', () => {
     await user.click(within(partialDialog).getAllByRole('button', { name: 'Close' })[0])
 
     await user.click(detailButtons[2])
-    const completedDialog = await screen.findByRole('dialog', { name: /Analysis run details/i })
+    const completedDialog = await screen.findByRole('dialog', { name: 'Analysis Run Details' })
     expect(within(completedDialog).getByText(/This run is locked/i)).toBeVisible()
     expect(
       within(completedDialog).queryByRole('button', { name: /Rerun analysis/i }),

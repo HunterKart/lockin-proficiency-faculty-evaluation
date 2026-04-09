@@ -15,6 +15,23 @@ export type ReportCenterPrefill = {
 
 type ReportCenterSearchInput = string | URLSearchParams | Record<string, unknown>
 
+export const REPORT_CENTER_ENTRY_SEARCH_KEYS = [
+  'report_context_token',
+  'report_prefill',
+  'report_type',
+  'report_scope',
+  'report_academic_year',
+  'report_semester',
+  'report_period',
+  'report_source',
+  'report_subject',
+  'report_department_id',
+  'report_department_name',
+  'report_faculty_id',
+  'report_faculty_name',
+  'report_origin',
+] as const
+
 const VALID_SEMESTER_VALUES = new Set([
   'all-semester',
   'first-semester',

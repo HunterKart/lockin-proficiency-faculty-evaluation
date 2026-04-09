@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import app.api.v1.endpoints.evaluations_ai_suggestions as ai_suggestions_endpoint_module
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
+import app.api.v1.endpoints.reports as reports_endpoint_module
 import pytest
 from app.main import app
 from app.models.evaluations import (
@@ -56,6 +57,7 @@ from app.services.evaluations.ai_suggestions import (
     FacultyAISuggestionsService,
 )
 from httpx import AsyncClient
+from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -98,16 +100,12 @@ class ResultApiSeed:
 
 @pytest.fixture(autouse=True)
 def _enable_analysis_results_api(monkeypatch) -> None:
-    monkeypatch.setattr(
-        analysis_results_endpoint_module,
-        'get_settings',
-        lambda: _analysis_test_settings(analysis_pipeline_enabled=True),
-    )
-    monkeypatch.setattr(
-        ai_suggestions_endpoint_module,
-        'get_settings',
-        lambda: _analysis_test_settings(analysis_pipeline_enabled=True),
-    )
+    def patched_settings():
+        return _analysis_test_settings(analysis_pipeline_enabled=True)
+
+    monkeypatch.setattr(analysis_results_endpoint_module, 'get_settings', patched_settings)
+    monkeypatch.setattr(ai_suggestions_endpoint_module, 'get_settings', patched_settings)
+    monkeypatch.setattr(reports_endpoint_module, 'get_settings', patched_settings)
 
 
 class _AISuggestionsGeneratorStub:
@@ -1367,6 +1365,7 @@ async def test_faculty_directory_generate_report_context_requires_same_user_for_
     assert resolve_response.status_code == 200, resolve_response.text
     resolve_body = resolve_response.json()
     assert resolve_body['origin'] == 'faculty_directory'
+    assert resolve_body['faculty_user_id'] == analysis_result_seed.faculty_context.user.id
     assert resolve_body['faculty_id'] == analysis_result_seed.faculty_context.user.school_id
     assert resolve_body['faculty_name'] == 'Faye Faculty'
     assert resolve_body['scope'] == 'self'
@@ -1377,6 +1376,296 @@ async def test_faculty_directory_generate_report_context_requires_same_user_for_
         params={'token': handoff_body['report_context_token']},
     )
     assert forbidden_response.status_code == 403, forbidden_response.text
+
+
+@pytest.mark.asyncio
+async def test_reports_availability_endpoints_use_live_scope_data(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    timeframe_response = await api_client.get(
+        '/api/v1/reports/available-timeframes',
+        params={'scope': 'self'},
+    )
+    assert timeframe_response.status_code == 200, timeframe_response.text
+    timeframe_body = timeframe_response.json()
+    assert timeframe_body['academic_years'][0]['value'] == '2025-2026'
+    assert timeframe_body['semesters']['2025-2026'][0]['value'] == 'first-semester'
+
+    source_response = await api_client.get(
+        '/api/v1/reports/available-sources',
+        params={
+            'scope': 'self',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+        },
+    )
+    assert source_response.status_code == 200, source_response.text
+    assert source_response.json() == {
+        'combined': True,
+        'students': True,
+        'department_head': True,
+    }
+
+    subject_response = await api_client.get(
+        '/api/v1/reports/available-subjects',
+        params={
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'students',
+        },
+    )
+    assert subject_response.status_code == 200, subject_response.text
+    assert subject_response.json()['subjects']
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    departments_response = await api_client.get('/api/v1/reports/available-departments')
+    assert departments_response.status_code == 200, departments_response.text
+    departments_body = departments_response.json()
+    assert any(
+        department['label'] == 'Result Analytics' and department['available'] is True
+        for department in departments_body['departments']
+    )
+
+
+@pytest.mark.asyncio
+async def test_summary_preview_returns_self_scope_preview(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    response = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'self',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['university_name'] == 'Result Query University'
+    assert body['identity'] == {
+        'label': 'Faculty Name',
+        'value': 'Faye Faculty',
+        'subtext': 'Result Analytics',
+    }
+    assert body['legend'][0]['label'] == 'Excellence'
+    assert body['periods']
+    assert body['periods'][0]['template_detail']['summary']['respondents_count'] == 2
+
+
+@pytest.mark.asyncio
+async def test_summary_preview_returns_department_scope_preview_for_department_head(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.department_head_context)
+
+    response = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'department',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['identity'] == {
+        'label': 'Department',
+        'value': 'Result Analytics',
+        'subtext': None,
+    }
+    assert body['periods']
+
+
+@pytest.mark.asyncio
+async def test_summary_preview_returns_university_scope_preview_for_admin(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_admin(api_client, analysis_result_seed.admin_context)
+
+    response = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'university',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['identity'] == {
+        'label': 'Scope',
+        'value': 'University-Wide',
+        'subtext': None,
+    }
+    assert body['periods']
+
+
+@pytest.mark.asyncio
+async def test_summary_preview_returns_periods_in_newest_first_order(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    response = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'self',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    period_ids = [period['period_id'] for period in response.json()['periods']]
+    assert period_ids == [
+        analysis_result_seed.partial_period_id,
+        analysis_result_seed.completed_period_id,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_summary_preview_reuses_report_access_errors(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    forbidden = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'university',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+    assert forbidden.status_code == 403, forbidden.text
+    assert forbidden.json()['error']['code'] == 'FORBIDDEN'
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    missing_department = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'department',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+    assert missing_department.status_code == 422, missing_department.text
+    assert missing_department.json()['error']['code'] == 'REPORT_DEPARTMENT_REQUIRED'
+
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    no_data = await api_client.post(
+        '/api/v1/reports/summary-preview',
+        json={
+            'scope': 'self',
+            'academic_year': '2030-2031',
+            'source': 'combined',
+            'subjects': [],
+        },
+    )
+    assert no_data.status_code == 404, no_data.text
+    assert no_data.json()['error']['code'] == 'REPORT_DATA_UNAVAILABLE'
+
+
+@pytest.mark.asyncio
+async def test_generate_summary_report_returns_pdf_attachment(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    response = await api_client.post(
+        '/api/v1/reports/generate',
+        json={
+            'report_type': 'summary',
+            'scope': 'self',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+            'include_open_ended': False,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers['content-type'].startswith('application/pdf')
+    assert response.headers['content-disposition'].endswith('.pdf"')
+
+    reader = PdfReader(io.BytesIO(response.content))
+    extracted_text = '\n'.join(page.extract_text() or '' for page in reader.pages)
+    assert 'Evaluation Report' in extracted_text
+    assert 'Faye Faculty' in extracted_text
+    assert 'Rating Scale Legend' in extracted_text
+    assert 'Open-Ended Questions' in extracted_text
+    assert 'Evaluation Result' in extracted_text
+
+
+@pytest.mark.asyncio
+async def test_generate_data_export_returns_xlsx_attachment(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    response = await api_client.post(
+        '/api/v1/reports/generate',
+        json={
+            'report_type': 'data_export',
+            'scope': 'self',
+            'academic_year': '2024-2025',
+            'semester': 'first-semester',
+            'period': 'midterm',
+            'source': 'combined',
+            'subjects': [],
+            'include_open_ended': False,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers['content-type'].startswith(
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    assert response.headers['content-disposition'].endswith('.xlsx"')
+
+    workbook = load_workbook(io.BytesIO(response.content))
+    assert workbook.sheetnames == ['Raw Evaluation Results', 'Summary and Analysis']
+    raw_sheet = workbook['Raw Evaluation Results']
+    summary_sheet = workbook['Summary and Analysis']
+    assert raw_sheet['A1'].value == 'Period'
+    assert summary_sheet['A1'].value == 'Report Type'
+    assert summary_sheet['B1'].value == 'Data Export'
 
 
 @pytest.mark.asyncio

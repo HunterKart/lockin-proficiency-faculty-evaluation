@@ -129,6 +129,7 @@ class FacultyDirectoryResolvedReportContext(BaseModel):
     evaluation_source: str
     subject: str | None = None
     department_name: str | None = None
+    faculty_user_id: int
     faculty_id: str
     faculty_name: str
     origin: str = 'faculty_directory'

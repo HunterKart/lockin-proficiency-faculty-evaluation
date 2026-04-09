@@ -1,16 +1,15 @@
-# Reports Center — Module Specification
+# Reports Center - Module Specification
 
 ## Overview
 
-Reports Center is the report-generation and export workspace for evaluation results.
-It is downstream of the Analysis Pipeline and closely related to both Dashboard and
-Evaluation Results. Its job is to package already-materialized evaluation results into
-consumable summary or export formats.
+Reports Center is the report-generation workspace for evaluation results. It packages
+materialized analysis data into either a live summary preview plus PDF output, or an
+XLSX data export.
 
-A routed UI already exists in the current codebase and is shared across Faculty,
-Department Head, and University Admin through a role-aware shared page.
+The routed UI is shared across Faculty, Department Head, and University Admin
+through a single role-aware page controller.
 
-## Access & Role Scope
+## Access And Scope
 
 Accessible roles:
 
@@ -24,91 +23,117 @@ Permitted scope by role:
 - Department Head: self and department
 - University Admin: university and department
 
-Additional note:
+Additional routing support:
 
-- the current Reports Center prefill flow also accepts a self-style report context
-  when entered from Faculty Directory for University Admin
-- that behavior belongs to Reports Center routing and prefill handling, not to the
-  Dashboard scope model
+- University Admin can still enter Reports Center in hidden self scope when the flow
+  is prefilled from Faculty Directory.
+- That handoff is a Reports Center routing behavior, not a Dashboard scope rule.
 
-## UI Structure & Screens
+## Report Modes
 
-Current routed structure:
-
-- a multi-step report workflow already exists in the shared Reports Center UI
-- the flow includes:
-  - report type selection
-  - scope and filter selection
-  - preview and output actions
-
-Known report modes in the current UI:
+Reports Center supports two report modes:
 
 - Summary Report
 - Data Export
 
-Known output modes in the current UI:
+The modes intentionally diverge at step 3:
 
-- CSV
-- XLSX
-- summary-style printable output
+- Summary Report: renders a live evaluation-report preview and generates a PDF.
+- Data Export: keeps the review-and-generate flow and produces an XLSX file.
 
-Navigation flow:
+## Wizard Flow
 
-- user can enter Reports Center directly from dashboard navigation
-- user can also be redirected here with prefilled filters from Evaluation Results or
-  Faculty Directory
+The shared UI keeps a three-step workflow:
 
-## Data Controls & Filter Layer
+1. Choose report type.
+2. Configure scope and timeframe filters.
+3. Review or preview the output and generate the file.
 
-Inherited or aligned with Dashboard:
+Step 2 remains the source of truth for:
 
-- Academic Year
-- Semester
-- Assessment Period
-- Department selector where applicable
-- role-based scope behavior
+- scope
+- department
+- academic year
+- semester
+- assessment period
 
-Module-specific controls already present in the current UI:
+Step 3 behavior:
 
-- report type
-- evaluation source
-- subject
-- output format
+- Summary Report keeps `evaluation source` editable.
+- Summary Report keeps `subject` editable only when self-scope rules allow subject
+  filtering.
+- Data Export stays on the static review rows.
 
-The dashboard filter implementation is the canonical behavioral reference for period
-and scope controls. Reports Center layers report-oriented controls on top of that
-pattern.
+## Summary Preview
 
-## Data Sources & API Dependencies
+Summary step 3 is a live report preview that matches the established evaluation
+report surfaces. The preview includes:
 
-Current implementation state:
+- institution header
+- identity block
+- report controls for evaluation source and optional subject
+- rating scale legend
+- template sections
+- open-ended question summary table
+- evaluation result footer
+- Generate Report action
 
-- the UI exists with local or demo data and prefill handling
-- the shared prefill contract lives in the report-center prefill helper
+Preview data comes from the backend `POST /api/v1/reports/summary-preview`
+endpoint. The generated PDF uses the same summary-preview view model so the UI and
+PDF stay aligned.
 
-Expected long-term dependencies:
+If the selected filters match multiple periods:
 
-- finalized analysis result endpoints
-- export endpoints for CSV and XLSX
-- printable summary generation
-- Analysis Pipeline aggregates for scoped result summaries
+- the preview shows one period bundle at a time
+- periods are paged newest to oldest in the UI
+- the generated PDF still includes every matched period in the same order
 
-## Key Implementation Notes
+Open-ended handling for this module:
 
-- Preserve the current shared Reports Center page and role-prop pattern instead of
-  splitting it into three separate role pages unless a future requirement forces it.
-- Keep prefill compatibility with:
-  - Evaluation Results
-  - Faculty Directory
-- Treat the Dashboard filter pattern as the canonical behavioral reference for period
-  and scope controls.
-- Do not conflate Reports Center self-context support with Dashboard scope definitions.
+- show the aggregated open-ended summary table in preview and PDF
+- do not append raw comment-text pages to the generated PDF
 
-## Deferred Items & Open Questions
+## Data Export Review
 
-- Which parts of the current report workflow are final UI versus placeholder or demo
-  logic?
-- What is the final backend contract for summary-print generation and spreadsheet
-  exports?
-- Should export jobs be synchronous for small payloads and queued for large ones?
-- What audit logging is required for generated reports and downloads?
+Data Export keeps the current step-3 review surface. It shows the chosen filters as
+review rows and then generates an XLSX file.
+
+There is no CSV mode in the current implementation.
+
+## Prefill And Navigation
+
+Reports Center accepts prefilled entry from:
+
+- Evaluation Results
+- Faculty Directory
+
+Faculty Directory handoff behavior:
+
+- resolves a report-context token
+- lands directly on step 3
+- opens the live summary preview instead of the older text-only review screen
+- keeps self scope hidden for the University Admin handoff case
+
+## API Dependencies
+
+Current backend contracts used by the module:
+
+- `GET /api/v1/reports/available-timeframes`
+- `GET /api/v1/reports/available-sources`
+- `GET /api/v1/reports/available-subjects`
+- `GET /api/v1/reports/available-departments`
+- `POST /api/v1/reports/summary-preview`
+- `POST /api/v1/reports/generate`
+
+Summary preview and summary PDF generation both depend on the existing analysis
+template-detail data model for section and footer content.
+
+## Implementation Notes
+
+- Preserve the shared Reports Center page and role-prop pattern instead of splitting
+  the module into role-specific pages.
+- Keep the Dashboard period and scope selector behavior as the canonical reference
+  for step-2 filter controls.
+- Keep prefill compatibility with Evaluation Results and Faculty Directory.
+- Do not conflate Reports Center self-context support with Dashboard scope
+  definitions.

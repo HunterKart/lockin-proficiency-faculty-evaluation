@@ -132,6 +132,7 @@ export type FacultyDirectoryResolvedReportContext = {
   evaluation_source: 'combined' | 'students' | 'department_head'
   subject?: string | null
   department_name?: string | null
+  faculty_user_id: number
   faculty_id: string
   faculty_name: string
   origin: 'faculty_directory'
