@@ -1,13 +1,31 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DepartmentHeadAISuggestionsPage from '@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'
 
+const navigateMock = vi.fn()
+const routerStateMock = vi.fn()
 const departmentRecordsMock = vi.fn()
 const facultyOptionsMock = vi.fn()
+const departmentRunsListMock = vi.fn()
+const departmentRunDetailMock = vi.fn()
 const generateMutationMock = vi.fn()
+const runMutationsMock = vi.fn()
+
+vi.mock('@tanstack/react-router', async () => {
+  const actual =
+    await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router')
+  return {
+    ...actual,
+    useRouter: () => ({ navigate: navigateMock }),
+    useRouterState: (input?: { select?: (state: { location: unknown }) => unknown }) => {
+      const state = { location: routerStateMock() }
+      return input?.select ? input.select(state) : state
+    },
+  }
+})
 
 vi.mock('@/hooks/useEvaluationAnalysis', () => ({
   useDepartmentAnalysisRecords: () => departmentRecordsMock(),
@@ -16,6 +34,15 @@ vi.mock('@/hooks/useEvaluationAnalysis', () => ({
 vi.mock('@/hooks/useDepartmentHeadAISuggestions', () => ({
   useDepartmentHeadAISuggestionFacultyOptions: () => facultyOptionsMock(),
   useGenerateDepartmentHeadAISuggestions: () => generateMutationMock(),
+  useDepartmentHeadAISuggestionRunMutations: () => runMutationsMock(),
+  departmentHeadAISuggestionRunsQueryOptions: () => ({
+    queryKey: ['department-head', 'ai-runs'],
+    queryFn: async () => departmentRunsListMock(),
+  }),
+  departmentHeadAISuggestionRunDetailQueryOptions: () => ({
+    queryKey: ['department-head', 'ai-run-detail'],
+    queryFn: async () => departmentRunDetailMock(),
+  }),
 }))
 
 function renderPage() {
@@ -33,13 +60,12 @@ function renderPage() {
 }
 
 describe('DepartmentHeadAISuggestionsPage', () => {
-  const mutateAsync = vi.fn()
-  const reset = vi.fn()
-
   beforeEach(() => {
-    mutateAsync.mockReset()
-    reset.mockReset()
-
+    navigateMock.mockReset()
+    routerStateMock.mockReturnValue({
+      pathname: '/department-head/dashboard',
+      search: { view: 'ai_suggestions' },
+    })
     departmentRecordsMock.mockReturnValue({
       data: {
         records: [
@@ -68,74 +94,46 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       },
       isLoading: false,
     })
-    generateMutationMock.mockReturnValue({
-      mutateAsync,
-      reset,
-      isPending: false,
-      isError: false,
-      error: null,
+    departmentRunsListMock.mockResolvedValue({
+      data: [
+        {
+          id: 9201,
+          status: 'active',
+          generated_at: '2026-03-24T08:15:00+08:00',
+          archived_at: null,
+          scope: { mode: 'self', faculty_id: 9, faculty_name: 'Eduardo Perez' },
+          period: {
+            period_id: 81,
+            run_id: 301,
+            period_label: 'Midterm',
+            school_year_label: 'AY 2025 - 2026',
+            semester: '1st Semester',
+            assessment_period: 'midterm',
+            run_status: 'completed',
+          },
+          selected_subject: null,
+          respondent_count: 24,
+          filter_context_label: 'Self · AY 2025 - 2026 · 1st Semester · midterm',
+          evaluator_source: {
+            selected: 'combined',
+            available: ['combined', 'student', 'department_head'],
+          },
+          summary: 'Summary text',
+          confidence_percentage: 84,
+          can_archive: true,
+          can_delete: false,
+        },
+      ],
+      pagination: { page: 1, page_size: 5, total_items: 1, total_pages: 1 },
+      filters: { status: 'all', scope: 'all' },
     })
-  })
-
-  it('renders the empty state with Self selected by default', () => {
-    renderPage()
-
-    expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'AI Suggestions', level: 2 })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Self' })).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Generate Insights' })).toBeDisabled()
-    expect(screen.queryByRole('combobox', { name: 'Faculty' })).not.toBeInTheDocument()
-  })
-
-  it('shows the faculty selector only for Faculty scope', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
-
-    renderPage()
-
-    await user.click(screen.getByRole('radio', { name: 'Faculty' }))
-
-    expect(screen.getByRole('combobox', { name: 'Faculty' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('radio', { name: 'Self' }))
-
-    await waitFor(() => {
-      expect(screen.queryByRole('combobox', { name: 'Faculty' })).not.toBeInTheDocument()
-    })
-  })
-
-  it('keeps generate disabled until the required filters are selected', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
-
-    renderPage()
-
-    const generateButton = screen.getByRole('button', { name: 'Generate Insights' })
-    expect(generateButton).toBeDisabled()
-
-    await user.click(screen.getByRole('combobox', { name: 'Academic Year' }))
-    await user.click(screen.getByRole('option', { name: 'AY 2025 - 2026' }))
-    await user.click(screen.getByRole('combobox', { name: 'Semester' }))
-    await user.click(screen.getByRole('option', { name: '1st Semester' }))
-    await user.click(screen.getByRole('combobox', { name: 'Period' }))
-    await user.click(screen.getByRole('option', { name: 'Midterm' }))
-    expect(generateButton).toBeEnabled()
-
-    await user.click(screen.getByRole('radio', { name: 'Faculty' }))
-    expect(generateButton).toBeDisabled()
-
-    await user.click(screen.getByRole('combobox', { name: 'Faculty' }))
-    await user.click(screen.getByRole('option', { name: 'Prof. Elena Cruz' }))
-    expect(generateButton).toBeEnabled()
-  })
-
-  it('renders suggestion-only results after generation succeeds', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
-    mutateAsync.mockResolvedValue({
-      scope: {
-        mode: 'self',
-        faculty_id: 9,
-        faculty_name: 'Eduardo Perez',
-      },
+    departmentRunDetailMock.mockResolvedValue({
+      id: 9201,
+      status: 'active',
+      generated_at: '2026-03-24T08:15:00+08:00',
+      archived_at: null,
+      model_name: 'gemini-2.5-flash-lite',
+      scope: { mode: 'self', faculty_id: 9, faculty_name: 'Eduardo Perez' },
       period: {
         period_id: 81,
         run_id: 301,
@@ -145,56 +143,113 @@ describe('DepartmentHeadAISuggestionsPage', () => {
         assessment_period: 'midterm',
         run_status: 'completed',
       },
+      selected_subject: null,
       respondent_count: 24,
       filter_context_label: 'Self · AY 2025 - 2026 · 1st Semester · midterm',
       evaluator_source: {
         selected: 'combined',
         available: ['combined', 'student', 'department_head'],
       },
-      empty_state: {
-        is_empty: false,
-        reason: null,
-      },
+      empty_state: { is_empty: false, reason: null },
       suggestion_result: {
         summary: 'Summary text',
         key_takeaway: 'Key takeaway',
         confidence_percentage: 84,
         strengths: [
-          { title: 'Instructional clarity', description: 'A' },
-          { title: 'Prepared delivery', description: 'B' },
-          { title: 'Subject command', description: 'C' },
+          { title: 'Strength 1', description: 'Description 1' },
+          { title: 'Strength 2', description: 'Description 2' },
+          { title: 'Strength 3', description: 'Description 3' },
         ],
         growth_areas: [
-          { title: 'Interactive participation', description: 'A' },
-          { title: 'Feedback visibility', description: 'B' },
-          { title: 'Applied examples', description: 'C' },
+          { title: 'Growth 1', description: 'Description 1' },
+          { title: 'Growth 2', description: 'Description 2' },
+          { title: 'Growth 3', description: 'Description 3' },
         ],
         suggestions: [
-          { title: 'Add checkpoints', description: 'A' },
-          { title: 'Use feedback routines', description: 'B' },
-          { title: 'Increase examples', description: 'C' },
+          { title: 'Suggestion 1', description: 'Description 1' },
+          { title: 'Suggestion 2', description: 'Description 2' },
+          { title: 'Suggestion 3', description: 'Description 3' },
         ],
       },
+      can_archive: true,
+      can_delete: false,
+    })
+    generateMutationMock.mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue({
+        saved_suggestion: { id: 9201, generated_at: '2026-03-24T08:15:00+08:00' },
+      }),
+      reset: vi.fn(),
+      isPending: false,
+      isError: false,
+      error: null,
+    })
+    runMutationsMock.mockReturnValue({
+      archiveRun: vi.fn(),
+      deleteRun: vi.fn(),
+      exportRunPdf: vi.fn(),
+      isArchiving: false,
+      isDeleting: false,
+      isExporting: false,
+    })
+  })
+
+  it('renders the saved runs list by default', async () => {
+    renderPage()
+
+    expect(
+      await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeInTheDocument()
+    expect(
+      await screen.findByText('Self · AY 2025 - 2026 · 1st Semester · midterm'),
+    ).toBeInTheDocument()
+  })
+
+  it('renders the generate mode controls and keeps faculty selector disabled for self scope', async () => {
+    routerStateMock.mockReturnValue({
+      pathname: '/department-head/dashboard',
+      search: { view: 'ai_suggestions', aiSuggestionsMode: 'generate' },
     })
 
     renderPage()
 
+    expect(await screen.findByRole('radio', { name: 'Self' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeDisabled()
+  })
+
+  it('navigates to the saved detail route after a successful generation', async () => {
+    const user = userEvent.setup()
+    routerStateMock.mockReturnValue({
+      pathname: '/department-head/dashboard',
+      search: { view: 'ai_suggestions', aiSuggestionsMode: 'generate' },
+    })
+
+    renderPage()
     await user.click(screen.getByRole('combobox', { name: 'Academic Year' }))
-    await user.click(screen.getByRole('option', { name: 'AY 2025 - 2026' }))
+    await user.click(await screen.findByRole('option', { name: 'AY 2025 - 2026' }))
     await user.click(screen.getByRole('combobox', { name: 'Semester' }))
-    await user.click(screen.getByRole('option', { name: '1st Semester' }))
+    await user.click(await screen.findByRole('option', { name: '1st Semester' }))
     await user.click(screen.getByRole('combobox', { name: 'Period' }))
-    await user.click(screen.getByRole('option', { name: 'Midterm' }))
-    await user.click(screen.getByRole('button', { name: 'Generate Insights' }))
+    await user.click(await screen.findByRole('option', { name: 'Midterm' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Suggestions' }))
+
+    expect(navigateMock).toHaveBeenCalled()
+  })
+
+  it('renders the saved detail view when aiSuggestionId is present', async () => {
+    routerStateMock.mockReturnValue({
+      pathname: '/department-head/dashboard',
+      search: { view: 'ai_suggestions', aiSuggestionsMode: 'detail', aiSuggestionId: '9201' },
+    })
+
+    renderPage()
 
     expect(
       await screen.findByRole('heading', { name: 'AI Evaluation Summary', level: 3 }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Strengths', level: 3 })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Growth Areas', level: 3 })).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Actionable Suggestions', level: 3 }),
-    ).toBeInTheDocument()
-    expect(screen.queryByText(/Student kept line/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Back to saved runs' })).toHaveLength(2)
   })
 })

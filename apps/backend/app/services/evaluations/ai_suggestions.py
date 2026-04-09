@@ -4,23 +4,43 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from hashlib import sha256
+from html import escape
+from math import ceil
 from time import perf_counter
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 
+from app.core.timezone import now
+from app.models.evaluations_ai_suggestions import (
+    AISuggestionActorRole,
+    EvaluationAISuggestionRun,
+)
+from app.models.evaluations_ai_suggestions import (
+    AISuggestionScopeMode as SavedRunScopeMode,
+)
 from app.models.evaluations_analysis import EvaluationAnalysisQualitativeResponse
 from app.models.role import Role, RoleName
 from app.models.user import User
 from app.models.user_role import UserRole
 from app.schemas.evaluations.ai_suggestions import (
     AISuggestionResult,
+    AISuggestionSavedRunDetail,
+    AISuggestionSavedRunListResponse,
+    AISuggestionSavedRunPagination,
+    AISuggestionSavedRunSnapshot,
+    AISuggestionSavedRunStatus,
+    AISuggestionSavedRunStatusFilter,
+    AISuggestionSavedRunSummary,
     AISuggestionScopeMode,
+    AISuggestionsSavedSuggestionRef,
     DepartmentHeadAISuggestionFacultyOption,
     DepartmentHeadAISuggestionFacultyOptionsResponse,
     DepartmentHeadAISuggestionsGenerateRequest,
     DepartmentHeadAISuggestionsGenerateResponse,
+    DepartmentHeadAISuggestionsListScope,
     DepartmentHeadAISuggestionsScopeMetadata,
     FacultyAISuggestionsGenerateRequest,
     FacultyAISuggestionsGenerateResponse,
@@ -29,6 +49,7 @@ from app.schemas.evaluations.ai_suggestions import (
 from app.schemas.evaluations.analysis_results import (
     AnalysisResultEmptyReason,
     AnalysisResultEmptyState,
+    AnalysisResultEvaluatorSource,
     AnalysisResultEvaluatorSourceState,
     AnalysisSubjectOption,
 )
@@ -43,6 +64,7 @@ logger = logging.getLogger(__name__)
 
 _MAX_PROMPT_COMMENTS = 12
 _MAX_COMMENT_CHARS = 280
+_MAX_PAGE_SIZE = 100
 _AI_SUGGESTIONS_SYSTEM_INSTRUCTION = (
     'You are an academic evaluation coach.\n'
     'Return only valid JSON.\n'
@@ -141,6 +163,26 @@ class AISuggestionsError(RuntimeError):
 
 class AISuggestionsContractError(AISuggestionsError):
     """Raised when Gemini returns a payload outside the required JSON contract."""
+
+
+class AISuggestionsRequestError(Exception):
+    def __init__(
+        self,
+        *,
+        code: str,
+        message: str,
+        status_code: int,
+        meta: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.meta = meta
+
+
+class AISuggestionsExportError(RuntimeError):
+    """Raised when exporting saved AI suggestions is unavailable."""
 
 
 class DepartmentHeadAISuggestionsAccessError(Exception):
@@ -358,7 +400,7 @@ class GeminiAISuggestionsService:
         if retry_next_key:
             log_fields['retry_next_key'] = True
         log_method = logger.info if outcome == 'success' else logger.warning
-        log_method('Department head AI suggestions generation %s.', outcome, extra=log_fields)
+        log_method('AI suggestions generation %s.', outcome, extra=log_fields)
 
     def _latency_ms(self, started_at: float) -> int:
         return int((perf_counter() - started_at) * 1000)
@@ -371,6 +413,13 @@ class _PromptEvidenceItem:
     sentiment_label: str | None
     qualitative_score: float | None
     keyphrases: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class AISuggestionsExportResult:
+    filename: str
+    content_type: str
+    payload: bytes
 
 
 class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
@@ -511,6 +560,478 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
                 break
         return items
 
+    def _build_filter_fingerprint(self, *, components: Mapping[str, object]) -> str:
+        canonical_payload = json.dumps(components, sort_keys=True, separators=(',', ':'))
+        return sha256(canonical_payload.encode('utf-8')).hexdigest()
+
+    async def _raise_if_duplicate_run_exists(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        generated_by_user_id: int,
+        filter_fingerprint: str,
+        confirm_regenerate: bool,
+    ) -> None:
+        if confirm_regenerate:
+            return
+
+        existing = await self.session.scalar(
+            select(EvaluationAISuggestionRun)
+            .where(
+                EvaluationAISuggestionRun.generated_by_user_id == generated_by_user_id,
+                EvaluationAISuggestionRun.actor_role == actor_role,
+                EvaluationAISuggestionRun.filter_fingerprint == filter_fingerprint,
+            )
+            .order_by(
+                EvaluationAISuggestionRun.created_at.desc(), EvaluationAISuggestionRun.id.desc()
+            )
+            .limit(1)
+        )
+        if existing is None:
+            return
+
+        raise AISuggestionsRequestError(
+            code='AI_SUGGESTIONS_DUPLICATE_FILTER_EXISTS',
+            message=(
+                'A saved AI suggestion already exists for the selected filters and analysis run.'
+            ),
+            status_code=409,
+            meta={
+                'saved_run_id': int(existing.id),
+                'generated_at': existing.created_at.isoformat(),
+                'filter_context_label': existing.filter_context_label,
+                'status': (
+                    AISuggestionSavedRunStatus.ARCHIVED.value
+                    if existing.archived_at is not None
+                    else AISuggestionSavedRunStatus.ACTIVE.value
+                ),
+            },
+        )
+
+    async def _save_generated_run(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        generated_by_user_id: int,
+        generated_for_user_id: int,
+        university_id: int,
+        scope_mode: SavedRunScopeMode,
+        period_id: int,
+        analysis_run_id: int,
+        subject_id: int | None,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        filter_fingerprint: str,
+        filter_context_label: str,
+        respondent_count: int,
+        scope: DepartmentHeadAISuggestionsScopeMetadata | FacultyAISuggestionsScopeMetadata,
+        period,
+        selected_subject: AnalysisSubjectOption | None,
+        suggestion_result: AISuggestionResult,
+    ) -> AISuggestionsSavedSuggestionRef:
+        generated_at = now()
+        snapshot = AISuggestionSavedRunSnapshot(
+            scope=DepartmentHeadAISuggestionsScopeMetadata.model_validate(
+                scope.model_dump(mode='json')
+            ),
+            period=period,
+            selected_subject=selected_subject,
+            respondent_count=respondent_count,
+            filter_context_label=filter_context_label,
+            evaluator_source=AnalysisResultEvaluatorSourceState(selected=evaluator_source),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            suggestion_result=suggestion_result,
+        )
+        record = EvaluationAISuggestionRun(
+            university_id=university_id,
+            generated_by_user_id=generated_by_user_id,
+            generated_for_user_id=generated_for_user_id,
+            actor_role=actor_role,
+            scope_mode=scope_mode,
+            period_id=period_id,
+            analysis_run_id=analysis_run_id,
+            subject_id=subject_id,
+            evaluator_source=evaluator_source.value,
+            filter_fingerprint=filter_fingerprint,
+            filter_context_label=filter_context_label,
+            respondent_count=respondent_count,
+            model_name=str(getattr(self._generator, 'model_name', 'unknown')),
+            snapshot_payload=snapshot.model_dump(mode='json'),
+            created_at=generated_at,
+            updated_at=generated_at,
+        )
+        self.session.add(record)
+        await self.session.flush()
+        await self.session.commit()
+        return AISuggestionsSavedSuggestionRef(id=int(record.id), generated_at=generated_at)
+
+    async def _get_saved_run_or_raise(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        user_id: int,
+        run_id: int,
+    ) -> EvaluationAISuggestionRun:
+        record = await self.session.scalar(
+            select(EvaluationAISuggestionRun).where(
+                EvaluationAISuggestionRun.id == run_id,
+                EvaluationAISuggestionRun.generated_by_user_id == user_id,
+                EvaluationAISuggestionRun.actor_role == actor_role,
+            )
+        )
+        if record is None:
+            raise AISuggestionsRequestError(
+                code='AI_SUGGESTIONS_RUN_NOT_FOUND',
+                message='The saved AI suggestion could not be found.',
+                status_code=404,
+            )
+        return record
+
+    def _saved_run_status(self, record: EvaluationAISuggestionRun) -> AISuggestionSavedRunStatus:
+        if record.archived_at is not None:
+            return AISuggestionSavedRunStatus.ARCHIVED
+        return AISuggestionSavedRunStatus.ACTIVE
+
+    def _snapshot_from_record(
+        self, record: EvaluationAISuggestionRun
+    ) -> AISuggestionSavedRunSnapshot:
+        return AISuggestionSavedRunSnapshot.model_validate(record.snapshot_payload)
+
+    def _to_saved_run_summary(
+        self, record: EvaluationAISuggestionRun
+    ) -> AISuggestionSavedRunSummary:
+        snapshot = self._snapshot_from_record(record)
+        return AISuggestionSavedRunSummary(
+            id=int(record.id),
+            status=self._saved_run_status(record),
+            generated_at=record.created_at,
+            archived_at=record.archived_at,
+            scope=snapshot.scope,
+            period=snapshot.period,
+            selected_subject=snapshot.selected_subject,
+            respondent_count=snapshot.respondent_count,
+            filter_context_label=snapshot.filter_context_label,
+            evaluator_source=snapshot.evaluator_source,
+            summary=snapshot.suggestion_result.summary,
+            confidence_percentage=snapshot.suggestion_result.confidence_percentage,
+            can_archive=record.archived_at is None,
+            can_delete=record.archived_at is not None,
+        )
+
+    def _to_saved_run_detail(self, record: EvaluationAISuggestionRun) -> AISuggestionSavedRunDetail:
+        snapshot = self._snapshot_from_record(record)
+        return AISuggestionSavedRunDetail(
+            id=int(record.id),
+            status=self._saved_run_status(record),
+            generated_at=record.created_at,
+            archived_at=record.archived_at,
+            model_name=record.model_name,
+            scope=snapshot.scope,
+            period=snapshot.period,
+            selected_subject=snapshot.selected_subject,
+            respondent_count=snapshot.respondent_count,
+            filter_context_label=snapshot.filter_context_label,
+            evaluator_source=snapshot.evaluator_source,
+            empty_state=snapshot.empty_state,
+            suggestion_result=snapshot.suggestion_result,
+            can_archive=record.archived_at is None,
+            can_delete=record.archived_at is not None,
+        )
+
+    async def _list_saved_runs(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        user_id: int,
+        page: int,
+        page_size: int,
+        status: AISuggestionSavedRunStatusFilter,
+        scope: DepartmentHeadAISuggestionsListScope | None = None,
+    ) -> AISuggestionSavedRunListResponse:
+        normalized_page = max(page, 1)
+        normalized_page_size = max(1, min(page_size, _MAX_PAGE_SIZE))
+        filters = [
+            EvaluationAISuggestionRun.generated_by_user_id == user_id,
+            EvaluationAISuggestionRun.actor_role == actor_role,
+        ]
+        if status == AISuggestionSavedRunStatusFilter.ACTIVE:
+            filters.append(EvaluationAISuggestionRun.archived_at.is_(None))
+        elif status == AISuggestionSavedRunStatusFilter.ARCHIVED:
+            filters.append(EvaluationAISuggestionRun.archived_at.is_not(None))
+
+        if scope == DepartmentHeadAISuggestionsListScope.SELF:
+            filters.append(EvaluationAISuggestionRun.scope_mode == SavedRunScopeMode.SELF)
+        elif scope == DepartmentHeadAISuggestionsListScope.FACULTY:
+            filters.append(EvaluationAISuggestionRun.scope_mode == SavedRunScopeMode.FACULTY)
+
+        base_stmt = select(EvaluationAISuggestionRun).where(*filters)
+        total_items = (
+            await self.session.scalar(select(func.count()).select_from(base_stmt.subquery()))
+        ) or 0
+        total_pages = ceil(total_items / normalized_page_size) if total_items > 0 else 0
+        items = (
+            await self.session.scalars(
+                base_stmt.order_by(
+                    EvaluationAISuggestionRun.created_at.desc(), EvaluationAISuggestionRun.id.desc()
+                )
+                .offset((normalized_page - 1) * normalized_page_size)
+                .limit(normalized_page_size)
+            )
+        ).all()
+
+        return AISuggestionSavedRunListResponse(
+            data=[self._to_saved_run_summary(item) for item in items],
+            pagination=AISuggestionSavedRunPagination(
+                page=normalized_page,
+                page_size=normalized_page_size,
+                total_items=total_items,
+                total_pages=total_pages,
+            ),
+            filters={
+                'status': status,
+                'scope': scope,
+            },
+        )
+
+    async def _archive_saved_run(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        user_id: int,
+        run_id: int,
+    ) -> AISuggestionSavedRunDetail:
+        record = await self._get_saved_run_or_raise(
+            actor_role=actor_role,
+            user_id=user_id,
+            run_id=run_id,
+        )
+        if record.archived_at is not None:
+            raise AISuggestionsRequestError(
+                code='AI_SUGGESTIONS_ALREADY_ARCHIVED',
+                message='This saved AI suggestion is already archived.',
+                status_code=409,
+            )
+        archived_at = now()
+        record.archived_at = archived_at
+        record.archived_by_user_id = user_id
+        record.updated_at = archived_at
+        self.session.add(record)
+        await self.session.flush()
+        await self.session.commit()
+        return self._to_saved_run_detail(record)
+
+    async def _delete_saved_run(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        user_id: int,
+        run_id: int,
+    ) -> None:
+        record = await self._get_saved_run_or_raise(
+            actor_role=actor_role,
+            user_id=user_id,
+            run_id=run_id,
+        )
+        if record.archived_at is None:
+            raise AISuggestionsRequestError(
+                code='AI_SUGGESTIONS_DELETE_REQUIRES_ARCHIVE',
+                message='Archive the saved AI suggestion before deleting it permanently.',
+                status_code=409,
+            )
+        await self.session.delete(record)
+        await self.session.commit()
+
+    async def _export_saved_run_pdf(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        user_id: int,
+        run_id: int,
+    ) -> AISuggestionsExportResult:
+        try:
+            from weasyprint import HTML  # type: ignore
+        except ImportError as exc:  # pragma: no cover - dependency missing
+            raise AISuggestionsExportError('PDF export is unavailable. Contact support.') from exc
+
+        record = await self._get_saved_run_or_raise(
+            actor_role=actor_role,
+            user_id=user_id,
+            run_id=run_id,
+        )
+        detail = self._to_saved_run_detail(record)
+        html = HTML(string=self._build_saved_run_pdf_html(actor_role=actor_role, detail=detail))
+        pdf_bytes = html.write_pdf()
+        return AISuggestionsExportResult(
+            filename=self._saved_run_export_filename(actor_role=actor_role, run_id=run_id),
+            content_type='application/pdf',
+            payload=pdf_bytes,
+        )
+
+    def _saved_run_export_filename(self, *, actor_role: AISuggestionActorRole, run_id: int) -> str:
+        return f'ai-suggestions-{actor_role.value}-{run_id}.pdf'
+
+    def _format_pdf_label(self, value: str | None, fallback: str = 'Not available') -> str:
+        if value is None or not value.strip():
+            return fallback
+        return value.strip()
+
+    def _humanize_evaluator_source(self, value: str) -> str:
+        mapping = {
+            'combined': 'Combined',
+            'student': 'Students',
+            'department_head': 'Department Head',
+        }
+        return mapping.get(value, value.replace('_', ' ').title())
+
+    def _render_pdf_items(self, *, title: str, items) -> str:
+        blocks = []
+        for item in items:
+            blocks.append(
+                f'<li><strong>{escape(item.title)}</strong><p>{escape(item.description)}</p></li>'
+            )
+        return (
+            f'<section class="group"><h2>{escape(title)}</h2><ol>{"".join(blocks)}</ol></section>'
+        )
+
+    def _build_saved_run_pdf_html(
+        self,
+        *,
+        actor_role: AISuggestionActorRole,
+        detail: AISuggestionSavedRunDetail,
+    ) -> str:
+        subject_label = (
+            detail.selected_subject.subject_code or detail.selected_subject.subject_name
+            if detail.selected_subject is not None
+            else 'Overall'
+        )
+        role_label = 'Faculty' if actor_role == AISuggestionActorRole.FACULTY else 'Department Head'
+        scope_label = 'Self' if detail.scope.mode == AISuggestionScopeMode.SELF else 'Faculty'
+        generated_at = detail.generated_at.strftime('%b %d, %Y %I:%M %p')
+        archived_at = (
+            detail.archived_at.strftime('%b %d, %Y %I:%M %p') if detail.archived_at else 'Active'
+        )
+        metadata_rows = [
+            ('Generated', generated_at),
+            ('Status', str(detail.status).title()),
+            ('Archived', archived_at),
+            ('Actor role', role_label),
+            ('Scope', scope_label),
+            ('Target faculty', detail.scope.faculty_name),
+            ('Academic year', self._format_pdf_label(detail.period.school_year_label)),
+            ('Semester', self._format_pdf_label(detail.period.semester)),
+            ('Assessment period', self._format_pdf_label(detail.period.assessment_period)),
+            ('Subject', subject_label),
+            ('Evaluator source', self._humanize_evaluator_source(detail.evaluator_source.selected)),
+            ('Respondents', str(detail.respondent_count)),
+            ('Model', detail.model_name),
+        ]
+        metadata_html = ''.join(
+            '<div class="meta-item">'
+            f'<span class="meta-label">{escape(label)}</span>'
+            f'<span class="meta-value">{escape(value)}</span>'
+            '</div>'
+            for label, value in metadata_rows
+        )
+        return f"""
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @page {{
+        size: A4;
+        margin: 18mm;
+      }}
+      body {{
+        color: #1f2937;
+        font-family: "Times New Roman", serif;
+        font-size: 12px;
+        line-height: 1.45;
+      }}
+      h1 {{
+        font-size: 24px;
+        margin: 0 0 6px;
+      }}
+      h2 {{
+        font-size: 15px;
+        margin: 0 0 8px;
+        color: #243b6b;
+      }}
+      p {{
+        margin: 0;
+      }}
+      .lede {{
+        margin-bottom: 16px;
+      }}
+      .meta-grid {{
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 12px;
+        margin: 14px 0 18px;
+      }}
+      .meta-item {{
+        border: 1px solid #d7deea;
+        padding: 8px 10px;
+      }}
+      .meta-label {{
+        display: block;
+        color: #5b6472;
+        font-size: 10px;
+        margin-bottom: 4px;
+        text-transform: uppercase;
+      }}
+      .meta-value {{
+        font-size: 12px;
+      }}
+      .summary,
+      .takeaway {{
+        border: 1px solid #d7deea;
+        padding: 12px;
+        margin-bottom: 14px;
+      }}
+      .takeaway {{
+        background: #f6f8fb;
+      }}
+      .group {{
+        margin-top: 14px;
+      }}
+      ol {{
+        margin: 0;
+        padding-left: 18px;
+      }}
+      li {{
+        margin-bottom: 10px;
+      }}
+      li p {{
+        margin-top: 3px;
+      }}
+    </style>
+  </head>
+  <body>
+    <h1>AI Suggestions</h1>
+    <p class="lede">{escape(detail.filter_context_label)}</p>
+    <div class="meta-grid">{metadata_html}</div>
+    <section class="summary">
+      <h2>Summary</h2>
+      <p>{escape(detail.suggestion_result.summary)}</p>
+    </section>
+    <section class="takeaway">
+      <h2>Key takeaway</h2>
+      <p>{escape(detail.suggestion_result.key_takeaway)}</p>
+    </section>
+    <section class="summary">
+      <h2>Confidence</h2>
+      <p>
+        {detail.suggestion_result.confidence_percentage}% confidence based on
+        {detail.respondent_count} analyzed responses.
+      </p>
+    </section>
+    {self._render_pdf_items(title='Strengths', items=detail.suggestion_result.strengths)}
+    {self._render_pdf_items(title='Growth areas', items=detail.suggestion_result.growth_areas)}
+    {self._render_pdf_items(title='Suggestions', items=detail.suggestion_result.suggestions)}
+  </body>
+</html>
+"""
+
 
 class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
     async def list_faculty_options(
@@ -541,6 +1062,78 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         ]
         return DepartmentHeadAISuggestionFacultyOptionsResponse(items=items)
 
+    async def list_saved_runs(
+        self,
+        *,
+        user: User,
+        page: int,
+        page_size: int,
+        status: AISuggestionSavedRunStatusFilter,
+        scope: DepartmentHeadAISuggestionsListScope,
+    ) -> AISuggestionSavedRunListResponse:
+        self._require_department_assignment(user)
+        return await self._list_saved_runs(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            user_id=int(user.id),
+            page=page,
+            page_size=page_size,
+            status=status,
+            scope=scope,
+        )
+
+    async def get_saved_run_detail(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> AISuggestionSavedRunDetail:
+        self._require_department_assignment(user)
+        record = await self._get_saved_run_or_raise(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+        return self._to_saved_run_detail(record)
+
+    async def archive_saved_run(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> AISuggestionSavedRunDetail:
+        self._require_department_assignment(user)
+        return await self._archive_saved_run(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+
+    async def delete_saved_run(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> None:
+        self._require_department_assignment(user)
+        await self._delete_saved_run(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+
+    async def export_saved_run_pdf(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> AISuggestionsExportResult:
+        self._require_department_assignment(user)
+        return await self._export_saved_run_pdf(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+
     async def generate_department_head_suggestions(
         self,
         *,
@@ -569,12 +1162,33 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
                 period=period_meta,
                 respondent_count=0,
                 filter_context_label=filter_context_label,
-                evaluator_source=AnalysisResultEvaluatorSourceState(selected=payload.evaluator_source),
+                evaluator_source=AnalysisResultEvaluatorSourceState(
+                    selected=payload.evaluator_source
+                ),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
                     reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
                 ),
             )
+
+        fingerprint = self._build_filter_fingerprint(
+            components={
+                'actor_role': AISuggestionActorRole.DEPARTMENT_HEAD.value,
+                'generated_by_user_id': int(user.id),
+                'generated_for_user_id': int(target_user.id),
+                'scope_mode': payload.scope.value,
+                'period_id': int(payload.period_id),
+                'analysis_run_id': int(resolved.run.id),
+                'subject_id': None,
+                'evaluator_source': payload.evaluator_source.value,
+            }
+        )
+        await self._raise_if_duplicate_run_exists(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            generated_by_user_id=int(user.id),
+            filter_fingerprint=fingerprint,
+            confirm_regenerate=payload.confirm_regenerate,
+        )
 
         aggregation = await self._aggregate_for_source(
             run=resolved.run,
@@ -640,7 +1254,7 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
                 'evaluator_source': payload.evaluator_source.value,
             },
         )
-        return DepartmentHeadAISuggestionsGenerateResponse(
+        response = DepartmentHeadAISuggestionsGenerateResponse(
             scope=scope,
             period=period_meta,
             respondent_count=respondent_count,
@@ -649,6 +1263,25 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             suggestion_result=suggestion_result,
         )
+        response.saved_suggestion = await self._save_generated_run(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            generated_by_user_id=int(user.id),
+            generated_for_user_id=int(target_user.id),
+            university_id=int(user.university_id),
+            scope_mode=SavedRunScopeMode(payload.scope.value),
+            period_id=int(payload.period_id),
+            analysis_run_id=int(resolved.run.id),
+            subject_id=None,
+            evaluator_source=payload.evaluator_source,
+            filter_fingerprint=fingerprint,
+            filter_context_label=filter_context_label,
+            respondent_count=respondent_count,
+            scope=scope,
+            period=period_meta,
+            selected_subject=None,
+            suggestion_result=suggestion_result,
+        )
+        return response
 
     async def _resolve_target_user(
         self,
@@ -717,6 +1350,71 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
 
 
 class FacultyAISuggestionsService(_BaseAISuggestionsService):
+    async def list_saved_runs(
+        self,
+        *,
+        user: User,
+        page: int,
+        page_size: int,
+        status: AISuggestionSavedRunStatusFilter,
+    ) -> AISuggestionSavedRunListResponse:
+        return await self._list_saved_runs(
+            actor_role=AISuggestionActorRole.FACULTY,
+            user_id=int(user.id),
+            page=page,
+            page_size=page_size,
+            status=status,
+        )
+
+    async def get_saved_run_detail(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> AISuggestionSavedRunDetail:
+        record = await self._get_saved_run_or_raise(
+            actor_role=AISuggestionActorRole.FACULTY,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+        return self._to_saved_run_detail(record)
+
+    async def archive_saved_run(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> AISuggestionSavedRunDetail:
+        return await self._archive_saved_run(
+            actor_role=AISuggestionActorRole.FACULTY,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+
+    async def delete_saved_run(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> None:
+        await self._delete_saved_run(
+            actor_role=AISuggestionActorRole.FACULTY,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+
+    async def export_saved_run_pdf(
+        self,
+        *,
+        user: User,
+        run_id: int,
+    ) -> AISuggestionsExportResult:
+        return await self._export_saved_run_pdf(
+            actor_role=AISuggestionActorRole.FACULTY,
+            user_id=int(user.id),
+            run_id=run_id,
+        )
+
     async def generate_faculty_suggestions(
         self,
         *,
@@ -753,12 +1451,33 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
                 selected_subject=selected_subject,
                 respondent_count=0,
                 filter_context_label=filter_context_label,
-                evaluator_source=AnalysisResultEvaluatorSourceState(selected=payload.evaluator_source),
+                evaluator_source=AnalysisResultEvaluatorSourceState(
+                    selected=payload.evaluator_source
+                ),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
                     reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
                 ),
             )
+
+        fingerprint = self._build_filter_fingerprint(
+            components={
+                'actor_role': AISuggestionActorRole.FACULTY.value,
+                'generated_by_user_id': int(user.id),
+                'generated_for_user_id': int(user.id),
+                'scope_mode': AISuggestionScopeMode.SELF.value,
+                'period_id': int(payload.period_id),
+                'analysis_run_id': int(resolved.run.id),
+                'subject_id': int(selected_subject.subject_id) if selected_subject else None,
+                'evaluator_source': payload.evaluator_source.value,
+            }
+        )
+        await self._raise_if_duplicate_run_exists(
+            actor_role=AISuggestionActorRole.FACULTY,
+            generated_by_user_id=int(user.id),
+            filter_fingerprint=fingerprint,
+            confirm_regenerate=payload.confirm_regenerate,
+        )
 
         aggregation = await self._aggregate_for_source(
             run=resolved.run,
@@ -829,7 +1548,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
                 'evaluator_source': payload.evaluator_source.value,
             },
         )
-        return FacultyAISuggestionsGenerateResponse(
+        response = FacultyAISuggestionsGenerateResponse(
             scope=scope,
             period=period_meta,
             selected_subject=selected_subject,
@@ -839,6 +1558,25 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             suggestion_result=suggestion_result,
         )
+        response.saved_suggestion = await self._save_generated_run(
+            actor_role=AISuggestionActorRole.FACULTY,
+            generated_by_user_id=int(user.id),
+            generated_for_user_id=int(user.id),
+            university_id=int(user.university_id),
+            scope_mode=SavedRunScopeMode.SELF,
+            period_id=int(payload.period_id),
+            analysis_run_id=int(resolved.run.id),
+            subject_id=int(selected_subject.subject_id) if selected_subject else None,
+            evaluator_source=payload.evaluator_source,
+            filter_fingerprint=fingerprint,
+            filter_context_label=filter_context_label,
+            respondent_count=respondent_count,
+            scope=scope,
+            period=period_meta,
+            selected_subject=selected_subject,
+            suggestion_result=suggestion_result,
+        )
+        return response
 
     async def _resolve_selected_subject(
         self,
@@ -854,11 +1592,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             period_id=period_id,
         )
         return next(
-            (
-                option
-                for option in subject_options
-                if int(option.subject_id) == int(subject_id)
-            ),
+            (option for option in subject_options if int(option.subject_id) == int(subject_id)),
             None,
         )
 

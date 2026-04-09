@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     auth_login_rate_limit: str = '10/minute'
     auth_forgot_password_rate_limit: str = '5/minute'
     auth_pin_verify_rate_limit: str = '10/minute'
+    ai_suggestions_generate_rate_limit: str = '5/minute'
     manual_signup_ticket_ttl_seconds: int = 15 * 60
     manual_signup_pending_cookie_ttl_seconds: int = 60 * 60
     manual_signup_otp_ttl_seconds: int = 5 * 60

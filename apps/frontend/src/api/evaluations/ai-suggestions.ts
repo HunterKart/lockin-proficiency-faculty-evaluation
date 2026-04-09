@@ -8,6 +8,9 @@ import type {
 
 export type DepartmentHeadAISuggestionScopeMode = 'self' | 'faculty'
 export type FacultyAISuggestionScopeMode = 'self'
+export type AISuggestionSavedRunStatus = 'active' | 'archived'
+export type AISuggestionSavedRunStatusFilter = 'all' | AISuggestionSavedRunStatus
+export type DepartmentHeadAISuggestionsListScope = 'all' | DepartmentHeadAISuggestionScopeMode
 
 export type AISuggestionItem = {
   title: string
@@ -23,6 +26,11 @@ export type AISuggestionResult = {
   suggestions: AISuggestionItem[]
 }
 
+export type AISuggestionsSavedSuggestionRef = {
+  id: number
+  generated_at: string
+}
+
 export type DepartmentHeadAISuggestionsScopeMetadata = {
   mode: DepartmentHeadAISuggestionScopeMode
   faculty_id: number
@@ -34,6 +42,7 @@ export type DepartmentHeadAISuggestionsGeneratePayload = {
   period_id: number
   faculty_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
+  confirm_regenerate?: boolean
 }
 
 export type DepartmentHeadAISuggestionsGenerateResponse = {
@@ -44,6 +53,7 @@ export type DepartmentHeadAISuggestionsGenerateResponse = {
   evaluator_source: AnalysisResultEvaluatorSourceState
   empty_state: AnalysisResultEmptyState
   suggestion_result: AISuggestionResult | null
+  saved_suggestion: AISuggestionsSavedSuggestionRef | null
 }
 
 export type FacultyAISuggestionsScopeMetadata = {
@@ -56,6 +66,7 @@ export type FacultyAISuggestionsGeneratePayload = {
   period_id: number
   subject_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
+  confirm_regenerate?: boolean
 }
 
 export type AnalysisSubjectOption = {
@@ -73,6 +84,7 @@ export type FacultyAISuggestionsGenerateResponse = {
   evaluator_source: AnalysisResultEvaluatorSourceState
   empty_state: AnalysisResultEmptyState
   suggestion_result: AISuggestionResult | null
+  saved_suggestion: AISuggestionsSavedSuggestionRef | null
 }
 
 export type DepartmentHeadAISuggestionFacultyOption = {
@@ -84,11 +96,172 @@ export type DepartmentHeadAISuggestionFacultyOptionsResponse = {
   items: DepartmentHeadAISuggestionFacultyOption[]
 }
 
+export type AISuggestionSavedRunSummary = {
+  id: number
+  status: AISuggestionSavedRunStatus
+  generated_at: string
+  archived_at: string | null
+  scope: DepartmentHeadAISuggestionsScopeMetadata
+  period: AnalysisResultPeriodMetadata
+  selected_subject: AnalysisSubjectOption | null
+  respondent_count: number
+  filter_context_label: string
+  evaluator_source: AnalysisResultEvaluatorSourceState
+  summary: string
+  confidence_percentage: number
+  can_archive: boolean
+  can_delete: boolean
+}
+
+export type AISuggestionSavedRunDetail = {
+  id: number
+  status: AISuggestionSavedRunStatus
+  generated_at: string
+  archived_at: string | null
+  model_name: string
+  scope: DepartmentHeadAISuggestionsScopeMetadata
+  period: AnalysisResultPeriodMetadata
+  selected_subject: AnalysisSubjectOption | null
+  respondent_count: number
+  filter_context_label: string
+  evaluator_source: AnalysisResultEvaluatorSourceState
+  empty_state: AnalysisResultEmptyState
+  suggestion_result: AISuggestionResult
+  can_archive: boolean
+  can_delete: boolean
+}
+
+export type AISuggestionSavedRunPagination = {
+  page: number
+  page_size: number
+  total_items: number
+  total_pages: number
+}
+
+export type AISuggestionSavedRunListResponse = {
+  data: AISuggestionSavedRunSummary[]
+  pagination: AISuggestionSavedRunPagination
+  filters: {
+    status: AISuggestionSavedRunStatusFilter
+    scope?: DepartmentHeadAISuggestionsListScope | null
+  }
+}
+
+export type FacultyAISuggestionRunsListParams = {
+  page?: number
+  page_size?: number
+  status?: AISuggestionSavedRunStatusFilter
+}
+
+export type DepartmentHeadAISuggestionRunsListParams = FacultyAISuggestionRunsListParams & {
+  scope?: DepartmentHeadAISuggestionsListScope
+}
+
+function resolveFilename(disposition: string | undefined, fallback: string): string {
+  if (!disposition) return fallback
+  const match = disposition.match(/filename="?([^";]+)"?/i)
+  return match?.[1] ?? fallback
+}
+
 export async function listDepartmentHeadAISuggestionFacultyOptions(): Promise<DepartmentHeadAISuggestionFacultyOptionsResponse> {
   const response = await apiClient.get<DepartmentHeadAISuggestionFacultyOptionsResponse>(
     '/api/v1/evaluations/ai-suggestions/department-head/faculty-options',
   )
   return response.data
+}
+
+export async function listFacultyAISuggestionRuns(
+  params: FacultyAISuggestionRunsListParams,
+): Promise<AISuggestionSavedRunListResponse> {
+  const response = await apiClient.get<AISuggestionSavedRunListResponse>(
+    '/api/v1/evaluations/ai-suggestions/faculty/runs',
+    { params },
+  )
+  return response.data
+}
+
+export async function getFacultyAISuggestionRun(
+  runId: number,
+): Promise<AISuggestionSavedRunDetail> {
+  const response = await apiClient.get<AISuggestionSavedRunDetail>(
+    `/api/v1/evaluations/ai-suggestions/faculty/runs/${runId}`,
+  )
+  return response.data
+}
+
+export async function archiveFacultyAISuggestionRun(
+  runId: number,
+): Promise<AISuggestionSavedRunDetail> {
+  const response = await apiClient.post<AISuggestionSavedRunDetail>(
+    `/api/v1/evaluations/ai-suggestions/faculty/runs/${runId}/archive`,
+  )
+  return response.data
+}
+
+export async function deleteFacultyAISuggestionRun(runId: number): Promise<void> {
+  await apiClient.delete(`/api/v1/evaluations/ai-suggestions/faculty/runs/${runId}`)
+}
+
+export async function exportFacultyAISuggestionRunPdf(runId: number): Promise<{
+  blob: Blob
+  filename: string
+}> {
+  const response = await apiClient.get(
+    `/api/v1/evaluations/ai-suggestions/faculty/runs/${runId}/export/pdf`,
+    { responseType: 'blob' },
+  )
+  const filename = resolveFilename(
+    response.headers['content-disposition'],
+    `ai-suggestions-faculty-${runId}.pdf`,
+  )
+  return { blob: response.data, filename }
+}
+
+export async function listDepartmentHeadAISuggestionRuns(
+  params: DepartmentHeadAISuggestionRunsListParams,
+): Promise<AISuggestionSavedRunListResponse> {
+  const response = await apiClient.get<AISuggestionSavedRunListResponse>(
+    '/api/v1/evaluations/ai-suggestions/department-head/runs',
+    { params },
+  )
+  return response.data
+}
+
+export async function getDepartmentHeadAISuggestionRun(
+  runId: number,
+): Promise<AISuggestionSavedRunDetail> {
+  const response = await apiClient.get<AISuggestionSavedRunDetail>(
+    `/api/v1/evaluations/ai-suggestions/department-head/runs/${runId}`,
+  )
+  return response.data
+}
+
+export async function archiveDepartmentHeadAISuggestionRun(
+  runId: number,
+): Promise<AISuggestionSavedRunDetail> {
+  const response = await apiClient.post<AISuggestionSavedRunDetail>(
+    `/api/v1/evaluations/ai-suggestions/department-head/runs/${runId}/archive`,
+  )
+  return response.data
+}
+
+export async function deleteDepartmentHeadAISuggestionRun(runId: number): Promise<void> {
+  await apiClient.delete(`/api/v1/evaluations/ai-suggestions/department-head/runs/${runId}`)
+}
+
+export async function exportDepartmentHeadAISuggestionRunPdf(runId: number): Promise<{
+  blob: Blob
+  filename: string
+}> {
+  const response = await apiClient.get(
+    `/api/v1/evaluations/ai-suggestions/department-head/runs/${runId}/export/pdf`,
+    { responseType: 'blob' },
+  )
+  const filename = resolveFilename(
+    response.headers['content-disposition'],
+    `ai-suggestions-department-head-${runId}.pdf`,
+  )
+  return { blob: response.data, filename }
 }
 
 export async function generateDepartmentHeadAISuggestions(

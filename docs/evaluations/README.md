@@ -194,7 +194,21 @@ This document is the surviving operational note for assigned-template behavior. 
   - dashboard consumes the aggregated keyword summary produced by the analysis pipeline
 - Fallback observability:
   - the dashboard manual-QA runner surfaces persisted response and keyphrase Gemini or primary-fallback counts per period
-  - sentiment fallback now supports a dedicated ordered Gemini key pool, while AI Suggestions keeps a separate reserved Gemini pool for its later deferred live implementation
+  - sentiment fallback now supports a dedicated ordered Gemini key pool, while AI Suggestions uses a separate Gemini pool for its saved-run generation flow
+
+## AI Suggestions Current State
+
+- AI Suggestions is live for Faculty and Department Head.
+- The default route surface is a saved-runs list, not a generate-only placeholder.
+- Successful non-empty generations are persisted as immutable saved snapshots.
+- Duplicate filter submissions are blocked with an explicit confirmation flow before regeneration.
+- Generate endpoints are rate-limited through `AI_SUGGESTIONS_GENERATE_RATE_LIMIT`.
+- Saved runs support:
+  - detail view
+  - PDF export
+  - archive
+  - hard delete only after archive
+- University Admin access remains out of scope.
 
 ## Dashboard Seed Coverage Expectations
 

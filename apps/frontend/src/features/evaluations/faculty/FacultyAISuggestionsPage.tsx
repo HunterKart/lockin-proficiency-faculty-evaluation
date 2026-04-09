@@ -1,25 +1,39 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import {
-  AlertCircle,
-  Lightbulb,
-  LoaderCircle,
-  Sparkles,
-  TrendingUp,
-  TriangleAlert,
-  UserRound,
-  Users,
-} from 'lucide-react'
+import { useRouter, useRouterState } from '@tanstack/react-router'
+import { Archive, Download, Eye, LoaderCircle, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 
-import type { FacultyAISuggestionsGenerateResponse } from '@/api/evaluations/ai-suggestions'
 import type {
-  AnalysisResultEvaluatorSource,
-  FacultyRecordItem,
-} from '@/api/evaluations/analysis'
+  AISuggestionSavedRunDetail,
+  AISuggestionSavedRunSummary,
+  FacultyAISuggestionsGeneratePayload,
+  FacultyAISuggestionsGenerateResponse,
+} from '@/api/evaluations/ai-suggestions'
+import type { AnalysisResultEvaluatorSource, FacultyRecordItem } from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
+import { AISuggestionsSavedRunDetailPanel } from '@/features/evaluations/shared/AISuggestionsSavedRunDetail'
 import { resolveAnalysisErrorMessage } from '@/features/evaluations/shared/analysis-contract'
 import {
   dashboardControlBarContainerClassName,
@@ -28,30 +42,44 @@ import {
   dashboardSegmentedControlButtonClassName,
   dashboardSegmentedControlClassName,
 } from '@/features/evaluations/shared/dashboard-control-bar'
-import { useGenerateFacultyAISuggestions } from '@/hooks/useFacultyAISuggestions'
+import {
+  facultyAISuggestionRunDetailQueryOptions,
+  facultyAISuggestionRunsQueryOptions,
+  useFacultyAISuggestionRunMutations,
+  useGenerateFacultyAISuggestions,
+} from '@/hooks/useFacultyAISuggestions'
 import {
   facultyAnalysisTemplateDetailQueryOptions,
   useFacultyAnalysisRecords,
 } from '@/hooks/useEvaluationAnalysis'
+import { parseApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 
 type TimeMode = 'current_period' | 'specific_period'
 type EvaluatorSourceValue = 'combined' | 'student' | 'department_head'
+type AISuggestionsMode = 'list' | 'generate' | 'detail'
 
-const OVERALL_SUBJECT_VALUE = 'overall'
-const CONFIDENCE_TONE = [
-  { min: 90, adjective: 'dependable' },
-  { min: 70, adjective: 'generally reliable' },
-  { min: 50, adjective: 'moderately reliable' },
-  { min: 0, adjective: 'limited in reliability' },
-] as const
-
-function confidenceAdjective(value: number): string {
-  return CONFIDENCE_TONE.find((item) => value >= item.min)?.adjective ?? 'limited in reliability'
+type FacultyAISuggestionsRouteSearch = {
+  view?: string
+  aiSuggestionsMode?: AISuggestionsMode
+  aiSuggestionId?: string
+  aiSuggestionsPage?: string
+  aiSuggestionsPageSize?: string
+  aiSuggestionsStatus?: 'all' | 'active' | 'archived'
 }
 
-function toApiEvaluatorSource(value: EvaluatorSourceValue): AnalysisResultEvaluatorSource {
-  return value
+const OVERALL_SUBJECT_VALUE = 'overall'
+const DEFAULT_PAGE_SIZE = 5
+const STATUS_OPTIONS: SelectFieldOption[] = [
+  { value: 'all', label: 'All runs' },
+  { value: 'active', label: 'Active only' },
+  { value: 'archived', label: 'Archived only' },
+]
+
+function parsePositiveInt(value: string | undefined): number | undefined {
+  if (!value) return undefined
+  const parsed = Number.parseInt(value, 10)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
 function formatAcademicYearLabel(label: string | null | undefined): string {
@@ -97,6 +125,7 @@ function buildAssessmentPeriodOptions(
   return records
     .filter((record) => !academicYear || record.period.school_year_label === academicYear)
     .filter((record) => !semester || record.period.semester === semester)
+    .filter((record) => record.period.period_id != null)
     .map((record) => ({
       value: String(record.period.period_id),
       label: formatShortPeriodLabel(record.period.assessment_period),
@@ -106,7 +135,7 @@ function buildAssessmentPeriodOptions(
 function buildErrorMessage(error: unknown): string {
   return resolveAnalysisErrorMessage(
     error,
-    'AI Suggestions could not be generated right now. Please try again later.',
+    'AI Suggestions could not be completed right now. Please try again later.',
   )
 }
 
@@ -126,18 +155,18 @@ function buildEmptyStateMessage(
       ? 'Your current period does not have analyzed comment results available yet.'
       : 'The selected period or subject does not have analyzed comment results available yet.'
   }
-  return 'Select a period, subject, and evaluation source, then generate AI Suggestions to see coaching-focused improvement guidance.'
+  return 'Select a period, subject, and evaluation source, then generate AI Suggestions to save a coaching-focused run.'
 }
 
 function EmptyState({ title, message }: { title: string; message: string }): JSX.Element {
   return (
-    <section className="rounded-[1.5rem] border border-dashed border-border bg-background/60 px-6 py-14 text-center shadow-sm sm:px-8">
+    <section className="rounded-2xl border border-dashed border-border bg-background/60 px-6 py-14 text-center shadow-sm sm:px-8">
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="mx-auto inline-flex size-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Sparkles className="size-8" />
+        <div className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Sparkles className="size-7" />
         </div>
-        <h3 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h3>
-        <p className="text-base leading-7 text-muted-foreground">{message}</p>
+        <h3 className="text-xl font-semibold text-foreground">{title}</h3>
+        <p className="text-sm leading-7 text-muted-foreground">{message}</p>
       </div>
     </section>
   )
@@ -145,11 +174,11 @@ function EmptyState({ title, message }: { title: string; message: string }): JSX
 
 function ErrorState({ message }: { message: string }): JSX.Element {
   return (
-    <section className="rounded-[1.5rem] border border-destructive/30 bg-destructive/5 px-6 py-6 shadow-sm">
+    <section className="rounded-2xl border border-destructive/30 bg-destructive/5 px-6 py-6 shadow-sm">
       <div className="flex items-start gap-3">
-        <AlertCircle className="mt-0.5 size-5 text-destructive" />
+        <TriangleAlert className="mt-0.5 size-5 text-destructive" />
         <div className="space-y-1">
-          <h3 className="text-lg font-semibold text-foreground">Generation failed</h3>
+          <h3 className="text-lg font-semibold text-foreground">Request failed</h3>
           <p className="text-sm leading-6 text-muted-foreground">{message}</p>
         </div>
       </div>
@@ -157,134 +186,104 @@ function ErrorState({ message }: { message: string }): JSX.Element {
   )
 }
 
-function LoadingState(): JSX.Element {
-  return (
-    <section className="rounded-[1.5rem] border border-border bg-card px-6 py-10 shadow-sm">
-      <div className="flex items-center gap-3 text-muted-foreground">
-        <LoaderCircle className="size-5 animate-spin" />
-        <p className="text-sm font-medium">Generating coaching suggestions from analyzed feedback…</p>
-      </div>
-    </section>
-  )
+function buildPaginationState(
+  page: number,
+  pageSize: number,
+  totalItems: number,
+  totalPages: number,
+): TablePaginationState {
+  return { page, pageSize, totalItems, totalPages }
 }
 
-function ResultListCard({
-  title,
-  icon: Icon,
-  items,
-}: {
-  title: string
-  icon: typeof TrendingUp
-  items: Array<{ title: string; description: string }>
-}): JSX.Element {
-  return (
-    <article className="rounded-[1.5rem] border border-border bg-card p-6 shadow-sm">
-      <div className="flex items-center gap-3 text-primary">
-        <Icon className="size-6" />
-        <h3 className="text-xl font-semibold tracking-tight text-foreground">{title}</h3>
-      </div>
-      <ul className="mt-5 space-y-5">
-        {items.map((item) => (
-          <li key={item.title} className="space-y-1.5">
-            <p className="text-sm font-semibold text-foreground">{item.title}</p>
-            <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
-          </li>
-        ))}
-      </ul>
-    </article>
-  )
-}
-
-function SummaryCard({
-  result,
-}: {
-  result: FacultyAISuggestionsGenerateResponse
-}): JSX.Element {
-  const suggestionResult = result.suggestion_result
-  if (!suggestionResult) {
-    return <></>
+function normalizeRouteSearch(
+  search: FacultyAISuggestionsRouteSearch,
+): FacultyAISuggestionsRouteSearch {
+  const next: FacultyAISuggestionsRouteSearch = {
+    ...search,
+    view: 'ai_suggestions',
   }
 
-  return (
-    <section className="grid gap-6 lg:grid-cols-[minmax(0,1.8fr)_20rem]">
-      <article className="rounded-[1.5rem] border border-primary/20 bg-card p-6 shadow-sm">
-        <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
-          <Sparkles className="size-3.5" />
-          AI-generated coaching summary
-        </div>
-        <h3 className="mt-4 text-2xl font-semibold tracking-tight text-foreground">
-          AI Evaluation Summary
-        </h3>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Using {result.filter_context_label} as the basis for this AI analysis.
-        </p>
-        <p className="mt-5 text-sm leading-7 text-foreground">{suggestionResult.summary}</p>
-        <div className="mt-6 rounded-2xl border border-border bg-muted/30 p-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-            Key Takeaway
-          </p>
-          <p className="mt-2 text-sm leading-6 text-foreground">
-            {suggestionResult.key_takeaway}
-          </p>
-        </div>
-      </article>
+  if (next.aiSuggestionsMode === 'list') {
+    delete next.aiSuggestionsMode
+  }
+  if (next.aiSuggestionsPage === '1') {
+    delete next.aiSuggestionsPage
+  }
+  if (next.aiSuggestionsPageSize === String(DEFAULT_PAGE_SIZE)) {
+    delete next.aiSuggestionsPageSize
+  }
+  if (next.aiSuggestionsStatus === 'all') {
+    delete next.aiSuggestionsStatus
+  }
 
-      <article className="rounded-[1.5rem] border border-border bg-card p-6 shadow-sm">
-        <div className="flex items-center gap-2 text-primary">
-          <Users className="size-5" />
-          <h3 className="text-lg font-semibold text-foreground">AI Confidence Meter</h3>
-        </div>
-        <div className="mt-5 flex items-center gap-2 rounded-full bg-muted/40 px-3 py-1.5 text-sm text-muted-foreground">
-          <UserRound className="size-4" />
-          {result.respondent_count} respondents
-        </div>
-        <div className="mt-6 flex items-end gap-2">
-          <span className="text-4xl font-semibold tracking-tight text-foreground">
-            {suggestionResult.confidence_percentage}
-          </span>
-          <span className="pb-1 text-sm font-medium text-muted-foreground">%</span>
-        </div>
-        <Progress
-          value={suggestionResult.confidence_percentage}
-          className="mt-4 h-2.5"
-          aria-label="AI confidence percentage"
-        />
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          Based on {result.respondent_count} responses from the selected faculty evaluation evidence,
-          this analysis is {confidenceAdjective(suggestionResult.confidence_percentage)} and
-          highlights trends that appear across the available analyzed comments.
-        </p>
-      </article>
-    </section>
+  for (const key of Object.keys(next) as Array<keyof FacultyAISuggestionsRouteSearch>) {
+    if (next[key] === undefined || next[key] === '') {
+      delete next[key]
+    }
+  }
+
+  return next
+}
+
+function routeSearchesMatch(
+  left: FacultyAISuggestionsRouteSearch,
+  right: FacultyAISuggestionsRouteSearch,
+): boolean {
+  const leftEntries = Object.entries(left)
+  const rightEntries = Object.entries(right)
+  if (leftEntries.length !== rightEntries.length) {
+    return false
+  }
+  return leftEntries.every(
+    ([key, value]) => right[key as keyof FacultyAISuggestionsRouteSearch] === value,
   )
 }
 
 export default function FacultyAISuggestionsPage(): JSX.Element {
+  const router = useRouter()
+  const location = useRouterState({ select: (state) => state.location })
+  const routeSearch = useMemo(
+    () => (location.search as FacultyAISuggestionsRouteSearch | undefined) ?? {},
+    [location.search],
+  )
+
+  const mode = routeSearch.aiSuggestionsMode ?? 'list'
+  const selectedRunId = parsePositiveInt(routeSearch.aiSuggestionId)
+  const page = parsePositiveInt(routeSearch.aiSuggestionsPage) ?? 1
+  const pageSize = parsePositiveInt(routeSearch.aiSuggestionsPageSize) ?? DEFAULT_PAGE_SIZE
+  const statusFilter = routeSearch.aiSuggestionsStatus ?? 'all'
+
   const [timeMode, setTimeMode] = useState<TimeMode>('current_period')
   const [academicYear, setAcademicYear] = useState('')
   const [semester, setSemester] = useState('')
   const [specificPeriodId, setSpecificPeriodId] = useState('')
   const [subjectValue, setSubjectValue] = useState(OVERALL_SUBJECT_VALUE)
   const [evaluatorSource, setEvaluatorSource] = useState<EvaluatorSourceValue>('combined')
-  const [activeResult, setActiveResult] = useState<FacultyAISuggestionsGenerateResponse | null>(
+  const [emptyResult, setEmptyResult] = useState<FacultyAISuggestionsGenerateResponse | null>(null)
+  const [duplicateConflict, setDuplicateConflict] = useState<{
+    existingRunId: number
+    filterContextLabel: string
+  } | null>(null)
+  const [pendingPayload, setPendingPayload] = useState<FacultyAISuggestionsGeneratePayload | null>(
     null,
   )
+  const [archiveTarget, setArchiveTarget] = useState<
+    AISuggestionSavedRunSummary | AISuggestionSavedRunDetail | null
+  >(null)
+  const [deleteTarget, setDeleteTarget] = useState<
+    AISuggestionSavedRunSummary | AISuggestionSavedRunDetail | null
+  >(null)
 
   const recordsQuery = useFacultyAnalysisRecords()
   const generateMutation = useGenerateFacultyAISuggestions()
-  const {
-    error: generateError,
-    isError: isGenerateError,
-    isPending: isGenerating,
-    mutateAsync: generateSuggestions,
-    reset: resetGeneration,
-  } = generateMutation
+  const { archiveRun, deleteRun, exportRunPdf, isArchiving, isDeleting, isExporting } =
+    useFacultyAISuggestionRunMutations()
 
   const records = useMemo(() => recordsQuery.data?.records ?? [], [recordsQuery.data?.records])
   const latestRecord = records[0] ?? null
   const activePeriodId =
     timeMode === 'current_period'
-      ? latestRecord?.period.period_id ?? null
+      ? (latestRecord?.period.period_id ?? null)
       : specificPeriodId
         ? Number(specificPeriodId)
         : null
@@ -295,7 +294,18 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
       evaluatorSource: evaluatorSource,
       subjectId: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
     }),
-    enabled: activePeriodId != null,
+    enabled: mode === 'generate' && activePeriodId != null,
+  })
+  const listQuery = useQuery(
+    facultyAISuggestionRunsQueryOptions({
+      page,
+      page_size: pageSize,
+      status: statusFilter,
+    }),
+  )
+  const detailQuery = useQuery({
+    ...facultyAISuggestionRunDetailQueryOptions(selectedRunId ?? 0),
+    enabled: mode === 'detail' && selectedRunId != null,
   })
 
   const academicYearOptions = useMemo(() => buildAcademicYearOptions(records), [records])
@@ -327,268 +337,636 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     ],
     [],
   )
+  const pagination = useMemo(
+    () =>
+      buildPaginationState(
+        page,
+        pageSize,
+        listQuery.data?.pagination.total_items ?? 0,
+        listQuery.data?.pagination.total_pages ?? 0,
+      ),
+    [
+      listQuery.data?.pagination.total_items,
+      listQuery.data?.pagination.total_pages,
+      page,
+      pageSize,
+    ],
+  )
 
-  useEffect(() => {
-    setActiveResult(null)
-    resetGeneration()
-  }, [timeMode, academicYear, semester, specificPeriodId, subjectValue, evaluatorSource, resetGeneration])
+  const updateRouteSearch = (updates: Partial<FacultyAISuggestionsRouteSearch>, replace = true) => {
+    const nextSearch = normalizeRouteSearch({
+      ...routeSearch,
+      ...updates,
+    })
+    const currentSearch = normalizeRouteSearch(routeSearch)
 
-  useEffect(() => {
-    const validValues = new Set(subjectOptions.map((option) => option.value))
-    if (!validValues.has(subjectValue)) {
-      setSubjectValue(OVERALL_SUBJECT_VALUE)
+    if (routeSearchesMatch(currentSearch, nextSearch)) {
+      return
     }
-  }, [subjectOptions, subjectValue])
 
-  const noAnalysisPeriods = records.length === 0
+    void router.navigate({
+      to: location.pathname,
+      replace,
+      search: nextSearch,
+    })
+  }
+
+  useEffect(() => {
+    if (mode !== 'generate') {
+      setEmptyResult(null)
+      generateMutation.reset()
+    }
+  }, [generateMutation, mode])
+
   const canGenerate =
-    !isGenerating &&
-    !noAnalysisPeriods &&
+    !generateMutation.isPending &&
     activePeriodId != null &&
     (timeMode === 'current_period' || specificPeriodId.length > 0)
 
-  async function handleGenerate(): Promise<void> {
+  async function submitGeneration(
+    overrides: Partial<FacultyAISuggestionsGeneratePayload> = {},
+  ): Promise<void> {
     if (!canGenerate || activePeriodId == null) {
       return
     }
-    const response = await generateSuggestions({
+    const payload: FacultyAISuggestionsGeneratePayload = {
       period_id: activePeriodId,
       subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
-      evaluator_source: toApiEvaluatorSource(evaluatorSource),
-    })
-    setActiveResult(response)
+      evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+      ...overrides,
+    }
+    setPendingPayload(payload)
+    setDuplicateConflict(null)
+    try {
+      const response = await generateMutation.mutateAsync(payload)
+      if (response.saved_suggestion?.id) {
+        setEmptyResult(null)
+        updateRouteSearch(
+          {
+            aiSuggestionsMode: 'detail',
+            aiSuggestionId: String(response.saved_suggestion.id),
+          },
+          false,
+        )
+        return
+      }
+      setEmptyResult(response)
+    } catch (error) {
+      const parsed = parseApiError(error)
+      if (parsed.code === 'AI_SUGGESTIONS_DUPLICATE_FILTER_EXISTS') {
+        const existingRunId =
+          typeof parsed.meta?.saved_run_id === 'number' ? parsed.meta.saved_run_id : null
+        if (existingRunId != null) {
+          setDuplicateConflict({
+            existingRunId,
+            filterContextLabel:
+              typeof parsed.meta?.filter_context_label === 'string'
+                ? parsed.meta.filter_context_label
+                : 'Selected filters',
+          })
+          return
+        }
+      }
+      throw error
+    }
   }
 
-  const resultArea = (() => {
-    if (isGenerating) {
-      return <LoadingState />
+  async function handleExport(runId: number): Promise<void> {
+    try {
+      const { blob, filename } = await exportRunPdf(runId)
+      triggerBlobDownload(blob, filename)
+      toast.success('AI suggestion PDF exported.')
+    } catch (error) {
+      toast.error(buildErrorMessage(error))
     }
-    if (isGenerateError) {
-      return <ErrorState message={buildErrorMessage(generateError)} />
+  }
+
+  async function confirmArchive(): Promise<void> {
+    if (!archiveTarget) return
+    try {
+      await archiveRun(archiveTarget.id)
+      toast.success('Saved AI suggestion archived.')
+      setArchiveTarget(null)
+    } catch (error) {
+      toast.error(buildErrorMessage(error))
     }
-    if (!activeResult) {
-      if (noAnalysisPeriods) {
-        return (
-          <EmptyState
-            title="No analyzed periods available"
-            message="Faculty AI Suggestions becomes available after an analysis run is completed for at least one evaluation period."
-          />
-        )
+  }
+
+  async function confirmDelete(): Promise<void> {
+    if (!deleteTarget) return
+    try {
+      await deleteRun(deleteTarget.id)
+      toast.success('Archived AI suggestion deleted permanently.')
+      const deletedId = deleteTarget.id
+      setDeleteTarget(null)
+      if (selectedRunId === deletedId) {
+        updateRouteSearch({ aiSuggestionsMode: 'list', aiSuggestionId: undefined }, false)
       }
+    } catch (error) {
+      toast.error(buildErrorMessage(error))
+    }
+  }
+
+  const renderList = () => {
+    if (listQuery.isPending && !listQuery.data) {
+      return (
+        <section className="rounded-2xl border border-border bg-card px-6 py-10 shadow-sm">
+          <div className="flex items-center gap-3 text-muted-foreground">
+            <LoaderCircle className="size-5 animate-spin" />
+            <p className="text-sm font-medium">Loading saved AI suggestions…</p>
+          </div>
+        </section>
+      )
+    }
+    if (listQuery.isError) {
+      return <ErrorState message={buildErrorMessage(listQuery.error)} />
+    }
+    if (!listQuery.data || listQuery.data.data.length === 0) {
       return (
         <EmptyState
-          title="No AI suggestions generated yet"
-          message="Select your faculty evaluation scope, then generate AI Suggestions to see anonymous coaching guidance based on analyzed evaluation comments."
+          title="No saved AI suggestions yet"
+          message="Generate your first AI suggestion run to start building a reusable history of saved outputs and exports."
         />
       )
     }
-    if (activeResult.empty_state.is_empty || !activeResult.suggestion_result) {
+
+    return (
+      <section className="space-y-4">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+          <div className="grid gap-4 sm:grid-cols-[15rem_minmax(0,1fr)]">
+            <SelectField
+              label="Status"
+              value={statusFilter}
+              onValueChange={(value) =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsStatus:
+                      value as FacultyAISuggestionsRouteSearch['aiSuggestionsStatus'],
+                    aiSuggestionsPage: '1',
+                  },
+                  false,
+                )
+              }
+              options={STATUS_OPTIONS}
+            />
+            <div className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+              Archived runs stay viewable and exportable. Permanent deletion is only available after
+              archiving.
+            </div>
+          </div>
+        </div>
+
+        <section className="rounded-2xl border border-border bg-card shadow-sm">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Generated</TableHead>
+                  <TableHead>Context</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Respondents</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-[14rem] text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {listQuery.data.data.map((run) => (
+                  <TableRow key={run.id}>
+                    <TableCell className="align-top text-sm text-muted-foreground">
+                      {new Date(run.generated_at).toLocaleString()}
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <div className="space-y-1">
+                        <p className="text-sm font-medium text-foreground">
+                          {run.filter_context_label}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{run.summary}</p>
+                      </div>
+                    </TableCell>
+                    <TableCell className="align-top text-sm text-muted-foreground">
+                      {run.evaluator_source.selected === 'department_head'
+                        ? 'Department Head'
+                        : run.evaluator_source.selected === 'student'
+                          ? 'Students'
+                          : 'Combined'}
+                    </TableCell>
+                    <TableCell className="align-top text-sm text-muted-foreground">
+                      {run.respondent_count}
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <Badge variant={run.status === 'archived' ? 'outline' : 'secondary'}>
+                        {run.status === 'archived' ? 'Archived' : 'Active'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="align-top">
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-8"
+                          aria-label={`View saved AI suggestion ${run.id}`}
+                          onClick={() =>
+                            updateRouteSearch(
+                              {
+                                aiSuggestionsMode: 'detail',
+                                aiSuggestionId: String(run.id),
+                              },
+                              false,
+                            )
+                          }
+                        >
+                          <Eye className="size-4" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="size-8"
+                          aria-label={`Export saved AI suggestion ${run.id} to PDF`}
+                          onClick={() => void handleExport(run.id)}
+                        >
+                          <Download className="size-4" aria-hidden="true" />
+                        </Button>
+                        {run.can_archive ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="size-8"
+                            aria-label={`Archive saved AI suggestion ${run.id}`}
+                            onClick={() => setArchiveTarget(run)}
+                          >
+                            <Archive className="size-4" aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                        {run.can_delete ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="size-8"
+                            aria-label={`Delete saved AI suggestion ${run.id}`}
+                            onClick={() => setDeleteTarget(run)}
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="border-t border-border px-5 py-4">
+            <TablePagination
+              pagination={pagination}
+              onPageChange={(nextPage) =>
+                updateRouteSearch({ aiSuggestionsPage: String(nextPage) }, false)
+              }
+              onPageSizeChange={(nextPageSize) =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsPage: '1',
+                    aiSuggestionsPageSize: String(nextPageSize),
+                  },
+                  false,
+                )
+              }
+              isUpdating={listQuery.isFetching}
+              updatingLabel="Refreshing runs…"
+            />
+          </div>
+        </section>
+      </section>
+    )
+  }
+
+  const renderGenerate = () => {
+    const latestRecordLine = latestRecord?.period
+      ? [
+          formatAcademicYearLabel(latestRecord.period.school_year_label),
+          latestRecord.period.semester ?? '—',
+          formatShortPeriodLabel(latestRecord.period.assessment_period),
+        ].join(' · ')
+      : 'No completed analysis run available yet.'
+
+    return (
+      <section className="space-y-6">
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+            <div className="space-y-4">
+              <div className="inline-flex rounded-full border border-border bg-muted/30 p-1">
+                {(
+                  [
+                    { value: 'current_period', label: 'Current Period' },
+                    { value: 'specific_period', label: 'Specific Period' },
+                  ] as const
+                ).map((option) => {
+                  const selected = timeMode === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={cn(
+                        'rounded-full px-4 py-2 text-sm font-medium transition',
+                        selected ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
+                      )}
+                      onClick={() => setTimeMode(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {timeMode === 'current_period' ? (
+                <div className="rounded-xl border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+                  {latestRecordLine}
+                </div>
+              ) : (
+                <div className={dashboardControlBarContainerClassName}>
+                  <div className="grid gap-4 lg:grid-cols-4">
+                    <SelectField
+                      label="Academic Year"
+                      value={academicYear}
+                      onValueChange={(value) => {
+                        setAcademicYear(value)
+                        setSemester('')
+                        setSpecificPeriodId('')
+                      }}
+                      options={academicYearOptions}
+                    />
+                    <SelectField
+                      label="Semester"
+                      value={semester}
+                      onValueChange={(value) => {
+                        setSemester(value)
+                        setSpecificPeriodId('')
+                      }}
+                      options={semesterOptions}
+                      disabled={!academicYear}
+                    />
+                    <SelectField
+                      label="Period"
+                      value={specificPeriodId}
+                      onValueChange={setSpecificPeriodId}
+                      options={periodOptions}
+                      disabled={!semester}
+                    />
+                    <SelectField
+                      label="Subject"
+                      value={subjectValue}
+                      onValueChange={setSubjectValue}
+                      options={subjectOptions}
+                      disabled={activePeriodId == null}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-4">
+              <div className={dashboardEnabledTriggerClassName}>
+                <p className={dashboardFilterLabelClassName}>Evaluation Source</p>
+                <div className={dashboardSegmentedControlClassName}>
+                  {evaluatorSourceOptions.map((option) => {
+                    const selected = evaluatorSource === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={cn(
+                          dashboardSegmentedControlButtonClassName,
+                          selected && 'bg-primary text-primary-foreground',
+                        )}
+                        onClick={() => setEvaluatorSource(option.value as EvaluatorSourceValue)}
+                      >
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <Button
+                type="button"
+                className="min-w-44"
+                onClick={() => void submitGeneration()}
+                disabled={!canGenerate}
+              >
+                {generateMutation.isPending ? (
+                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles className="size-4" aria-hidden="true" />
+                )}
+                Generate Suggestions
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {generateMutation.isError ? (
+          <ErrorState message={buildErrorMessage(generateMutation.error)} />
+        ) : null}
+        {!generateMutation.isError && emptyResult ? (
+          <EmptyState
+            title="No AI suggestions generated"
+            message={buildEmptyStateMessage(emptyResult, timeMode)}
+          />
+        ) : null}
+      </section>
+    )
+  }
+
+  const renderDetail = () => {
+    if (detailQuery.isPending) {
       return (
-        <EmptyState
-          title="No suggestions available for this selection"
-          message={buildEmptyStateMessage(activeResult, timeMode)}
-        />
+        <section className="rounded-2xl border border-border bg-card px-6 py-10 shadow-sm">
+          <div className="flex items-center gap-3 text-muted-foreground">
+            <LoaderCircle className="size-5 animate-spin" />
+            <p className="text-sm font-medium">Loading saved AI suggestion…</p>
+          </div>
+        </section>
       )
+    }
+    if (detailQuery.isError || !detailQuery.data) {
+      return <ErrorState message={buildErrorMessage(detailQuery.error)} />
     }
     return (
-      <div className="space-y-6">
-        <SummaryCard result={activeResult} />
-        <div className="grid gap-6 lg:grid-cols-2">
-          <ResultListCard
-            title="Strengths"
-            icon={TrendingUp}
-            items={activeResult.suggestion_result.strengths}
-          />
-          <ResultListCard
-            title="Growth Areas"
-            icon={TriangleAlert}
-            items={activeResult.suggestion_result.growth_areas}
-          />
-        </div>
-        <article className="rounded-[1.5rem] border border-border bg-card p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-primary">
-            <Lightbulb className="size-6" />
-            <h3 className="text-xl font-semibold tracking-tight text-foreground">
-              Actionable Suggestions
-            </h3>
-          </div>
-          <ol className="mt-5 space-y-5">
-            {activeResult.suggestion_result.suggestions.map((item, index) => (
-              <li key={item.title} className="flex gap-4">
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
-                  {index + 1}
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-sm font-semibold text-foreground">{item.title}</p>
-                  <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </article>
-      </div>
+      <AISuggestionsSavedRunDetailPanel
+        detail={detailQuery.data}
+        onBack={() =>
+          updateRouteSearch(
+            {
+              aiSuggestionsMode: 'list',
+              aiSuggestionId: undefined,
+            },
+            false,
+          )
+        }
+        onGenerateAnother={() =>
+          updateRouteSearch(
+            {
+              aiSuggestionsMode: 'generate',
+              aiSuggestionId: undefined,
+            },
+            false,
+          )
+        }
+        onExport={() => void handleExport(detailQuery.data.id)}
+        onArchive={() => setArchiveTarget(detailQuery.data)}
+        onDelete={() => setDeleteTarget(detailQuery.data)}
+        isArchiving={isArchiving}
+        isDeleting={isDeleting}
+        isExporting={isExporting}
+      />
     )
-  })()
+  }
 
   return (
-    <div className="space-y-8">
+    <section className="space-y-6">
       <PageSectionIntro
         eyebrow="Evaluation Analytics"
         title="AI Suggestions"
-        description="Generate anonymous, coaching-focused suggestions for teaching improvement using your analyzed evaluation comments and existing analysis results."
-      />
-
-      <section className={dashboardControlBarContainerClassName}>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-3 min-[1280px]:flex-row min-[1280px]:items-center min-[1280px]:justify-between">
-            <div
-              role="radiogroup"
-              aria-label="Time Mode"
-              className={dashboardSegmentedControlClassName}
-            >
-              {[
-                { value: 'current_period', label: 'Current Period' },
-                { value: 'specific_period', label: 'Specific Period' },
-              ].map((option) => {
-                const isActive = timeMode === option.value
-                return (
-                  <Button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    variant="ghost"
-                    size="md"
-                    onClick={() => setTimeMode(option.value as TimeMode)}
-                    disabled={isGenerating}
-                    className={cn(
-                      dashboardSegmentedControlButtonClassName,
-                      isActive
-                        ? 'bg-primary text-primary-foreground hover:bg-primary/95'
-                        : 'text-muted-foreground hover:bg-background/85 hover:text-foreground',
-                    )}
-                  >
-                    {option.label}
-                  </Button>
-                )
-              })}
-            </div>
-
+        description="Save, review, archive, and export AI-generated coaching suggestions grounded in analyzed evaluation feedback."
+        actions={
+          mode === 'list' ? (
             <Button
               type="button"
-              size="lg"
-              onClick={handleGenerate}
-              disabled={!canGenerate}
-              className="h-11 rounded-xl px-5"
+              onClick={() =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsMode: 'generate',
+                    aiSuggestionId: undefined,
+                  },
+                  false,
+                )
+              }
             >
-              <Sparkles className="mr-2 size-5" />
+              <Sparkles className="size-4" aria-hidden="true" />
               Generate Suggestions
             </Button>
-          </div>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsMode: 'list',
+                    aiSuggestionId: undefined,
+                  },
+                  false,
+                )
+              }
+            >
+              Back to saved runs
+            </Button>
+          )
+        }
+      />
 
-          <div className="grid gap-3 lg:grid-cols-5">
-            {timeMode === 'specific_period' ? (
-              <>
-                <SelectField
-                  id="faculty-ai-suggestions-academic-year"
-                  label="Academic Year"
-                  value={academicYear}
-                  onValueChange={(value) => {
-                    setAcademicYear(value)
-                    setSemester('')
-                    setSpecificPeriodId('')
-                  }}
-                  options={academicYearOptions}
-                  placeholder="Academic Year"
-                  containerClassName="w-full"
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                  disabled={isGenerating}
-                />
-                <SelectField
-                  id="faculty-ai-suggestions-semester"
-                  label="Semester"
-                  value={semester}
-                  onValueChange={(value) => {
-                    setSemester(value)
-                    setSpecificPeriodId('')
-                  }}
-                  options={semesterOptions}
-                  placeholder="Semester"
-                  containerClassName="w-full"
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                  disabled={isGenerating}
-                />
-                <SelectField
-                  id="faculty-ai-suggestions-period"
-                  label="Period"
-                  value={specificPeriodId}
-                  onValueChange={setSpecificPeriodId}
-                  options={periodOptions}
-                  placeholder="Select period"
-                  containerClassName="w-full"
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                  disabled={isGenerating}
-                />
-              </>
-            ) : (
-              <div className="grid gap-3 lg:col-span-3 lg:grid-cols-3">
-                <div className="rounded-xl border border-border bg-muted/20 px-4 py-3">
-                  <p className={dashboardFilterLabelClassName}>Academic Year</p>
-                  <p className="mt-1 text-sm text-foreground">
-                    {latestRecord
-                      ? formatAcademicYearLabel(latestRecord.period.school_year_label)
-                      : 'No analyzed periods available'}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-muted/20 px-4 py-3">
-                  <p className={dashboardFilterLabelClassName}>Semester</p>
-                  <p className="mt-1 text-sm text-foreground">
-                    {latestRecord?.period.semester ?? '—'}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-muted/20 px-4 py-3">
-                  <p className={dashboardFilterLabelClassName}>Period</p>
-                  <p className="mt-1 text-sm text-foreground">
-                    {latestRecord
-                      ? formatShortPeriodLabel(latestRecord.period.assessment_period)
-                      : '—'}
-                  </p>
-                </div>
-              </div>
-            )}
+      {mode === 'generate' ? renderGenerate() : null}
+      {mode === 'detail' ? renderDetail() : null}
+      {mode === 'list' ? renderList() : null}
 
-            <SelectField
-              id="faculty-ai-suggestions-subject"
-              label="Subject"
-              value={subjectValue}
-              onValueChange={setSubjectValue}
-              options={subjectOptions}
-              placeholder="Overall"
-              containerClassName="w-full"
-              labelClassName={dashboardFilterLabelClassName}
-              triggerClassName={dashboardEnabledTriggerClassName}
-              disabled={isGenerating || activePeriodId == null}
-            />
-            <SelectField
-              id="faculty-ai-suggestions-source"
-              label="Evaluation Source"
-              value={evaluatorSource}
-              onValueChange={(value) => setEvaluatorSource(value as EvaluatorSourceValue)}
-              options={evaluatorSourceOptions}
-              placeholder="Combined"
-              containerClassName="w-full"
-              labelClassName={dashboardFilterLabelClassName}
-              triggerClassName={dashboardEnabledTriggerClassName}
-              disabled={isGenerating}
-            />
-          </div>
-        </div>
-      </section>
+      {duplicateConflict ? (
+        <Dialog open onOpenChange={(open) => !open && setDuplicateConflict(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Saved run already exists</DialogTitle>
+              <DialogDescription>
+                {duplicateConflict.filterContextLabel} already has a saved AI suggestion for the
+                same analysis run.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-3">
+              <Button type="button" variant="outline" onClick={() => setDuplicateConflict(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setDuplicateConflict(null)
+                  updateRouteSearch(
+                    {
+                      aiSuggestionsMode: 'detail',
+                      aiSuggestionId: String(duplicateConflict.existingRunId),
+                    },
+                    false,
+                  )
+                }}
+              >
+                View existing
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const payload = pendingPayload
+                  setDuplicateConflict(null)
+                  if (payload) {
+                    void submitGeneration({ ...payload, confirm_regenerate: true })
+                  }
+                }}
+              >
+                Generate new version
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
-      {resultArea}
-    </div>
+      {archiveTarget ? (
+        <Dialog open onOpenChange={(open) => !open && setArchiveTarget(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Archive saved AI suggestion</DialogTitle>
+              <DialogDescription>
+                This run will stay viewable and exportable, but permanent deletion will only be
+                allowed after archiving.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-3">
+              <Button type="button" variant="outline" onClick={() => setArchiveTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => void confirmArchive()} disabled={isArchiving}>
+                {isArchiving ? 'Archiving…' : 'Archive'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {deleteTarget ? (
+        <Dialog open onOpenChange={(open) => !open && setDeleteTarget(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete archived AI suggestion</DialogTitle>
+              <DialogDescription>
+                This permanently deletes the archived run and cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-3">
+              <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => void confirmDelete()}
+                disabled={isDeleting}
+              >
+                {isDeleting ? 'Deleting…' : 'Delete permanently'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </section>
   )
 }

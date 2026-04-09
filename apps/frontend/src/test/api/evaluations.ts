@@ -2,6 +2,8 @@ import type { HttpHandler } from 'msw'
 import { http, HttpResponse } from 'msw'
 
 import type {
+  AISuggestionSavedRunDetail,
+  AISuggestionSavedRunListResponse,
   DepartmentHeadAISuggestionFacultyOptionsResponse,
   DepartmentHeadAISuggestionsGenerateResponse,
   FacultyAISuggestionsGenerateResponse,
@@ -2856,6 +2858,10 @@ function createDefaultDepartmentHeadAISuggestionsResponse(): DepartmentHeadAISug
       is_empty: false,
       reason: null,
     },
+    saved_suggestion: {
+      id: 9201,
+      generated_at: '2026-03-24T08:15:00+08:00',
+    },
     suggestion_result: {
       summary:
         'Students consistently describe clear explanations and dependable classroom structure. The strongest improvement opportunity is creating more active participation moments and tighter feedback loops during the term.',
@@ -2869,7 +2875,8 @@ function createDefaultDepartmentHeadAISuggestionsResponse(): DepartmentHeadAISug
         },
         {
           title: 'Prepared delivery',
-          description: 'Feedback points to reliable pacing and clear lesson goals at the start of class.',
+          description:
+            'Feedback points to reliable pacing and clear lesson goals at the start of class.',
         },
         {
           title: 'Subject command',
@@ -2879,29 +2886,35 @@ function createDefaultDepartmentHeadAISuggestionsResponse(): DepartmentHeadAISug
       growth_areas: [
         {
           title: 'Interactive participation',
-          description: 'Students want more opportunities to ask, discuss, and respond during class.',
+          description:
+            'Students want more opportunities to ask, discuss, and respond during class.',
         },
         {
           title: 'Feedback visibility',
-          description: 'Comment themes suggest students need clearer, more frequent progress feedback.',
+          description:
+            'Comment themes suggest students need clearer, more frequent progress feedback.',
         },
         {
           title: 'Applied examples',
-          description: 'Some comments ask for more real-world or step-by-step examples in harder topics.',
+          description:
+            'Some comments ask for more real-world or step-by-step examples in harder topics.',
         },
       ],
       suggestions: [
         {
           title: 'Add short discussion checkpoints',
-          description: 'Pause after dense segments for a quick question or pair discussion before moving on.',
+          description:
+            'Pause after dense segments for a quick question or pair discussion before moving on.',
         },
         {
           title: 'Use visible feedback routines',
-          description: 'Set a repeatable pattern for return times and short comments on student work.',
+          description:
+            'Set a repeatable pattern for return times and short comments on student work.',
         },
         {
           title: 'Increase worked examples',
-          description: 'Model one full example before independent practice when concepts become abstract.',
+          description:
+            'Model one full example before independent practice when concepts become abstract.',
         },
       ],
     },
@@ -2939,6 +2952,10 @@ function createDefaultFacultyAISuggestionsResponse(): FacultyAISuggestionsGenera
       is_empty: false,
       reason: null,
     },
+    saved_suggestion: {
+      id: 9101,
+      generated_at: '2026-03-24T08:10:00+08:00',
+    },
     suggestion_result: {
       summary:
         'Students consistently describe clear explanations and dependable classroom structure. The strongest improvement opportunity is creating more active participation moments and tighter feedback loops during the term.',
@@ -2960,6 +2977,116 @@ function createDefaultFacultyAISuggestionsResponse(): FacultyAISuggestionsGenera
         { title: 'Suggestion 2', description: 'Description 2' },
         { title: 'Suggestion 3', description: 'Description 3' },
       ],
+    },
+  }
+}
+
+function createDefaultFacultyAISuggestionRunDetail(): AISuggestionSavedRunDetail {
+  const response = createDefaultFacultyAISuggestionsResponse()
+  return {
+    id: 9101,
+    status: 'active',
+    generated_at: '2026-03-24T08:10:00+08:00',
+    archived_at: null,
+    model_name: 'gemini-2.5-flash-lite',
+    scope: response.scope,
+    period: response.period,
+    selected_subject: response.selected_subject,
+    respondent_count: response.respondent_count,
+    filter_context_label: response.filter_context_label,
+    evaluator_source: response.evaluator_source,
+    empty_state: response.empty_state,
+    suggestion_result: response.suggestion_result!,
+    can_archive: true,
+    can_delete: false,
+  }
+}
+
+function createDefaultDepartmentHeadAISuggestionRunDetail(): AISuggestionSavedRunDetail {
+  const response = createDefaultDepartmentHeadAISuggestionsResponse()
+  return {
+    id: 9201,
+    status: 'active',
+    generated_at: '2026-03-24T08:15:00+08:00',
+    archived_at: null,
+    model_name: 'gemini-2.5-flash-lite',
+    scope: response.scope,
+    period: response.period,
+    selected_subject: null,
+    respondent_count: response.respondent_count,
+    filter_context_label: response.filter_context_label,
+    evaluator_source: response.evaluator_source,
+    empty_state: response.empty_state,
+    suggestion_result: response.suggestion_result!,
+    can_archive: true,
+    can_delete: false,
+  }
+}
+
+function createDefaultFacultyAISuggestionRuns(): AISuggestionSavedRunListResponse {
+  const detail = createDefaultFacultyAISuggestionRunDetail()
+  return {
+    data: [
+      {
+        id: detail.id,
+        status: detail.status,
+        generated_at: detail.generated_at,
+        archived_at: detail.archived_at,
+        scope: detail.scope,
+        period: detail.period,
+        selected_subject: detail.selected_subject,
+        respondent_count: detail.respondent_count,
+        filter_context_label: detail.filter_context_label,
+        evaluator_source: detail.evaluator_source,
+        summary: detail.suggestion_result.summary,
+        confidence_percentage: detail.suggestion_result.confidence_percentage,
+        can_archive: detail.can_archive,
+        can_delete: detail.can_delete,
+      },
+    ],
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    filters: {
+      status: 'all',
+      scope: null,
+    },
+  }
+}
+
+function createDefaultDepartmentHeadAISuggestionRuns(): AISuggestionSavedRunListResponse {
+  const detail = createDefaultDepartmentHeadAISuggestionRunDetail()
+  return {
+    data: [
+      {
+        id: detail.id,
+        status: detail.status,
+        generated_at: detail.generated_at,
+        archived_at: detail.archived_at,
+        scope: detail.scope,
+        period: detail.period,
+        selected_subject: detail.selected_subject,
+        respondent_count: detail.respondent_count,
+        filter_context_label: detail.filter_context_label,
+        evaluator_source: detail.evaluator_source,
+        summary: detail.suggestion_result.summary,
+        confidence_percentage: detail.suggestion_result.confidence_percentage,
+        can_archive: detail.can_archive,
+        can_delete: detail.can_delete,
+      },
+    ],
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    filters: {
+      status: 'all',
+      scope: 'all',
     },
   }
 }
@@ -3053,6 +3180,39 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/evaluations/analysis/results/faculty/template-detail`, () =>
       HttpResponse.json(createDefaultFacultyAnalysisTemplateDetail(), { status: 200 }),
     ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs`, () =>
+      HttpResponse.json(createDefaultFacultyAISuggestionRuns(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101`, () =>
+      HttpResponse.json(createDefaultFacultyAISuggestionRunDetail(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101/archive`, () =>
+      HttpResponse.json(
+        {
+          ...createDefaultFacultyAISuggestionRunDetail(),
+          status: 'archived',
+          archived_at: '2026-03-24T09:00:00+08:00',
+          can_archive: false,
+          can_delete: true,
+        },
+        { status: 200 },
+      ),
+    ),
+    http.delete(
+      `${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101`,
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.get(
+      `${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101/export/pdf`,
+      () =>
+        new HttpResponse(new Blob(['faculty-pdf'], { type: 'application/pdf' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="ai-suggestions-faculty-9101.pdf"',
+          },
+        }),
+    ),
     http.post(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/generate`, () =>
       HttpResponse.json(createDefaultFacultyAISuggestionsResponse(), { status: 200 }),
     ),
@@ -3061,6 +3221,39 @@ export function getEvaluationHandlers(): HttpHandler[] {
     ),
     http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/faculty-options`, () =>
       HttpResponse.json(createDefaultDepartmentHeadAISuggestionFacultyOptions(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionRuns(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionRunDetail(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201/archive`, () =>
+      HttpResponse.json(
+        {
+          ...createDefaultDepartmentHeadAISuggestionRunDetail(),
+          status: 'archived',
+          archived_at: '2026-03-24T09:05:00+08:00',
+          can_archive: false,
+          can_delete: true,
+        },
+        { status: 200 },
+      ),
+    ),
+    http.delete(
+      `${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201`,
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.get(
+      `${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201/export/pdf`,
+      () =>
+        new HttpResponse(new Blob(['department-pdf'], { type: 'application/pdf' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="ai-suggestions-department-head-9201.pdf"',
+          },
+        }),
     ),
     http.post(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/generate`, () =>
       HttpResponse.json(createDefaultDepartmentHeadAISuggestionsResponse(), { status: 200 }),

@@ -61,13 +61,36 @@ describe('Faculty AI Suggestions view routing', () => {
 
   it('renders the faculty AI Suggestions page for the ai_suggestions view', async () => {
     mockFacultySession()
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/ai-suggestions/faculty/runs`, () =>
+        HttpResponse.json(
+          {
+            data: [],
+            pagination: {
+              page: 1,
+              page_size: 5,
+              total_items: 0,
+              total_pages: 0,
+            },
+            filters: {
+              status: 'all',
+              scope: null,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
 
     setupRouter('/faculty/dashboard?view=ai_suggestions')
 
     expect(
       await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
     ).toBeInTheDocument()
-    expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'No saved AI suggestions yet', level: 3 }),
+    ).toBeInTheDocument()
   })
 
   it('renders the reports center for the reports_center view', async () => {
