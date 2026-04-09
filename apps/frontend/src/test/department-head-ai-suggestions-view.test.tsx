@@ -61,17 +61,36 @@ describe('Department Head AI Suggestions view routing', () => {
 
   it('renders the department head AI Suggestions page for the ai_suggestions view', async () => {
     mockDepartmentHeadSession()
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/evaluations/ai-suggestions/department-head/runs`, () =>
+        HttpResponse.json(
+          {
+            data: [],
+            pagination: {
+              page: 1,
+              page_size: 5,
+              total_items: 0,
+              total_pages: 0,
+            },
+            filters: {
+              status: 'all',
+              scope: 'all',
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
 
     setupRouter('/department-head/dashboard?view=ai_suggestions')
 
     expect(
       await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
     ).toBeInTheDocument()
-    expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
+    expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'No saved AI suggestions yet', level: 3 }),
+    ).toBeInTheDocument()
   })
 
   it('renders the reports center for the reports_center view', async () => {

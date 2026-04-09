@@ -1,19 +1,29 @@
 from __future__ import annotations
 
 import io
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
+import app.api.v1.endpoints.evaluations_ai_suggestions as ai_suggestions_endpoint_module
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
 import app.api.v1.endpoints.reports as reports_endpoint_module
 import pytest
+from app.main import app
 from app.models.evaluations import (
     EvaluationSubmissionItem,
     IntendedEvaluator,
     LikertScale,
     QuestionType,
     TemplateMode,
+)
+from app.models.evaluations_ai_suggestions import (
+    AISuggestionActorRole,
+    EvaluationAISuggestionRun,
+)
+from app.models.evaluations_ai_suggestions import (
+    AISuggestionScopeMode as SavedRunScopeMode,
 )
 from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
@@ -33,6 +43,19 @@ from app.models.evaluations_analysis import (
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User
+from app.schemas.evaluations.ai_suggestions import (
+    AISuggestionResult,
+    AISuggestionScopeMode,
+    DepartmentHeadAISuggestionsScopeMetadata,
+)
+from app.schemas.evaluations.analysis_results import (
+    AnalysisResultEvaluatorSource,
+    AnalysisResultPeriodMetadata,
+)
+from app.services.evaluations.ai_suggestions import (
+    DepartmentHeadAISuggestionsService,
+    FacultyAISuggestionsService,
+)
 from httpx import AsyncClient
 from openpyxl import load_workbook
 from pypdf import PdfReader
@@ -81,7 +104,29 @@ def _enable_analysis_results_api(monkeypatch) -> None:
         return _analysis_test_settings(analysis_pipeline_enabled=True)
 
     monkeypatch.setattr(analysis_results_endpoint_module, 'get_settings', patched_settings)
+    monkeypatch.setattr(ai_suggestions_endpoint_module, 'get_settings', patched_settings)
     monkeypatch.setattr(reports_endpoint_module, 'get_settings', patched_settings)
+
+
+class _AISuggestionsGeneratorStub:
+    def __init__(self, result: AISuggestionResult) -> None:
+        self.result = result
+        self.calls: list[dict[str, object]] = []
+        self.model_name = 'gemini-test'
+
+    def generate(
+        self,
+        *,
+        prompt_payload,
+        metadata=None,
+    ) -> AISuggestionResult:
+        self.calls.append(
+            {
+                'prompt_payload': prompt_payload,
+                'metadata': dict(metadata or {}),
+            }
+        )
+        return self.result
 
 
 async def _create_role_context(
@@ -1921,3 +1966,582 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
         'sentiment_distribution': [],
         'keyword_summary': [],
     }
+
+
+@pytest.mark.asyncio
+async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_states(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    generator = _AISuggestionsGeneratorStub(
+        AISuggestionResult(
+            summary='Summary',
+            key_takeaway='Key takeaway',
+            confidence_percentage=82,
+            strengths=[
+                {'title': 'Strength 1', 'description': 'Description 1'},
+                {'title': 'Strength 2', 'description': 'Description 2'},
+                {'title': 'Strength 3', 'description': 'Description 3'},
+            ],
+            growth_areas=[
+                {'title': 'Growth 1', 'description': 'Description 1'},
+                {'title': 'Growth 2', 'description': 'Description 2'},
+                {'title': 'Growth 3', 'description': 'Description 3'},
+            ],
+            suggestions=[
+                {'title': 'Suggestion 1', 'description': 'Description 1'},
+                {'title': 'Suggestion 2', 'description': 'Description 2'},
+                {'title': 'Suggestion 3', 'description': 'Description 3'},
+            ],
+        )
+    )
+    service = DepartmentHeadAISuggestionsService(
+        session=db_session,
+        settings=_analysis_test_settings(
+            analysis_pipeline_enabled=True,
+            gemini_api_keys_ai_suggestions=['test-ai-key'],
+        ),
+        generator=generator,
+    )
+    app.dependency_overrides[ai_suggestions_endpoint_module.get_ai_suggestions_service] = (
+        lambda: service
+    )
+    try:
+        await login_context(api_client, analysis_result_seed.department_head_context)
+
+        faculty_options = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/faculty-options'
+        )
+        assert faculty_options.status_code == 200, faculty_options.text
+        assert faculty_options.json()['items'] == [
+            {
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'faculty_name': 'Faye Faculty',
+            }
+        ]
+
+        success = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/department-head/generate',
+            json={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert success.status_code == 200, success.text
+        success_body = success.json()
+        assert success_body['scope']['mode'] == 'faculty'
+        assert success_body['scope']['faculty_id'] == analysis_result_seed.faculty_context.user.id
+        assert success_body['empty_state'] == {'is_empty': False, 'reason': None}
+        assert success_body['suggestion_result']['summary'] == 'Summary'
+        assert success_body['saved_suggestion']['id'] > 0
+        assert len(generator.calls) == 1
+        prompt_payload_json = json.dumps(generator.calls[0]['prompt_payload']).lower()
+        assert 'evaluator_role' not in prompt_payload_json
+        assert 'analysis_response_id' not in prompt_payload_json
+        assert 'response_id' not in prompt_payload_json
+        assert 'author_name' not in prompt_payload_json
+
+        unauthorized_faculty = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/department-head/generate',
+            json={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.other_faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert unauthorized_faculty.status_code == 404, unauthorized_faculty.text
+        assert unauthorized_faculty.json()['error']['code'] == 'AI_SUGGESTIONS_FACULTY_UNAVAILABLE'
+
+        no_completed_run = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/department-head/generate',
+            json={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert no_completed_run.status_code == 200, no_completed_run.text
+        assert no_completed_run.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
+
+        no_scope_results = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/department-head/generate',
+            json={
+                'scope': 'self',
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert no_scope_results.status_code == 200, no_scope_results.text
+        assert no_scope_results.json()['scope']['mode'] == 'self'
+        assert no_scope_results.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_scope_results',
+        }
+        assert len(generator.calls) == 1
+
+        no_results_for_filter = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/department-head/generate',
+            json={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.single_source_period_id,
+                'evaluator_source': 'department_head',
+            },
+        )
+        assert no_results_for_filter.status_code == 200, no_results_for_filter.text
+        assert no_results_for_filter.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_results_for_filter',
+        }
+        assert len(generator.calls) == 1
+    finally:
+        app.dependency_overrides.pop(
+            ai_suggestions_endpoint_module.get_ai_suggestions_service,
+            None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_department_head_ai_suggestions_requires_department_head_role(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    response = await api_client.get(
+        '/api/v1/evaluations/ai-suggestions/department-head/faculty-options'
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json()['error']['code'] == 'FORBIDDEN'
+
+
+@pytest.mark.asyncio
+async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    generator = _AISuggestionsGeneratorStub(
+        AISuggestionResult(
+            summary='Faculty Summary',
+            key_takeaway='Faculty Key takeaway',
+            confidence_percentage=79,
+            strengths=[
+                {'title': 'Strength 1', 'description': 'Description 1'},
+                {'title': 'Strength 2', 'description': 'Description 2'},
+                {'title': 'Strength 3', 'description': 'Description 3'},
+            ],
+            growth_areas=[
+                {'title': 'Growth 1', 'description': 'Description 1'},
+                {'title': 'Growth 2', 'description': 'Description 2'},
+                {'title': 'Growth 3', 'description': 'Description 3'},
+            ],
+            suggestions=[
+                {'title': 'Suggestion 1', 'description': 'Description 1'},
+                {'title': 'Suggestion 2', 'description': 'Description 2'},
+                {'title': 'Suggestion 3', 'description': 'Description 3'},
+            ],
+        )
+    )
+    service = FacultyAISuggestionsService(
+        session=db_session,
+        settings=_analysis_test_settings(
+            analysis_pipeline_enabled=True,
+            gemini_api_keys_ai_suggestions=['test-ai-key'],
+        ),
+        generator=generator,
+    )
+    app.dependency_overrides[ai_suggestions_endpoint_module.get_faculty_ai_suggestions_service] = (
+        lambda: service
+    )
+    try:
+        await login_context(api_client, analysis_result_seed.faculty_context)
+        subject_id = await db_session.scalar(
+            select(EvaluationAnalysisSubjectQuantitativeAccumulator.subject_id).where(
+                EvaluationAnalysisSubjectQuantitativeAccumulator.period_id
+                == analysis_result_seed.completed_period_id,
+                EvaluationAnalysisSubjectQuantitativeAccumulator.faculty_id
+                == analysis_result_seed.faculty_context.user.id,
+            )
+        )
+        assert subject_id is not None
+
+        success = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': int(subject_id),
+                'evaluator_source': 'combined',
+            },
+        )
+        assert success.status_code == 200, success.text
+        success_body = success.json()
+        assert success_body['scope']['mode'] == 'self'
+        assert success_body['scope']['faculty_id'] == analysis_result_seed.faculty_context.user.id
+        assert success_body['selected_subject']['subject_id'] == int(subject_id)
+        assert success_body['empty_state'] == {'is_empty': False, 'reason': None}
+        assert success_body['suggestion_result']['summary'] == 'Faculty Summary'
+        assert success_body['saved_suggestion']['id'] > 0
+        assert len(generator.calls) == 1
+        prompt_payload_json = json.dumps(generator.calls[0]['prompt_payload']).lower()
+        assert 'evaluator_role' not in prompt_payload_json
+        assert 'analysis_response_id' not in prompt_payload_json
+        assert 'response_id' not in prompt_payload_json
+        assert 'author_name' not in prompt_payload_json
+
+        no_completed_run = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert no_completed_run.status_code == 200, no_completed_run.text
+        assert no_completed_run.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
+
+        no_results_for_filter = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': analysis_result_seed.single_source_period_id,
+                'evaluator_source': 'department_head',
+            },
+        )
+        assert no_results_for_filter.status_code == 200, no_results_for_filter.text
+        assert no_results_for_filter.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_results_for_filter',
+        }
+        assert len(generator.calls) == 1
+
+        invalid_subject = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert invalid_subject.status_code == 404, invalid_subject.text
+        assert invalid_subject.json()['error']['code'] == 'AI_SUGGESTIONS_SUBJECT_UNAVAILABLE'
+    finally:
+        app.dependency_overrides.pop(
+            ai_suggestions_endpoint_module.get_faculty_ai_suggestions_service,
+            None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_faculty_ai_suggestions_requires_faculty_role(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.department_head_context)
+
+    response = await api_client.post(
+        '/api/v1/evaluations/ai-suggestions/faculty/generate',
+        json={
+            'period_id': analysis_result_seed.completed_period_id,
+            'evaluator_source': 'combined',
+        },
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json()['error']['code'] == 'FORBIDDEN'
+
+
+@pytest.mark.asyncio
+async def test_faculty_ai_suggestions_saved_runs_support_archive_delete_and_export(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    generator = _AISuggestionsGeneratorStub(
+        AISuggestionResult(
+            summary='Faculty Summary',
+            key_takeaway='Faculty Key takeaway',
+            confidence_percentage=79,
+            strengths=[
+                {'title': 'Strength 1', 'description': 'Description 1'},
+                {'title': 'Strength 2', 'description': 'Description 2'},
+                {'title': 'Strength 3', 'description': 'Description 3'},
+            ],
+            growth_areas=[
+                {'title': 'Growth 1', 'description': 'Description 1'},
+                {'title': 'Growth 2', 'description': 'Description 2'},
+                {'title': 'Growth 3', 'description': 'Description 3'},
+            ],
+            suggestions=[
+                {'title': 'Suggestion 1', 'description': 'Description 1'},
+                {'title': 'Suggestion 2', 'description': 'Description 2'},
+                {'title': 'Suggestion 3', 'description': 'Description 3'},
+            ],
+        )
+    )
+    service = FacultyAISuggestionsService(
+        session=db_session,
+        settings=_analysis_test_settings(
+            analysis_pipeline_enabled=True,
+            ai_suggestions_generate_rate_limit='100/minute',
+            gemini_api_keys_ai_suggestions=['test-ai-key'],
+        ),
+        generator=generator,
+    )
+    app.dependency_overrides[ai_suggestions_endpoint_module.get_faculty_ai_suggestions_service] = (
+        lambda: service
+    )
+    try:
+        await login_context(api_client, analysis_result_seed.faculty_context)
+        subject_id = await db_session.scalar(
+            select(EvaluationAnalysisSubjectQuantitativeAccumulator.subject_id).where(
+                EvaluationAnalysisSubjectQuantitativeAccumulator.period_id
+                == analysis_result_seed.completed_period_id,
+                EvaluationAnalysisSubjectQuantitativeAccumulator.faculty_id
+                == analysis_result_seed.faculty_context.user.id,
+            )
+        )
+        assert subject_id is not None
+
+        first = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': int(subject_id),
+                'evaluator_source': 'combined',
+            },
+        )
+        assert first.status_code == 200, first.text
+        first_body = first.json()
+        first_run_id = int(first_body['saved_suggestion']['id'])
+
+        duplicate = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': int(subject_id),
+                'evaluator_source': 'combined',
+            },
+        )
+        assert duplicate.status_code == 409, duplicate.text
+        duplicate_body = duplicate.json()
+        assert duplicate_body['error']['code'] == 'AI_SUGGESTIONS_DUPLICATE_FILTER_EXISTS'
+        assert duplicate_body['error']['meta']['saved_run_id'] == first_run_id
+
+        regenerated = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/faculty/generate',
+            json={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': int(subject_id),
+                'evaluator_source': 'combined',
+                'confirm_regenerate': True,
+            },
+        )
+        assert regenerated.status_code == 200, regenerated.text
+        regenerated_body = regenerated.json()
+        regenerated_run_id = int(regenerated_body['saved_suggestion']['id'])
+        assert regenerated_run_id != first_run_id
+
+        list_response = await api_client.get('/api/v1/evaluations/ai-suggestions/faculty/runs')
+        assert list_response.status_code == 200, list_response.text
+        list_body = list_response.json()
+        assert list_body['pagination']['total_items'] == 2
+        assert {item['id'] for item in list_body['data']} == {first_run_id, regenerated_run_id}
+
+        detail_response = await api_client.get(
+            f'/api/v1/evaluations/ai-suggestions/faculty/runs/{first_run_id}'
+        )
+        assert detail_response.status_code == 200, detail_response.text
+        detail_body = detail_response.json()
+        assert detail_body['model_name'] == 'gemini-test'
+        assert detail_body['suggestion_result']['key_takeaway'] == 'Faculty Key takeaway'
+
+        delete_active = await api_client.delete(
+            f'/api/v1/evaluations/ai-suggestions/faculty/runs/{regenerated_run_id}'
+        )
+        assert delete_active.status_code == 409, delete_active.text
+        assert delete_active.json()['error']['code'] == 'AI_SUGGESTIONS_DELETE_REQUIRES_ARCHIVE'
+
+        export_response = await api_client.get(
+            f'/api/v1/evaluations/ai-suggestions/faculty/runs/{first_run_id}/export/pdf'
+        )
+        assert export_response.status_code == 200, export_response.text
+        assert export_response.headers['content-type'].startswith('application/pdf')
+        pdf_text = ''.join(
+            page.extract_text() or ''
+            for page in PdfReader(io.BytesIO(export_response.content)).pages
+        )
+        assert 'AI Suggestions' in pdf_text
+        assert 'Faculty Key takeaway' in pdf_text
+
+        archive_response = await api_client.post(
+            f'/api/v1/evaluations/ai-suggestions/faculty/runs/{first_run_id}/archive'
+        )
+        assert archive_response.status_code == 200, archive_response.text
+        archive_body = archive_response.json()
+        assert archive_body['status'] == 'archived'
+        assert archive_body['can_delete'] is True
+
+        delete_response = await api_client.delete(
+            f'/api/v1/evaluations/ai-suggestions/faculty/runs/{first_run_id}'
+        )
+        assert delete_response.status_code == 204, delete_response.text
+
+        remaining = await db_session.scalars(
+            select(EvaluationAISuggestionRun.id).where(
+                EvaluationAISuggestionRun.generated_by_user_id
+                == analysis_result_seed.faculty_context.user.id
+            )
+        )
+        assert set(remaining.all()) == {regenerated_run_id}
+    finally:
+        app.dependency_overrides.pop(
+            ai_suggestions_endpoint_module.get_faculty_ai_suggestions_service,
+            None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_department_head_ai_suggestions_saved_runs_support_scope_filters_and_delete_rules(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    generator = _AISuggestionsGeneratorStub(
+        AISuggestionResult(
+            summary='Summary',
+            key_takeaway='Key takeaway',
+            confidence_percentage=82,
+            strengths=[
+                {'title': 'Strength 1', 'description': 'Description 1'},
+                {'title': 'Strength 2', 'description': 'Description 2'},
+                {'title': 'Strength 3', 'description': 'Description 3'},
+            ],
+            growth_areas=[
+                {'title': 'Growth 1', 'description': 'Description 1'},
+                {'title': 'Growth 2', 'description': 'Description 2'},
+                {'title': 'Growth 3', 'description': 'Description 3'},
+            ],
+            suggestions=[
+                {'title': 'Suggestion 1', 'description': 'Description 1'},
+                {'title': 'Suggestion 2', 'description': 'Description 2'},
+                {'title': 'Suggestion 3', 'description': 'Description 3'},
+            ],
+        )
+    )
+    service = DepartmentHeadAISuggestionsService(
+        session=db_session,
+        settings=_analysis_test_settings(
+            analysis_pipeline_enabled=True,
+            ai_suggestions_generate_rate_limit='100/minute',
+            gemini_api_keys_ai_suggestions=['test-ai-key'],
+        ),
+        generator=generator,
+    )
+    app.dependency_overrides[ai_suggestions_endpoint_module.get_ai_suggestions_service] = (
+        lambda: service
+    )
+    try:
+        await login_context(api_client, analysis_result_seed.department_head_context)
+
+        faculty_run = await api_client.post(
+            '/api/v1/evaluations/ai-suggestions/department-head/generate',
+            json={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert faculty_run.status_code == 200, faculty_run.text
+        faculty_run_body = faculty_run.json()
+        faculty_run_id = int(faculty_run_body['saved_suggestion']['id'])
+        period_meta = AnalysisResultPeriodMetadata.model_validate(faculty_run_body['period'])
+
+        self_scope_run = await service._save_generated_run(
+            actor_role=AISuggestionActorRole.DEPARTMENT_HEAD,
+            generated_by_user_id=int(analysis_result_seed.department_head_context.user.id),
+            generated_for_user_id=int(analysis_result_seed.department_head_context.user.id),
+            university_id=int(analysis_result_seed.university.id),
+            scope_mode=SavedRunScopeMode.SELF,
+            period_id=analysis_result_seed.completed_period_id,
+            analysis_run_id=int(period_meta.run_id or 0),
+            subject_id=None,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            filter_fingerprint='dept-head-self-scope-test-run',
+            filter_context_label='Self · AY 2025 - 2026 · 1st Semester · midterm',
+            respondent_count=12,
+            scope=DepartmentHeadAISuggestionsScopeMetadata(
+                mode=AISuggestionScopeMode.SELF,
+                faculty_id=int(analysis_result_seed.department_head_context.user.id),
+                faculty_name=(
+                    f'{analysis_result_seed.department_head_context.user.first_name} '
+                    f'{analysis_result_seed.department_head_context.user.last_name}'
+                ),
+            ),
+            period=period_meta,
+            selected_subject=None,
+            suggestion_result=generator.result,
+        )
+        assert self_scope_run.id > 0
+
+        all_runs = await api_client.get('/api/v1/evaluations/ai-suggestions/department-head/runs')
+        assert all_runs.status_code == 200, all_runs.text
+        assert all_runs.json()['pagination']['total_items'] == 2
+
+        self_only = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/runs',
+            params={'scope': 'self'},
+        )
+        assert self_only.status_code == 200, self_only.text
+        assert len(self_only.json()['data']) == 1
+        assert self_only.json()['data'][0]['scope']['mode'] == 'self'
+
+        faculty_only = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/runs',
+            params={'scope': 'faculty'},
+        )
+        assert faculty_only.status_code == 200, faculty_only.text
+        assert len(faculty_only.json()['data']) == 1
+        assert faculty_only.json()['data'][0]['scope']['mode'] == 'faculty'
+
+        delete_active = await api_client.delete(
+            f'/api/v1/evaluations/ai-suggestions/department-head/runs/{faculty_run_id}'
+        )
+        assert delete_active.status_code == 409, delete_active.text
+        assert delete_active.json()['error']['code'] == 'AI_SUGGESTIONS_DELETE_REQUIRES_ARCHIVE'
+
+        archive_response = await api_client.post(
+            f'/api/v1/evaluations/ai-suggestions/department-head/runs/{faculty_run_id}/archive'
+        )
+        assert archive_response.status_code == 200, archive_response.text
+        assert archive_response.json()['status'] == 'archived'
+
+        archived_filter = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/runs',
+            params={'status': 'archived'},
+        )
+        assert archived_filter.status_code == 200, archived_filter.text
+        assert archived_filter.json()['pagination']['total_items'] == 1
+
+        delete_response = await api_client.delete(
+            f'/api/v1/evaluations/ai-suggestions/department-head/runs/{faculty_run_id}'
+        )
+        assert delete_response.status_code == 204, delete_response.text
+    finally:
+        app.dependency_overrides.pop(
+            ai_suggestions_endpoint_module.get_ai_suggestions_service,
+            None,
+        )

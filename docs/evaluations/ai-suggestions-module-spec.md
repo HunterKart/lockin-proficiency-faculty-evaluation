@@ -1,111 +1,166 @@
 # AI Suggestions — Module Specification
 
-## Overview
+## Current Status
 
-AI Suggestions is an input-driven evaluation module that takes role-scoped filter
-inputs and produces structured AI-generated guidance based on Analysis Pipeline
-outputs. Unlike Dashboard or Evaluation Results, its primary output is not charts or
-tables; it is structured recommendation content derived from already-processed
-evaluation data.
+AI Suggestions is now live for Faculty and Department Head as a saved-runs workflow
+backed by Analysis Pipeline results and Gemini-generated recommendation output.
 
-The current codebase already contains routed placeholder or demo pages for Faculty and
-Department Head.
+The module no longer behaves like a placeholder generate-only screen. It now
+persists successful runs, supports detail review and PDF export, and enforces
+lightweight duplicate and rate-limit guardrails on generation.
 
-## Access & Role Scope
+University Admin access is still out of scope.
 
-Currently implemented routes:
+## Access And Scope
 
-- Faculty
-- Department Head
+- Faculty:
+  - self scope only
+- Department Head:
+  - self scope
+  - faculty scope within the current department
+- University Admin:
+  - not implemented
 
-Currently confirmed scope by role:
+## Screen Structure
 
-- Faculty: self
-- Department Head: self and department
+AI Suggestions stays routed under the existing dashboard `view=ai_suggestions`
+surface, but now uses three search-param modes:
 
-Current open question:
+- `list`
+  - default mode
+  - shows saved AI suggestion runs in a paginated table
+  - exposes explicit action buttons for view, export, archive, and delete
+- `generate`
+  - reuses the existing role-scoped filter controls
+  - submits a new AI Suggestions generation request
+- `detail`
+  - shows an immutable saved snapshot
+  - supports export, archive, delete, and generate-another actions
 
-- University Admin access is not currently established in the routed AI Suggestions
-  surface and should remain undecided until explicitly designed
+The table interaction model follows the shared repo standard:
 
-## UI Structure & Screens
+- `TablePagination` is the only pagination footer
+- rows are not the primary interaction surface
+- actions stay in explicit buttons
 
-Current routed structure:
+## Generation Flow
 
-- filter and scope controls at the top
-- generate or refresh action
-- structured suggestion output below the controls
+Successful generation follows this path:
 
-Current output sections in the placeholder or demo UI include:
+1. user selects a valid role-scoped filter set
+2. backend resolves the matching completed analysis run and scoped evidence
+3. Gemini returns structured coaching suggestions
+4. backend saves an immutable snapshot of the successful run
+5. frontend navigates directly to the saved detail view
 
+Unsuccessful or empty runs do not create saved history entries.
+
+## Guardrails
+
+### Rate Limiting
+
+- generate endpoints are protected by `slowapi`
+- current backend setting:
+  - `AI_SUGGESTIONS_GENERATE_RATE_LIMIT`
+- default value:
+  - `5/minute`
+
+### Duplicate Filter Protection
+
+Saved runs use a canonical filter fingerprint built from:
+
+- acting role
+- generating user
+- target user
+- scope mode
+- period
+- analysis run
+- subject when applicable
+- evaluator source
+
+If the latest saved run already matches the same fingerprint, the backend returns:
+
+- `409 AI_SUGGESTIONS_DUPLICATE_FILTER_EXISTS`
+
+The frontend then offers:
+
+- `View existing`
+- `Generate new version`
+- `Cancel`
+
+Confirmed regeneration creates a new immutable saved run. Existing runs are not
+overwritten.
+
+## Saved Run Lifecycle
+
+Each saved run stores:
+
+- acting role
+- generating user and target user
+- scope mode
+- period and analysis-run reference
+- subject when applicable
+- evaluator source
+- filter context label
+- respondent count
+- Gemini model name
+- full structured suggestion snapshot
+- created and archived timestamps
+
+Lifecycle rules:
+
+- active runs can be archived
+- archived runs remain viewable and exportable
+- permanent delete is allowed only after archive
+- delete is hard delete, not soft restore
+
+## PDF Export
+
+PDF export is generated on demand from the saved snapshot and currently includes:
+
+- generated timestamp
+- saved-run status
+- actor role and scope
+- target faculty label
+- academic year, semester, and assessment period
+- evaluator source
+- subject or overall label
+- respondent count
+- Gemini model
 - summary
+- key takeaway
 - strengths
 - growth areas
 - actionable suggestions
-- confidence messaging
+- confidence percentage
 
-The live implementation should preserve the same overall input-first flow rather than
-turning the module into another dashboard.
+The backend uses the existing WeasyPrint-based PDF path rather than a second PDF
+stack.
 
-## Data Controls & Filter Layer
+## Backend Surface
 
-Inherited from the Dashboard pattern:
+### Faculty Endpoints
 
-- Current Period vs Select Period mode
-- Academic Year
-- Semester
-- Assessment Period
+- `POST /api/v1/evaluations/ai-suggestions/faculty/generate`
+- `GET /api/v1/evaluations/ai-suggestions/faculty/runs`
+- `GET /api/v1/evaluations/ai-suggestions/faculty/runs/{id}`
+- `POST /api/v1/evaluations/ai-suggestions/faculty/runs/{id}/archive`
+- `DELETE /api/v1/evaluations/ai-suggestions/faculty/runs/{id}`
+- `GET /api/v1/evaluations/ai-suggestions/faculty/runs/{id}/export/pdf`
 
-Role-specific additions already present in the current UI:
+### Department Head Endpoints
 
-- Department Head scope toggle between self and department
-- subject selection where the self-oriented flow needs it
+- `GET /api/v1/evaluations/ai-suggestions/department-head/faculty-options`
+- `POST /api/v1/evaluations/ai-suggestions/department-head/generate`
+- `GET /api/v1/evaluations/ai-suggestions/department-head/runs`
+- `GET /api/v1/evaluations/ai-suggestions/department-head/runs/{id}`
+- `POST /api/v1/evaluations/ai-suggestions/department-head/runs/{id}/archive`
+- `DELETE /api/v1/evaluations/ai-suggestions/department-head/runs/{id}`
+- `GET /api/v1/evaluations/ai-suggestions/department-head/runs/{id}/export/pdf`
 
-The Dashboard module is the canonical reference for filter behavior and state
-handling. AI Suggestions should reuse that pattern and extend it only where prompt
-inputs genuinely require extra parameters.
+## Current Non-Goals
 
-## Data Sources & API Dependencies
-
-Primary data dependency:
-
-- Analysis Pipeline outputs and dashboard or results-ready aggregates
-
-Primary generation dependency:
-
-- Gemini structured output for recommendation generation
-
-Expected live flow:
-
-- user selects filters
-- backend gathers scoped analysis data
-- backend builds a structured prompt
-- Gemini returns structured output
-- frontend renders structured suggestion content
-
-Current implementation state:
-
-- routed placeholder or demo UI exists
-- live Gemini-backed backend integration for this module is deferred
-- a dedicated Gemini API-key pool is now reserved in backend configuration for this module, but no live consumer uses it yet
-
-## Key Implementation Notes
-
-- Keep AI Suggestions input-driven and structured-output-oriented.
-- Reuse the dashboard control bar and role-specific scope conventions.
-- Do not introduce chart-heavy presentation here.
-- Prompt contracts and response schemas should be explicit and versioned before live
-  wiring starts.
-- The module should consume Analysis Pipeline output rather than re-deriving
-  sentiment, keywords, or scoring in a separate path.
-
-## Deferred Items & Open Questions
-
-- What exact structured output schema should Gemini return for each role and scope?
-- Should prompt templates vary by role, scope, or both?
-- Should the backend expose a synchronous generation endpoint, a queued generation
-  workflow, or a cached result model?
-- What fallback and error behavior is required when Gemini is unavailable or returns
-  invalid structured output?
-- Should University Admin eventually gain access, and if so, what scopes are
-  appropriate?
+- University Admin AI Suggestions access
+- background queued generation
+- cached replay of prior output without explicit saved-run history
+- editing or mutating saved AI suggestion content after generation
