@@ -1,4 +1,12 @@
 import { apiClient } from '@/api/client'
+import type {
+  AnalysisResultEmptyState,
+  AnalysisResultEvaluatorSourceState,
+  AnalysisResultPeriodMetadata,
+  AnalysisResultWarningState,
+  AnalysisTemplateDetailCollections,
+  AnalysisTemplateDetailSummary,
+} from '@/api/evaluations/analysis'
 
 export type ReportType = 'summary' | 'data_export'
 export type ReportScope = 'self' | 'department' | 'university'
@@ -86,6 +94,54 @@ export type GenerateReportPayload = {
   faculty_user_id?: number
   subjects?: string[]
   include_open_ended?: boolean
+}
+
+export type ReportSummaryPreviewRequest = {
+  scope: ReportScope
+  academic_year: string
+  semester?: ReportSemester
+  period?: ReportAssessmentPeriod
+  source: ReportEvaluationSource
+  department_id?: number
+  all_departments?: boolean
+  faculty_user_id?: number
+  subjects?: string[]
+}
+
+export type ReportRatingLegendItem = {
+  label: string
+  range: string
+  tone: string
+}
+
+export type ReportSummaryPreviewIdentity = {
+  label: string
+  value: string
+  subtext?: string | null
+}
+
+export type ReportSummaryPreviewTemplateDetail = {
+  period: AnalysisResultPeriodMetadata
+  evaluator_source: AnalysisResultEvaluatorSourceState
+  incomplete_result_warning: AnalysisResultWarningState
+  empty_state: AnalysisResultEmptyState
+  summary: AnalysisTemplateDetailSummary
+  collections: AnalysisTemplateDetailCollections
+  selected_subject_id: number | null
+}
+
+export type ReportSummaryPreviewPeriod = {
+  period_id: number
+  title: string
+  template_detail: ReportSummaryPreviewTemplateDetail
+}
+
+export type ReportSummaryPreviewResponse = {
+  university_name: string
+  report_title: string
+  identity: ReportSummaryPreviewIdentity
+  legend: ReportRatingLegendItem[]
+  periods: ReportSummaryPreviewPeriod[]
 }
 
 function normalizeBlob(payload: unknown, contentType: string): Blob {
@@ -197,4 +253,14 @@ export async function generateEvaluationReport(
     filename,
     contentType,
   }
+}
+
+export async function getEvaluationSummaryPreview(
+  payload: ReportSummaryPreviewRequest,
+): Promise<ReportSummaryPreviewResponse> {
+  const response = await apiClient.post<ReportSummaryPreviewResponse>(
+    '/api/v1/reports/summary-preview',
+    payload,
+  )
+  return response.data
 }

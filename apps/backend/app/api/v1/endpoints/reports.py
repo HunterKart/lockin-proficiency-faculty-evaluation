@@ -21,6 +21,8 @@ from app.schemas.evaluations.reports import (
     ReportGenerateRequest,
     ReportScope,
     ReportSemester,
+    ReportSummaryPreviewRequest,
+    ReportSummaryPreviewResponse,
     ReportTimeframeMap,
 )
 from app.services.auth.dependencies import require_session_user
@@ -106,7 +108,10 @@ def _ensure_scope_access(
 ) -> Response | None:
     if role_name == RoleName.UNIVERSITY_ADMIN:
         return None
-    if role_name == RoleName.DEPARTMENT_HEAD and scope in {ReportScope.SELF, ReportScope.DEPARTMENT}:
+    if role_name == RoleName.DEPARTMENT_HEAD and scope in {
+        ReportScope.SELF,
+        ReportScope.DEPARTMENT,
+    }:
         return None
     if role_name == RoleName.FACULTY and scope == ReportScope.SELF:
         return None
@@ -262,3 +267,27 @@ async def generate_report(
     )
     response.headers['Content-Disposition'] = f'attachment; filename="{export_result.filename}"'
     return response
+
+
+@router.post('/summary-preview', response_model=ReportSummaryPreviewResponse)
+async def get_summary_preview(
+    request: Request,
+    payload: ReportSummaryPreviewRequest,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: EvaluationReportsService = Depends(get_reports_service),  # noqa: B008
+) -> ReportSummaryPreviewResponse | Response:
+    role_name = await _ensure_reports_role(request=request, session=session, user=user)
+    if isinstance(role_name, Response):
+        return role_name
+    scope_error = _ensure_scope_access(request=request, role_name=role_name, scope=payload.scope)
+    if scope_error is not None:
+        return scope_error
+    try:
+        return await service.get_summary_preview(
+            user=user,
+            role_name=role_name,
+            payload=payload,
+        )
+    except ReportsAccessError as exc:
+        return _error_response(request, exc=exc)

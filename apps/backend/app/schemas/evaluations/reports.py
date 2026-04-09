@@ -4,6 +4,15 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from app.schemas.evaluations.analysis_results import (
+    AnalysisResultEmptyState,
+    AnalysisResultEvaluatorSourceState,
+    AnalysisResultPeriodMetadata,
+    AnalysisResultWarningState,
+    AnalysisTemplateDetailCollections,
+    AnalysisTemplateDetailSummary,
+)
+
 
 class ReportScope(str, Enum):
     SELF = 'self'
@@ -86,3 +95,51 @@ class ReportGenerateRequest(BaseModel):
     faculty_user_id: int | None = Field(default=None, ge=1)
     subjects: list[str] = Field(default_factory=list)
     include_open_ended: bool = False
+
+
+class ReportSummaryPreviewRequest(BaseModel):
+    scope: ReportScope
+    academic_year: str = Field(min_length=1)
+    semester: ReportSemester | None = None
+    period: ReportAssessmentPeriod | None = None
+    source: ReportEvaluationSource
+    department_id: int | None = Field(default=None, ge=1)
+    all_departments: bool = False
+    faculty_user_id: int | None = Field(default=None, ge=1)
+    subjects: list[str] = Field(default_factory=list)
+
+
+class ReportRatingLegendItem(BaseModel):
+    label: str
+    range: str
+    tone: str = 'primary'
+
+
+class ReportSummaryPreviewIdentity(BaseModel):
+    label: str
+    value: str
+    subtext: str | None = None
+
+
+class ReportSummaryPreviewTemplateDetail(BaseModel):
+    period: AnalysisResultPeriodMetadata
+    evaluator_source: AnalysisResultEvaluatorSourceState
+    incomplete_result_warning: AnalysisResultWarningState
+    empty_state: AnalysisResultEmptyState
+    summary: AnalysisTemplateDetailSummary
+    collections: AnalysisTemplateDetailCollections
+    selected_subject_id: int | None = None
+
+
+class ReportSummaryPreviewPeriod(BaseModel):
+    period_id: int
+    title: str
+    template_detail: ReportSummaryPreviewTemplateDetail
+
+
+class ReportSummaryPreviewResponse(BaseModel):
+    university_name: str
+    report_title: str
+    identity: ReportSummaryPreviewIdentity
+    legend: list[ReportRatingLegendItem] = Field(default_factory=list)
+    periods: list[ReportSummaryPreviewPeriod] = Field(default_factory=list)

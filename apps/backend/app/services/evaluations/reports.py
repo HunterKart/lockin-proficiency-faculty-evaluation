@@ -16,7 +16,7 @@ from sqlalchemy.orm import selectinload
 from weasyprint import HTML
 
 from app.core.config import Settings
-from app.core.timezone import ensure_timezone, now
+from app.core.timezone import ensure_timezone
 from app.models.academic import SchoolTerm, SubjectOffering
 from app.models.department import Department
 from app.models.evaluations import (
@@ -25,9 +25,11 @@ from app.models.evaluations import (
     IntendedEvaluator,
 )
 from app.models.role import RoleName
+from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
     AnalysisResultEvaluatorSource,
+    AnalysisTemplateDetailBaseResponse,
     AnalysisSubjectOption,
     DepartmentScopeMetadata,
     FacultyScopeMetadata,
@@ -42,8 +44,14 @@ from app.schemas.evaluations.reports import (
     ReportEvaluationSource,
     ReportGenerateRequest,
     ReportOption,
+    ReportRatingLegendItem,
     ReportScope,
     ReportSemester,
+    ReportSummaryPreviewIdentity,
+    ReportSummaryPreviewPeriod,
+    ReportSummaryPreviewRequest,
+    ReportSummaryPreviewResponse,
+    ReportSummaryPreviewTemplateDetail,
     ReportSubjectOption,
     ReportTimeframeMap,
     ReportType,
@@ -70,7 +78,7 @@ class _SummaryPeriodBundle:
     numerical_score: float | None
     qualitative_score: float | None
     dominant_sentiment: str | None
-    template_detail: object
+    template_detail: AnalysisTemplateDetailBaseResponse
 
 
 @dataclass(slots=True)
@@ -87,6 +95,15 @@ class ReportsAccessError(Exception):
         self.status_code = status_code
 
 
+_REPORT_RESULTS_RATING_SCALE_LEGEND: list[ReportRatingLegendItem] = [
+    ReportRatingLegendItem(label='Excellence', range='4.20 - 5.00', tone='primary'),
+    ReportRatingLegendItem(label='Very Satisfactory', range='3.40 - 4.19', tone='emerald'),
+    ReportRatingLegendItem(label='Satisfactory', range='2.60 - 3.39', tone='sky'),
+    ReportRatingLegendItem(label='Not Bad', range='1.80 - 2.59', tone='amber'),
+    ReportRatingLegendItem(label='Need Improvement', range='1.00 - 1.79', tone='rose'),
+]
+
+
 class EvaluationReportsService(FacultyDirectoryService):
     def __init__(self, *, session, settings: Settings) -> None:
         super().__init__(session=session, settings=settings)
@@ -101,7 +118,10 @@ class EvaluationReportsService(FacultyDirectoryService):
     def _enum_matches(self, value: Enum | str | None, expected: Enum) -> bool:
         return self._enum_value(value) == str(expected.value)
 
-    def _effective_subject_filters(self, payload: ReportGenerateRequest) -> list[str]:
+    def _effective_subject_filters(
+        self,
+        payload: ReportGenerateRequest | ReportSummaryPreviewRequest,
+    ) -> list[str]:
         if not self._enum_matches(payload.scope, ReportScope.SELF):
             return []
         if self._enum_matches(payload.source, ReportEvaluationSource.DEPARTMENT_HEAD):
@@ -288,6 +308,26 @@ class EvaluationReportsService(FacultyDirectoryService):
 
         return ReportAvailableDepartmentsResponse(departments=response_options)
 
+    async def get_summary_preview(
+        self,
+        *,
+        user: User,
+        role_name: RoleName,
+        payload: ReportSummaryPreviewRequest,
+    ) -> ReportSummaryPreviewResponse:
+        request_payload = self._preview_request_to_generate_request(payload)
+        matching_runs = await self._matching_runs_for_payload(
+            user=user,
+            role_name=role_name,
+            payload=request_payload,
+        )
+        return await self._build_summary_preview_response(
+            user=user,
+            role_name=role_name,
+            payload=request_payload,
+            runs=matching_runs,
+        )
+
     async def generate_report(
         self,
         *,
@@ -296,32 +336,11 @@ class EvaluationReportsService(FacultyDirectoryService):
         payload: ReportGenerateRequest,
     ) -> ReportExportResult:
         selected_subjects = self._effective_subject_filters(payload)
-        matching_runs = await self._timeframe_runs(
-            university_id=user.university_id,
-            academic_year=payload.academic_year,
-            semester=self._enum_value(payload.semester),
-            period=self._enum_value(payload.period),
+        matching_runs = await self._matching_runs_for_payload(
+            user=user,
+            role_name=role_name,
+            payload=payload,
         )
-        matching_runs = [
-            resolved
-            for resolved in matching_runs
-            if await self._run_has_scope_data(
-                resolved=resolved,
-                user=user,
-                role_name=role_name,
-                scope=payload.scope,
-                faculty_user_id=payload.faculty_user_id,
-                department_id=payload.department_id,
-                all_departments=payload.all_departments,
-                source=payload.source,
-            )
-        ]
-        if not matching_runs:
-            raise ReportsAccessError(
-                code='REPORT_DATA_UNAVAILABLE',
-                message='No report data is available for the selected configuration.',
-                status_code=404,
-            )
 
         if self._enum_matches(payload.report_type, ReportType.SUMMARY):
             pdf_bytes = await self._build_summary_pdf(
@@ -361,6 +380,59 @@ class EvaluationReportsService(FacultyDirectoryService):
             payload=workbook_bytes,
         )
 
+    def _preview_request_to_generate_request(
+        self,
+        payload: ReportSummaryPreviewRequest,
+    ) -> ReportGenerateRequest:
+        return ReportGenerateRequest(
+            report_type=ReportType.SUMMARY,
+            scope=payload.scope,
+            academic_year=payload.academic_year,
+            semester=payload.semester,
+            period=payload.period,
+            source=payload.source,
+            department_id=payload.department_id,
+            all_departments=payload.all_departments,
+            faculty_user_id=payload.faculty_user_id,
+            subjects=list(payload.subjects),
+            include_open_ended=False,
+        )
+
+    async def _matching_runs_for_payload(
+        self,
+        *,
+        user: User,
+        role_name: RoleName,
+        payload: ReportGenerateRequest,
+    ) -> list[object]:
+        matching_runs = await self._timeframe_runs(
+            university_id=user.university_id,
+            academic_year=payload.academic_year,
+            semester=self._enum_value(payload.semester),
+            period=self._enum_value(payload.period),
+        )
+        matching_runs = [
+            resolved
+            for resolved in matching_runs
+            if await self._run_has_scope_data(
+                resolved=resolved,
+                user=user,
+                role_name=role_name,
+                scope=payload.scope,
+                faculty_user_id=payload.faculty_user_id,
+                department_id=payload.department_id,
+                all_departments=payload.all_departments,
+                source=payload.source,
+            )
+        ]
+        if not matching_runs:
+            raise ReportsAccessError(
+                code='REPORT_DATA_UNAVAILABLE',
+                message='No report data is available for the selected configuration.',
+                status_code=404,
+            )
+        return matching_runs
+
     async def _scope_runs_with_data(
         self,
         *,
@@ -372,7 +444,9 @@ class EvaluationReportsService(FacultyDirectoryService):
         all_departments: bool,
         source: ReportEvaluationSource | None,
     ) -> list[object]:
-        visible_runs = await self._list_visible_runs_for_university(university_id=user.university_id)
+        visible_runs = await self._list_visible_runs_for_university(
+            university_id=user.university_id
+        )
         return [
             resolved
             for resolved in visible_runs
@@ -530,7 +604,9 @@ class EvaluationReportsService(FacultyDirectoryService):
                 role_name=role_name,
                 department_id=department_id,
             )
-            faculty_ids = await self._faculty_ids_for_department(department_id=resolved_department_id)
+            faculty_ids = await self._faculty_ids_for_department(
+                department_id=resolved_department_id
+            )
             if not faculty_ids:
                 return []
             stmt = stmt.where(EvaluationSubmission.faculty_id.in_(faculty_ids))
@@ -617,7 +693,10 @@ class EvaluationReportsService(FacultyDirectoryService):
         )
         if period_academic_year != academic_year:
             return False
-        if semester and self._to_report_center_semester(resolved.period.term.semester.value) != semester:
+        if (
+            semester
+            and self._to_report_center_semester(resolved.period.term.semester.value) != semester
+        ):
             return False
         if period and self._to_report_center_period(resolved.period.assessment_period) != period:
             return False
@@ -776,24 +855,17 @@ class EvaluationReportsService(FacultyDirectoryService):
         payload: ReportGenerateRequest,
         runs: list[object],
     ) -> bytes:
-        bundles = await self._build_summary_period_bundles(
+        preview = await self._build_summary_preview_response(
             user=user,
             role_name=role_name,
             payload=payload,
             runs=runs,
         )
-        if not bundles:
-            raise ReportsAccessError(
-                code='REPORT_DATA_UNAVAILABLE',
-                message='No summary report data is available for the selected configuration.',
-                status_code=404,
-            )
-
         html = await self._build_summary_pdf_html(
             user=user,
             role_name=role_name,
             payload=payload,
-            bundles=bundles,
+            preview=preview,
         )
         base_url = str(Path(__file__).resolve().parents[4])
         return HTML(string=html, base_url=base_url).write_pdf()
@@ -819,7 +891,8 @@ class EvaluationReportsService(FacultyDirectoryService):
         )
         department_scope_id = (
             None
-            if not self._enum_matches(payload.scope, ReportScope.DEPARTMENT) or payload.all_departments
+            if not self._enum_matches(payload.scope, ReportScope.DEPARTMENT)
+            or payload.all_departments
             else await self._resolve_department_scope_id(
                 user=user,
                 role_name=role_name,
@@ -864,6 +937,69 @@ class EvaluationReportsService(FacultyDirectoryService):
             )
         return bundles
 
+    async def _build_summary_preview_response(
+        self,
+        *,
+        user: User,
+        role_name: RoleName,
+        payload: ReportGenerateRequest,
+        runs: list[object],
+    ) -> ReportSummaryPreviewResponse:
+        bundles = await self._build_summary_period_bundles(
+            user=user,
+            role_name=role_name,
+            payload=payload,
+            runs=runs,
+        )
+        if not bundles:
+            raise ReportsAccessError(
+                code='REPORT_DATA_UNAVAILABLE',
+                message='No summary report data is available for the selected configuration.',
+                status_code=404,
+            )
+
+        (
+            report_target_label,
+            report_target_value,
+            report_target_subtext,
+        ) = await self._report_target_identity(
+            user=user,
+            role_name=role_name,
+            payload=payload,
+        )
+        university_name = await self.session.scalar(
+            select(University.name).where(University.id == user.university_id)
+        )
+        return ReportSummaryPreviewResponse(
+            university_name=university_name or 'University',
+            report_title=self._build_report_title(payload),
+            identity=ReportSummaryPreviewIdentity(
+                label=report_target_label,
+                value=report_target_value,
+                subtext=report_target_subtext,
+            ),
+            legend=self._report_rating_legend(),
+            periods=[self._summary_preview_period(bundle) for bundle in bundles],
+        )
+
+    def _summary_preview_period(
+        self,
+        bundle: _SummaryPeriodBundle,
+    ) -> ReportSummaryPreviewPeriod:
+        return ReportSummaryPreviewPeriod(
+            period_id=bundle.period_id,
+            title=bundle.title,
+            template_detail=ReportSummaryPreviewTemplateDetail(
+                period=bundle.template_detail.period,
+                evaluator_source=bundle.template_detail.evaluator_source,
+                incomplete_result_warning=bundle.template_detail.incomplete_result_warning,
+                empty_state=bundle.template_detail.empty_state,
+                summary=bundle.template_detail.summary,
+                collections=bundle.template_detail.collections,
+                selected_subject_id=bundle.template_detail.selected_subject_id,
+            ),
+        )
+
     async def _build_period_template_detail(
         self,
         *,
@@ -891,7 +1027,10 @@ class EvaluationReportsService(FacultyDirectoryService):
                 evaluator_source=analysis_source,
                 subject_id=subject_id,
             )
-        if self._enum_matches(payload.scope, ReportScope.DEPARTMENT) and not payload.all_departments:
+        if (
+            self._enum_matches(payload.scope, ReportScope.DEPARTMENT)
+            and not payload.all_departments
+        ):
             assert department_scope_id is not None
             if role_name == RoleName.DEPARTMENT_HEAD:
                 return await self._build_template_detail_for_department_scope(
@@ -971,177 +1110,253 @@ class EvaluationReportsService(FacultyDirectoryService):
         user: User,
         role_name: RoleName,
         payload: ReportGenerateRequest,
-        bundles: list[_SummaryPeriodBundle],
+        preview: ReportSummaryPreviewResponse,
     ) -> str:
-        generated_at = ensure_timezone(now()).strftime('%B %d, %Y %I:%M %p')
-        generated_by = f'{self._role_label(role_name)} · {self._display_name(user)}'
-        report_target_label, report_target_value, report_target_subtext = await self._report_target_identity(
-            user=user,
-            role_name=role_name,
-            payload=payload,
+        del user, role_name
+        page_markup = ''.join(
+            self._summary_pdf_page_markup(
+                preview=preview,
+                payload=payload,
+                period=period,
+                period_index=period_index,
+            )
+            for period_index, period in enumerate(preview.periods)
         )
-        selected_subjects = self._effective_subject_filters(payload)
-        selected_subject_label = ', '.join(selected_subjects) if selected_subjects else 'All subjects'
-        include_open_ended = payload.include_open_ended and (
-            self._enum_matches(payload.source, ReportEvaluationSource.COMBINED)
-            or self._enum_matches(payload.source, ReportEvaluationSource.STUDENTS)
-        )
-        period_sections_markup = ''.join(
-            self._summary_period_markup(bundle=bundle) for bundle in bundles
-        )
-        open_ended_markup = (
-            self._summary_open_ended_markup(bundles=bundles) if include_open_ended else ''
-        )
-        selection_line = self._selection_timeframe_line(payload)
         return f"""
 <!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>{escape(self._build_report_title(payload))}</title>
+    <title>{escape(preview.report_title)}</title>
     <style>
       @page {{
         size: A4;
-        margin: 20mm 16mm;
+        margin: 10mm;
       }}
 
       :root {{
         color-scheme: light;
-        --border: #d7dee7;
-        --muted: #5b6472;
-        --surface: #f6f8fb;
-        --surface-strong: #edf2f8;
-        --text: #1d2735;
-        --primary: #2f4f7c;
+        --border: #cfd9e7;
+        --muted: #67758a;
+        --surface: #f8fbff;
+        --surface-strong: #eef4fb;
+        --text: #1b2735;
+        --primary: #1f5ca9;
+        --primary-soft: #edf4ff;
+        --primary-strong: #1c4d92;
+        --legend-primary-bg: #eaf4ff;
+        --legend-primary-text: #1f5ca9;
+        --legend-emerald-bg: #eefbf4;
+        --legend-emerald-text: #15803d;
+        --legend-sky-bg: #eef7ff;
+        --legend-sky-text: #0369a1;
+        --legend-amber-bg: #fff7ea;
+        --legend-amber-text: #b45309;
+        --legend-rose-bg: #fff1f4;
+        --legend-rose-text: #be123c;
       }}
 
       body {{
         margin: 0;
         color: var(--text);
-        font-family: Arial, sans-serif;
-        font-size: 12px;
-        line-height: 1.55;
+        font-family: Helvetica, Arial, sans-serif;
+        font-size: 11px;
+        line-height: 1.45;
+        background: white;
       }}
 
-      .cover,
-      .period,
-      .appendix {{
-        break-after: page;
-      }}
-
-      .appendix:last-child,
-      .period:last-of-type {{
-        break-after: auto;
-      }}
-
-      h1,
-      h2,
-      h3,
-      h4,
-      p {{
+      h1, h2, h3, h4, p {{
         margin: 0;
       }}
 
-      .cover {{
-        min-height: 250mm;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
+      .report-page {{
+        break-after: page;
       }}
 
-      .cover-header {{
-        display: grid;
-        gap: 10mm;
+      .report-page:last-child {{
+        break-after: auto;
       }}
 
-      .cover-kicker {{
-        color: var(--primary);
-        font-size: 13px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-      }}
-
-      .cover-title {{
-        font-size: 28px;
-        line-height: 1.1;
-      }}
-
-      .cover-meta,
-      .metric-grid {{
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-      }}
-
-      .meta-card,
-      .metric-card,
-      .identity-card,
-      .table-card,
-      .appendix-card {{
+      .report-shell {{
         border: 1px solid var(--border);
-        background: var(--surface);
-        border-radius: 10px;
+        border-radius: 16px;
+        padding: 14px 14px 16px;
       }}
 
-      .meta-card,
-      .metric-card,
-      .identity-card {{
-        padding: 12px 14px;
+      .report-header {{
+        text-align: center;
       }}
 
-      .meta-label,
-      .metric-label,
-      .identity-label {{
-        color: var(--muted);
+      .university-name {{
+        color: var(--primary);
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.15;
+        text-transform: uppercase;
+      }}
+
+      .term-line {{
+        margin-top: 4px;
         font-size: 11px;
         font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
       }}
 
-      .meta-value,
-      .metric-value,
-      .identity-value {{
-        margin-top: 4px;
+      .report-title {{
+        margin-top: 8px;
         font-size: 18px;
         font-weight: 700;
       }}
 
-      .identity-subtext {{
+      .divider {{
+        margin: 12px 0;
+        height: 1px;
+        background: var(--border);
+      }}
+
+      .identity-row {{
+        display: table;
+        width: 100%;
+      }}
+
+      .identity-main, .identity-meta {{
+        display: table-cell;
+        vertical-align: top;
+      }}
+
+      .identity-meta {{
+        width: 110px;
+        text-align: right;
+      }}
+
+      .identity-label, .respondents-label, .control-label, .pager-title {{
+        color: var(--muted);
+        font-size: 9px;
+      }}
+
+      .identity-value {{
         margin-top: 4px;
-        color: var(--muted);
-      }}
-
-      .period {{
-        display: grid;
-        gap: 12px;
-      }}
-
-      .period-header {{
-        display: grid;
-        gap: 6px;
-      }}
-
-      .period-title {{
         font-size: 22px;
+        font-weight: 700;
       }}
 
-      .period-subtitle {{
+      .identity-subtext {{
+        margin-top: 2px;
         color: var(--muted);
-        font-size: 13px;
+        font-size: 10px;
       }}
 
-      .table-card,
-      .appendix-card {{
+      .respondents-value {{
+        margin-top: 2px;
+        font-size: 13px;
+        font-weight: 700;
+      }}
+
+      .controls-card, .legend-card, .section-card, .footer-card {{
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: white;
+      }}
+
+      .controls-card {{
+        padding: 10px;
+      }}
+
+      .controls-grid {{
+        display: table;
+        width: 100%;
+        table-layout: fixed;
+      }}
+
+      .control-field {{
+        display: table-cell;
+        vertical-align: top;
+        padding-right: 8px;
+      }}
+
+      .control-field:last-child {{
+        padding-right: 0;
+      }}
+
+      .control-value {{
+        margin-top: 4px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        padding: 7px 10px;
+        font-size: 10px;
+      }}
+
+      .pager-row {{
+        display: table;
+        width: 100%;
+        margin-top: 10px;
+      }}
+
+      .pager-meta {{
+        display: table-cell;
+        text-align: right;
+        color: var(--muted);
+        font-size: 10px;
+      }}
+
+      .legend-header, .section-header, .footer-header {{
+        border-bottom: 1px solid var(--border);
+        background: var(--primary-soft);
+        padding: 10px 12px;
+        font-size: 12px;
+        font-weight: 700;
+      }}
+
+      .legend-grid {{
+        display: table;
+        width: 100%;
+        table-layout: fixed;
+        border-spacing: 8px 0;
+        padding: 10px 4px;
+      }}
+
+      .legend-item {{
+        display: table-cell;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        padding: 8px 6px;
+        text-align: center;
+      }}
+
+      .legend-item.primary {{ background: var(--legend-primary-bg); color: var(--legend-primary-text); }}
+      .legend-item.emerald {{ background: var(--legend-emerald-bg); color: var(--legend-emerald-text); }}
+      .legend-item.sky {{ background: var(--legend-sky-bg); color: var(--legend-sky-text); }}
+      .legend-item.amber {{ background: var(--legend-amber-bg); color: var(--legend-amber-text); }}
+      .legend-item.rose {{ background: var(--legend-rose-bg); color: var(--legend-rose-text); }}
+
+      .legend-label {{
+        font-size: 9px;
+        font-weight: 700;
+      }}
+
+      .legend-range {{
+        margin-top: 3px;
+        font-size: 12px;
+        font-weight: 700;
+      }}
+
+      .section-card {{
+        margin-top: 10px;
         overflow: hidden;
       }}
 
-      .table-title {{
-        padding: 10px 14px;
+      .criterion-block {{
+        margin: 10px 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        overflow: hidden;
+      }}
+
+      .criterion-title {{
         border-bottom: 1px solid var(--border);
         background: var(--surface-strong);
-        font-size: 14px;
+        padding: 10px 12px;
+        font-size: 12px;
         font-weight: 700;
       }}
 
@@ -1150,225 +1365,383 @@ class EvaluationReportsService(FacultyDirectoryService):
         border-collapse: collapse;
       }}
 
-      th,
-      td {{
-        padding: 8px 10px;
+      th, td {{
         border-bottom: 1px solid var(--border);
+        padding: 7px 10px;
         vertical-align: top;
-        text-align: left;
       }}
 
       th {{
+        color: var(--primary);
         background: white;
-        font-size: 11px;
+        font-size: 9px;
         font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
+        text-align: left;
       }}
 
-      td:last-child,
-      th:last-child {{
+      td {{
+        font-size: 10px;
+      }}
+
+      .numeric, .rating {{
         text-align: right;
+        white-space: nowrap;
       }}
 
-      .question-cell {{
-        text-align: left !important;
-      }}
-
-      .section-block {{
-        display: grid;
-        gap: 10px;
-      }}
-
-      .section-heading {{
-        font-size: 15px;
+      .summary-row {{
+        background: var(--primary-soft);
         font-weight: 700;
       }}
 
-      .section-meta {{
-        color: var(--muted);
+      .summary-row .numeric {{
+        color: var(--primary);
       }}
+
+      .verdict-primary {{ color: var(--legend-primary-text); }}
+      .verdict-emerald {{ color: var(--legend-emerald-text); }}
+      .verdict-sky {{ color: var(--legend-sky-text); }}
+      .verdict-amber {{ color: var(--legend-amber-text); }}
+      .verdict-rose {{ color: var(--legend-rose-text); }}
 
       .empty-copy {{
-        padding: 12px 14px;
+        padding: 12px;
         color: var(--muted);
+      }}
+
+      .footer-card {{
+        margin-top: 10px;
+        overflow: hidden;
+      }}
+
+      .footer-table th {{
+        background: var(--primary-soft);
+      }}
+
+      .footer-table td {{
+        padding: 9px 12px;
+      }}
+
+      .footer-highlight {{
+        background: var(--primary-strong);
+        color: white;
+      }}
+
+      .footer-highlight .muted-inline,
+      .footer-highlight .rating {{
+        color: white;
+      }}
+
+      .muted-inline {{
+        display: block;
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 10px;
       }}
     </style>
   </head>
   <body>
-    <main class="cover">
-      <section class="cover-header">
-        <div>
-          <p class="cover-kicker">Reports Center</p>
-          <h1 class="cover-title">Faculty Evaluation Summary Report</h1>
-        </div>
-        <div class="identity-card">
-          <p class="identity-label">{escape(report_target_label)}</p>
-          <p class="identity-value">{escape(report_target_value)}</p>
-          {f'<p class="identity-subtext">{escape(report_target_subtext)}</p>' if report_target_subtext else ''}
-        </div>
-        <div class="cover-meta">
-          <div class="meta-card">
-            <p class="meta-label">Timeframe</p>
-            <p class="meta-value">{escape(selection_line)}</p>
-          </div>
-          <div class="meta-card">
-            <p class="meta-label">Evaluation Source</p>
-            <p class="meta-value">{escape(self._source_label(payload.source))}</p>
-          </div>
-          <div class="meta-card">
-            <p class="meta-label">Subject Filter</p>
-            <p class="meta-value">{escape(selected_subject_label)}</p>
-          </div>
-          <div class="meta-card">
-            <p class="meta-label">Generated On</p>
-            <p class="meta-value">{escape(generated_at)}</p>
-          </div>
-        </div>
-      </section>
-      <section class="meta-card">
-        <p class="meta-label">Generated By</p>
-        <p class="meta-value">{escape(generated_by)}</p>
-      </section>
-    </main>
-    {period_sections_markup}
-    {open_ended_markup}
+    {page_markup}
   </body>
 </html>
         """
 
-    def _summary_period_markup(self, *, bundle: _SummaryPeriodBundle) -> str:
-        sections_markup: list[str] = []
-        for section in bundle.template_detail.collections.sections:
-            criteria_rows = []
-            for criterion in section.criteria:
-                for question in criterion.questions:
-                    criteria_rows.append(
+    def _summary_pdf_page_markup(
+        self,
+        *,
+        preview: ReportSummaryPreviewResponse,
+        payload: ReportGenerateRequest,
+        period: ReportSummaryPreviewPeriod,
+        period_index: int,
+    ) -> str:
+        period_detail = period.template_detail
+        period_metadata = period_detail.period
+        term_segments = [
+            period_metadata.school_year_label,
+            period_metadata.semester,
+            self._assessment_period_label(period_metadata.assessment_period),
+        ]
+        term_line = ' - '.join(segment for segment in term_segments if segment)
+        pager_markup = (
+            f"""
+<div class="pager-row">
+  <div class="pager-title">{escape(period.title)}</div>
+  <div class="pager-meta">Template {period_index + 1} of {len(preview.periods)}</div>
+</div>
+            """
+            if len(preview.periods) > 1
+            else ''
+        )
+        return f"""
+<section class="report-page">
+  <div class="report-shell">
+    <header class="report-header">
+      <h1 class="university-name">{escape(preview.university_name.upper())}</h1>
+      <p class="term-line">{escape(term_line)}</p>
+      <p class="report-title">Evaluation Report</p>
+    </header>
+    <div class="divider"></div>
+    <section class="identity-row">
+      <div class="identity-main">
+        <p class="identity-label">{escape(preview.identity.label)}</p>
+        <p class="identity-value">{escape(preview.identity.value)}</p>
+        {f'<p class="identity-subtext">{escape(preview.identity.subtext)}</p>' if preview.identity.subtext else ''}
+      </div>
+      <div class="identity-meta">
+        <p class="respondents-label">Respondents</p>
+        <p class="respondents-value">{period_detail.summary.respondents_count}</p>
+      </div>
+    </section>
+    <div class="divider"></div>
+    <section class="controls-card">
+      {self._summary_pdf_controls_markup(payload)}
+      {pager_markup}
+    </section>
+    <section class="legend-card" style="margin-top: 10px;">
+      <div class="legend-header">Rating Scale Legend</div>
+      {self._summary_pdf_legend_markup(preview.legend)}
+    </section>
+    {self._summary_pdf_sections_markup(period)}
+    {self._summary_pdf_open_ended_markup(period)}
+    {self._summary_pdf_footer_markup(period)}
+  </div>
+</section>
+        """
+
+    def _summary_pdf_controls_markup(self, payload: ReportGenerateRequest) -> str:
+        selected_subjects = self._effective_subject_filters(payload)
+        subject_label = (
+            ', '.join(selected_subjects)
+            if self._enum_matches(payload.scope, ReportScope.SELF) and selected_subjects
+            else 'Overall'
+        )
+        return f"""
+<div class="controls-grid">
+  <div class="control-field">
+    <div class="control-label">Evaluation Source</div>
+    <div class="control-value">{escape(self._source_label(payload.source))}</div>
+  </div>
+  <div class="control-field">
+    <div class="control-label">Subject</div>
+    <div class="control-value">{escape(subject_label)}</div>
+  </div>
+</div>
+        """
+
+    def _summary_pdf_legend_markup(self, legend: list[ReportRatingLegendItem]) -> str:
+        return (
+            '<div class="legend-grid">'
+            + ''.join(
+                f"""
+<div class="legend-item {escape(item.tone)}">
+  <div class="legend-label">{escape(item.label)}</div>
+  <div class="legend-range">{escape(item.range)}</div>
+</div>
+            """
+                for item in legend
+            )
+            + '</div>'
+        )
+
+    def _summary_pdf_sections_markup(self, period: ReportSummaryPreviewPeriod) -> str:
+        sections = period.template_detail.collections.sections
+        if not sections:
+            return """
+<section class="section-card">
+  <div class="section-header">Student Evaluation</div>
+  <div class="empty-copy">No template-based section data is available for this report.</div>
+</section>
+            """
+
+        markup: list[str] = []
+        for section in sections:
+            criteria_markup: list[str] = []
+            for criterion_index, criterion in enumerate(section.criteria):
+                question_rows: list[str] = []
+                for question_index, question in enumerate(criterion.questions):
+                    verdict = self._report_verdict_label_for_native_score(
+                        question.average_score,
+                        section.scale_max,
+                    )
+                    question_rows.append(
                         f"""
 <tr>
-  <td class="question-cell">{escape(question.prompt)}</td>
-  <td>{escape(self._format_score(question.average_score))}</td>
-  <td>{question.response_count}</td>
+  <td>{question_index + 1}. {escape(question.prompt)}</td>
+  <td class="numeric">{escape(self._format_native_score_with_scale(question.average_score, section.scale_max))}</td>
+  <td class="rating {escape(self._report_verdict_text_class(verdict))}">{escape(verdict or 'Not available')}</td>
 </tr>
                         """
                     )
-                criteria_rows.append(
-                    f"""
-<tr>
-  <td class="question-cell"><strong>{escape(criterion.title)}</strong></td>
-  <td><strong>{escape(self._format_score(criterion.average_score))}</strong></td>
-  <td></td>
-</tr>
-                    """
+
+                criterion_verdict = self._report_verdict_label_for_native_score(
+                    criterion.average_score,
+                    section.scale_max,
                 )
-            table_markup = (
-                f"""
-<div class="table-card">
-  <div class="table-title">{escape(section.label)}</div>
+                weight_suffix = (
+                    ''
+                    if criterion.weight_pct is None
+                    else f' ({self._format_criterion_weight(criterion.weight_pct)}%)'
+                )
+                criteria_markup.append(
+                    f"""
+<div class="criterion-block">
+  <div class="criterion-title">{self._to_roman_numeral(criterion_index + 1)}. {escape(criterion.title)}{escape(weight_suffix)}</div>
   <table>
     <thead>
       <tr>
         <th>Question</th>
-        <th>Average</th>
-        <th>Responses</th>
+        <th class="numeric">Score</th>
+        <th class="rating">Rating</th>
       </tr>
     </thead>
     <tbody>
-      {''.join(criteria_rows)}
+      {''.join(question_rows)}
+      <tr class="summary-row">
+        <td>Section Rating Average</td>
+        <td class="numeric">{escape(self._format_native_score_with_scale(criterion.average_score, section.scale_max))}</td>
+        <td class="rating {escape(self._report_verdict_text_class(criterion_verdict))}">{escape(criterion_verdict or 'Not available')}</td>
+      </tr>
     </tbody>
   </table>
 </div>
-                """
-                if criteria_rows
-                else """
-<div class="table-card">
-  <div class="table-title">Detailed Breakdown</div>
-  <div class="empty-copy">No criterion-level results are available for this period.</div>
-</div>
-                """
-            )
-            sections_markup.append(
+                    """
+                )
+            markup.append(
                 f"""
-<section class="section-block">
-  <div>
-    <h3 class="section-heading">{escape(section.label)}</h3>
-    <p class="section-meta">{escape(section.template_name or 'Template detail')}</p>
-  </div>
-  {table_markup}
+<section class="section-card">
+  <div class="section-header">{escape(section.label)}</div>
+  {''.join(criteria_markup) if criteria_markup else '<div class="empty-copy">No criterion-level results are available for this section.</div>'}
 </section>
                 """
             )
+        return ''.join(markup)
 
+    def _summary_pdf_open_ended_markup(self, period: ReportSummaryPreviewPeriod) -> str:
+        open_ended_questions = [
+            question
+            for section in period.template_detail.collections.sections
+            for question in section.open_ended_questions
+        ]
+        if not open_ended_questions:
+            return """
+<section class="section-card">
+  <div class="section-header">Open-Ended Questions</div>
+  <div class="empty-copy">No open-ended questions are available for the current report view.</div>
+</section>
+            """
+
+        total_positive = 0
+        total_neutral = 0
+        total_negative = 0
+        rows_markup: list[str] = []
+        for question in open_ended_questions:
+            positive_count, neutral_count, negative_count = self._open_ended_sentiment_counts(
+                question
+            )
+            total_positive += positive_count
+            total_neutral += neutral_count
+            total_negative += negative_count
+            verdict = self._report_verdict_label_for_normalized_score(
+                question.average_qualitative_score
+            )
+            rows_markup.append(
+                f"""
+<tr>
+  <td>{escape(question.prompt)}</td>
+  <td class="numeric">{positive_count}</td>
+  <td class="numeric">{neutral_count}</td>
+  <td class="numeric">{negative_count}</td>
+  <td class="numeric">{escape(self._format_qualitative_score(question.average_qualitative_score))}</td>
+  <td class="rating {escape(self._report_verdict_text_class(verdict))}">{escape(verdict or 'Not available')}</td>
+</tr>
+                """
+            )
+
+        overall_qualitative_score = period.template_detail.summary.qualitative_score
+        overall_verdict = self._report_verdict_label_for_normalized_score(overall_qualitative_score)
         return f"""
-<section class="period">
-  <header class="period-header">
-    <h2 class="period-title">{escape(bundle.title)}</h2>
-    <p class="period-subtitle">{escape(bundle.semester_label)} · {escape(bundle.assessment_period_label)}</p>
-  </header>
-  <section class="metric-grid">
-    <div class="metric-card">
-      <p class="metric-label">Respondents</p>
-      <p class="metric-value">{bundle.respondents_count}</p>
-    </div>
-    <div class="metric-card">
-      <p class="metric-label">Overall Evaluation</p>
-      <p class="metric-value">{escape(self._format_score(bundle.overall_score))}</p>
-    </div>
-    <div class="metric-card">
-      <p class="metric-label">Numerical Score</p>
-      <p class="metric-value">{escape(self._format_score(bundle.numerical_score))}</p>
-    </div>
-    <div class="metric-card">
-      <p class="metric-label">Qualitative Score</p>
-      <p class="metric-value">{escape(self._format_score(bundle.qualitative_score))}</p>
-    </div>
-    <div class="metric-card">
-      <p class="metric-label">Dominant Sentiment</p>
-      <p class="metric-value">{escape(bundle.dominant_sentiment or 'Not available')}</p>
-    </div>
-  </section>
-  {''.join(sections_markup)}
+<section class="section-card">
+  <div class="section-header">Open-Ended Questions</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Comments</th>
+        <th class="numeric">Positive</th>
+        <th class="numeric">Neutral</th>
+        <th class="numeric">Negative</th>
+        <th class="numeric">Score</th>
+        <th class="rating">Result</th>
+      </tr>
+    </thead>
+    <tbody>
+      {''.join(rows_markup)}
+      <tr class="summary-row">
+        <td>Comment Rating Average</td>
+        <td class="numeric">{total_positive}</td>
+        <td class="numeric">{total_neutral}</td>
+        <td class="numeric">{total_negative}</td>
+        <td class="numeric">{escape(self._format_qualitative_score(overall_qualitative_score))}</td>
+        <td class="rating {escape(self._report_verdict_text_class(overall_verdict))}">{escape(overall_verdict or 'Not available')}</td>
+      </tr>
+    </tbody>
+  </table>
 </section>
         """
 
-    def _summary_open_ended_markup(self, *, bundles: list[_SummaryPeriodBundle]) -> str:
-        appendix_sections: list[str] = []
-        for bundle in bundles:
-            question_blocks: list[str] = []
-            for section in bundle.template_detail.collections.sections:
-                for question in section.open_ended_questions:
-                    responses = [
-                        f'<li>{escape(response.text)}</li>'
-                        for response in question.responses
-                        if response.text
-                    ]
-                    if not responses:
-                        continue
-                    question_blocks.append(
-                        f"""
-<div class="appendix-card">
-  <div class="table-title">{escape(question.prompt)}</div>
-  <div class="empty-copy">
-    <ul>
-      {''.join(responses)}
-    </ul>
-  </div>
-</div>
-                        """
-                    )
-            if question_blocks:
-                appendix_sections.append(
-                    f"""
-<section class="appendix">
-  <header class="period-header">
-    <h2 class="period-title">Open-Ended Responses</h2>
-    <p class="period-subtitle">{escape(bundle.title)}</p>
-  </header>
-  {''.join(question_blocks)}
+    def _summary_pdf_footer_markup(self, period: ReportSummaryPreviewPeriod) -> str:
+        summary = period.template_detail.summary
+        rows = [
+            (
+                f'Overall Quantitative Score ({round(summary.numerical_weight * 100)}%)',
+                self._format_normalized_score(summary.overall_numerical_score),
+                self._report_verdict_label_for_normalized_score(summary.overall_numerical_score),
+                '',
+                False,
+            ),
+            (
+                f'Overall Qualitative Score ({round(summary.qualitative_weight * 100)}%)',
+                self._format_qualitative_score(summary.qualitative_score),
+                self._report_verdict_label_for_normalized_score(summary.qualitative_score),
+                f'Dominant sentiment: {self._format_dominant_sentiment(summary.dominant_sentiment)}',
+                False,
+            ),
+            (
+                'Overall Evaluation Score',
+                self._format_normalized_score(summary.overall_evaluation_score),
+                self._report_verdict_label_for_normalized_score(summary.overall_evaluation_score),
+                '',
+                True,
+            ),
+        ]
+        rows_markup = ''.join(
+            f"""
+<tr class="{'footer-highlight' if highlighted else ''}">
+  <td>
+    {escape(title)}
+    {f'<span class="muted-inline">{escape(context)}</span>' if context else ''}
+  </td>
+  <td class="numeric">{escape(score)}</td>
+  <td class="rating {escape(self._report_verdict_text_class(verdict))}">{escape(verdict or 'Not available')}</td>
+</tr>
+            """
+            for title, score, verdict, context, highlighted in rows
+        )
+        return f"""
+<section class="footer-card">
+  <div class="footer-header">Evaluation Result</div>
+  <table class="footer-table">
+    <thead>
+      <tr>
+        <th>Evaluation Result</th>
+        <th class="numeric">Score</th>
+        <th class="rating">Rating</th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows_markup}
+    </tbody>
+  </table>
 </section>
-                    """
-                )
-        return ''.join(appendix_sections)
+        """
 
     async def _build_data_export_xlsx(
         self,
@@ -1474,9 +1847,9 @@ class EvaluationReportsService(FacultyDirectoryService):
             else 'Data Export'
         )
         sheet['A2'] = 'Scope'
-        sheet['B2'] = (self._enum_value(payload.scope) or ReportScope.SELF.value).replace(
-            '_', ' '
-        ).title()
+        sheet['B2'] = (
+            (self._enum_value(payload.scope) or ReportScope.SELF.value).replace('_', ' ').title()
+        )
         sheet['A3'] = 'Source'
         sheet['B3'] = self._source_label(payload.source)
         sheet['A4'] = 'Timeframe'
@@ -1687,10 +2060,15 @@ class EvaluationReportsService(FacultyDirectoryService):
                 faculty_user_id=payload.faculty_user_id,
             )
             scope = await self._build_target_faculty_scope(target_user)
-            return ('Faculty Name', scope.faculty_name, scope.department_name)
+            identity_label = (
+                'Department Head'
+                if role_name == RoleName.DEPARTMENT_HEAD and int(target_user.id) == int(user.id)
+                else 'Faculty Name'
+            )
+            return (identity_label, scope.faculty_name, scope.department_name)
         if self._enum_matches(payload.scope, ReportScope.DEPARTMENT):
             if payload.all_departments:
-                return ('Department Scope', 'All Departments', 'University-wide department breakdown')
+                return ('Department', 'All Departments', 'University-wide department breakdown')
             department_scope_id = await self._resolve_department_scope_id(
                 user=user,
                 role_name=role_name,
@@ -1699,7 +2077,7 @@ class EvaluationReportsService(FacultyDirectoryService):
             department_name = await self.session.scalar(
                 select(Department.name).where(Department.id == department_scope_id)
             )
-            return ('Department Name', department_name or 'Department report', None)
+            return ('Department', department_name or 'Department report', None)
         return ('Scope', 'University-Wide', None)
 
     def _selection_timeframe_line(self, payload: ReportGenerateRequest) -> str:
@@ -1772,6 +2150,128 @@ class EvaluationReportsService(FacultyDirectoryService):
         if value is None:
             return '—'
         return f'{value:.2f}'
+
+    def _report_rating_legend(self) -> list[ReportRatingLegendItem]:
+        return [item.model_copy() for item in _REPORT_RESULTS_RATING_SCALE_LEGEND]
+
+    def _format_native_score(self, value: float | None) -> str:
+        if value is None:
+            return '—'
+        formatted = f'{value:.2f}'
+        if formatted.endswith('.00'):
+            return f'{value:.1f}'
+        if formatted.endswith('0'):
+            return formatted[:-1]
+        return formatted
+
+    def _format_native_score_with_scale(self, value: float | None, scale_max: float | None) -> str:
+        if value is None:
+            return '—'
+        if scale_max is None:
+            return self._format_native_score(value)
+        return f'{self._format_native_score(value)} / {self._format_native_score(scale_max)}'
+
+    def _format_displayed_dashboard_score(self, value: float | None) -> str:
+        if value is None:
+            return '--'
+        return f'{value:.1f}'.replace('.0', '')
+
+    def _format_normalized_score(self, value: float | None) -> str:
+        if value is None:
+            return '--'
+        return self._format_displayed_dashboard_score(value * 100)
+
+    def _format_qualitative_score(self, value: float | None) -> str:
+        if value is None:
+            return '—'
+        return f'{self._format_native_score(value)} / 1.0'
+
+    def _normalize_native_score_to_five_point_scale(
+        self,
+        value: float | None,
+        scale_max: float | None,
+    ) -> float | None:
+        if value is None or scale_max is None or scale_max <= 1:
+            return None
+        if scale_max == 5:
+            return value
+        return 1 + ((value - 1) / (scale_max - 1)) * 4
+
+    def _report_verdict_label(self, score_on_five_point_scale: float | None) -> str | None:
+        if score_on_five_point_scale is None:
+            return None
+        for item in _REPORT_RESULTS_RATING_SCALE_LEGEND:
+            minimum = float(item.range.split(' - ', 1)[0])
+            if score_on_five_point_scale >= minimum:
+                return item.label
+        return _REPORT_RESULTS_RATING_SCALE_LEGEND[-1].label
+
+    def _report_verdict_label_for_native_score(
+        self,
+        value: float | None,
+        scale_max: float | None,
+    ) -> str | None:
+        return self._report_verdict_label(
+            self._normalize_native_score_to_five_point_scale(value, scale_max)
+        )
+
+    def _report_verdict_label_for_normalized_score(self, value: float | None) -> str | None:
+        if value is None:
+            return None
+        return self._report_verdict_label(1 + value * 4)
+
+    def _report_verdict_text_class(self, label: str | None) -> str:
+        tone = next(
+            (item.tone for item in _REPORT_RESULTS_RATING_SCALE_LEGEND if item.label == label),
+            'primary',
+        )
+        return f'verdict-{tone}'
+
+    def _open_ended_sentiment_counts(self, question) -> tuple[int, int, int]:
+        positive = 0
+        neutral = 0
+        negative = 0
+        for response in question.responses:
+            sentiment = str(response.sentiment_label or '').strip().lower()
+            if sentiment == 'positive':
+                positive += 1
+            elif sentiment == 'neutral':
+                neutral += 1
+            elif sentiment == 'negative':
+                negative += 1
+        return positive, neutral, negative
+
+    def _format_criterion_weight(self, value: float) -> str:
+        return f'{value:.2f}'.rstrip('0').rstrip('.')
+
+    def _format_dominant_sentiment(self, value: str | None) -> str:
+        if not value:
+            return 'Not available'
+        return str(value).replace('_', ' ').title()
+
+    def _to_roman_numeral(self, value: int) -> str:
+        numerals: list[tuple[int, str]] = [
+            (1000, 'M'),
+            (900, 'CM'),
+            (500, 'D'),
+            (400, 'CD'),
+            (100, 'C'),
+            (90, 'XC'),
+            (50, 'L'),
+            (40, 'XL'),
+            (10, 'X'),
+            (9, 'IX'),
+            (5, 'V'),
+            (4, 'IV'),
+            (1, 'I'),
+        ]
+        remaining = value
+        parts: list[str] = []
+        for numeric_value, numeral in numerals:
+            while remaining >= numeric_value:
+                parts.append(numeral)
+                remaining -= numeric_value
+        return ''.join(parts) or str(value)
 
     def _format_timestamp(self, value: datetime | None) -> str:
         if value is None:

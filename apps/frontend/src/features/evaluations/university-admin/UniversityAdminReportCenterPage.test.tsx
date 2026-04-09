@@ -10,6 +10,7 @@ vi.mock('@/features/evaluations/admin/download-utils', () => ({
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import UniversityAdminReportCenterPage from '@/features/evaluations/university-admin/UniversityAdminReportCenterPage'
 import { facultyDirectoryReportContextQueryOptions } from '@/hooks/useFacultyDirectory'
+import { createDefaultReportSummaryPreviewResponse } from '@/test/api/evaluations'
 import { createFacultyDirectoryResolvedContext } from '@/test/faculty-directory-handlers'
 import { resetServerState, server } from '@/test/msw/server'
 import { createTestQueryClient, renderWithQueryClient as render } from '@/test/utils'
@@ -76,6 +77,11 @@ describe('UniversityAdminReportCenterPage', () => {
     await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
+    expect(await screen.findByText('Evaluation Report')).toBeInTheDocument()
+    expect(screen.getByText('Rating Scale Legend')).toBeInTheDocument()
+    expect(screen.getByText('Open-Ended Questions')).toBeInTheDocument()
+    expect(screen.getByText('Evaluation Result')).toBeInTheDocument()
+    expect(screen.queryByText(/^Output Format$/)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
     expect(await screen.findByText('Report Ready')).toBeInTheDocument()
@@ -101,6 +107,7 @@ describe('UniversityAdminReportCenterPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Review' }))
     expect(screen.getByText(/^Output Format$/)).toBeInTheDocument()
+    expect(screen.queryByText('Evaluation Report')).not.toBeInTheDocument()
     expect(screen.getAllByText('XLSX').length).toBeGreaterThan(0)
 
     await user.click(screen.getByRole('button', { name: 'Generate Export' }))
@@ -111,7 +118,7 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByText(/faculty-evaluation-data-export-2025-2026\.xlsx/i)).toBeInTheDocument()
   })
 
-  it('keeps faculty-directory handoff in hidden self scope and lands on review', async () => {
+  it('keeps faculty-directory handoff in hidden self scope and lands on preview', async () => {
     window.history.replaceState({}, '', '/?view=reports_center&report_context_token=test-token')
     const queryClient = createTestQueryClient()
     const queryOptions = facultyDirectoryReportContextQueryOptions('test-token')
@@ -126,11 +133,91 @@ describe('UniversityAdminReportCenterPage', () => {
 
     render(<UniversityAdminReportCenterPage />, queryClient)
 
-    expect(await screen.findByText('Review Report Output')).toBeInTheDocument()
+    expect(await screen.findByText('Summary Report Preview')).toBeInTheDocument()
+    expect(await screen.findByText('Evaluation Report')).toBeInTheDocument()
     expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
     expect(await screen.findByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
-    expect(screen.getByText('CS-401')).toBeInTheDocument()
+    expect(screen.getByText(/CS-401/)).toBeInTheDocument()
+  })
+
+  it('refetches the summary preview when step-3 source and subject filters change', async () => {
+    const user = userEvent.setup()
+    const requests: Array<{ source?: string; subjects?: string[] }> = []
+
+    server.use(
+      http.post(apiUrl('/api/v1/reports/summary-preview'), async ({ request }) => {
+        const payload = (await request.json()) as {
+          source?: string
+          subjects?: string[]
+        }
+        requests.push(payload)
+
+        const response = createDefaultReportSummaryPreviewResponse('self')
+        response.identity.value = `Preview ${payload.source ?? 'missing'} ${payload.subjects?.[0] ?? 'all'}`
+        return HttpResponse.json(response, { status: 200 })
+      }),
+    )
+
+    render(<UniversityAdminReportCenterPage role="department_head" />)
+
+    await user.click(await screen.findByRole('button', { name: /Summary Report/i }))
+    await user.click(screen.getByRole('radio', { name: 'Self' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Combined' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    expect(await screen.findByText('Preview combined all')).toBeInTheDocument()
+
+    await chooseSelectOption(user, /Evaluation Source/i, 'Students')
+    expect(await screen.findByText('Preview students all')).toBeInTheDocument()
+
+    await chooseSelectOption(user, /Subject/i, 'CS-450 · Software Architecture')
+    expect(await screen.findByText('Preview students CS-450')).toBeInTheDocument()
+
+    await waitFor(() => {
+      const signatures = requests.map(
+        (request) => `${request.source}:${request.subjects?.[0] ?? 'all'}`,
+      )
+      expect(signatures).toContain('combined:all')
+      expect(signatures).toContain('students:all')
+      expect(signatures).toContain('students:CS-450')
+    })
+  })
+
+  it('shows one summary preview period at a time with a pager', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.post(apiUrl('/api/v1/reports/summary-preview'), () => {
+        const response = createDefaultReportSummaryPreviewResponse('university')
+        response.periods = [
+          response.periods[0],
+          {
+            ...response.periods[0],
+            period_id: 299,
+            title: '2025 - 2026 · 1st Semester · Midterm',
+          },
+        ]
+        return HttpResponse.json(response, { status: 200 })
+      }),
+    )
+
+    render(<UniversityAdminReportCenterPage />)
+
+    await user.click(await screen.findByRole('button', { name: /Summary Report/i }))
+    await user.click(screen.getByRole('radio', { name: 'University' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Combined' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    expect(await screen.findByText('Period 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('2025 - 2026 · 2nd Semester · Final')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Show next report period/i }))
+
+    expect(await screen.findByText('Period 2 of 2')).toBeInTheDocument()
+    expect(screen.getByText('2025 - 2026 · 1st Semester · Midterm')).toBeInTheDocument()
   })
 
   it('shows the no-reports empty state when the backend reports no available data', async () => {

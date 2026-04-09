@@ -27,6 +27,7 @@ import {
   type ReportOption,
   type ReportScope,
   type ReportSemester,
+  type ReportSummaryPreviewRequest,
   type ReportTimeframeMap,
   type ReportType,
 } from '@/api/evaluations/reports'
@@ -42,6 +43,7 @@ import {
   AnalysisLoadingState,
   AnalysisSurfaceState,
 } from '@/features/evaluations/shared/AnalysisSurfaceState'
+import ReportCenterSummaryPreview from '@/features/evaluations/shared/ReportCenterSummaryPreview'
 import { resolveAnalysisErrorMessage } from '@/features/evaluations/shared/analysis-contract'
 import {
   DepartmentFilterDropdown,
@@ -57,6 +59,7 @@ import {
   useAvailableReportSources,
   useAvailableReportSubjects,
   useAvailableReportTimeframes,
+  useReportSummaryPreview,
 } from '@/hooks/useEvaluationReports'
 import { cn } from '@/lib/utils'
 
@@ -214,14 +217,8 @@ function sanitizeReportCenterPrefill(
     return null
   }
 
-  const semester =
-    prefill.semester === ALL_SEMESTER_VALUE
-      ? ''
-      : (prefill.semester ?? '').trim()
-  const period =
-    prefill.period === ALL_PERIOD_VALUE
-      ? ''
-      : (prefill.period ?? '').trim()
+  const semester = prefill.semester === ALL_SEMESTER_VALUE ? '' : (prefill.semester ?? '').trim()
+  const period = prefill.period === ALL_PERIOD_VALUE ? '' : (prefill.period ?? '').trim()
 
   return {
     reportType: prefill.reportType,
@@ -277,11 +274,7 @@ function buildPrefillStateKey(prefill: SanitizedReportCenterPrefill): string {
 }
 
 function normalizeOptionalSemester(value: string): ReportSemester | undefined {
-  if (
-    value === 'first-semester' ||
-    value === 'second-semester' ||
-    value === 'summer'
-  ) {
+  if (value === 'first-semester' || value === 'second-semester' || value === 'summer') {
     return value
   }
   return undefined
@@ -892,11 +885,7 @@ function ReviewRow({ label, value }: { label: string; value: string }): JSX.Elem
   )
 }
 
-function GenerationProgress({
-  currentStageIndex,
-}: {
-  currentStageIndex: number
-}): JSX.Element {
+function GenerationProgress({ currentStageIndex }: { currentStageIndex: number }): JSX.Element {
   const progressValue = ((currentStageIndex + 1) / GENERATION_STAGES.length) * 100
 
   return (
@@ -1031,6 +1020,7 @@ export default function UniversityAdminReportCenterPage({
   const [generatedReport, setGeneratedReport] = useState<GeneratedReportResult | null>(null)
   const [generationError, setGenerationError] = useState<string | null>(null)
   const [generationStageIndex, setGenerationStageIndex] = useState(0)
+  const [previewPeriodIndex, setPreviewPeriodIndex] = useState(0)
   const generationAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -1130,13 +1120,17 @@ export default function UniversityAdminReportCenterPage({
   const canQueryScopeTimeframes =
     reportType !== null &&
     effectiveScope !== null &&
-    (effectiveScope !== 'department' || role !== 'university_admin' || selectedDepartmentId !== null)
+    (effectiveScope !== 'department' ||
+      role !== 'university_admin' ||
+      selectedDepartmentId !== null)
 
   const currentScopeTimeframesQuery = useAvailableReportTimeframes(
     {
       scope: effectiveScope ?? 'self',
       faculty_user_id:
-        effectiveScope === 'self' ? (lockedFacultyUserId ?? selectedFacultyUserId ?? undefined) : undefined,
+        effectiveScope === 'self'
+          ? (lockedFacultyUserId ?? selectedFacultyUserId ?? undefined)
+          : undefined,
       department_id:
         effectiveScope === 'department' && role === 'university_admin'
           ? (selectedDepartmentId ?? undefined)
@@ -1166,7 +1160,9 @@ export default function UniversityAdminReportCenterPage({
       semester: normalizeOptionalSemester(semester),
       period: normalizeOptionalPeriod(period),
       faculty_user_id:
-        effectiveScope === 'self' ? (lockedFacultyUserId ?? selectedFacultyUserId ?? undefined) : undefined,
+        effectiveScope === 'self'
+          ? (lockedFacultyUserId ?? selectedFacultyUserId ?? undefined)
+          : undefined,
       department_id:
         effectiveScope === 'department' && role === 'university_admin'
           ? (selectedDepartmentId ?? undefined)
@@ -1174,10 +1170,7 @@ export default function UniversityAdminReportCenterPage({
     },
     Boolean(canQueryScopeTimeframes && academicYear),
   )
-  const sourceOptions = useMemo(
-    () => buildSourceOptions(sourcesQuery.data),
-    [sourcesQuery.data],
-  )
+  const sourceOptions = useMemo(() => buildSourceOptions(sourcesQuery.data), [sourcesQuery.data])
 
   const subjectsQuery = useAvailableReportSubjects(
     {
@@ -1197,6 +1190,55 @@ export default function UniversityAdminReportCenterPage({
   const subjectOptions = useMemo(
     () => buildSubjectOptions(subjectsQuery.data),
     [subjectsQuery.data],
+  )
+  const summaryPreviewPayload = useMemo<ReportSummaryPreviewRequest | null>(() => {
+    if (reportType !== 'summary' || !effectiveScope || !evaluationSource || !academicYear) {
+      return null
+    }
+    if (
+      effectiveScope === 'department' &&
+      role === 'university_admin' &&
+      selectedDepartmentId === null
+    ) {
+      return null
+    }
+
+    return {
+      scope: effectiveScope,
+      academic_year: academicYear,
+      semester: normalizeOptionalSemester(semester),
+      period: normalizeOptionalPeriod(period),
+      source: evaluationSource,
+      department_id: selectedDepartmentId ?? undefined,
+      faculty_user_id: lockedFacultyUserId ?? selectedFacultyUserId ?? undefined,
+      subjects: subject ? [subject] : [],
+    }
+  }, [
+    academicYear,
+    effectiveScope,
+    evaluationSource,
+    lockedFacultyUserId,
+    period,
+    reportType,
+    role,
+    selectedDepartmentId,
+    selectedFacultyUserId,
+    semester,
+    subject,
+  ])
+  const summaryPreviewEnabled =
+    currentStep === 3 &&
+    generationState === 'review' &&
+    reportType === 'summary' &&
+    summaryPreviewPayload !== null
+  const summaryPreviewQuery = useReportSummaryPreview(
+    summaryPreviewPayload ?? {
+      scope: 'self',
+      academic_year: '__disabled__',
+      source: 'combined',
+      subjects: [],
+    },
+    summaryPreviewEnabled,
   )
 
   const selectedReportType = reportType
@@ -1355,9 +1397,25 @@ export default function UniversityAdminReportCenterPage({
     }
   }, [subject, subjectOptions, subjectsQuery.data])
 
+  useEffect(() => {
+    setPreviewPeriodIndex(0)
+  }, [summaryPreviewPayload])
+
+  useEffect(() => {
+    const totalPeriods = summaryPreviewQuery.data?.periods.length ?? 0
+    if (totalPeriods === 0) {
+      return
+    }
+    if (previewPeriodIndex >= totalPeriods) {
+      setPreviewPeriodIndex(0)
+    }
+  }, [previewPeriodIndex, summaryPreviewQuery.data?.periods.length])
+
   const isScopeComplete =
     effectiveScope !== null &&
-    (effectiveScope !== 'department' || role !== 'university_admin' || selectedDepartmentId !== null)
+    (effectiveScope !== 'department' ||
+      role !== 'university_admin' ||
+      selectedDepartmentId !== null)
   const showTimeframeSection = isScopeComplete
   const isTimeframeConfigured = showTimeframeSection && academicYear.length > 0
   const showDataSourceSection = isTimeframeConfigured
@@ -1370,7 +1428,9 @@ export default function UniversityAdminReportCenterPage({
     effectiveScope !== null &&
     academicYear.length > 0 &&
     evaluationSource !== null &&
-    (effectiveScope !== 'department' || role !== 'university_admin' || selectedDepartmentId !== null)
+    (effectiveScope !== 'department' ||
+      role !== 'university_admin' ||
+      selectedDepartmentId !== null)
 
   const isDirectContextEntry =
     prefilledState !== null &&
@@ -1403,13 +1463,72 @@ export default function UniversityAdminReportCenterPage({
           subject,
         })
       : []
+  const summaryPreviewSourceOptions = useMemo<SelectFieldOption[]>(
+    () =>
+      sourceOptions.map((option) => ({
+        value: option.value,
+        label: option.label,
+        disabled: option.disabled,
+        disabledReason: option.disabledReason,
+      })),
+    [sourceOptions],
+  )
+  const summaryPreviewData = summaryPreviewQuery.data
+  const summaryPreviewPeriods = summaryPreviewData?.periods ?? []
+  const summaryPreviewReady = summaryPreviewPeriods.length > 0
+  const isSummaryPreviewLoading = summaryPreviewQuery.isPending && !summaryPreviewData
+  const isSummaryGenerateDisabled =
+    !summaryPreviewEnabled ||
+    isSummaryPreviewLoading ||
+    summaryPreviewQuery.isFetching ||
+    summaryPreviewQuery.isError ||
+    !summaryPreviewReady
+  const summaryPreviewBackButtonLabel = isDirectContextEntry
+    ? 'Back to previous page'
+    : 'Back to report configuration'
+  const summaryPreviewControls = (
+    <>
+      <div className="w-full min-w-0 space-y-2 sm:w-[14rem]">
+        <SelectField
+          id="report-center-preview-source"
+          label="Evaluation Source"
+          value={evaluationSource ?? ''}
+          options={summaryPreviewSourceOptions}
+          onValueChange={(value) => handleEvaluationSourceChange(value as ReportEvaluationSource)}
+          placeholder="Select Source"
+          containerClassName="space-y-2"
+          labelClassName="text-sm font-semibold text-foreground"
+          triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+        />
+      </div>
+
+      {showSubjectSection ? (
+        <div className="w-full min-w-0 space-y-2 sm:w-[18rem]">
+          <SelectField
+            id="report-center-preview-subject"
+            label="Subject"
+            value={subject || ALL_SUBJECTS_VALUE}
+            options={subjectOptions}
+            onValueChange={handleSubjectChange}
+            placeholder="All or Select Subject"
+            disabled={subjectsQuery.isPending && !subjectsQuery.data}
+            containerClassName="space-y-2"
+            labelClassName="text-sm font-semibold text-foreground"
+            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+          />
+        </div>
+      ) : null}
+    </>
+  )
 
   const landingQueries = [
     role === 'faculty' || role === 'department_head' || lockedFacultyUserId != null
       ? landingSelfTimeframesQuery
       : null,
     role === 'department_head' ? landingDepartmentTimeframesQuery : null,
-    role === 'university_admin' && lockedFacultyUserId == null ? landingUniversityTimeframesQuery : null,
+    role === 'university_admin' && lockedFacultyUserId == null
+      ? landingUniversityTimeframesQuery
+      : null,
     role === 'university_admin' && lockedFacultyUserId == null ? departmentOptionsQuery : null,
   ].filter(Boolean)
   const landingIsLoading = landingQueries.some((query) => query?.isPending)
@@ -1429,7 +1548,9 @@ export default function UniversityAdminReportCenterPage({
     }
     return (
       (landingUniversityTimeframesQuery.data?.academic_years ?? []).length > 0 ||
-      (departmentOptionsQuery.data?.departments ?? []).some((departmentOption) => departmentOption.available)
+      (departmentOptionsQuery.data?.departments ?? []).some(
+        (departmentOption) => departmentOption.available,
+      )
     )
   })()
 
@@ -1446,6 +1567,7 @@ export default function UniversityAdminReportCenterPage({
     setGenerationState('review')
     setGeneratedReport(null)
     setGenerationError(null)
+    setPreviewPeriodIndex(0)
   }
 
   function handleReportTypeSelect(nextReportType: ReportType): void {
@@ -1460,6 +1582,7 @@ export default function UniversityAdminReportCenterPage({
     setGenerationState('review')
     setGeneratedReport(null)
     setGenerationError(null)
+    setPreviewPeriodIndex(0)
     setCurrentStep(2)
   }
 
@@ -1510,6 +1633,7 @@ export default function UniversityAdminReportCenterPage({
     setGenerationState('review')
     setGeneratedReport(null)
     setGenerationError(null)
+    setPreviewPeriodIndex(0)
     setCurrentStep(3)
   }
 
@@ -1524,6 +1648,9 @@ export default function UniversityAdminReportCenterPage({
 
   async function handleGenerate(): Promise<void> {
     if (!reportType || !effectiveScope || !evaluationSource || !academicYear) {
+      return
+    }
+    if (reportType === 'summary' && isSummaryGenerateDisabled) {
       return
     }
 
@@ -1768,7 +1895,8 @@ export default function UniversityAdminReportCenterPage({
                           description="Academic Year is required."
                         />
 
-                        {currentScopeTimeframesQuery.isPending && !currentScopeTimeframesQuery.data ? (
+                        {currentScopeTimeframesQuery.isPending &&
+                        !currentScopeTimeframesQuery.data ? (
                           <AnalysisLoadingState label="Loading available report timeframes." />
                         ) : currentScopeTimeframesQuery.isError ? (
                           <AnalysisSurfaceState
@@ -1937,7 +2065,9 @@ export default function UniversityAdminReportCenterPage({
                   ? 'Report Ready'
                   : generationState === 'error'
                     ? 'Generation Failed'
-                    : 'Review Report Output'
+                    : reportType === 'summary'
+                      ? 'Summary Report Preview'
+                      : 'Review Report Output'
             }
             description={
               generationState === 'generating'
@@ -1946,7 +2076,9 @@ export default function UniversityAdminReportCenterPage({
                   ? 'The report file has been generated and downloaded.'
                   : generationState === 'error'
                     ? 'Review the error message and try again.'
-                    : 'Confirm the selected configuration before generating the report.'
+                    : reportType === 'summary'
+                      ? 'Review the live report preview before generating the PDF.'
+                      : 'Confirm the selected configuration before generating the report.'
             }
             meta={
               <StepMeta
@@ -1956,16 +2088,49 @@ export default function UniversityAdminReportCenterPage({
             }
             children={
               generationState === 'review' ? (
-                <div className="space-y-6">
-                  <div className="rounded-xl border border-border bg-muted/25 px-5 py-2">
-                    {reviewRows.map((row, index) => (
-                      <div key={`${row.label}-${index}`}>
-                        <ReviewRow label={row.label} value={row.value} />
-                        {index < reviewRows.length - 1 ? <Separator /> : null}
-                      </div>
-                    ))}
+                reportType === 'summary' ? (
+                  <div className="space-y-6">
+                    {isSummaryPreviewLoading ? (
+                      <AnalysisLoadingState label="Loading summary report preview." />
+                    ) : summaryPreviewQuery.isError ? (
+                      <AnalysisSurfaceState
+                        title="We couldn’t load the summary report preview"
+                        description={resolveAnalysisErrorMessage(
+                          summaryPreviewQuery.error,
+                          'Try again after confirming the summary-preview endpoint is reachable.',
+                        )}
+                        tone="error"
+                      />
+                    ) : summaryPreviewReady && summaryPreviewData ? (
+                      <ReportCenterSummaryPreview
+                        universityName={summaryPreviewData.university_name}
+                        identity={summaryPreviewData.identity}
+                        periods={summaryPreviewPeriods}
+                        activePeriodIndex={previewPeriodIndex}
+                        onActivePeriodChange={setPreviewPeriodIndex}
+                        controls={summaryPreviewControls}
+                        onBack={handleBackFromReview}
+                        backButtonLabel={summaryPreviewBackButtonLabel}
+                      />
+                    ) : (
+                      <AnalysisSurfaceState
+                        title="No summary preview available"
+                        description="No summary report periods matched the selected configuration."
+                      />
+                    )}
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-6">
+                    <div className="rounded-xl border border-border bg-muted/25 px-5 py-2">
+                      {reviewRows.map((row, index) => (
+                        <div key={`${row.label}-${index}`}>
+                          <ReviewRow label={row.label} value={row.value} />
+                          {index < reviewRows.length - 1 ? <Separator /> : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
               ) : generationState === 'generating' ? (
                 <GenerationProgress currentStageIndex={generationStageIndex} />
               ) : generationState === 'success' && generatedReport ? (
@@ -1974,36 +2139,69 @@ export default function UniversityAdminReportCenterPage({
                     <CheckCircle2 className="size-5 shrink-0 text-primary" />
                     <p>The file download has started. Use the card below to download it again.</p>
                   </div>
-                  <ReportFileCard result={generatedReport} onDownload={handleDownloadGeneratedReport} />
+                  <ReportFileCard
+                    result={generatedReport}
+                    onDownload={handleDownloadGeneratedReport}
+                  />
                 </div>
               ) : (
                 <AnalysisSurfaceState
                   title="We couldn’t generate the selected report"
-                  description={generationError ?? 'Try again with the same configuration or start over.'}
+                  description={
+                    generationError ?? 'Try again with the same configuration or start over.'
+                  }
                   tone="error"
                 />
               )
             }
             footer={
               generationState === 'review' ? (
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={handleBackFromReview}
-                    className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
-                  >
-                    Back
-                  </Button>
+                reportType === 'summary' ? (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    {!summaryPreviewReady ||
+                    isSummaryPreviewLoading ||
+                    summaryPreviewQuery.isError ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={handleBackFromReview}
+                        className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                      >
+                        Back
+                      </Button>
+                    ) : (
+                      <div />
+                    )}
 
-                  <Button
-                    type="button"
-                    onClick={() => void handleGenerate()}
-                    className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
-                  >
-                    {reportType === 'summary' ? 'Generate Report' : 'Generate Export'}
-                  </Button>
-                </div>
+                    <Button
+                      type="button"
+                      onClick={() => void handleGenerate()}
+                      disabled={isSummaryGenerateDisabled}
+                      className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
+                    >
+                      Generate Report
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={handleBackFromReview}
+                      className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                    >
+                      Back
+                    </Button>
+
+                    <Button
+                      type="button"
+                      onClick={() => void handleGenerate()}
+                      className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
+                    >
+                      Generate Export
+                    </Button>
+                  </div>
+                )
               ) : generationState === 'generating' ? (
                 <div className="flex justify-end">
                   <Button

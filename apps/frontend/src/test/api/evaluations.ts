@@ -25,6 +25,7 @@ import type {
   FacultyDirectoryListResponse,
   FacultyDirectoryResolvedReportContext,
 } from '@/api/evaluations/faculty-directory'
+import type { ReportSummaryPreviewResponse } from '@/api/evaluations/reports'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
@@ -1231,6 +1232,63 @@ function createDefaultUniversityAnalysisTemplateDetail(): UniversityTemplateDeta
     self_available: null,
     subject_options: [],
     selected_subject_id: null,
+  }
+}
+
+export function createDefaultReportSummaryPreviewResponse(
+  scope: 'self' | 'department' | 'university' = 'university',
+): ReportSummaryPreviewResponse {
+  const templateDetail =
+    scope === 'self'
+      ? createDefaultFacultyAnalysisTemplateDetail()
+      : scope === 'department'
+        ? createDefaultDepartmentAnalysisTemplateDetail()
+        : createDefaultUniversityAnalysisTemplateDetail()
+  const identity =
+    scope === 'self'
+      ? {
+          label: 'Faculty Name',
+          value: templateDetail.scope.faculty_name,
+          subtext: templateDetail.scope.department_name,
+        }
+      : scope === 'department'
+        ? {
+            label: 'Department',
+            value: templateDetail.scope.department_name,
+            subtext: null,
+          }
+        : {
+            label: 'Coverage',
+            value: 'University-wide Summary',
+            subtext: null,
+          }
+
+  return {
+    university_name: 'Dashboard Manual QA University',
+    report_title: 'Faculty Evaluation Summary Report',
+    identity,
+    legend: [
+      { label: 'Excellence', range: '4.20 - 5.00', tone: 'primary' },
+      { label: 'Very Satisfactory', range: '3.40 - 4.19', tone: 'emerald' },
+      { label: 'Satisfactory', range: '2.60 - 3.39', tone: 'sky' },
+      { label: 'Not Bad', range: '1.80 - 2.59', tone: 'amber' },
+      { label: 'Need Improvement', range: '1.00 - 1.79', tone: 'rose' },
+    ],
+    periods: [
+      {
+        period_id: templateDetail.period.period_id ?? 300,
+        title: '2025 - 2026 · 2nd Semester · Final',
+        template_detail: {
+          period: templateDetail.period,
+          evaluator_source: templateDetail.evaluator_source,
+          incomplete_result_warning: templateDetail.incomplete_result_warning,
+          empty_state: templateDetail.empty_state,
+          summary: templateDetail.summary,
+          collections: templateDetail.collections,
+          selected_subject_id: templateDetail.selected_subject_id,
+        },
+      },
+    ],
   }
 }
 
@@ -3124,6 +3182,21 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/reports/available-departments`, () =>
       HttpResponse.json(createMockReportDepartments(), { status: 200 }),
     ),
+    http.post(`${API_BASE_URL}/reports/summary-preview`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        scope?: 'self' | 'department' | 'university'
+        faculty_user_id?: number
+      }
+      const response = createDefaultReportSummaryPreviewResponse(payload.scope ?? 'university')
+      if (payload.scope === 'self' && payload.faculty_user_id === 11) {
+        response.identity = {
+          label: 'Faculty Name',
+          value: 'Dr. Alexander Y. Bucol',
+          subtext: 'College of Computer Studies',
+        }
+      }
+      return HttpResponse.json(response, { status: 200 })
+    }),
     http.post(`${API_BASE_URL}/reports/generate`, async ({ request }) => {
       const payload = (await request.json()) as {
         report_type: 'summary' | 'data_export'
@@ -3131,9 +3204,7 @@ export function getEvaluationHandlers(): HttpHandler[] {
         academic_year: string
       }
       const bytes = new TextEncoder().encode(
-        payload.report_type === 'summary'
-          ? 'Mock summary report payload'
-          : 'Mock workbook payload',
+        payload.report_type === 'summary' ? 'Mock summary report payload' : 'Mock workbook payload',
       )
       const filename =
         payload.report_type === 'summary'
