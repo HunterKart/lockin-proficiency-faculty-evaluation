@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 import { deleteProfileImage, uploadProfileImage } from '@/api/users'
 import { Button } from '@/components/ui/button'
@@ -8,60 +9,43 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 type AvatarUploaderProps = {
+  hasImage: boolean
   layout?: 'stacked' | 'inline'
 }
 
-export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderProps): JSX.Element {
+export default function AvatarUploader({
+  hasImage,
+  layout = 'stacked',
+}: AvatarUploaderProps): JSX.Element {
   const queryClient = useQueryClient()
   const [file, setFile] = useState<File | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [isNoticeVisible, setIsNoticeVisible] = useState(false)
+  const [selectionHint, setSelectionHint] = useState<string | null>(null)
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const upload = useMutation({
     mutationFn: uploadProfileImage,
-    onSuccess: (data) => {
-      setError(null)
-      setNotice(`Uploaded. URL: ${data.url}`)
+    onSuccess: () => {
+      setSelectionHint(null)
       queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
       setSelectedFileName(null)
+      toast.success('Profile image updated.')
     },
     onError: () => {
-      setNotice(null)
-      setError('We could not upload the image. Ensure it is a PNG/JPEG ≤ 5 MB.')
+      toast.error('We could not upload the image. Ensure it is a PNG/JPEG ≤ 5 MB.')
     },
   })
-
-  // Auto-dismiss success notice with fade-out (mirror Contact success pattern)
-  useEffect(() => {
-    if (!notice) {
-      setIsNoticeVisible(false)
-      return
-    }
-    setIsNoticeVisible(true)
-    const hideTimeout = window.setTimeout(() => setIsNoticeVisible(false), 4500)
-    const resetTimeout = window.setTimeout(() => {
-      setNotice(null)
-    }, 5000)
-    return () => {
-      window.clearTimeout(hideTimeout)
-      window.clearTimeout(resetTimeout)
-    }
-  }, [notice])
 
   const remove = useMutation({
     mutationFn: deleteProfileImage,
     onSuccess: () => {
-      setError(null)
-      setNotice('Profile image removed.')
+      setSelectionHint(null)
       queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
       setSelectedFileName(null)
+      toast.success('Profile image removed.')
     },
     onError: () => {
-      setNotice(null)
-      setError('We could not remove the profile image.')
+      toast.error('We could not remove the profile image.')
     },
   })
 
@@ -69,11 +53,10 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
     const f = e.target.files?.[0] ?? null
     setFile(f)
     setSelectedFileName(f ? f.name : null)
-    setError(null)
     if (f && f.size > 2 * 1024 * 1024) {
-      setNotice('Selected file is larger than 2 MB; upload may be slower.')
+      setSelectionHint('Selected file is larger than 2 MB; upload may be slower.')
     } else {
-      setNotice(null)
+      setSelectionHint(null)
     }
   }
 
@@ -102,6 +85,7 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
     isInline ? 'items-center justify-start sm:justify-end' : 'justify-start',
   )
   const feedbackClasses = cn('text-sm', isInline ? 'sm:text-right' : '')
+  const removeDisabled = remove.isPending || !hasImage
 
   return (
     <form
@@ -127,22 +111,13 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
           Selected: {selectedFileName}
         </p>
       ) : null}
-      {error ? (
-        <p className={cn(feedbackClasses, 'text-destructive')} role="alert">
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
+      {selectionHint ? (
         <p
-          className={cn(
-            feedbackClasses,
-            'text-muted-foreground transition-opacity duration-500',
-            isNoticeVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
-          )}
+          className={cn(feedbackClasses, 'text-muted-foreground')}
           role="status"
           aria-live="polite"
         >
-          {notice}
+          {selectionHint}
         </p>
       ) : null}
       <div className={buttonWrapperClasses}>
@@ -156,7 +131,7 @@ export default function AvatarUploader({ layout = 'stacked' }: AvatarUploaderPro
         <Button
           type="button"
           variant="secondary"
-          disabled={remove.isPending}
+          disabled={removeDisabled}
           onClick={() => remove.mutate()}
         >
           {remove.isPending ? 'Removing…' : 'Remove'}

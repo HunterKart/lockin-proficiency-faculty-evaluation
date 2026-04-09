@@ -7,7 +7,7 @@ from app.db.session import get_session
 from app.main import app
 from httpx import AsyncClient
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture

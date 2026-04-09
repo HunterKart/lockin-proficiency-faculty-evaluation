@@ -25,7 +25,6 @@ This document records the design decisions needed before implementation. The spe
 - Feature authority and supporting context:
   - `specs/009-evaluation-assignment/spec.md`
   - `specs/009-evaluation-assignment/checklists/requirements.md`
-  - `docs/planning/plans/evaluation-assignment-module-analysis.md`
   - `docs/evaluations/README.md`
   - `docs/database-schema.md`
 - Historical context that still informs 009 but does not override it:

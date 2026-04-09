@@ -88,7 +88,7 @@ const universityAdminMenu: RoleMenu = {
           children: [
             { label: 'Evaluation Form', view: 'evaluation_form' },
             { label: 'Evaluation Assignment', view: 'evaluation_assignment' },
-            { label: 'Flagged Evaluations', view: 'flagged_evaluations' },
+            { label: 'Analysis Runs', view: 'analysis_runs' },
           ],
         },
         {

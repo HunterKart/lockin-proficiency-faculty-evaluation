@@ -294,17 +294,6 @@ function formatReportTermLine(record: FacultyEvaluationPeriodRecord): string {
   return `${record.semester} AY ${record.academicYear} ${record.term}`
 }
 
-function getResultsRange(pagination: TablePaginationState): { start: number; end: number } {
-  if (pagination.totalItems === 0) {
-    return { start: 0, end: 0 }
-  }
-
-  const start = (pagination.page - 1) * pagination.pageSize + 1
-  const end = Math.min(start + pagination.pageSize - 1, pagination.totalItems)
-
-  return { start, end }
-}
-
 function getCommentCount(
   question: OpenEndedQuestion,
   sentiment: DetailedCommentsFeedbackFilter,
@@ -1275,7 +1264,6 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
     totalItems: filteredMembers.length,
     totalPages,
   }
-  const { start, end } = getResultsRange(pagination)
   const allVisibleSelected =
     paginatedMembers.length > 0 &&
     paginatedMembers.every((member) => selectedRowIds.includes(member.id))
@@ -1594,13 +1582,7 @@ export default function DepartmentHeadFacultyDirectoryPage(): JSX.Element {
               </TableBody>
             </Table>
           </div>
-          <div className="flex flex-col gap-4 border-t border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-sm text-muted-foreground">
-              Showing <span className="font-semibold text-foreground">{start}</span> to{' '}
-              <span className="font-semibold text-foreground">{end}</span> of{' '}
-              <span className="font-semibold text-foreground">{filteredMembers.length}</span>{' '}
-              results
-            </p>
+          <div className="border-t border-border px-5 py-4">
             <TablePagination
               pagination={pagination}
               onPageChange={setPage}

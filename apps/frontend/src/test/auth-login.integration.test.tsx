@@ -114,7 +114,7 @@ describe('LoginRoute authentication flow', () => {
     queryClient.setQueryData(SESSION_QUERY_KEY, existingSession)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() =>
@@ -147,7 +147,7 @@ describe('LoginRoute authentication flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByLabelText(/Remember me/i))
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
@@ -183,7 +183,7 @@ describe('LoginRoute authentication flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() =>
@@ -192,21 +192,16 @@ describe('LoginRoute authentication flow', () => {
     expect(isRememberMeEnabled()).toBe(false)
   })
 
-  it('disables browser autofill on login inputs', () => {
+  it('uses standards-based autofill semantics on login inputs', () => {
     renderWithQueryClient(<LoginRoute />)
 
     const identifier = screen.getByLabelText(/Email or Username/i)
-    const password = screen.getByLabelText(/Password/i)
+    const password = screen.getByLabelText(/^Password$/i)
 
-    for (const field of [identifier, password]) {
-      expect(field).toHaveAttribute('autocomplete', 'off')
-      expect(field).toHaveAttribute('autocapitalize', 'none')
-      expect(field).toHaveAttribute('autocorrect', 'off')
-      expect(field).toHaveAttribute('spellcheck', 'false')
-      expect(field).toHaveAttribute('data-1p-ignore', 'true')
-      expect(field).toHaveAttribute('data-lpignore', 'true')
-      expect(field).toHaveAttribute('data-form-type', 'other')
-    }
+    expect(identifier).toHaveAttribute('autocomplete', 'username')
+    expect(password).toHaveAttribute('autocomplete', 'current-password')
+    expect(identifier).not.toHaveAttribute('data-1p-ignore')
+    expect(password).not.toHaveAttribute('data-1p-ignore')
   })
 
   it('shows neutral error message on invalid credentials', async () => {
@@ -229,7 +224,7 @@ describe('LoginRoute authentication flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'invalid@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'wrong-password')
+    await user.type(screen.getByLabelText(/^Password$/i), 'wrong-password')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/Invalid credentials or not authorized/i)
@@ -263,7 +258,7 @@ describe('LoginRoute authentication flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await waitFor(() =>
@@ -291,7 +286,7 @@ describe('LoginRoute authentication flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'Password!1')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/Enter your email or username\./i)
@@ -332,7 +327,7 @@ describe('LoginRoute authentication flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'wrong-password')
+    await user.type(screen.getByLabelText(/^Password$/i), 'wrong-password')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/You have failed 5 times/i)

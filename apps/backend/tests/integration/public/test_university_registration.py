@@ -21,7 +21,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 COOKIE_NAME = 'registration_request_token'
 PASSWORD_HELPER = PasswordHelper()

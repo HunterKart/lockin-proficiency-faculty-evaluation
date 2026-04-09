@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import { Separator } from '@/components/ui/separator'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
+import { AnalysisWarningState } from '@/features/evaluations/shared/AnalysisSurfaceState'
 import {
   DepartmentFilterDropdown,
   type DepartmentFilterOption,
@@ -1728,6 +1729,11 @@ export default function UniversityAdminReportCenterPage({
       <ReportCenterFrame>
         <WizardPageIntro />
 
+        <AnalysisWarningState
+          title="Preview-only report generation"
+          description="Reports and exports on this page are currently generated from local template data and configuration previews, not live analysis-pipeline result or export endpoints. Use this surface for UI validation only until a backend reporting contract lands."
+        />
+
         {currentStep === 1 ? (
           <WizardStepCard
             step={1}
@@ -1970,8 +1976,8 @@ export default function UniversityAdminReportCenterPage({
         effectiveEvaluationSource ? (
           <WizardStepCard
             step={3}
-            title="Review and Generate"
-            description="Confirm selected configuration before download."
+            title="Review Preview Output"
+            description="Confirm the selected configuration before opening the current preview output."
             meta={
               <StepMeta
                 reportLabel={selectedReportType.label}
@@ -1996,9 +2002,9 @@ export default function UniversityAdminReportCenterPage({
                 <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/25 px-4 py-4 text-sm leading-6 text-muted-foreground">
                   <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" />
                   <p>
-                    This summary reflects exactly what will be generated. No hidden filters or
-                    assumptions will be applied, and exports never include evaluator identity or
-                    traceable response attribution.
+                    This review reflects the current preview configuration only. Any file opened
+                    from this screen uses local template data and must not be treated as a live
+                    analysis-pipeline export.
                   </p>
                 </div>
               </div>
@@ -2019,7 +2025,7 @@ export default function UniversityAdminReportCenterPage({
                   onClick={handleGenerate}
                   className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
                 >
-                  {reportType === 'summary' ? 'Generate Report' : 'Generate Export'}
+                  {reportType === 'summary' ? 'Preview Report' : 'Preview Export'}
                 </Button>
               </div>
             }

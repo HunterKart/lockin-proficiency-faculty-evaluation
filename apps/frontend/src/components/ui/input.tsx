@@ -19,17 +19,18 @@ export const Input = forwardRef<HTMLInputElement, InputProps>((props, ref) => {
     ...rest
   } = props
 
-  const resolvedAutoComplete = sensitive ? 'off' : autoComplete
+  const resolvedAutoComplete = autoComplete ?? (sensitive ? 'off' : undefined)
   const resolvedAutoCapitalize = sensitive ? 'none' : autoCapitalize
   const resolvedAutoCorrect = sensitive ? 'off' : autoCorrect
   const resolvedSpellCheck = sensitive ? false : spellCheck
-  const autofillGuardProps = sensitive
-    ? ({
-        'data-1p-ignore': 'true',
-        'data-lpignore': 'true',
-        'data-form-type': 'other',
-      } as const)
-    : undefined
+  const autofillGuardProps =
+    sensitive && autoComplete == null
+      ? ({
+          'data-1p-ignore': 'true',
+          'data-lpignore': 'true',
+          'data-form-type': 'other',
+        } as const)
+      : undefined
 
   return (
     <input

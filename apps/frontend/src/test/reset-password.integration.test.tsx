@@ -136,6 +136,66 @@ describe('ResetPasswordRoute', () => {
     )
   })
 
+  it('shows a specific message when the new password matches the current password', async () => {
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password`, async () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'RESET_PASSWORD_REUSED',
+              message: 'New password must be different from your current password.',
+            },
+            requestId: 'reset-reused',
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/Confirm New Password/i), 'NewPass!2')
+    await user.click(screen.getByRole('button', { name: /Reset password/i }))
+
+    await screen.findByText(/New password must be different from your current password\./i)
+  })
+
+  it('shows a specific server policy message when the reset request is rejected', async () => {
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/auth/reset-password`, async () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'RESET_PASSWORD_INVALID',
+              message: 'Password must contain at least one symbol.',
+            },
+            requestId: 'reset-policy',
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/Confirm New Password/i), 'NewPass!2')
+    await user.click(screen.getByRole('button', { name: /Reset password/i }))
+
+    await screen.findByText(/Password must contain at least one symbol\./i)
+  })
+
   it('requires confirmation before submitting', async () => {
     const user = userEvent.setup()
     render(<ResetPasswordRoute />)
@@ -207,5 +267,39 @@ describe('ResetPasswordRoute', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Request new reset link/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Return to Log in/i })).toBeInTheDocument()
+  })
+
+  it('shows manual-signup password reset errors without misclassifying them as token failures', async () => {
+    routerStateMock.location.search = '?token=test-token&flow=manual-signup-pending'
+    server.use(
+      http.post(`${API_BASE_URL}/api/v1/public/manual-signup/password/reset/confirm`, async () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'PASSWORD_INVALID',
+              message: 'New password must be different from your current password.',
+            },
+            requestId: 'manual-reset-reused',
+          },
+          { status: 400 },
+        ),
+      ),
+    )
+
+    const user = userEvent.setup()
+    render(<ResetPasswordRoute />)
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: /Choose a New Password/i })).toBeInTheDocument(),
+    )
+
+    await user.type(screen.getByLabelText(/^New Password$/i), 'NewPass!2')
+    await user.type(screen.getByLabelText(/Confirm New Password/i), 'NewPass!2')
+    await user.click(screen.getByRole('button', { name: /Reset password/i }))
+
+    await screen.findByText(/New password must be different from your current password\./i)
+    expect(
+      screen.queryByText(/This reset link is invalid, expired, or was already used/i),
+    ).not.toBeInTheDocument()
   })
 })

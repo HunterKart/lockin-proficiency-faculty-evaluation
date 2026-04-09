@@ -40,6 +40,8 @@ describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getAllByText('AY 2025 - 2026 • 2nd Semester').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Final').length).toBeGreaterThan(0)
+    expect(screen.getByText(/Page 1 of/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText("Search teacher's name..."), {
       target: { value: 'UCLM-FAC-007' },

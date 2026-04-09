@@ -12,7 +12,12 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.timezone import ensure_timezone, now
 from app.db.session import async_session_factory
+from app.jobs.evaluation_analysis import (
+    mark_analysis_run_enqueue_failure,
+    queue_period_analysis_job,
+)
 from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
+from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.assignment_lifecycle import (
     AssignmentLifecycleService,
 )
@@ -273,12 +278,14 @@ async def run_end_job(
     session: AsyncSession,
     period_id: int,
     reference_time: datetime | None = None,
+    enqueue_analysis: bool = True,
 ) -> AssignmentLifecycleJobResult:
     return await _run_lifecycle_job(
         session=session,
         period_id=period_id,
         reference_time=reference_time,
         target='end',
+        enqueue_analysis=enqueue_analysis,
     )
 
 
@@ -319,6 +326,7 @@ def activate_assignment_period_job(
             period_id=period_id,
             reference_time_iso=reference_time_iso,
             target='activate',
+            enqueue_analysis=True,
             session_factory=async_session_factory,
         )
     )
@@ -335,6 +343,7 @@ def end_assignment_period_job(
             period_id=period_id,
             reference_time_iso=reference_time_iso,
             target='end',
+            enqueue_analysis=True,
             session_factory=async_session_factory,
         )
     )
@@ -375,6 +384,7 @@ async def _run_lifecycle_job_in_new_session(
     period_id: int,
     reference_time_iso: str | None,
     target: str,
+    enqueue_analysis: bool,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AssignmentLifecycleJobResult:
     reference_time = (
@@ -391,6 +401,7 @@ async def _run_lifecycle_job_in_new_session(
             session=session,
             period_id=period_id,
             reference_time=reference_time,
+            enqueue_analysis=enqueue_analysis,
         )
 
 
@@ -431,6 +442,7 @@ async def _run_lifecycle_job(
     period_id: int,
     reference_time: datetime | None,
     target: str,
+    enqueue_analysis: bool = True,
 ) -> AssignmentLifecycleJobResult:
     period = await _load_period_for_job(session=session, period_id=period_id)
     if period is None:
@@ -461,7 +473,8 @@ async def _run_lifecycle_job(
         created_task_ids=(),
     )
     started_dispatch: AssignmentNotificationDispatchResult | None = None
-
+    analysis_run_period_id: int | None = None
+    skip_task_materialization = target == 'end' and current_time >= end_at
     if period.state is PeriodState.SCHEDULED:
         required_boundary = start_at if target == 'activate' else end_at
         if current_time < required_boundary:
@@ -483,26 +496,29 @@ async def _run_lifecycle_job(
         )
 
     if period.state is PeriodState.SCHEDULED and current_time >= start_at:
-        resolver = AssignmentEligibilityResolver(session=session, settings=lifecycle.settings)
-        resolution = await resolver.resolve_for_period(period)
+        resolution = None
+        if not skip_task_materialization:
+            resolver = AssignmentEligibilityResolver(session=session, settings=lifecycle.settings)
+            resolution = await resolver.resolve_for_period(period)
         await lifecycle.apply_period_transition(
             period=period,
             to_state=PeriodState.ACTIVE,
             reference_time=current_time,
         )
         transitions.append('activated')
-        task_result = await task_service.materialize_period_tasks(
-            period=period,
-            resolution=resolution,
-        )
-        if period.notification_enabled:
-            started_dispatch = await notification_service.prepare_dispatch(
+        if not skip_task_materialization:
+            task_result = await task_service.materialize_period_tasks(
                 period=period,
-                action_type=ASSIGNMENT_NOTIFICATION_STARTED,
                 resolution=resolution,
-                snapshot=build_assignment_notification_snapshot(period),
             )
-    elif period.state is PeriodState.ACTIVE:
+            if period.notification_enabled:
+                started_dispatch = await notification_service.prepare_dispatch(
+                    period=period,
+                    action_type=ASSIGNMENT_NOTIFICATION_STARTED,
+                    resolution=resolution,
+                    snapshot=build_assignment_notification_snapshot(period),
+                )
+    elif period.state is PeriodState.ACTIVE and not skip_task_materialization:
         task_result = await task_service.materialize_period_tasks(period=period)
 
     if period.state is PeriodState.ACTIVE and current_time >= end_at:
@@ -512,8 +528,22 @@ async def _run_lifecycle_job(
             reference_time=current_time,
         )
         transitions.append('ended')
+        if settings.analysis_pipeline_enabled:
+            analysis_run_service = EvaluationAnalysisRunService(session=session, settings=settings)
+            analysis_run_creation = await analysis_run_service.ensure_pending_run(period=period)
+            if analysis_run_creation.created:
+                analysis_run_period_id = resolved_period_id
 
     await session.commit()
+    if analysis_run_period_id is not None and enqueue_analysis:
+        try:
+            queue_period_analysis_job(period_id=analysis_run_period_id, request_id=None)
+        except Exception as exc:
+            await mark_analysis_run_enqueue_failure(
+                period_id=analysis_run_period_id,
+                error=exc,
+                session=session,
+            )
     if started_dispatch is not None:
         notification_service.enqueue_email_deliveries(
             dispatch_result=started_dispatch,

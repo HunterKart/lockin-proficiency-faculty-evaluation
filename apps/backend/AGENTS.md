@@ -18,6 +18,7 @@ This file applies to work inside `apps/backend`. Read the root `AGENTS.md` first
 ## Backend commands
 
 - Dev server: `make dev-backend`
+- Asset bootstrap: `make bootstrap-analysis-assets`
 - Local migrations: `make migrate`
 - Alembic graph check: `make alembic-check`
 - Full backend tests: `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests`

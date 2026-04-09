@@ -9,9 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKIP_PATHS = {
-    'docs/security-audit-report.md',
-}
+SKIP_PATHS = set()
 
 TEXT_EXTENSIONS_TO_SKIP = {
     '.csv',
@@ -77,7 +75,10 @@ def git_tracked_files() -> list[str]:
 
 
 def normalize_value(value: str) -> str:
-    normalized = value.strip().rstrip(',').strip().strip('\'"`')
+    normalized = value.strip().rstrip(',').strip()
+    if normalized.endswith('\\'):
+        normalized = normalized[:-1].rstrip()
+    normalized = normalized.strip('\'"`')
     return normalized
 
 

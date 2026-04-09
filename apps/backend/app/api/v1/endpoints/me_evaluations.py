@@ -14,6 +14,7 @@ from app.schemas.evaluations.execution import (
     EvaluationDraftDiscardResult,
     EvaluationDraftState,
     EvaluationDraftUpsertRequest,
+    EvaluationExecutionOverviewResult,
     EvaluationHistoryDetail,
     EvaluationHistoryListResult,
     EvaluationPendingDetail,
@@ -185,6 +186,28 @@ async def list_pending_evaluations(
     )
 
 
+@router.get('/overview', response_model=EvaluationExecutionOverviewResult)
+async def get_evaluation_overview(
+    request: Request,
+    user: SessionUser,
+    role: ExecutionRoleParam,
+    service: EvaluationExecutionService = Depends(get_execution_service),  # noqa: B008
+):
+    evaluator_role = IntendedEvaluator(role)
+    forbidden = await _require_requested_role(
+        request=request,
+        session=service.session,
+        user=user,
+        evaluator_role=evaluator_role,
+    )
+    if forbidden is not None:
+        return forbidden
+    return await service.get_overview(
+        university_id=user.university_id,
+        evaluator_role=evaluator_role,
+    )
+
+
 @router.get('/pending/{evaluation_id}', response_model=EvaluationPendingDetail)
 async def get_pending_evaluation_detail(
     evaluation_id: int,
@@ -287,12 +310,12 @@ async def discard_pending_evaluation_draft(
 @router.post(
     '/pending/{evaluation_id}/submission',
     response_model=EvaluationSubmitResult,
-    status_code=status.HTTP_201_CREATED,
 )
 async def submit_pending_evaluation(
     evaluation_id: int,
     payload: EvaluationSubmitRequest,
     request: Request,
+    response: Response,
     user: SessionUser,
     service: EvaluationExecutionService = Depends(get_execution_service),  # noqa: B008
 ):
@@ -315,6 +338,8 @@ async def submit_pending_evaluation(
                     payload=payload,
                 )
                 await service.session.commit()
+                if getattr(result, 'outcome', None) == 'submitted':
+                    response.status_code = status.HTTP_201_CREATED
                 return result
             except EvaluationNotFoundError:
                 continue

@@ -7,6 +7,8 @@ export type EvaluationExecutionRole = 'student' | 'department_head'
 export type EvaluationTaskStatus = 'pending' | 'started' | 'submitted'
 export type EvaluationAssessmentPeriod = 'midterm' | 'final'
 export type EvaluationQuestionType = 'likert' | 'open_ended'
+export type EvaluationPeriodState = 'scheduled' | 'active' | 'ended' | 'archived'
+export type EvaluationTemplateMode = 'shared' | 'separate'
 
 export type EvaluationExecutionApiError = {
   status: number
@@ -117,6 +119,25 @@ export type EvaluationPendingListResult = {
   items: EvaluationPendingListItem[]
 }
 
+export type EvaluationOverviewPeriod = {
+  period_id: number
+  school_year_label?: string | null
+  semester: string
+  assessment_period: EvaluationAssessmentPeriod
+  modality_label?: string | null
+  template_mode: EvaluationTemplateMode
+  start_at: string
+  end_at: string
+  state: EvaluationPeriodState
+}
+
+export type EvaluationExecutionOverviewResult = {
+  role: EvaluationExecutionRole
+  active_periods: EvaluationOverviewPeriod[]
+  recently_ended_period?: EvaluationOverviewPeriod | null
+  upcoming_periods: EvaluationOverviewPeriod[]
+}
+
 export type EvaluationPendingDetail = EvaluationPendingListItem & {
   template: EvaluationTemplateSnapshot
   draft?: EvaluationDraftState | null
@@ -137,14 +158,82 @@ export type EvaluationDraftDiscardResult = {
 export type EvaluationSubmitRequest = {
   started_at?: string | null
   responses: EvaluationDraftResponseInput[]
+  acknowledged_warning_codes?: string[] | null
 }
 
-export type EvaluationSubmitResult = {
-  submission_id: number
-  evaluation_id: number
-  submitted_at: string
-  status: 'submitted'
+export type SubmissionFlagCode =
+  | 'TOO_FAST_COMPLETION'
+  | 'STRAIGHT_LINING_DETECTED'
+  | 'SUSPICIOUS_RESPONSE_DETECTED'
+
+export type EvaluationRuleCode =
+  | 'too_fast_completion'
+  | 'straight_lining'
+  | 'gibberish'
+  | 'profanity'
+  | 'symbols_only'
+  | 'low_information'
+  | 'exact_duplicate'
+  | 'high_similarity'
+  | 'repeated_pattern'
+
+export type EvaluationQuestionIssueCode =
+  | 'meaningful_feedback_required'
+  | 'invalid_text_detected'
+  | 'avoid_symbols_only'
+  | 'inappropriate_language_warning'
+  | 'generic_response_warning'
+
+export type EvaluationQuestionIssue = {
+  code: EvaluationQuestionIssueCode
+  message: string
+  severity: 'warn' | 'block'
+  rule_code: EvaluationRuleCode
 }
+
+export type EvaluationTriggeredRule = {
+  code: EvaluationRuleCode
+  scope: 'submission' | 'response'
+  action: 'warn' | 'block' | 'log'
+  score: number
+  override: boolean
+  question_id?: number | null
+  message: string
+  acknowledgement_code?: string | null
+  metadata: Record<string, unknown>
+}
+
+export type EvaluationValidationSummary = {
+  version: 2
+  outcome: 'allow' | 'warn' | 'block'
+  total_score: number
+  submission_flags: SubmissionFlagCode[]
+  triggered_rules: EvaluationTriggeredRule[]
+  question_issues: Record<number, EvaluationQuestionIssue[]>
+  validated_at: string
+}
+
+export type EvaluationSubmitResult =
+  | {
+      outcome: 'submitted'
+      submission_id: number
+      evaluation_id: number
+      submitted_at: string
+      status: 'submitted'
+      validation: EvaluationValidationSummary
+    }
+  | {
+      outcome: 'warn'
+      evaluation_id: number
+      confirmation_required: true
+      validation: EvaluationValidationSummary
+    }
+  | {
+      outcome: 'block'
+      evaluation_id: number
+      confirmation_required: false
+      validation: EvaluationValidationSummary
+    }
 
 export type EvaluationSubmissionItemRead = {
   question_id?: number | null
@@ -177,9 +266,18 @@ export type EvaluationHistoryDetail = EvaluationHistoryListItem & {
 }
 
 function toExecutionApiError(error: unknown): EvaluationExecutionApiError {
-  if (axios.isAxiosError(error) && error.response) {
-    const responsePayload = error.response.data as ErrorEnvelope | undefined
+  if (axios.isAxiosError(error)) {
     const requestId = (error as AxiosError & { requestId?: string }).requestId
+    if (!error.response) {
+      return {
+        status: 0,
+        code: null,
+        message: null,
+        requestId,
+      }
+    }
+
+    const responsePayload = error.response.data as ErrorEnvelope | undefined
     return {
       status: error.response.status,
       code: responsePayload?.error?.code ?? null,
@@ -199,6 +297,22 @@ export async function listExecutionPending(params: {
   try {
     const response = await apiClient.get<EvaluationPendingListResult>(
       '/api/v1/me/evaluations/pending',
+      {
+        params,
+      },
+    )
+    return response.data
+  } catch (error) {
+    throw toExecutionApiError(error)
+  }
+}
+
+export async function getExecutionOverview(params: {
+  role: EvaluationExecutionRole
+}): Promise<EvaluationExecutionOverviewResult> {
+  try {
+    const response = await apiClient.get<EvaluationExecutionOverviewResult>(
+      '/api/v1/me/evaluations/overview',
       {
         params,
       },

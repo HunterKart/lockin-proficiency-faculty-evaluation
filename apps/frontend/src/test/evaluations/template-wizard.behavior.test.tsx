@@ -211,16 +211,16 @@ describe('TemplateWizard preview rendering', () => {
     expect(prompt).toBeVisible()
 
     const scaleLabelsByExpected = {
-      4: ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'],
-      5: ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'],
+      4: ['Strongly Disagree', 'Disagree', 'Agree', 'Strongly Agree'],
+      5: ['Strongly Disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly Agree'],
       7: [
-        'Strongly disagree',
+        'Strongly Disagree',
         'Disagree',
-        'Somewhat disagree',
+        'Somewhat Disagree',
         'Neutral',
-        'Somewhat agree',
+        'Somewhat Agree',
         'Agree',
-        'Strongly agree',
+        'Strongly Agree',
       ],
     } as const
 

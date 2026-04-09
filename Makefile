@@ -12,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-analysis-assets bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker logs-analysis-worker logs-analysis-ml-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -23,6 +23,7 @@ setup: repo-sanity ## Install backend and frontend dependencies
 	# Keep pip-tools compatible with pip internals used by pip-compile.
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
 	$(BACKEND_PYTHON) -m piptools sync apps/backend/requirements-dev.txt
+	$(MAKE) bootstrap-analysis-assets
 	npm --prefix $(FRONTEND_DIR) ci
 
 env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
@@ -31,6 +32,9 @@ env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missin
 bootstrap-lfs: ## Initialize Git LFS and fetch staged model release assets
 	python3 scripts/bootstrap_git_lfs.py
 
+bootstrap-analysis-assets: ## Provision local KeyBERT/spaCy assets for analysis keyphrase runtime
+	cd apps/backend && .venv/bin/python scripts/bootstrap_analysis_keyphrase_assets.py
+
 bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python dev dependencies
 	@if [ -d apps/backend/.venv ]; then \
 		echo "apps/backend/.venv exists; skipping venv creation"; \
@@ -38,8 +42,8 @@ bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python de
 		python -m venv apps/backend/.venv; \
 	fi
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
-	cd apps/backend && .venv/bin/python -m pip install -r requirements-dev.txt
 	cd apps/backend && .venv/bin/python -m piptools sync requirements-dev.txt
+	$(MAKE) bootstrap-analysis-assets
 
 bootstrap-frontend: ## Install frontend dependencies from the committed lockfile
 	rm -rf $(FRONTEND_DIR)/node_modules
@@ -58,7 +62,7 @@ dc-start: ## Build, start Docker dev stack, and run migrations (ensures env file
 	$(MAKE) migrate-dc
 
 compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
-	docker run --rm -v "$(PWD)/apps/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in"
+	docker run --rm -v "$(PWD)/apps/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in && pip-compile --output-file=requirements-docker-dev.txt requirements-docker-dev.in"
 
 dev-backend: ## Start FastAPI dev server (requires make setup)
 	cd apps/backend && .venv/bin/python -m uvicorn app.main:app --reload --port $(DEV_BACKEND_PORT)
@@ -148,6 +152,12 @@ logs-db: ## Tail database logs from Docker dev stack
 
 logs-worker: ## Tail RQ worker logs from Docker dev stack
 	docker compose -f $(COMPOSE_DEV) logs -f worker
+
+logs-analysis-worker: ## Tail analysis coordinator worker logs from Docker dev stack
+	docker compose -f $(COMPOSE_DEV) logs -f analysis-worker
+
+logs-analysis-ml-worker: ## Tail analysis ML worker logs from Docker dev stack
+	docker compose -f $(COMPOSE_DEV) logs -f analysis-ml-worker
 
 migrate-dc: ## Run Alembic migrations inside Docker dev backend
 	docker compose -f $(COMPOSE_DEV) exec backend /opt/venv/bin/alembic -c alembic.ini upgrade head

@@ -64,7 +64,7 @@ describe('Elevated login PIN flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
+    await user.type(screen.getByLabelText(/^Password$/i), 'SecurePass!2')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/Enter your security PIN/i)
@@ -116,7 +116,7 @@ describe('Elevated login PIN flow', () => {
     queryClient.setQueryData(SESSION_QUERY_KEY, previousSession)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
+    await user.type(screen.getByLabelText(/^Password$/i), 'SecurePass!2')
     await user.click(screen.getByLabelText(/Remember me/i))
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
@@ -157,7 +157,7 @@ describe('Elevated login PIN flow', () => {
     renderWithQueryClient(<LoginRoute />)
 
     await user.type(screen.getByLabelText(/Email or Username/i), 'admin@example.edu')
-    await user.type(screen.getByLabelText(/Password/i), 'SecurePass!2')
+    await user.type(screen.getByLabelText(/^Password$/i), 'SecurePass!2')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await screen.findByText(/Enter your security PIN/i)

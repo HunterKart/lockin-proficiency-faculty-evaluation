@@ -17,6 +17,7 @@ async def test_session_requires_authentication(api_client: AsyncClient) -> None:
     api_client.cookies.clear()
     response = await api_client.get('/api/v1/auth/session')
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
+    assert response.headers.get_list('set-cookie') == []
 
 
 @pytest.mark.asyncio

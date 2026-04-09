@@ -9,6 +9,7 @@ from app.models.user import UserStatus
 class UserRead(schemas.BaseUser[int]):
     email: EmailStr | None = None
     university_id: int
+    university_name: str | None = None
     school_id: str
     first_name: str
     last_name: str

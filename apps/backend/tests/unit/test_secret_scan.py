@@ -50,3 +50,24 @@ def test_scan_text_allows_compose_style_variable_passthrough() -> None:
     )
 
     assert findings == []
+
+
+def test_scan_text_allows_angle_bracket_placeholder_with_shell_continuation() -> None:
+    findings = secret_scan.scan_text(
+        'docs/manual-qa/example.md',
+        'GEMINI_API_KEY=<your-gemini-developer-api-key> \\\n',
+    )
+
+    assert findings == []
+
+
+def test_scan_text_allows_gemini_pool_placeholder_arrays() -> None:
+    findings = secret_scan.scan_text(
+        'apps/backend/.env.example',
+        (
+            'GEMINI_API_KEYS_SENTIMENT=["<sentiment-gemini-key-1>","<sentiment-gemini-key-2>"]\n'
+            'GEMINI_API_KEYS_AI_SUGGESTIONS=["<ai-suggestions-gemini-key-1>"]\n'
+        ),
+    )
+
+    assert findings == []

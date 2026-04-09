@@ -7,7 +7,6 @@ import {
   History,
   Bot,
   FileText,
-  Flag,
   Users,
   Building,
   Building2,
@@ -79,7 +78,7 @@ function iconForView(view: string) {
   if (view === 'evaluate_faculty') return Users
   if (view === 'evaluation_form') return FileText
   if (view === 'evaluation_assignment') return FileText
-  if (view === 'flagged_evaluations') return Flag
+  if (view === 'analysis_runs') return BarChart3
   if (view === 'university_setup') return SettingsIcon
   if (view === 'registration_management') return KeySquareIconFallback
   if (view === 'university_registration_requests') return ClipboardCheck
@@ -127,6 +126,13 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     delete next.templateSearch
     delete next.registrationMode
     delete next.onboardingHistory
+    delete next.analysisRunSearch
+    delete next.analysisRunSchoolYear
+    delete next.analysisRunSemester
+    delete next.analysisRunAssessmentPeriod
+    delete next.analysisRunStatus
+    delete next.analysisRunPage
+    delete next.analysisRunPageSize
     return next
   }
 

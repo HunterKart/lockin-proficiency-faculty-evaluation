@@ -62,7 +62,7 @@ async def read_session_context(
 
     if user is None:
         if not refresh_cookie:
-            return _neutral_session_response(request_id)
+            return _neutral_session_response(request_id, clear_cookies=False)
         payload = await session_store.consume_refresh_token(refresh_cookie)
         if payload is None:
             return _neutral_session_response(request_id)
@@ -297,12 +297,15 @@ def _client_ip(request: Request) -> str:
     return ''
 
 
-def _neutral_session_response(request_id: str | None) -> JSONResponse:
+def _neutral_session_response(
+    request_id: str | None, *, clear_cookies: bool = True
+) -> JSONResponse:
     response = neutral_auth_error_response(
         status_code=status.HTTP_401_UNAUTHORIZED,
         request_id=request_id,
     )
-    expire_auth_cookie(response)
-    expire_refresh_cookie(response)
+    if clear_cookies:
+        expire_auth_cookie(response)
+        expire_refresh_cookie(response)
     apply_no_store_headers(response)
     return response

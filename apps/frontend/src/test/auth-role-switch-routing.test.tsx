@@ -2,12 +2,17 @@ import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import {
+  createFacultyDashboardResponse,
+  createFacultyRecordsResponse,
+  createFacultySummaryResponse,
+} from '@/test/evaluations/analysis-pages.helpers'
 import { createTestQueryClient } from '@/test/utils'
 
 import { server } from './msw/server'
@@ -55,6 +60,8 @@ const facultySession: SessionFixture = {
   redirectPath: '/faculty/dashboard',
 }
 
+const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
+
 function renderApp(initialEntry = '/login') {
   const queryClient = createTestQueryClient()
   const history = createMemoryHistory({ initialEntries: [initialEntry] })
@@ -69,16 +76,16 @@ function renderApp(initialEntry = '/login') {
   return { queryClient, router }
 }
 
+async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 5000 }))
+  await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
+}
+
 async function expectActiveDashboard(router: ReturnType<typeof createAppRouter>, pathname: string) {
   await waitFor(() => {
     expect(router.state.location.pathname).toBe(pathname)
     expect(router.state.location.search).toMatchObject({ view: 'home' })
   })
-}
-
-async function clickLogout(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: /ID:\s*/i }, { timeout: 15000 }))
-  await user.click(await screen.findByRole('menuitem', { name: /Log out/i }))
 }
 
 async function returnToLogin(
@@ -89,16 +96,7 @@ async function returnToLogin(
   await waitFor(() => {
     expect(router.state.location.pathname).toBe('/login')
   })
-  await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
-}
-
-function submitCredentials(identifier: string, password: string) {
-  fireEvent.change(screen.getByLabelText(/Email or Username/i), {
-    target: { value: identifier },
-  })
-  fireEvent.change(screen.getByLabelText(/Password/i), {
-    target: { value: password },
-  })
+  await screen.findByRole('heading', { name: /log in/i })
 }
 
 describe('Role-sensitive routing', () => {
@@ -154,6 +152,15 @@ describe('Role-sensitive routing', () => {
         activeRole = null
         return HttpResponse.text('', { status: 204 })
       }),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/records`, () =>
+        HttpResponse.json(createFacultyRecordsResponse(), { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/dashboard`, () =>
+        HttpResponse.json(createFacultyDashboardResponse(), { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/summary`, () =>
+        HttpResponse.json(createFacultySummaryResponse(), { status: 200 }),
+      ),
     )
 
     const user = userEvent.setup()
@@ -161,10 +168,12 @@ describe('Role-sensitive routing', () => {
 
     await screen.findByRole('heading', { name: /log in/i })
 
-    submitCredentials('student.one@example.edu', 'Password!1')
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await expectActiveDashboard(router, '/student/dashboard')
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
 
     await returnToLogin(router, user)
 
@@ -172,16 +181,24 @@ describe('Role-sensitive routing', () => {
     // response returns a stale redirect from the previous role.
     forceStaleRedirect = true
 
-    submitCredentials('faculty.one@example.edu', 'Password!2')
+    await user.clear(screen.getByLabelText(/Email or Username/i))
+    await user.type(screen.getByLabelText(/Email or Username/i), 'faculty.one@example.edu')
+    await user.clear(screen.getByLabelText(/^Password$/i))
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!2')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await expectActiveDashboard(router, '/faculty/dashboard')
+    await screen.findByRole('heading', { name: /Evaluation Results/i }, { timeout: 5000 })
 
     await returnToLogin(router, user)
 
-    submitCredentials('student.one@example.edu', 'Password!1')
+    await user.clear(screen.getByLabelText(/Email or Username/i))
+    await user.type(screen.getByLabelText(/Email or Username/i), 'student.one@example.edu')
+    await user.clear(screen.getByLabelText(/^Password$/i))
+    await user.type(screen.getByLabelText(/^Password$/i), 'Password!1')
     await user.click(screen.getByRole('button', { name: /Log in/i }))
 
     await expectActiveDashboard(router, '/student/dashboard')
-  }, 60000)
+    await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
+  }, 30000)
 })

@@ -54,33 +54,33 @@ describe('Sensitive input autofill guards', () => {
     routerStateMock.location.search = '?token=test-token'
   })
 
-  it('disables autofill on forgot password email input', () => {
+  it('uses standards-based autofill semantics on forgot password email input', () => {
     render(<ForgotPasswordRoute />)
 
     const emailField = screen.getByLabelText(/Email/i)
-    expect(emailField).toHaveAttribute('autocomplete', 'off')
+    expect(emailField).toHaveAttribute('autocomplete', 'email')
     expect(emailField).toHaveAttribute('autocapitalize', 'none')
     expect(emailField).toHaveAttribute('autocorrect', 'off')
     expect(emailField).toHaveAttribute('spellcheck', 'false')
-    expect(emailField).toHaveAttribute('data-1p-ignore', 'true')
-    expect(emailField).toHaveAttribute('data-lpignore', 'true')
-    expect(emailField).toHaveAttribute('data-form-type', 'other')
+    expect(emailField).not.toHaveAttribute('data-1p-ignore')
+    expect(emailField).not.toHaveAttribute('data-lpignore')
+    expect(emailField).not.toHaveAttribute('data-form-type')
   })
 
-  it('disables autofill on reset password inputs', async () => {
+  it('uses standards-based autofill semantics on reset password inputs', async () => {
     renderWithQueryClient(<ResetPasswordRoute />)
 
     const newPassword = await screen.findByLabelText(/^New Password$/i)
     const confirmPassword = screen.getByLabelText(/^Confirm New Password$/i)
 
     for (const field of [newPassword, confirmPassword]) {
-      expect(field).toHaveAttribute('autocomplete', 'off')
+      expect(field).toHaveAttribute('autocomplete', 'new-password')
       expect(field).toHaveAttribute('autocapitalize', 'none')
       expect(field).toHaveAttribute('autocorrect', 'off')
       expect(field).toHaveAttribute('spellcheck', 'false')
-      expect(field).toHaveAttribute('data-1p-ignore', 'true')
-      expect(field).toHaveAttribute('data-lpignore', 'true')
-      expect(field).toHaveAttribute('data-form-type', 'other')
+      expect(field).not.toHaveAttribute('data-1p-ignore')
+      expect(field).not.toHaveAttribute('data-lpignore')
+      expect(field).not.toHaveAttribute('data-form-type')
     }
   })
 })

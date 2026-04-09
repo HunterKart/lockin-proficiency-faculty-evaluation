@@ -65,7 +65,7 @@ Exact versions and dependency inventories live in:
 
 ## Quickstart (local dev)
 
-1. First-time clone setup (Git LFS init/fetch, env files + dependencies): `make bootstrap`
+1. First-time clone setup (Git LFS init/fetch, env files + dependencies + keyphrase assets): `make bootstrap`
 2. Run backend: `make dev-backend` (default: http://localhost:8000)
 3. Run frontend: `make dev-frontend` (default: http://localhost:5173)
 
@@ -73,7 +73,7 @@ For VS Code-family editors on Linux/WSL, `make bootstrap` creates `apps/backend/
 
 The repository now stages the approved sentiment-model release payload under `apps/backend/models/sentiment/releases/` for later integration work. That payload is present for asset ownership and provenance only; this iteration does not enable backend inference or runtime loading yet.
 
-`make bootstrap` now checks for the `git-lfs` binary, initializes Git LFS, and fetches the staged model release automatically. It is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to a non-destructive `git lfs install --skip-repo` flow so setup can continue, then points contributors to `git lfs update --manual` or `git lfs update --force` only if they later want Git LFS to manage hooks in that clone.
+`make bootstrap` now checks for the `git-lfs` binary, initializes Git LFS, fetches the staged model release automatically, installs the locked spaCy pipeline dependency used by `IP-6b`, and caches the remaining local keyphrase runtime assets. It is safe to rerun when you need to resync Git LFS assets, env files, local dependencies, or the cached keyphrase assets. If the `git-lfs` binary is missing, bootstrap stops early with readable OS-specific install guidance. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to a non-destructive `git lfs install --skip-repo` flow so setup can continue, then points contributors to `git lfs update --manual` or `git lfs update --force` only if they later want Git LFS to manage hooks in that clone.
 
 For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Speckit users should follow the `.specify` scripts and templates for `/speckit.*` artifact generation.
 
@@ -86,9 +86,16 @@ For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guid
 
 One-liner alternative (build + up + migrate): `make dc-start`
 
+The backend and worker Docker images now install the locked spaCy pipeline during requirements sync and preload the remaining keyphrase cache during `make build`, so fresh containers fail fast only when the image itself is stale and needs a rebuild.
+
 When a migration renames or otherwise alters a MySQL column, Alembic `alter_column` calls must include the current `existing_type`. Omitting it causes clean Docker and CI upgrades to fail with `All MySQL CHANGE/MODIFY COLUMN operations require the existing type.`
 
-The supported worker topology now includes RQ scheduler support. The checked-in Docker worker runs `rq worker --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation (`scheduled -> active -> ended`) to execute on time.
+The checked-in Docker worker topology now has three RQ services:
+
+- `worker` runs `python scripts/run_rq_worker.py --with-scheduler email default` for Evaluation Assignment lifecycle automation and existing email/default jobs.
+- `analysis-worker` runs `python scripts/run_rq_worker.py analysis` for analysis orchestration and startup reconciliation follow-up jobs.
+- `analysis-ml-worker` runs `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`, which keeps the fail-fast staged-sentiment plus KeyBERT/spaCy asset check in the startup path.
+- Worker-only Redis hardening is configured through `RQ_WORKER_*` env vars so long-lived RQ connections can be tuned without changing app-side Redis behavior.
 
 Default ports (Docker dev stack):
 
@@ -103,9 +110,10 @@ Run `make help` for the full list.
 
 | Command                                                                                        | Purpose                                                                                                                                                                                                                 |
 | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make bootstrap`                                                                               | First-time clone setup: check Git LFS availability, initialize/fetch the staged model release, create/sync env files (including missing-key backfill), create the backend virtualenv, sync backend deps, and install frontend deps from the committed lockfile. |
+| `make bootstrap`                                                                               | First-time clone setup: check Git LFS availability, initialize/fetch the staged model release, create/sync env files (including missing-key backfill), create the backend virtualenv, sync backend deps, provision the keyphrase runtime assets, and install frontend deps from the committed lockfile. |
+| `make bootstrap-analysis-assets`                                                               | Cache or refresh the backend keyphrase embedder and verify the locked spaCy pipeline is installed in the local backend environment.                                                                                     |
 | `make env-bootstrap`                                                                           | Create or sync `apps/backend/.env`, `apps/backend/.env.docker`, `apps/frontend/.env`, `apps/frontend/.env.docker`, and `infra/.env` (backfills missing keys from current examples without overwriting existing values). |
-| `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, and run `npm ci` in the frontend.                                                                                                                                      |
+| `make setup`                                                                                   | Create the backend virtualenv, sync Python deps, provision the backend keyphrase runtime assets, and run `npm ci` in the frontend.                                                                                      |
 | `make repo-sanity`                                                                             | Check tracked layout rules, validate the repo-owned VS Code backend terminal profile, and reject misplaced repo-local `.venv` paths; the only supported repo-local backend virtualenv is `apps/backend/.venv`.          |
 | `make workspace-doctor` / `make workspace-doctor-clean`                                        | Detect or remove stale ignored files left behind when switching between legacy `backend/frontend` branches and the `apps/` layout.                                                                                      |
 | `make secret-scan`                                                                             | Scan tracked files for likely real secrets before pushing env or config changes.                                                                                                                                        |
@@ -120,7 +128,7 @@ Run `make help` for the full list.
 | `npm --prefix apps/frontend run test:unit` / `npm --prefix apps/frontend run test:integration` | Run the frontend unit tier directly or the frontend integration tier through the repo's batched runner for whole-suite execution; pass explicit test files when you need a focused direct integration run.              |
 | `make build-frontend`                                                                          | Build the frontend from the repo root (equivalent to `npm --prefix apps/frontend run build`).                                                                                                                           |
 | `make alembic-check`                                                                           | Ensure the Alembic graph has a single head revision.                                                                                                                                                                    |
-| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker`                        | Tail logs from Docker services.                                                                                                                                                                                         |
+| `make logs` / `make logs-backend` / `make logs-db` / `make logs-worker` / `make logs-analysis-worker` / `make logs-analysis-ml-worker` | Tail logs from Docker services, including the split analysis workers.                                                                                                                                                   |
 | `make infra-check`                                                                             | Validate the supported infra env examples, Dokploy service mappings, and compose files.                                                                                                                                 |
 | `make db-tz-load` / `make db-tz-check`                                                         | Load/verify MySQL timezone tables in Docker.                                                                                                                                                                            |
 | `make geo-import` / `make geo-verify`                                                          | Geo reference helpers (SQL import hints + sanity checks).                                                                                                                                                               |
@@ -154,14 +162,14 @@ Run `make help` for the full list.
 
 - Keep only `.env.example` and `.template` files in Git. Real `.env`, `.env.docker`, and deployment secrets must stay ignored or live in a private secret store.
 - `make secret-scan` checks tracked files for likely real secrets. Run it before pushing any env, config, or security-related changes.
+- Placeholder examples such as `<your-gemini-developer-api-key>` are allowed, including shell-doc snippets that use line continuations.
 - Enable GitHub secret scanning and push protection for this repository when your plan supports it, but do not rely on that as the only safeguard.
 
 ## Where to find feature details
 
 - Evaluations reference: `docs/evaluations/README.md`
 - Geo reference seeding + endpoints: `docs/geo-reference.md`
-- Storage/imports notes: `docs/storage-and-imports.md`
-- Security audit report: `docs/security-audit-report.md`
+- Manual QA seed + checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - Auth throttling runbooks: `docs/runbooks/`
 
 ## CI

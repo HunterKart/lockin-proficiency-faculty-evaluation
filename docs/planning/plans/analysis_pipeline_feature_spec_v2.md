@@ -10,9 +10,11 @@
 
 ## Revision Summary
 
-**v2.1 additions:** Introduces the Gemini LLM fallback for sentiment analysis. When the primary fine-tuned model produces a confidence score below the established `0.55` threshold, Gemini is invoked as the authoritative analysis source for that response. Both the primary model's raw output and Gemini's output are stored alongside an `analysis_source` flag. Gemini failure falls back gracefully to the primary model's low-confidence output. The primary model's released artifact name is updated to `hunterkart-proficiency-xlm-roberta-sentiment-analysis`. All decisions are logged in Section 15.
+**v2.1 additions:** Introduces the Gemini LLM fallback for sentiment analysis. When the primary fine-tuned model produces a confidence score below the established `0.55` threshold, Gemini is invoked as the authoritative analysis source for that response. The pipeline always stores the primary model's raw output plus one authoritative final output alongside an `analysis_source` flag; Gemini success writes only the authoritative final fields, and Gemini failure falls back gracefully to the primary model's low-confidence output. The primary model's released artifact name is updated to `hunterkart-proficiency-xlm-roberta-sentiment-analysis`. All decisions are logged in Section 15.
 
 **v2.0 baseline:** Incorporates resolutions to all 15 findings identified during the v1.0 audit, plus a structural addendum addressing dynamic evaluation form templates, multi-scale Likert support (4/5/7-point), and the shared vs. separate form configuration model.
+
+**Implementation alignment note:** This spec is aligned to the repository-backed execution decisions captured in `docs/planning/plans/analysis-pipeline/analysis-pipeline-development-plan.md`. Where the planning package previously diverged on scheduler ownership, queue topology, truncation cap, retry setting names, or keyphrase bootstrap behavior, this spec now mirrors the settled plan so implementers do not need to arbitrate between documents.
 
 ---
 
@@ -108,7 +110,7 @@ The pipeline detects this configuration at runtime and adjusts its combined scor
 - **Students** evaluate faculty of subjects they are currently enrolled in, scoped to the active evaluation period's academic year and semester.
 - **Department Heads** evaluate all faculty belonging to their home department.
 
-These linkages are resolved and enforced upstream. The pipeline consumes results without re-resolving them but retains `evaluator_type` metadata per response for all evaluator-source computations.
+These linkages are resolved and enforced upstream. The pipeline consumes results without re-resolving them but retains `evaluator_role` metadata per response for all evaluator-source computations. The repo-backed evaluator-role values are `student` and `department_head`.
 
 ---
 
@@ -116,17 +118,17 @@ These linkages are resolved and enforced upstream. The pipeline consumes results
 
 ### 3.1 Automatic Trigger
 
-The pipeline is triggered **automatically** when an evaluation period's scheduled `end_datetime` is reached. A background scheduler (APScheduler integrated into FastAPI) monitors active evaluation periods. When a period's end time is reached:
+The pipeline is triggered **automatically** when an evaluation period's scheduled `end_at` is reached. The existing delayed-RQ evaluation lifecycle flow monitors and executes period transitions. When a period's end time is reached:
 
 1. Period status transitions from `active` → `ended`
 2. A `pipeline_run` record is created with state `PENDING`
-3. The pipeline job is enqueued as an async background task, decoupled from the main application thread
+3. The pipeline job is enqueued onto the dedicated `analysis` queue, decoupled from the main application thread
 
 Only one pipeline run per evaluation period is permitted at any time. If a run already exists for a given period in any non-re-runnable state, subsequent automatic triggers are rejected and logged.
 
 ### 3.2 Startup Reconciliation (Restart Recovery)
 
-APScheduler operates in-memory by default. A server restart during or between a period's end and its pipeline completion causes the scheduled job to be lost silently. To recover from this:
+Because the analysis run is attached to the existing lifecycle queue flow, a server or worker restart can still leave ended periods without an analysis run or leave a run stranded before terminal completion. To recover from this:
 
 On every application startup, the system executes a **reconciliation query** that identifies:
 
@@ -186,7 +188,7 @@ Before any batch processing begins, the pipeline executes a preflight validation
 | Period has at least one submitted response                        | Halt pipeline, mark run `COMPLETED` with a `no_responses` flag, no results written         |
 | Form configuration type detected (shared or separate)             | Stored as `form_config_type` on the `pipeline_run` record for all downstream logic         |
 | Form has Likert questions (always required)                       | Should be guaranteed by form builder; if absent, halt and mark `FAILED`                    |
-| Form has open-ended questions (optional)                          | Sets `score_composition` flag: `composite_60_40` if present, `quantitative_only` if absent |
+| Form has open-ended questions (optional)                          | Sets `score_composition` flag: `composite` if present, `quantitative_only` if absent |
 
 ### 4.2 score_composition Flag
 
@@ -194,7 +196,7 @@ The `score_composition` flag is set during preflight and governs how the overall
 
 | Value               | Condition                                     | Composite Formula                                               |
 | ------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| `composite_60_40`   | Form has both Likert and open-ended questions | `(quantitative_normalized × 0.60) + (qualitative_score × 0.40)` |
+| `composite`         | Form has both Likert and open-ended questions | `(quantitative_normalized × 0.60) + (qualitative_score × 0.40)` |
 | `quantitative_only` | Form has no open-ended questions              | `overall_score = quantitative_normalized`                       |
 | `qualitative_only`  | Form has no Likert questions (edge case)      | `overall_score = qualitative_score`                             |
 
@@ -212,17 +214,17 @@ Processing all responses in a single operation is unsuitable at realistic evalua
 
 Phase 1 is I/O-heavy and ML-inference-heavy. It operates in fixed-size response batches and performs **no averaging or final score computation**. Its sole responsibility is to accumulate raw data and run model inference, writing results to intermediate staging records.
 
-**Batch size:** Configurable via environment variable `PIPELINE_BATCH_SIZE`. Bounded between a minimum of `10` and a maximum of `500`. Default: `100`.
+**Batch size:** Configurable via `analysis_pipeline_batch_size`. Bounded between a minimum of `10` and a maximum of `500`. Default: `100`.
 
 > The default of 100 is a conservative starting point based on XLM-RoBERTa base model memory characteristics (~500MB–1GB per inference pass on CPU). Values above 500 risk memory pressure on standard server deployments without dedicated GPU infrastructure. Values below 10 produce batching overhead that outweighs benefit.
 
 **Phase 1 processing order:**
 
 1. Fetch all response IDs for the period, ordered by faculty ID then evaluator type
-2. Partition into batches of `PIPELINE_BATCH_SIZE`
+2. Partition into batches of `analysis_pipeline_batch_size`
 3. For each batch:
     - Load response data: Likert ratings, open-ended text answers, evaluator type, faculty ID, question-criterion mappings
-    - For each Likert rating: accumulate into a running `(sum, count)` record per `(faculty_id, question_id, evaluator_type)` in the intermediate accumulation table
+    - For each Likert rating: accumulate into a running `(sum, count)` record per `(faculty_id, question_id, evaluator_role)` in the intermediate accumulation table
     - For each open-ended text answer: run text preprocessing (Section 6.1), then sentiment analysis (Section 6.2) and keyword extraction (Section 6.3); write per-answer qualitative results to intermediate qualitative table
     - On batch failure: apply two-tier error handling (Section 11.2)
 
@@ -261,7 +263,7 @@ If the answer contains fewer than 30 characters after trimming (relevant for his
 - _Explicitly excluded from v1:_ Full unicode normalization. The sentiment model was trained on varied multilingual unicode input; aggressive normalization risks corrupting meaningful characters from Filipino, Spanish, and other non-ASCII scripts.
 
 **Step 4 — Token length check**
-If the sanitized text exceeds 512 tokens (the XLM-RoBERTa model's input limit), it is truncated to 512 tokens and a `truncated: true` flag is stored alongside the record. Processing continues on the truncated text. This scenario is not expected under the current 2000-character submission maximum but is explicitly handled for historical import data compatibility.
+If the sanitized text exceeds the approved runtime cap of 256 tokens, it is truncated to 256 tokens and a `truncated: true` flag is stored alongside the record. Processing continues on the truncated text. This scenario is not expected under the current 2000-character submission maximum but is explicitly handled for historical import data compatibility. The runtime cap is anchored to the staged release contract, not to the tokenizer default hint.
 
 **Step 5 — Language detection**
 Language detection is **not performed in v1** due to licensing constraints on available multilingual detection models that are incompatible with potential enterprise deployment. The raw response text is already stored in the database from the submission workflow, which provides sufficient corpus material for future model fine-tuning without language labels. Language detection is explicitly deferred to a future version.
@@ -270,10 +272,10 @@ Language detection is **not performed in v1** due to licensing constraints on av
 
 | Model                                                   | Role                                    | Status in v1                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hunterkart-proficiency-xlm-roberta-sentiment-analysis` | Primary sentiment analysis              | Active. Fine-tuning is complete; model artifacts are available in the repository under the directory of the same name. Known limitation: reduced accuracy on hard linguistic cases such as sarcasm, irony, and pragmatic expressions. Confidence scores below `0.55` trigger the Gemini fallback (see Section 6.4).               |
-| **Gemini** (Google)                                     | Fallback sentiment analysis             | Active. Invoked only when the primary model's winning-label confidence falls below `0.55`. Already integrated into the system for other features (AI assistance, summaries, actionable insights). Returns a full `{ positive, neutral, negative }` probability distribution for computational consistency with the primary model. |
-| `KeyBERT`                                               | Keyphrase extraction                    | Active. Fully integrated in v1.                                                                                                                                                                                                                                                                                                   |
-| `spaCy`                                                 | Lemmatization for keyword normalization | Active. Used in keyword aggregation step only.                                                                                                                                                                                                                                                                                    |
+| `hunterkart-proficiency-xlm-roberta-sentiment-analysis` | Primary sentiment analysis              | Planned runtime dependency. The staged release is present in the repository, but runtime loading is not active until implementation lands. Confidence scores below `0.55` trigger the Gemini fallback (see Section 6.4).                                                                                                   |
+| **Gemini** (Google)                                     | Fallback sentiment analysis             | Planned runtime dependency. Invoked only when the primary model's winning-label confidence falls below `0.55`. Returns a full `{ positive, neutral, negative }` probability distribution for computational consistency with the primary model.                                                                            |
+| `KeyBERT`                                               | Keyphrase extraction                    | Planned runtime dependency. Uses the embedder `sentence-transformers/paraphrase-xlm-r-multilingual-v1`, which must be provisioned locally during setup or image build before `analysis-ml` starts.                                                                                                                       |
+| `spaCy`                                                 | Lemmatization for keyword normalization | Planned runtime dependency. Uses `en_core_web_sm` for lemma normalization, provisioned locally during setup or image build. When lemma output is unavailable or not trustworthy for the phrase language, normalization falls back to the lowercased surface form.                                                      |
 
 ### 6.3 Unit of Analysis
 
@@ -289,7 +291,7 @@ For each preprocessed answer that passes all preprocessing checks, the pipeline 
 2. Receive probability distribution: `{ positive: float, neutral: float, negative: float }`
 3. Determine the winning label: the class with the highest probability
 4. Evaluate the confidence threshold: if the winning label's probability is **≥ 0.55**, the primary model result is accepted — proceed to storage (Stage 1 accepted)
-5. If the winning label's probability is **< 0.55**, the result is flagged as low-confidence and **Stage 2 (Gemini fallback) is invoked**
+5. If the winning label's probability is **< 0.55**, the answer becomes fallback-eligible and **Stage 2 (Gemini fallback) is invoked**
 
 #### Stage 2 — Gemini Fallback (triggered when primary confidence < 0.55)
 
@@ -304,7 +306,7 @@ Gemini is prompted to perform sentiment analysis on the response text and return
 
 #### Storage Per Answer
 
-All answers that were not skipped store the following fields. When Gemini was invoked, both the primary model's raw output and Gemini's output are retained for full transparency and future model evaluation use.
+All answers that were not skipped store the following fields. The pipeline always retains the primary model's raw output in `primary_*` fields plus one authoritative final output in the final fields. Successful Gemini fallback updates only the authoritative final fields; no parallel `gemini_*` storage family is required.
 
 **Primary model output fields** (always stored for non-skipped answers):
 
@@ -336,8 +338,8 @@ This yields a score in `[0.0, 1.0]`. The formula is applied identically regardle
 
 For each preprocessed answer that was not skipped:
 
-1. Submit the text to KeyBERT
-2. Extract top-K keyphrases (default `top_k = 5`; configurable via environment variable `KEYBERT_TOP_K`)
+1. Submit the text to KeyBERT using the provisioned embedder `sentence-transformers/paraphrase-xlm-r-multilingual-v1`
+2. Extract top-K keyphrases (default `top_k = 5`; configurable via `analysis_pipeline_keyphrase_top_k`)
 3. For each extracted keyphrase, determine its sentiment label:
     - **Single-word keyphrases** — inherit the parent answer's final `sentiment_label` (the authoritative label from whichever stage of the two-stage sentiment process was used for that answer — `primary`, `gemini`, or `primary_fallback`). Rationale: single tokens provide insufficient context for reliable independent model inference.
     - **Multi-word keyphrases (2+ tokens)** — re-analyze independently using the sentiment model. The full two-stage sentiment analysis process applies (primary model first; Gemini fallback if primary confidence < 0.55). The keyphrase receives its own `sentiment_label`, `sentiment_distribution`, `analysis_source`, and `confidence_score`.
@@ -380,10 +382,11 @@ The sentiment label (`positive`, `neutral`, or `negative`) appearing most freque
 All keyphrases extracted across all answers for the faculty member are normalized before frequency counting:
 
 1. Lowercase the keyphrase
-2. Lemmatize using spaCy (e.g., `"professors"` → `"professor"`, `"teaching"` → `"teach"`)
-3. No stemming — stemming is excluded as it conflates semantically distinct terms (e.g., `"evaluate"` and `"evaluation"` both stem to `"evalu"`)
+2. Lemmatize using spaCy `en_core_web_sm` when lemma output is available and trustworthy for the phrase
+3. Otherwise fall back to the lowercased surface form
+4. No stemming — stemming is excluded as it conflates semantically distinct terms (e.g., `"evaluate"` and `"evaluation"` both stem to `"evalu"`)
 
-Frequency is counted on the normalized form. The top-K most frequent normalized keyphrases are retained per faculty per period (default `top_k = 10`; configurable via `KEYWORD_AGGREGATE_TOP_K`). Each retained keyphrase carries its most-assigned sentiment label across all its occurrences.
+Frequency is counted on the normalized form. The top-K most frequent normalized keyphrases are retained per faculty per period (default `top_k = 10`; configurable via `analysis_pipeline_keyphrase_top_k` for extraction and the implementation-defined aggregate cap for rollups). Each retained keyphrase carries its most-assigned sentiment label across all its occurrences. Runtime downloads for the KeyBERT or spaCy assets are not allowed; workers must fail fast if the assets are missing locally.
 
 ---
 
@@ -476,7 +479,7 @@ quantitative_normalized_combined(f)   = (quantitative_normalized_students(f) × 
 
 Where `scale_max_students` and `scale_max_dept_heads` are the Likert scale maxima of the respective assigned forms (4, 5, or 7).
 
-**Edge case — one evaluator type absent:** If only one evaluator type submitted responses for a faculty member (e.g., no department head evaluated them), the combined normalized score falls back to the sole available type's normalized score. This is stored with a `score_composition` flag of `single_source_[students|dept_heads]`.
+**Edge case — one evaluator type absent:** If only one evaluator type submitted responses for a faculty member (e.g., no department head evaluated them), the combined normalized score falls back to the sole available type's normalized score. This is stored with a `score_composition` flag of `single_source_student` or `single_source_department_head`.
 
 For **shared-form periods**, the combined normalized score uses a single formula:
 
@@ -508,7 +511,7 @@ Already in `[0.0, 1.0]` from the weighted probability method (Section 6.4). No f
 
 The composite formula is governed by the `score_composition` flag set during preflight:
 
-**`composite_60_40`:**
+**`composite`:**
 
 ```
 overall_score(f) = (quantitative_normalized(f) × 0.60) + (qualitative_score(f) × 0.40)
@@ -580,7 +583,7 @@ Additionally stored at university level:
 
 ### 9.1 Core Principle
 
-**Combined scores are the only scores stored as full pipeline output records.** Student-only and department-head-only scores are **never pre-computed and stored as final result records**. They are derived on-demand at query time by filtering the persisted intermediate accumulation records by `evaluator_type`.
+**Combined scores are the only scores stored as full pipeline output records.** Student-only and department-head-only scores are **never pre-computed and stored as final result records**. They are derived on-demand at query time by filtering the persisted intermediate accumulation records by `evaluator_role`.
 
 ### 9.2 Intermediate Record Retention
 
@@ -589,15 +592,17 @@ Phase 1 intermediate accumulation records are **permanently retained** after the
 Intermediate records carry:
 
 - `faculty_id`, `period_id`, `question_id`, `criterion_id`
-- `evaluator_type` (`student` | `dept_head`)
+- `evaluator_role` (`student` | `department_head`)
 - `sum`, `count` (for Likert accumulation)
-- Per-answer qualitative records with `evaluator_type` tag
+- Per-answer qualitative records with `evaluator_role` tag
 
 ### 9.3 Query-Time Derivation
 
-When a user applies the evaluator-source filter (students-only or dept-heads-only), the system filters intermediate records by `evaluator_type` and recomputes the relevant scores on-demand. This computation follows the same formula hierarchy as the pipeline (Levels 1→2→3→normalization) but operates at query time rather than pipeline time.
+When a user applies the evaluator-source filter (students-only or department-head-only), the system filters intermediate records by `evaluator_role` and recomputes the relevant scores on-demand. This computation follows the same formula hierarchy as the pipeline (Levels 1→2→3→normalization) but operates at query time rather than pipeline time.
 
-This is acceptable given that evaluation results are accessed periodically — not under high-frequency concurrent load — and the filtering logic is a straightforward indexed `WHERE evaluator_type = ?` against already-stored intermediate rows.
+This is acceptable given that evaluation results are accessed periodically — not under high-frequency concurrent load — and the filtering logic is a straightforward indexed `WHERE evaluator_role = ?` against already-stored intermediate rows.
+
+v1 does **not** add cached helper views, cache tables, or precomputed source-specific result sets for this filter. If later performance tuning is required, it must remain an internal optimization that preserves the same external API contract.
 
 ### 9.4 Storage Trade-Off Acknowledgment
 
@@ -632,6 +637,28 @@ Served by per-subject intermediate results (quantitative only — see Section 8.
 
 The evaluator-source filter (combined / students-only / dept-heads-only) is served at all scope levels via on-demand query-time derivation from retained intermediate records (see Section 9.3). The combined view is the default at every scope level.
 
+### 10.5 Result Retrieval API Contract
+
+Result-query endpoints for faculty, department-head, and university-admin consumers use normalized backend-native contracts aligned to analysis entities, scope metadata, evaluator-source filters, summaries, breakdown collections, warning states, and stable identifiers. The current frontend dashboards and insights pages remain adaptation targets only; they do not define the backend payload contract.
+
+The endpoint families are fixed for v1:
+
+- one dashboard-summary endpoint per scope (`faculty`, `department`, `university`)
+- one insights/detail endpoint per scope (`faculty`, `department`, `university`)
+
+Every result response keeps one stable top-level envelope containing:
+
+- scope metadata
+- period metadata
+- evaluator-source filter state
+- incomplete-result warning state
+- summary data
+- scope-specific collections for that endpoint
+
+Valid no-data responses keep the same envelope shape with explicit empty markers and empty collections instead of switching to 404 or an ad hoc error payload.
+
+v1 does not add helper views, cache tables, or separate precomputed student-only / department-head-only result rows. Later performance optimization is allowed only if it preserves the same external API contract.
+
 ---
 
 ## 11. Error Handling and Fault Tolerance
@@ -647,7 +674,7 @@ All batch-level errors are classified at the point of failure before any retry d
 - Deadlock-related database write failures
 - Temporary network failures
 
-These map to connection-type and timeout-type exception classes in the implementation. Transient errors are retried up to `max_retries` attempts (default: `3`; configurable via `PIPELINE_MAX_RETRIES`) with exponential backoff (starting at 2 seconds, doubling each attempt).
+These map to connection-type and timeout-type exception classes in the implementation. Transient errors are retried up to `analysis_pipeline_retry_limit` attempts (default: `3`) with exponential backoff (`2s`, `4s`, `8s`).
 
 **Tier 2 — Permanent Errors** (skip immediately, no retry):
 
@@ -676,7 +703,9 @@ Batch fails
             └─ skip batch immediately, log with severity: HIGH
 ```
 
-Skipped batches are recorded in the `pipeline_run` error summary with: batch index, response ID range, error tier, exception type, exception message, and retry count.
+Skipped batches are recorded in the `pipeline_run` error summary with: batch index, response ID range, error tier, exception type, exception message, and retry count. The run-management layer owns this summary contract and the final terminal-state decision.
+
+Gemini observability in v1 is metadata-only. Structured logs may include request or run identifiers, model name, attempt count, latency, usage metadata when available, outcome, fallback reason, and exception class. Raw Gemini request bodies, raw Gemini responses, and raw evaluation text are not retained in structured logs.
 
 ### 11.3 Faculty-Level Completeness Check (Phase 2 Precondition)
 
@@ -693,8 +722,8 @@ All average computations check for empty denominators before division. If `accum
 ### 11.5 Pipeline Run Completion States
 
 - If all batches succeeded: run state → `COMPLETED`
-- If some batches were skipped (either tier): run state → `COMPLETED/PARTIAL`
-- If the pipeline process itself crashed before reaching a terminal state: run state → `FAILED` (set by the startup reconciliation check on next server start)
+- If at least one batch succeeded and at least one batch was skipped (either tier): run state → `COMPLETED/PARTIAL`
+- If preflight fails, zero batches succeed, or the pipeline process crashes before reaching a terminal state: run state → `FAILED` (with startup reconciliation handling replay-safe recovery on next startup)
 
 ### 11.6 Admin Alerting
 
@@ -704,6 +733,12 @@ When a pipeline run terminates in `FAILED` or `COMPLETED/PARTIAL` state, the sys
 2. Creates an **in-system notification** for the same recipients (persistent record visible on next login)
 
 Both notifications contain: evaluation period name, run state, batch success/failure summary (e.g., "87 of 90 batches completed successfully"), and a direct link to the pipeline run management interface.
+
+v1 reuses the existing email and in-system notification infrastructure. It does not require a dedicated analysis-specific email template family as a separate delivery system.
+
+### 11.6a Gemini Observability
+
+Gemini-related observability is metadata-only in v1. Structured logs may capture request or run identifiers, model name, retry attempt, outcome, latency, token usage when available, and error category. Structured logs must **not** retain raw Gemini request bodies, raw Gemini responses, or evaluation free-text.
 
 ### 11.7 Incomplete Result Flagging at Point of Consumption
 
@@ -730,12 +765,12 @@ All pipeline outputs are persisted to the main application database. Results are
 
 **Group 2 — Intermediate Accumulation Records** _(Phase 1 output; permanently retained)_
 
-- Per `(faculty_id, period_id, question_id, evaluator_type)`: `sum`, `count`
-- Index on `(period_id, faculty_id, evaluator_type)` for efficient on-demand source filtering
+- Per `(faculty_id, period_id, question_id, evaluator_role)`: `sum`, `count`
+- Index on `(period_id, faculty_id, evaluator_role)` for efficient on-demand source filtering
 
 **Group 3 — Per-Answer Qualitative Records** _(Phase 1 output; permanently retained)_
 
-- `answer_id`, `response_id`, `faculty_id`, `period_id`, `question_id`, `evaluator_type`
+- `answer_id`, `response_id`, `faculty_id`, `period_id`, `question_id`, `evaluator_role`
 - `raw_text` (post-sanitization), `skipped`, `skip_reason`, `truncated`
 - `primary_sentiment_label`, `primary_sentiment_distribution` (JSON), `primary_confidence_score`
 - `sentiment_label`, `sentiment_distribution` (JSON), `confidence_score`
@@ -803,7 +838,7 @@ The 3× storage multiplier that would result from pre-computing all three evalua
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
 │                    EVALUATION PERIOD ENDS                           │
-│               (end_datetime reached by APScheduler)                 │
+│               (`end_at` reached by the delayed RQ lifecycle)        │
 └──────────────────────────────┬──────────────────────────────────────┘
                                │
                                ▼
@@ -825,11 +860,11 @@ The 3× storage multiplier that would result from pre-computing all three evalua
 │                                                                     │
 │  FOR EACH BATCH:                                                    │
 │  ┌───────────────────────────────────────────────────────────────┐  │
-│  │  Load response data (ratings + answers + evaluator_type)      │  │
+│  │  Load response data (ratings + answers + evaluator_role)      │  │
 │  │                                                               │  │
 │  │  For each Likert rating:                                      │  │
 │  │    → Accumulate (sum, count) per (faculty, question,          │  │
-│  │      evaluator_type) in intermediate table                    │  │
+│  │      evaluator_role) in intermediate table                    │  │
 │  │                                                               │  │
 │  │  For each open-ended answer:                                  │  │
 │  │    → Text preprocessing pipeline                              │  │
@@ -897,7 +932,7 @@ The 3× storage multiplier that would result from pre-computing all three evalua
 ### 13.2 Score Computation Summary
 
 ```
-RAW LIKERT RATINGS (accumulated as sum + count per question per evaluator_type)
+RAW LIKERT RATINGS (accumulated as sum + count per question per evaluator_role)
         │
         ▼ sum / count
 QUESTION-LEVEL AVERAGES  [Level 1]
@@ -932,7 +967,7 @@ QUANTITATIVE SCORE NORMALIZED  [0.0–1.0]
         └──────────────┬────────────┘
                        ▼
            Apply score_composition flag:
-           composite_60_40:   (Q_norm × 0.60) + (Qual × 0.40)
+           composite:         (Q_norm × 0.60) + (Qual × 0.40)
            quantitative_only: Q_norm
            qualitative_only:  Qual
                        │
@@ -1008,32 +1043,36 @@ Dept Heads ┤ same form                (form A)          (form B)
 | 3   | Pipeline re-run eligibility                        | Only `FAILED` runs are re-runnable; `COMPLETED` and `COMPLETED/PARTIAL` are locked unless admin explicitly escalates to `FAILED`                                                              | Prevents accidental overwrite of accepted result sets; escalation action serves as deliberate acknowledgment                                                                              |
 | 3b  | Admin pipeline run management UI                   | Data table of all runs; row-level detail modal; re-trigger button conditionally rendered only for `FAILED` runs                                                                               | Clean and safe — absence of button is the safeguard; no confirmation prompt needed                                                                                                        |
 | 4a  | Empty/whitespace responses                         | Skip entirely; flag `skipped: true` with reason `empty_response`; no contribution to qualitative score                                                                                        | Avoids meaningless model inference; submission minimum of 30 chars already enforced upstream                                                                                              |
-| 4b  | 512-token limit exceeded                           | Truncate to 512 tokens; process truncated text; store `truncated: true` flag                                                                                                                  | Primarily guards against historical import data; current 2000-char limit makes this rare but possible                                                                                     |
+| 4b  | Runtime truncation cap exceeded                    | Truncate to 256 tokens; process truncated text; store `truncated: true` flag                                                                                                                  | Matches the staged release contract and prevents silent drift between training metadata and runtime behavior                                                                               |
 | 4c  | Text sanitization                                  | Tiered — always strip whitespace/control chars; conditionally strip HTML only when `<` or `&` detected                                                                                        | Balances safety and performance; protects multilingual unicode integrity                                                                                                                  |
 | 4d  | Very short responses (historical imports)          | Skip analysis; store raw text with `below_minimum_length` flag                                                                                                                                | Avoids unreliable model inference on insufficient input                                                                                                                                   |
 | 4e  | Language detection                                 | Not performed in v1 — deferred due to enterprise licensing constraints on available models                                                                                                    | Raw text retained in DB from submission workflow is sufficient for future fine-tuning corpus                                                                                              |
 | 5   | Per-subject qualitative score                      | Excluded — per-subject results are quantitative only                                                                                                                                          | Open-ended questions are not subject-tied; qualitative attribution at subject level is logically indefensible                                                                             |
 | 6   | Department/university aggregation evaluator source | All three evaluator-source score sets aggregated independently at every level                                                                                                                 | Required for evaluator-source data control filter to function at department and university scope                                                                                          |
 | 7   | Low-confidence sentiment labels                    | Hard threshold `0.55` — below threshold triggers Gemini fallback instead of neutral override; Gemini failure falls back to primary model's low-confidence output with `primary_fallback` flag | Gemini as an LLM is more capable on hard linguistic cases (sarcasm, pragmatics) than a classification model; preserves meaningful sentiment output rather than forcing a neutral override |
-| 8   | Batch size                                         | Env variable `PIPELINE_BATCH_SIZE`; min 10, default 100, max 500                                                                                                                              | Default is conservative based on XLM-RoBERTa memory characteristics; bounds prevent misconfiguration                                                                                      |
+| 8   | Batch size                                         | `analysis_pipeline_batch_size`; min 10, default 100, max 500                                                                                                                                  | Default is conservative based on XLM-RoBERTa memory characteristics; bounds prevent misconfiguration                                                                                      |
 | 9   | Forms missing one question type                    | Preflight layer-skip check; `score_composition` flag governs composite formula; affected layer produces null results                                                                          | Prevents pipeline errors on valid form configurations; `score_composition` makes derivation transparent to downstream consumers                                                           |
 | 10  | Criterion weight epsilon and normalization         | Epsilon 1.0% (weights in percentage form); proportional normalization; original and normalized weights logged                                                                                 | Accommodates floating-point rounding from percentage entry; normalization is auditable                                                                                                    |
 | 11  | Scheduler restart recovery                         | Startup reconciliation query re-enqueues `ENDED` periods with missing or stuck `pipeline_run` records                                                                                         | Lightweight, self-healing, no additional infrastructure required                                                                                                                          |
-| 12  | Retry error classification                         | Two-tier — transient errors retry up to `max_retries` with exponential backoff; permanent errors skip immediately with `severity: HIGH`                                                       | Avoids wasting retry budget on unrecoverable failures; exception-type classification list explicitly enumerated in implementation                                                         |
-| 13  | Admin alerting                                     | Email + in-system notification to university admins on `FAILED`/`COMPLETED/PARTIAL`; existing email infrastructure leveraged                                                                  | Email captures attention regardless of login state; in-system provides persistent record                                                                                                  |
+| 12  | Retry error classification                         | Two-tier — transient errors retry up to `analysis_pipeline_retry_limit` with exponential backoff `2s`, `4s`, `8s`; permanent errors skip immediately with `severity: HIGH`                  | Avoids wasting retry budget on unrecoverable failures; exception-type classification list explicitly enumerated in implementation                                                         |
+| 13  | Admin alerting                                     | Email + in-system notification to university admins on `FAILED`/`COMPLETED/PARTIAL`; existing email infrastructure leveraged and no dedicated analysis-only template family added in v1     | Email captures attention regardless of login state; in-system provides persistent record while keeping v1 aligned to existing channel ownership                                          |
 | 13b | Incomplete result flagging                         | Visible warning indicator on all result views for periods with non-COMPLETED pipeline runs                                                                                                    | Prevents stakeholders from consuming partial results without awareness                                                                                                                    |
-| 14  | Keyword frequency normalization                    | Lowercase then lemmatize (spaCy) before frequency counting; no stemming                                                                                                                       | Prevents fragmented counts from inflected forms; stemming excluded to avoid conflating semantically distinct terms                                                                        |
+| 14  | Keyword frequency normalization                    | Lowercase then lemmatize with `en_core_web_sm` when reliable; otherwise keep the lowercased surface form; no stemming                                                                        | Preserves a deterministic bootstrap-time runtime contract without pretending v1 has a full multilingual lemmatization pipeline                                                            |
 | 15  | Evaluator-source storage model                     | Combined scores stored as full pipeline output only; student-only and dept-head-only derived on-demand from retained intermediate records                                                     | Avoids 3× storage multiplier; query-time cost acceptable given periodic (not high-frequency) access pattern                                                                               |
 | 16  | Form template structure                            | Dynamic — name, target audience, Likert scale type (4/5/7, uniform per form), criteria with percentage weights, Likert questions per criterion, optional open-ended questions                 | Reflects the existing form builder implementation                                                                                                                                         |
 | 17  | Shared vs. separate form handling                  | Pipeline detects configuration at preflight; unified normalized combination formula for both; branching only at intermediate score derivation                                                 | One formula reduces implementation complexity; mathematically valid for both configurations                                                                                               |
 | 18  | Combined score for separate-form periods           | Each evaluator type normalized independently on their own form's scale; combined at equal weight (50/50)                                                                                      | Evaluator count-weighting would systematically diminish department heads (structurally always fewer than students); equal weight treats both types as institutionally equivalent          |
-| 19  | One evaluator type absent (separate forms)         | Falls back to sole available type's normalized score; flagged with `single_source_[type]` in `score_composition`                                                                              | Symmetric with qualitative/quantitative fallback pattern established in decision 9                                                                                                        |
+| 19  | One evaluator type absent (separate forms)         | Falls back to sole available type's normalized score; flagged with `single_source_student` or `single_source_department_head` in `score_composition`                                         | Symmetric with qualitative/quantitative fallback pattern established in decision 9                                                                                                        |
 | 20  | Keyword sentiment for single-word keyphrases       | Inherit parent answer's sentiment label                                                                                                                                                       | Single tokens provide insufficient context for reliable independent model inference                                                                                                       |
 | 21  | Keyword sentiment for multi-word keyphrases        | Re-analyze independently; same 0.55 confidence threshold applies                                                                                                                              | Phrases carry sufficient context; independent analysis is more accurate than inheritance for multi-token input                                                                            |
 | 22  | Qualitative → numeric conversion                   | Weighted probability distribution: `(pos×1.0) + (neu×0.5) + (neg×0.0)` applied to raw distribution regardless of label override                                                               | Preserves continuous sentiment gradient; directly normalizable; more nuanced than three-bucket collapse                                                                                   |
 | 23  | Primary sentiment model identity                   | `hunterkart-proficiency-xlm-roberta-sentiment-analysis` — fine-tuning complete; model artifacts available in repository directory of same name                                                | Model is production-ready for integration; no further fine-tuning required as a blocker for v1                                                                                            |
 | 24  | Gemini fallback trigger                            | Same `0.55` confidence threshold — responses below threshold are sent to Gemini rather than overridden to neutral                                                                             | Gemini as an LLM handles hard linguistic cases more reliably than a forced neutral label; unified threshold keeps logic simple                                                            |
 | 25  | Gemini output format                               | Full probability distribution `{ positive, neutral, negative }` summing to `1.0` returned by Gemini via structured JSON prompt                                                                | Required for the weighted probability formula to compute `qualitative_score_per_answer` identically regardless of analysis source                                                         |
-| 26  | Storage of both model outputs                      | Both primary model raw output and Gemini output stored alongside `analysis_source` flag (`primary` / `gemini` / `primary_fallback`)                                                           | Provides full transparency; retains primary model output for future fine-tuning evaluation; `analysis_source` enables downstream monitoring of fallback rates                             |
+| 26  | Dual-output storage contract                       | Primary model raw output is always stored in `primary_*`; authoritative final fields store either accepted primary output, Gemini output, or primary fallback output; no separate `gemini_*` fields | Retains the raw primary output for audit and model evaluation while keeping one consistent authoritative output contract and avoiding redundant Gemini-only column families                |
 | 27  | Gemini failure handling                            | Fall back to primary model's low-confidence output; `analysis_source = primary_fallback`; `low_confidence = true`; treated as transient error                                                 | Prevents a third-party API outage from causing entire responses to be skipped; primary model output, even low-confidence, is more useful than nothing                                     |
 | 28  | Gemini fallback scope for keyphrases               | The full two-stage process (primary → Gemini fallback if < 0.55) applies to independently analyzed multi-word keyphrases, not to single-word inherited labels                                 | Consistent with the main answer analysis; single-word keys already inherit and do not go through model inference                                                                          |
+| 29  | Result-query API shape                             | Backend result APIs use normalized analysis-domain contracts; current mock-heavy dashboards and insights pages adapt in the frontend rather than defining backend payloads                      | Keeps placeholder UI fixtures from hardening into backend contracts and allows stable backend ownership of scope, period, filter, and summary semantics                                   |
+| 30  | Evaluator-source derivation optimization strategy  | v1 uses direct query-time derivation from retained intermediates only; no helper views, cache tables, or precomputed duplicate evaluator-source result sets                                   | Matches current access frequency assumptions, avoids premature persistence complexity, and keeps storage ownership simple                                                                  |
+| 31  | Gemini structured logging depth                    | Metadata-only structured logs; do not retain raw Gemini request bodies, raw Gemini responses, or evaluation free text                                                                         | Protects sensitive evaluation content while preserving enough observability for retries, failure triage, and fallback-rate monitoring                                                     |
+| 32  | Run-alert notification delivery                    | Reuse existing email and in-system notification channels with analysis-specific content only where needed; no dedicated analysis template family in v1                                        | Fits the existing notification infrastructure and avoids introducing a new template subsystem before the runtime behavior is live                                                         |

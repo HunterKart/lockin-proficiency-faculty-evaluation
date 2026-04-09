@@ -73,7 +73,57 @@ services:
         restart: unless-stopped
         command: >-
             bash -lc ". /opt/venv/bin/activate &&
-            exec rq worker --url \"$$REDIS_URL\" --with-scheduler email default"
+            exec python scripts/run_rq_worker.py --with-scheduler email default"
+        volumes:
+            - ../apps/backend:/app
+        depends_on:
+            redis:
+                condition: service_healthy
+
+    analysis-worker:
+        build:
+            context: ../apps/backend
+            dockerfile: Dockerfile
+            network: host
+            args:
+                REQUIREMENTS_FILE: requirements-docker-dev.txt
+        working_dir: /app
+        env_file:
+            - ./.env
+            - ../apps/backend/.env
+            - ../apps/backend/.env.docker
+        environment:
+            REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+            TZ: Asia/Manila
+        restart: unless-stopped
+        command: >-
+            bash -lc ". /opt/venv/bin/activate &&
+            exec python scripts/run_rq_worker.py analysis"
+        volumes:
+            - ../apps/backend:/app
+        depends_on:
+            redis:
+                condition: service_healthy
+
+    analysis-ml-worker:
+        build:
+            context: ../apps/backend
+            dockerfile: Dockerfile
+            network: host
+            args:
+                REQUIREMENTS_FILE: requirements-docker-dev.txt
+        working_dir: /app
+        env_file:
+            - ./.env
+            - ../apps/backend/.env
+            - ../apps/backend/.env.docker
+        environment:
+            REDIS_URL: "redis://:${REDIS_PASSWORD}@redis:6379/${REDIS_DB:-0}"
+            TZ: Asia/Manila
+        restart: unless-stopped
+        command: >-
+            bash -lc ". /opt/venv/bin/activate &&
+            exec python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml"
         volumes:
             - ../apps/backend:/app
         depends_on:

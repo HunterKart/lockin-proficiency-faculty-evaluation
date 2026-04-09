@@ -50,6 +50,11 @@ Key notes:
 - `infra/.env` only covers the Docker stack itself.
 - Backend and frontend runtime values still come from `apps/backend/.env*` and `apps/frontend/.env*`.
 - Redis uses both `REDIS_PASSWORD` and `REDIS_DB`.
+- The default worker topology is split by responsibility:
+  - `worker` serves `email default --with-scheduler` through `python scripts/run_rq_worker.py`
+  - `analysis-worker` serves `analysis` through the same worker bootstrap path
+  - `analysis-ml-worker` serves `analysis-ml` and verifies staged sentiment plus local keyphrase assets through `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`
+- Worker-only Redis hardening lives in `RQ_WORKER_*` env vars so long-lived RQ worker connections can be tuned separately from app-side Redis usage.
 
 ## Dokploy Deployment
 
@@ -82,8 +87,8 @@ That check verifies:
 
 - Dokploy env examples still cover the tracked backend, frontend, and infra env surface
 - The Dokploy service-variable worksheet uses valid scoped references and matches the compose file
-- `docker-compose.dev.yml` still resolves
-- `docker-compose.dokploy.yml` still resolves for both production and staging merged env inputs
+- `docker-compose.dev.yml` still resolves and includes the required `worker`, `analysis-worker`, and `analysis-ml-worker` topology
+- `docker-compose.dokploy.yml` still resolves for both production and staging merged env inputs with the same worker split and the `analysis-ml` asset self-check wiring
 
 For a full handoff-quality validation, also run:
 

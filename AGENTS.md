@@ -56,7 +56,7 @@ Read the scoped guides as soon as the task shape is clear:
 
 ## Stable commands
 
-- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make repo-sanity`
+- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make bootstrap-analysis-assets`, `make repo-sanity`
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
 - Checks: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
@@ -99,7 +99,7 @@ Do:
 - Read the relevant code before editing; do not rely on guesses.
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
-- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
+- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, do not add a second footer summary or bespoke pagination controls beside `TablePagination`, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.

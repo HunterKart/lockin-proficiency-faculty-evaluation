@@ -255,4 +255,48 @@ describe('Manage Profile (US3) end-to-end UI', () => {
     await screen.findByText(/profile image removed/i)
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
   }, 30000)
+
+  it('keeps remove disabled when no profile image exists', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          { userId: 1, role: 'student', tenantId: 1, redirectPath: '/student/dashboard' },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'S-2000',
+            first_name: 'Alice',
+            last_name: 'Anderson',
+            middle_name: null,
+            username: 'alice.a',
+            token_version: 1,
+            profile_image_path: null,
+            email: 'alice.a@example.edu',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false }, { status: 200 }),
+      ),
+    )
+
+    renderWithRouter('/student/dashboard?view=profile', queryClient)
+
+    const removeBtn = await screen.findByRole('button', { name: /remove/i })
+    expect(removeBtn).toBeDisabled()
+    expect(screen.queryByText(/profile image removed/i)).not.toBeInTheDocument()
+  })
 })

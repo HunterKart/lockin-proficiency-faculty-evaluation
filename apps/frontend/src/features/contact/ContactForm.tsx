@@ -238,7 +238,7 @@ export default function ContactForm({
       ) : null}
       <div className="space-y-2">
         <label htmlFor="contact-name" className="text-sm font-medium text-foreground">
-          Full name
+          Full Name
         </label>
         <Input
           id="contact-name"

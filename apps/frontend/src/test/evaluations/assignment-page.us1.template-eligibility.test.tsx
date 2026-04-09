@@ -377,9 +377,7 @@ describe(
       expect(
         await within(composerDialog).findByLabelText(/^Department Head template$/i),
       ).toBeVisible()
-      expect(
-        within(composerDialog).queryByRole('button', { name: /open evaluation form/i }),
-      ).not.toBeInTheDocument()
+      expect(composerDialog).not.toHaveTextContent(/open evaluation form/i)
     })
 
     it('names the missing counterpart template when neither template mode is currently selectable', async () => {

@@ -255,6 +255,7 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
      - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
+     - Install the locked backend spaCy pipeline and cache the remaining keyphrase runtime assets used by `IP-6b`.
      - Install frontend dependencies from the committed `package-lock.json` via `npm ci`.
 
 4. **Start the Docker dev stack (databases + backend + optional frontend)**
@@ -382,8 +383,10 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
    ```
 
    - This will:
-     - Build and start MySQL, Redis, worker, backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
-     - Start the checked-in RQ worker with scheduler support (`rq worker --with-scheduler email default`), which is required for Evaluation Assignment lifecycle automation.
+     - Build and start MySQL, Redis, `worker`, `analysis-worker`, `analysis-ml-worker`, the backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+     - Start the checked-in lifecycle worker with scheduler support through `python scripts/run_rq_worker.py --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation.
+     - Start the dedicated `analysis` and `analysis-ml` workers used by the analysis pipeline through the same worker bootstrap script. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local KeyBERT/spaCy assets are unavailable.
+     - Apply worker-only Redis hardening from `RQ_WORKER_*` env vars without changing the backend app's normal Redis client behavior.
 
 2. **Apply DB migrations inside Docker**
    - After the containers are up, in another PowerShell window:
@@ -819,6 +822,7 @@ From the project root:
   ```
 
   - Mirrors the main local quality gate and includes both frontend test tiers.
+  - `make secret-scan` allows explicit placeholder examples such as `<your-gemini-developer-api-key>`, including shell snippets that use a trailing line-continuation `\`.
   - If a long-running shell or agent session is interrupted, resume from the smallest unfinished checkpoint instead of restarting `make ci` from zero.
 
 ---

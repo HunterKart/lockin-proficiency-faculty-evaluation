@@ -264,7 +264,16 @@ async def test_reset_password_same_password_rejected(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     payload = response.json()
-    assert payload['error']['code'] == NEUTRAL_AUTH_ERROR_CODE
+    assert payload['error']['code'] == 'RESET_PASSWORD_REUSED'
+    assert (
+        payload['error']['message'] == 'New password must be different from your current password.'
+    )
+
+    token_result = await db_session.execute(
+        select(VerificationToken).where(VerificationToken.user_id == user.id)
+    )
+    stored_token = token_result.scalar_one()
+    assert stored_token.used_at is None
 
 
 @pytest.mark.asyncio
@@ -283,4 +292,5 @@ async def test_reset_password_policy_violation_rejected(
 
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     payload = response.json()
-    assert payload['error']['code'] == NEUTRAL_AUTH_ERROR_CODE
+    assert payload['error']['code'] == 'RESET_PASSWORD_INVALID'
+    assert payload['error']['message'] == 'Password must contain at least one number.'

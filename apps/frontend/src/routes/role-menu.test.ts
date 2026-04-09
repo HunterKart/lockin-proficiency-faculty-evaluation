@@ -64,6 +64,14 @@ describe('role-menu', () => {
         { label: 'Reports Center', view: 'reports_center' },
       ],
     })
+    expect(menu.sections[0]?.items[2]).toEqual({
+      label: 'Evaluation Management',
+      children: [
+        { label: 'Evaluation Form', view: 'evaluation_form' },
+        { label: 'Evaluation Assignment', view: 'evaluation_assignment' },
+        { label: 'Analysis Runs', view: 'analysis_runs' },
+      ],
+    })
 
     expect(menu.sections[0]?.items[3]).toEqual({
       label: 'University Setup',
@@ -79,10 +87,12 @@ describe('role-menu', () => {
 
     const allowedViews = allowedViewsForRole('university_admin')
 
+    expect(allowedViews).toContain('analysis_runs')
     expect(allowedViews).toContain('faculty_directory')
     expect(allowedViews).toContain('reports_center')
     expect(allowedViews).toContain('university_setup_enrollments')
     expect(allowedViews).not.toContain('ai_suggestions')
+    expect(allowedViews).not.toContain('flagged_evaluations')
     expect(allowedViews).not.toContain('performance_trends')
   })
 

@@ -4,8 +4,8 @@ import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 
 const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
-const FlaggedEvaluationsPage = lazy(
-  () => import('@/features/evaluations/admin/FlaggedEvaluationsPage'),
+const AnalysisRunManagementPage = lazy(
+  () => import('@/features/evaluations/admin/AnalysisRunManagementPage'),
 )
 const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
 const DepartmentHeadDashboard = lazy(
@@ -21,7 +21,7 @@ const StudentEvaluationHistory = lazy(
 export type EvaluationViewId =
   | 'evaluation_form'
   | 'evaluation_assignment'
-  | 'flagged_evaluations'
+  | 'analysis_runs'
   | 'evaluate_faculty'
   | 'evaluation_history'
   | 'evaluation_insights'
@@ -48,7 +48,7 @@ const analyticsViews: ReadonlySet<EvaluationViewId> = new Set([
 const managementViews: ReadonlySet<EvaluationViewId> = new Set([
   'evaluation_form',
   'evaluation_assignment',
-  'flagged_evaluations',
+  'analysis_runs',
 ])
 
 const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
@@ -65,10 +65,10 @@ const evaluationViewRegistry: Record<EvaluationViewId, EvaluationViewConfig> = {
     hint: 'Assignments enforce template overlap and evaluator minimum rules per spec FR-020.',
     allowedRoles: ['university_admin'],
   },
-  flagged_evaluations: {
-    title: 'Flagged Evaluations',
+  analysis_runs: {
+    title: 'Analysis Runs',
     description:
-      'Monitor integrity nudges (low variance, empty qualitative answers, recycled responses) requiring review.',
+      'Inspect analysis run status, review partial or failed processing, and rerun the pipeline when the backend allows it.',
     allowedRoles: ['university_admin'],
   },
   evaluate_faculty: {
@@ -121,6 +121,10 @@ export function canAccessEvaluationView(view: EvaluationViewId, role: RoleName):
   return !allowedRoles || allowedRoles.includes(role)
 }
 
+export function getEvaluationViewTitle(view: EvaluationViewId): string {
+  return evaluationViewRegistry[view].title
+}
+
 function getEvaluationEyebrow(
   view: EvaluationViewId,
 ): 'Evaluation Analytics' | 'Evaluation Management' | 'Dashboard' {
@@ -153,10 +157,10 @@ export function renderEvaluationView(view: EvaluationViewId, role: RoleName): JS
       </Suspense>
     )
   }
-  if (view === 'flagged_evaluations') {
+  if (view === 'analysis_runs') {
     return (
       <Suspense fallback={renderEvaluationViewFallback()}>
-        <FlaggedEvaluationsPage />
+        <AnalysisRunManagementPage />
       </Suspense>
     )
   }

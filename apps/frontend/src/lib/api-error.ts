@@ -50,6 +50,27 @@ export function parseApiError(error: unknown): ParsedApiError {
     return { code, message, meta, requestId, issues: parseIssues(meta) }
   }
 
+  if (isRecord(error) && isRecord(error.data)) {
+    const payload = error.data
+    const errorPayload = isRecord(payload.error) ? payload.error : null
+    const code = typeof errorPayload?.code === 'string' ? errorPayload.code : null
+    const message =
+      typeof errorPayload?.message === 'string'
+        ? errorPayload.message
+        : typeof payload.message === 'string'
+          ? payload.message
+          : null
+    const meta = isRecord(errorPayload?.meta) ? (errorPayload.meta as UnknownRecord) : null
+    const requestId =
+      typeof payload.requestId === 'string'
+        ? payload.requestId
+        : typeof error.requestId === 'string'
+          ? error.requestId
+          : null
+
+    return { code, message, meta, requestId, issues: parseIssues(meta) }
+  }
+
   return {
     code: null,
     message: null,

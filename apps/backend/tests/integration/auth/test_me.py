@@ -37,6 +37,7 @@ async def test_me_returns_profile(api_client: AsyncClient, student_user: tuple[U
     assert payload['id'] == user.id
     assert payload['email'] == user.email
     assert payload['university_id'] == user.university_id
+    assert payload['university_name'] == user.university.name
 
 
 @pytest.mark.asyncio

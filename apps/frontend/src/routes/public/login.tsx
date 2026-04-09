@@ -4,11 +4,17 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { login as loginRequest, verifyPin, sessionQueryOptions } from '@/api/auth'
+import {
+  login as loginRequest,
+  SESSION_QUERY_KEY,
+  verifyPin,
+  sessionQueryOptions,
+} from '@/api/auth'
 import { AuthFormShell } from '@/components/layout/AuthFormShell'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import {
   Dialog,
   DialogContent,
@@ -222,6 +228,8 @@ export default function LoginRoute(): JSX.Element {
     pendingRememberMeRef.current = rememberMe
 
     try {
+      await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
+      queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
       const result = await loginRequest({
         identifier: trimmedIdentifier,
         password,
@@ -305,6 +313,8 @@ export default function LoginRoute(): JSX.Element {
     setPinSubmitting(true)
 
     try {
+      await queryClient.cancelQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
+      queryClient.removeQueries({ queryKey: SESSION_QUERY_KEY, exact: true })
       await verifyPin({
         pin_challenge_id: pinChallengeId,
         pin: pinValue,
@@ -432,6 +442,7 @@ export default function LoginRoute(): JSX.Element {
               id="login-identifier"
               name="identifier"
               placeholder="you@example.edu"
+              autoComplete="username"
               sensitive
               value={identifier}
               onChange={(event) => setIdentifier(event.target.value)}
@@ -442,10 +453,10 @@ export default function LoginRoute(): JSX.Element {
             <label htmlFor="login-password" className="text-sm font-medium text-foreground">
               Password
             </label>
-            <Input
+            <PasswordInput
               id="login-password"
               name="password"
-              type="password"
+              autoComplete="current-password"
               sensitive
               placeholder="Enter Password Here"
               value={password}
