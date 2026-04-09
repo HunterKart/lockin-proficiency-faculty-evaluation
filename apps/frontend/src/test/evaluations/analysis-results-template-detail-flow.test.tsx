@@ -120,7 +120,7 @@ describe('evaluation results template-detail flow', () => {
     expect(within(modal).getAllByRole('button', { name: /close/i })).toHaveLength(1)
   })
 
-  it('maps department-head self report subject changes onto the template-detail contract query', async () => {
+  it('maps department-head self report subject changes onto the locked student template-detail contract query', async () => {
     const templateDetailRequests: string[] = []
 
     installAnalysisResultsHandlers({
@@ -140,9 +140,10 @@ describe('evaluation results template-detail flow', () => {
     await user.click(screen.getByRole('radio', { name: 'Self' }))
     await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
+    const evaluationSource = await screen.findByRole('combobox', { name: 'Evaluation Source' })
+    expect(evaluationSource).toHaveTextContent('Students')
+    expect(evaluationSource).toHaveClass('pointer-events-none')
     await screen.findByRole('combobox', { name: 'Subject' })
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Students' }))
     await user.click(screen.getByRole('combobox', { name: 'Subject' }))
     await user.click(screen.getByRole('option', { name: /Distributed Systems/i }))
 

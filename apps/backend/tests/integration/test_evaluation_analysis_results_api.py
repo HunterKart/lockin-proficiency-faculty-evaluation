@@ -26,6 +26,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
+    EvaluationFacultyResult,
 )
 from app.models.role import Role, RoleName
 from app.models.university import University
@@ -130,23 +131,27 @@ async def _seed_shared_result_period(
     student_user: User,
     run_status: AnalysisRunStatus,
 ) -> int:
-    shared_template = await _create_template(
-        db_session,
-        university=university,
-        created_by=admin_user_id,
-        code=f'RES-SHARED-{run_status.value}',
-        name=f'Result Shared {run_status.value}',
-        intended=IntendedEvaluator.SHARED,
-        likert_scale=LikertScale.FIVE_POINT,
-        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
-        question_criterion_indexes=(0, 1),
-        open_ended_prompts=('Shared Result Feedback',),
-    )
     period = await _create_period(
         db_session,
         university=university,
         created_by=admin_user_id,
         template_mode=TemplateMode.SHARED,
+    )
+    status_code = {
+        AnalysisRunStatus.COMPLETED: 'COMP',
+        AnalysisRunStatus.COMPLETED_PARTIAL: 'PART',
+    }.get(run_status, run_status.value[:4].upper())
+    shared_template = await _create_template(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        code=f'RES-SH-{status_code}-{period.id}',
+        name=f'Result Shared {run_status.value} {period.id}',
+        intended=IntendedEvaluator.SHARED,
+        likert_scale=LikertScale.FIVE_POINT,
+        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
+        question_criterion_indexes=(0, 1),
+        open_ended_prompts=('Shared Result Feedback',),
     )
     period.summary_snapshot = {
         'school_year_label': 'AY 2025 - 2026',
@@ -412,6 +417,14 @@ async def _seed_shared_result_period(
                 low_confidence=False,
                 qualitative_score=Decimal('0.4000'),
             ),
+            EvaluationFacultyResult(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                overall_score=Decimal('0.6350'),
+                score_composition=AnalysisScoreComposition.COMPOSITE,
+                partial_fallback=run_status is AnalysisRunStatus.COMPLETED_PARTIAL,
+            ),
         ]
     )
     await db_session.flush()
@@ -488,6 +501,8 @@ async def _seed_single_source_result_period(
         created_by=admin_user_id,
         template_mode=TemplateMode.SEPARATE,
     )
+    period.term_id = 5
+    period.assessment_period = 'final'
     period.summary_snapshot = {
         'school_year_label': 'AY 2025 - 2026',
         'semester': '2nd Semester',
@@ -663,6 +678,14 @@ async def _seed_single_source_result_period(
                 analysis_source=AnalysisSource.PRIMARY,
                 low_confidence=False,
                 qualitative_score=Decimal('0.9000'),
+            ),
+            EvaluationFacultyResult(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                overall_score=Decimal('0.8850'),
+                score_composition=AnalysisScoreComposition.COMPOSITE,
+                partial_fallback=False,
             ),
         ]
     )
@@ -1146,7 +1169,7 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     assert university_records.status_code == 200, university_records.text
     university_records_body = university_records.json()
     assert list(university_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert len(university_records_body['records']) == 3
+    assert len(university_records_body['records']) == 4
 
     university_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/dashboard',
@@ -1154,7 +1177,7 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert university_dashboard.status_code == 200, university_dashboard.text
     university_dashboard_body = university_dashboard.json()
-    assert len(university_dashboard_body['available_departments']) == 1
+    assert len(university_dashboard_body['available_departments']) == 2
     assert university_dashboard_body['summary']['response_count'] == 2
 
 
@@ -1352,7 +1375,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     first_section = template_detail_body['collections']['sections'][0]
     open_ended_response = first_section['open_ended_questions'][0]['responses'][0]
     assert first_section['scale_max'] == 5.0
-    assert first_section['criteria'][0]['weight_pct'] == 60.0
+    assert first_section['criteria'][0]['weight_pct'] == 50.0
     assert open_ended_response['text'].startswith('Student kept line 1')
 
     subject_detail = await api_client.get(

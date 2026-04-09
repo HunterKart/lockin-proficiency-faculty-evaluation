@@ -127,8 +127,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                     academic_year_label=row.academic_year_label,
                     semester_label=row.semester_label,
                     assessment_period=row.assessment_period,
-                    assessment_period_label=self._assessment_period_label(row.assessment_period)
-                    or row.assessment_period.title(),
+                    assessment_period_label=row.assessment_period.title(),
                 ),
             )
             for row in filtered_rows
@@ -534,8 +533,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                         academic_year_label=row.academic_year_label,
                         semester_label=row.semester_label,
                         assessment_period=row.assessment_period,
-                        assessment_period_label=self._assessment_period_label(row.assessment_period)
-                        or row.assessment_period.title(),
+                        assessment_period_label=row.assessment_period.title(),
                     )
                 )
                 seen_periods.add(row.period_id)

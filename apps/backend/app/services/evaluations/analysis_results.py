@@ -134,9 +134,9 @@ _ASSESSMENT_PERIOD_SORT_ORDER = {
     'midterm': 1,
 }
 _SEMESTER_SORT_ORDER = {
-    '1st semester': 3,
+    '1st semester': 1,
     '2nd semester': 2,
-    'summer': 1,
+    'summer': 3,
 }
 
 
@@ -1291,36 +1291,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             )
             return _ResolvedResultRun(period=period, run=run)
 
-        run = await self.session.scalar(
-            select(EvaluationAnalysisRun)
-            .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
-            .options(
-                selectinload(EvaluationAnalysisRun.period)
-                .selectinload(EvaluationPeriod.term)
-                .selectinload(SchoolTerm.school_year),
-                selectinload(EvaluationAnalysisRun.period)
-                .selectinload(EvaluationPeriod.assignments)
-                .selectinload(EvaluationPeriodTemplate.template)
-                .selectinload(EvaluationTemplate.criteria),
-                selectinload(EvaluationAnalysisRun.period)
-                .selectinload(EvaluationPeriod.assignments)
-                .selectinload(EvaluationPeriodTemplate.template)
-                .selectinload(EvaluationTemplate.questions),
-                selectinload(EvaluationAnalysisRun.period)
-                .selectinload(EvaluationPeriod.assignments)
-                .selectinload(EvaluationPeriodTemplate.template_version),
-            )
-            .where(
-                EvaluationPeriod.university_id == university_id,
-                EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
-            )
-            .order_by(
-                EvaluationAnalysisRun.triggered_at.desc(),
-                EvaluationAnalysisRun.id.desc(),
-            )
-            .limit(1)
-        )
-        return _ResolvedResultRun(period=run.period if run is not None else None, run=run)
+        visible_runs = await self._list_visible_runs_for_university(university_id=university_id)
+        if not visible_runs:
+            return _ResolvedResultRun(period=None, run=None)
+        return visible_runs[0]
 
     async def _list_visible_runs_for_university(
         self,
@@ -1352,16 +1326,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                         EvaluationPeriod.university_id == university_id,
                         EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
                     )
-                    .order_by(
-                        EvaluationAnalysisRun.triggered_at.desc(),
-                        EvaluationAnalysisRun.id.desc(),
-                    )
                 )
             )
             .scalars()
             .all()
         )
-        return [_ResolvedResultRun(period=run.period, run=run) for run in runs]
+        resolved_runs = [_ResolvedResultRun(period=run.period, run=run) for run in runs]
+        resolved_runs.sort(key=self._visible_run_sort_key, reverse=True)
+        return resolved_runs
 
     async def _department_exists_in_university(
         self,
@@ -1742,6 +1714,21 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     def _semester_sort_value(self, semester: str | None) -> int:
         normalized = str(semester or '').strip().lower()
         return _SEMESTER_SORT_ORDER.get(normalized, 0)
+
+    def _visible_run_sort_key(
+        self,
+        resolved: _ResolvedResultRun,
+    ) -> tuple[int, int, int, int, object, int]:
+        _, school_year_label, semester = _period_labels(resolved.period)
+        year_start, year_end = self._school_year_sort_value(school_year_label)
+        return (
+            year_start,
+            year_end,
+            self._semester_sort_value(semester),
+            self._assessment_period_sort_value(resolved.period.assessment_period),
+            resolved.run.triggered_at,
+            int(resolved.run.id),
+        )
 
     def _school_year_sort_value(self, school_year_label: str | None) -> tuple[int, int]:
         label = str(school_year_label or '').strip()
