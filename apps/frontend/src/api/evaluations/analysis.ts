@@ -501,6 +501,7 @@ export type AnalysisTemplateCriterionMetric = {
   criterion_id: number
   title: string
   description: string | null
+  weight_pct?: number | null
   average_score: number | null
   questions: AnalysisTemplateQuestionMetric[]
 }

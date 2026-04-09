@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -151,5 +151,31 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
       'aria-disabled',
       'true',
     )
+  })
+
+  it('shows a bottom Generate Report action and forwards the current university report filters to Reports Center', async () => {
+    installAnalysisResultsHandlers()
+
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/university-admin/dashboard?view=evaluation_result')
+
+    renderWithQueryClient(<UniversityAdminEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('view')).toBe('reports_center')
+      expect(params.get('report_scope')).toBe('university')
+      expect(params.get('report_academic_year')).toBe('2025-2026')
+      expect(params.get('report_semester')).toBe('second-semester')
+      expect(params.get('report_period')).toBe('final')
+      expect(params.get('report_source')).toBe('combined')
+      expect(params.get('report_department_id')).toBeNull()
+      expect(params.get('report_department_name')).toBeNull()
+      expect(params.get('report_origin')).toBe('evaluation_result')
+    })
   })
 })

@@ -75,6 +75,7 @@ async def list_faculty_directory(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: FacultyDirectoryService = Depends(get_faculty_directory_service),  # noqa: B008
     search: str | None = Query(default=None, min_length=1),
+    department_id: int | None = Query(default=None, ge=1),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=5, ge=1, le=100),
 ) -> FacultyDirectoryListResponse | Response:
@@ -86,6 +87,7 @@ async def list_faculty_directory(
             user=user,
             role_name=role_name,
             search=search,
+            department_id=department_id,
             page=page,
             page_size=page_size,
         )

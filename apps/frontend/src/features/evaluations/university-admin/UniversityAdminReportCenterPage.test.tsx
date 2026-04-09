@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -110,6 +110,7 @@ describe('UniversityAdminReportCenterPage', () => {
 
     expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument()
     expect(screen.getByText('Maritime')).toBeInTheDocument()
+    expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
     expect(
       facultyLabel.compareDocumentPosition(departmentLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
@@ -145,7 +146,10 @@ describe('UniversityAdminReportCenterPage', () => {
     window.history.replaceState({}, '', '/?view=reports_center&report_context_token=test-token')
     const queryClient = createTestQueryClient()
     const queryOptions = facultyDirectoryReportContextQueryOptions('test-token')
-    queryClient.setQueryDefaults(queryOptions.queryKey, { staleTime: Number.POSITIVE_INFINITY })
+    queryClient.setQueryDefaults(queryOptions.queryKey, {
+      gcTime: Number.POSITIVE_INFINITY,
+      staleTime: Number.POSITIVE_INFINITY,
+    })
     queryClient.setQueryData(
       queryOptions.queryKey,
       createFacultyDirectoryResolvedContext('test-token'),
@@ -154,12 +158,117 @@ describe('UniversityAdminReportCenterPage', () => {
     render(<UniversityAdminReportCenterPage />, queryClient)
 
     expect(await screen.findByText('Review Preview Output')).toBeInTheDocument()
+    expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
     expect(screen.getByText(/^Faculty Name$/)).toBeInTheDocument()
     expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getByText(/^Department$/)).toBeInTheDocument()
     expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
     expect(screen.getByText(/^Subject$/)).toBeInTheDocument()
     expect(screen.getByText('CS-401')).toBeInTheDocument()
+  })
+
+  it('preserves backend faculty-directory context values in review and summary output', async () => {
+    const user = userEvent.setup()
+
+    window.history.replaceState({}, '', '/?view=reports_center&report_context_token=manual-qa-token')
+    const queryClient = createTestQueryClient()
+    const queryOptions = facultyDirectoryReportContextQueryOptions('manual-qa-token')
+    queryClient.setQueryDefaults(queryOptions.queryKey, {
+      gcTime: Number.POSITIVE_INFINITY,
+      staleTime: Number.POSITIVE_INFINITY,
+    })
+    queryClient.setQueryData(queryOptions.queryKey, {
+      report_type: 'summary',
+      scope: 'self',
+      academic_year: '2025-2026',
+      semester: 'first-semester',
+      period: 'final',
+      evaluation_source: 'combined',
+      subject: null,
+      department_name: 'Computing and Data Studies',
+      faculty_id: 'UCLM-FAC-010',
+      faculty_name: 'Benicio Castro',
+      origin: 'faculty_directory',
+    })
+
+    render(<UniversityAdminReportCenterPage role="faculty" />, queryClient)
+
+    expect(await screen.findByText('Review Preview Output')).toBeInTheDocument()
+    expect(screen.getByText(/^Faculty Name$/)).toBeInTheDocument()
+    expect(screen.getByText('Benicio Castro')).toBeInTheDocument()
+    expect(screen.getByText(/^Department$/)).toBeInTheDocument()
+    expect(screen.getByText('Computing and Data Studies')).toBeInTheDocument()
+    expect(screen.getByText(/^Semester$/)).toBeInTheDocument()
+    expect(screen.getByText('1st Semester')).toBeInTheDocument()
+    expect(screen.getByText(/^Period$/)).toBeInTheDocument()
+    expect(screen.getByText('Final')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Preview Report' }))
+
+    const [printPayload] = vi.mocked(printReportCenterSummaryPayload).mock.calls.at(-1) ?? []
+    const printHtml = printPayload?.markup ?? ''
+
+    expect(printPayload?.title).toBe('1st Semester AY 2025 - 2026 Final - Benicio Castro')
+    expect(printHtml).toContain('Computing and Data Studies')
+  })
+
+  it('refreshes the review preview when the report-context token changes', async () => {
+    window.history.replaceState({}, '', '/?view=reports_center&report_context_token=token-one')
+    const queryClient = createTestQueryClient()
+    const firstQueryOptions = facultyDirectoryReportContextQueryOptions('token-one')
+    const secondQueryOptions = facultyDirectoryReportContextQueryOptions('token-two')
+
+    queryClient.setQueryDefaults(firstQueryOptions.queryKey, {
+      gcTime: Number.POSITIVE_INFINITY,
+      staleTime: Number.POSITIVE_INFINITY,
+    })
+    queryClient.setQueryDefaults(secondQueryOptions.queryKey, {
+      gcTime: Number.POSITIVE_INFINITY,
+      staleTime: Number.POSITIVE_INFINITY,
+    })
+    queryClient.setQueryData(firstQueryOptions.queryKey, {
+      report_type: 'summary',
+      scope: 'self',
+      academic_year: '2025-2026',
+      semester: 'first-semester',
+      period: 'final',
+      evaluation_source: 'combined',
+      subject: null,
+      department_name: 'Computing and Data Studies',
+      faculty_id: 'UCLM-FAC-010',
+      faculty_name: 'Benicio Castro',
+      origin: 'faculty_directory',
+    })
+    queryClient.setQueryData(secondQueryOptions.queryKey, {
+      report_type: 'summary',
+      scope: 'self',
+      academic_year: '2025-2026',
+      semester: 'second-semester',
+      period: 'midterm',
+      evaluation_source: 'students',
+      subject: 'distributed-systems',
+      department_name: 'College of Computer Studies',
+      faculty_id: 'UCLM-FAC-010',
+      faculty_name: 'Benicio Castro',
+      origin: 'faculty_directory',
+    })
+
+    render(<UniversityAdminReportCenterPage role="faculty" />, queryClient)
+
+    expect(await screen.findByText('1st Semester')).toBeInTheDocument()
+    expect(screen.getByText('Computing and Data Studies')).toBeInTheDocument()
+
+    await act(async () => {
+      window.history.replaceState({}, '', '/?view=reports_center&report_context_token=token-two')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('2nd Semester')).toBeInTheDocument()
+      expect(screen.getByText('Midterm')).toBeInTheDocument()
+      expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+      expect(screen.getByText('Distributed Systems')).toBeInTheDocument()
+    })
   })
 
   it('uses subject display label in printable summary metadata', async () => {
@@ -420,6 +529,21 @@ describe('UniversityAdminReportCenterPage', () => {
 
     expect(screen.getByText('Review Preview Output')).toBeInTheDocument()
     expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
+  })
+
+  it('omits scope for department-head faculty-directory self review entries', () => {
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_prefill=1&report_type=summary&report_scope=self&report_academic_year=2025-2026&report_semester=first-semester&report_period=final&report_source=students&report_department_name=Computing%20and%20Data%20Studies&report_faculty_name=Benicio%20Castro&report_origin=faculty_directory',
+    )
+
+    render(<UniversityAdminReportCenterPage role="department_head" />)
+
+    expect(screen.getByText('Review Preview Output')).toBeInTheDocument()
+    expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
+    expect(screen.getByText(/^Faculty Name$/)).toBeInTheDocument()
+    expect(screen.getByText('Benicio Castro')).toBeInTheDocument()
   })
 
   it('keeps academic year, semester, and period adjacent in the review summary', async () => {

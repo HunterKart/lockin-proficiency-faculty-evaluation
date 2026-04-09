@@ -161,6 +161,10 @@ const DEFAULT_ASSIGNED_DEPARTMENT =
   UNIVERSITY_DEPARTMENT_DEFINITIONS[0] ??
   null
 
+const DEPARTMENT_PREFILL_VALUE_ALIASES: Record<string, string> = {
+  'computing and data studies': 'CCS',
+}
+
 const SUMMARY_REPORT_IDENTITIES = {
   faculty: {
     name: 'Dr. Alexander Y. Bucol',
@@ -275,6 +279,8 @@ function getDepartmentValueFromPrefill(prefill: ReportCenterPrefill): string | n
     if (labelMatch) {
       return labelMatch.value
     }
+
+    return DEPARTMENT_PREFILL_VALUE_ALIASES[normalized] ?? null
   }
 
   return null
@@ -328,11 +334,7 @@ function sanitizeReportCenterPrefill(
   const subjectFromPrefill = prefill.subject?.trim() ?? ''
   const subject = allowPrefilledSubject ? subjectFromPrefill : ''
 
-  const department =
-    role === 'university_admin' &&
-    (prefill.scope === 'department' || prefill.origin === 'faculty_directory')
-      ? getDepartmentValueFromPrefill(prefill)
-      : null
+  const department = getDepartmentValueFromPrefill(prefill)
 
   return {
     reportType: prefill.reportType,
@@ -351,20 +353,15 @@ function sanitizeReportCenterPrefill(
 
 function getInitialReportCenterPrefill(
   role: ReportCenterRole,
+  search = typeof window === 'undefined' ? '' : window.location.search,
 ): SanitizedReportCenterPrefill | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
-  return sanitizeReportCenterPrefill(parseReportCenterPrefill(window.location.search), role)
+  return sanitizeReportCenterPrefill(parseReportCenterPrefill(search), role)
 }
 
-function getReportContextToken(): string | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
-  const params = new URLSearchParams(window.location.search)
+function getReportContextToken(
+  search = typeof window === 'undefined' ? '' : window.location.search,
+): string | null {
+  const params = new URLSearchParams(search)
   const token = params.get('report_context_token')
   return token && token.trim().length > 0 ? token.trim() : null
 }
@@ -422,6 +419,10 @@ function getSubjectDisplayLabel(subject: string | null): string | null {
   const optionLabel = getOptionLabel(SUBJECT_OPTIONS, trimmed)
   if (optionLabel) {
     return optionLabel
+  }
+
+  if (trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed)) {
+    return trimmed
   }
 
   const normalized = trimmed.toLowerCase()
@@ -1101,9 +1102,11 @@ function buildReviewRows({
   subject: string
 }): Array<{ label: string; value: string }> {
   const selectedDepartment = getSelectedDepartment(department)
+  const normalizedPrefilledDepartmentName = prefilledDepartmentName?.trim() ?? ''
   const departmentLabel =
-    selectedDepartment?.label ??
-    (prefilledDepartmentName?.trim().length ? prefilledDepartmentName.trim() : null)
+    normalizedPrefilledDepartmentName.length > 0
+      ? normalizedPrefilledDepartmentName
+      : (selectedDepartment?.label ?? null)
   const facultyName = prefilledFacultyName?.trim() ?? ''
   const subjectLabel = getSubjectDisplayLabel(subject)
   const hasFacultyContext = facultyName.length > 0
@@ -1509,10 +1512,11 @@ export default function UniversityAdminReportCenterPage({
   role?: ReportCenterRole
 }): JSX.Element {
   const defaultScope = getDefaultScopeForRole(role)
-  const [reportContextToken] = useState<string | null>(() => getReportContextToken())
-  const [staticPrefilledState] = useState<SanitizedReportCenterPrefill | null>(() =>
-    getInitialReportCenterPrefill(role),
+  const [locationSearch, setLocationSearch] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.search,
   )
+  const reportContextToken = getReportContextToken(locationSearch)
+  const staticPrefilledState = getInitialReportCenterPrefill(role, locationSearch)
   const reportContextQuery = useQuery({
     ...facultyDirectoryReportContextQueryOptions(reportContextToken ?? ''),
     enabled: reportContextToken !== null,
@@ -1547,6 +1551,21 @@ export default function UniversityAdminReportCenterPage({
   )
 
   useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    const syncLocationSearch = (): void => {
+      setLocationSearch(window.location.search)
+    }
+
+    window.addEventListener('popstate', syncLocationSearch)
+    return () => {
+      window.removeEventListener('popstate', syncLocationSearch)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!prefilledState) {
       return
     }
@@ -1572,7 +1591,8 @@ export default function UniversityAdminReportCenterPage({
   const selectedReportType = reportType
     ? (REPORT_TYPE_OPTIONS.find((option) => option.value === reportType) ?? null)
     : null
-  const effectiveDepartmentValue = role === 'university_admin' ? department : roleDepartmentValue
+  const effectiveDepartmentValue =
+    role === 'university_admin' ? department : (department ?? roleDepartmentValue)
   const isDepartmentHeadSelfScope =
     role === 'department_head' && scope === 'self' && prefilledState?.origin !== 'faculty_directory'
   const effectiveEvaluationSource: EvaluationSource | null = isDepartmentHeadSelfScope
@@ -1601,13 +1621,15 @@ export default function UniversityAdminReportCenterPage({
   const isDirectContextEntry =
     prefilledState !== null &&
     (prefilledState.origin === 'evaluation_result' || prefilledState.origin === 'faculty_directory')
+  const includeScopeInReview =
+    showScopeSection && prefilledState?.origin !== 'faculty_directory'
 
   const reviewRows =
     reportType && scope && effectiveEvaluationSource
       ? buildReviewRows({
           reportType,
           scope,
-          includeScope: showScopeSection,
+          includeScope: includeScopeInReview,
           department: effectiveDepartmentValue,
           prefilledDepartmentName: prefilledState?.departmentName ?? null,
           prefilledFacultyName: prefilledState?.facultyName ?? null,

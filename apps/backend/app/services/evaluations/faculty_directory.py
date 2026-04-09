@@ -16,6 +16,7 @@ from app.models.role import RoleName
 from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
+    AnalysisDepartmentOption,
     AnalysisResultEvaluatorSource,
     AnalysisSubjectOption,
     FacultyScopeMetadata,
@@ -92,6 +93,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         user: User,
         role_name: RoleName,
         search: str | None,
+        department_id: int | None,
         page: int,
         page_size: int,
     ) -> FacultyDirectoryListResponse:
@@ -104,6 +106,11 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             ) > self._faculty_period_sort_key(current):
                 latest_rows_by_faculty[row.faculty_user_id] = row
 
+        latest_rows = list(latest_rows_by_faculty.values())
+        available_departments = self._available_departments(rows=latest_rows)
+        filtered_rows = [
+            row for row in latest_rows if department_id is None or row.department_id == department_id
+        ]
         items = [
             FacultyDirectoryListItem(
                 faculty_user_id=row.faculty_user_id,
@@ -122,7 +129,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                     or row.assessment_period.title(),
                 ),
             )
-            for row in latest_rows_by_faculty.values()
+            for row in filtered_rows
         ]
 
         filtered_items = self._apply_search(items=items, search=search)
@@ -142,6 +149,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
 
         return FacultyDirectoryListResponse(
             items=paginated_items,
+            available_departments=available_departments,
             pagination=FacultyDirectoryListPagination(
                 page=current_page,
                 page_size=page_size,
@@ -441,6 +449,27 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             if all(token in haystack for token in tokens):
                 filtered.append(item)
         return filtered
+
+    def _available_departments(
+        self,
+        *,
+        rows: list[_FacultyPeriodRow],
+    ) -> list[AnalysisDepartmentOption]:
+        departments: dict[int, str] = {}
+        for row in rows:
+            if row.department_id is None or not row.department_name:
+                continue
+            departments[row.department_id] = row.department_name
+        return [
+            AnalysisDepartmentOption(
+                department_id=department_id,
+                department_name=department_name,
+            )
+            for department_id, department_name in sorted(
+                departments.items(),
+                key=lambda item: item[1].lower(),
+            )
+        ]
 
     def _select_faculty_period_row(
         self,

@@ -3,6 +3,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.evaluations.analysis_results import (
+    AnalysisDepartmentOption,
     AnalysisResultEvaluatorSource,
     AnalysisSubjectOption,
     FacultyTemplateDetailResponse,
@@ -91,6 +92,7 @@ class FacultyDirectoryListPagination(BaseModel):
 
 class FacultyDirectoryListResponse(BaseModel):
     items: list[FacultyDirectoryListItem] = Field(default_factory=list)
+    available_departments: list[AnalysisDepartmentOption] = Field(default_factory=list)
     pagination: FacultyDirectoryListPagination
 
 

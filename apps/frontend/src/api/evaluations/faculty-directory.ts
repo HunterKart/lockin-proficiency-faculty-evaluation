@@ -1,5 +1,6 @@
 import { apiClient } from '@/api/client'
 import type {
+  AnalysisDepartmentOption,
   AnalysisResultEvaluatorSource,
   AnalysisSubjectOption,
   FacultyTemplateDetailResponse,
@@ -76,6 +77,7 @@ export type FacultyDirectoryListItem = {
 
 export type FacultyDirectoryListResponse = {
   items: FacultyDirectoryListItem[]
+  available_departments: AnalysisDepartmentOption[]
   pagination: {
     page: number
     page_size: number
@@ -95,6 +97,7 @@ export type FacultyDirectoryDetailResponse = {
 
 export type FacultyDirectoryListParams = {
   search?: string
+  department_id?: number
   page?: number
   page_size?: number
 }

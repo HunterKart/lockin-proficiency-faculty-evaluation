@@ -48,6 +48,14 @@ const FACULTY_DIRECTORY_FACULTY: FacultyDirectoryMockFaculty[] = [
     university_name: 'University of Cebu Lapu-Lapu and Mandaue',
     latest_evaluation_score: 0.806,
   },
+  {
+    faculty_user_id: 24,
+    faculty_id: 'UCLM-FAC-011',
+    full_name: 'Ariana Morales',
+    department_name: 'Education and Communication',
+    university_name: 'University of Cebu Lapu-Lapu and Mandaue',
+    latest_evaluation_score: 0.714,
+  },
 ]
 
 const FACULTY_DIRECTORY_SUBJECTS = [
@@ -73,11 +81,30 @@ function resolveFacultyDirectoryDetailSource(value: string | null): AnalysisResu
 
 function createFacultyDirectoryListResponse(
   search: string,
+  departmentId: number | null,
   page: number,
   pageSize: number,
 ): FacultyDirectoryListResponse {
   const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const available_departments = Array.from(
+    new Map(
+      FACULTY_DIRECTORY_FACULTY.map((faculty, index) => [
+        faculty.department_name,
+        {
+          department_id: index + 1,
+          department_name: faculty.department_name,
+        },
+      ]),
+    ).values(),
+  ).sort((left, right) => left.department_name.localeCompare(right.department_name))
+  const departmentNameById = new Map(
+    available_departments.map((department) => [department.department_id, department.department_name]),
+  )
+  const selectedDepartmentName = departmentId != null ? departmentNameById.get(departmentId) : null
   const filtered = FACULTY_DIRECTORY_FACULTY.filter((item) => {
+    if (selectedDepartmentName && item.department_name !== selectedDepartmentName) {
+      return false
+    }
     if (tokens.length === 0) {
       return true
     }
@@ -106,6 +133,7 @@ function createFacultyDirectoryListResponse(
         assessment_period_label: 'Final',
       },
     })),
+    available_departments,
     pagination: {
       page: currentPage,
       page_size: pageSize,
@@ -248,12 +276,14 @@ export function createFacultyDirectoryMswHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/api/v1/faculty-directory`, ({ request }) => {
       const url = new URL(request.url)
       const search = url.searchParams.get('search') ?? ''
+      const departmentId = Number(url.searchParams.get('department_id') ?? '')
       const page = Number(url.searchParams.get('page') ?? '1')
       const pageSize = Number(url.searchParams.get('page_size') ?? '5')
 
       return HttpResponse.json(
         createFacultyDirectoryListResponse(
           search,
+          Number.isFinite(departmentId) ? departmentId : null,
           Number.isFinite(page) ? page : 1,
           Number.isFinite(pageSize) ? pageSize : 5,
         ),

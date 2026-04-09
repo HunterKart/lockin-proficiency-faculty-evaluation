@@ -1,5 +1,7 @@
 import { useDeferredValue, useEffect, useState, type JSX } from 'react'
 
+import { useQueryClient } from '@tanstack/react-query'
+
 import { ArrowLeft, Eye, Search } from 'lucide-react'
 
 import type { AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
@@ -24,6 +26,7 @@ import {
   ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS,
   resolveAnalysisErrorMessage,
   toAnalysisApiEvaluatorSource,
+  toAnalysisUiEvaluatorSource,
 } from '@/features/evaluations/shared/analysis-contract'
 import {
   ResultsLegendCard,
@@ -42,6 +45,7 @@ import {
   useFacultyDirectoryList,
   useGenerateFacultyDirectoryReportContext,
 } from '@/hooks/useFacultyDirectory'
+import { SESSION_QUERY_KEY, type SessionResponse } from '@/api/auth'
 
 type FacultyDirectoryRole = 'department_head' | 'university_admin'
 type ViewMode = 'directory' | 'detail'
@@ -56,6 +60,7 @@ type DetailFilters = {
 
 const DEFAULT_PAGE_SIZE = 5
 const OVERALL_SUBJECT_VALUE = 'overall'
+const ALL_DEPARTMENTS_VALUE = 'all_departments'
 
 function isSubjectVisible(source: AnalysisResultUiEvaluatorSource): boolean {
   return source !== 'dept_head'
@@ -100,16 +105,27 @@ export default function FacultyDirectoryScreen({
 }: {
   role: FacultyDirectoryRole
 }): JSX.Element {
+  const queryClient = useQueryClient()
   const [viewMode, setViewMode] = useState<ViewMode>('directory')
   const [selectedFacultyUserId, setSelectedFacultyUserId] = useState<number | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
+  const [departmentId, setDepartmentId] = useState(ALL_DEPARTMENTS_VALUE)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [legendExpanded, setLegendExpanded] = useState(true)
+  const [detailSectionPage, setDetailSectionPage] = useState(0)
   const [detailFilters, setDetailFilters] = useState<DetailFilters>(createDefaultDetailFilters())
 
   const deferredSearch = useDeferredValue(search)
+  const session = queryClient.getQueryData<SessionResponse>(SESSION_QUERY_KEY)
+  const isDepartmentHeadSelfDetail =
+    role === 'department_head' &&
+    session?.userId != null &&
+    selectedFacultyUserId === session.userId
+  const effectiveEvaluationSource = isDepartmentHeadSelfDetail
+    ? 'students'
+    : detailFilters.evaluationSource
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -123,10 +139,14 @@ export default function FacultyDirectoryScreen({
 
   useEffect(() => {
     setPage(1)
-  }, [deferredSearch, pageSize])
+  }, [deferredSearch, departmentId, pageSize])
 
   const listQuery = useFacultyDirectoryList({
     search: deferredSearch.length > 0 ? deferredSearch : undefined,
+    department_id:
+      role === 'university_admin' && departmentId !== ALL_DEPARTMENTS_VALUE
+        ? Number(departmentId)
+        : undefined,
     page,
     page_size: pageSize,
   })
@@ -136,7 +156,7 @@ export default function FacultyDirectoryScreen({
       detailFilters.academicYearId.length > 0 ? Number(detailFilters.academicYearId) : undefined,
     semester_id: detailFilters.semesterId.length > 0 ? Number(detailFilters.semesterId) : undefined,
     period_id: detailFilters.periodId.length > 0 ? Number(detailFilters.periodId) : undefined,
-    evaluation_source: toAnalysisApiEvaluatorSource(detailFilters.evaluationSource),
+    evaluation_source: toAnalysisApiEvaluatorSource(effectiveEvaluationSource),
     subject_id:
       detailFilters.subjectId.length > 0 && detailFilters.subjectId !== OVERALL_SUBJECT_VALUE
         ? Number(detailFilters.subjectId)
@@ -214,9 +234,21 @@ export default function FacultyDirectoryScreen({
     }
   }, [detailFilters, detailQuery.data])
 
+  useEffect(() => {
+    setDetailSectionPage(0)
+  }, [
+    selectedFacultyUserId,
+    detailFilters.academicYearId,
+    detailFilters.semesterId,
+    detailFilters.periodId,
+    detailFilters.evaluationSource,
+    detailFilters.subjectId,
+  ])
+
   function openFacultyDetail(facultyUserId: number): void {
     setSelectedFacultyUserId(facultyUserId)
     setDetailFilters(createDefaultDetailFilters())
+    setDetailSectionPage(0)
     setLegendExpanded(true)
     setViewMode('detail')
   }
@@ -239,7 +271,7 @@ export default function FacultyDirectoryScreen({
         semester_id:
           detailFilters.semesterId.length > 0 ? Number(detailFilters.semesterId) : undefined,
         period_id: detailFilters.periodId.length > 0 ? Number(detailFilters.periodId) : undefined,
-        evaluation_source: toAnalysisApiEvaluatorSource(detailFilters.evaluationSource),
+        evaluation_source: toAnalysisApiEvaluatorSource(effectiveEvaluationSource),
         subject_id:
           detailFilters.subjectId.length > 0 && detailFilters.subjectId !== OVERALL_SUBJECT_VALUE
             ? Number(detailFilters.subjectId)
@@ -262,6 +294,17 @@ export default function FacultyDirectoryScreen({
     }
     const items = listQuery.data?.items ?? []
     const columnCount = role === 'university_admin' ? 6 : 5
+    const availableDepartments = listQuery.data?.available_departments ?? []
+    const departmentOptions: SelectFieldOption[] = [
+      { value: ALL_DEPARTMENTS_VALUE, label: 'All departments' },
+      ...availableDepartments.map((department) => ({
+        value: String(department.department_id),
+        label: department.department_name,
+      })),
+    ]
+    const hasActiveDirectoryFilters =
+      deferredSearch.length > 0 ||
+      (role === 'university_admin' && departmentId !== ALL_DEPARTMENTS_VALUE)
 
     return (
       <section className="space-y-6 pb-8">
@@ -272,18 +315,34 @@ export default function FacultyDirectoryScreen({
         />
 
         <section className="rounded-xl border border-border bg-background px-4 py-4 shadow-sm">
-          <div className="relative w-full min-[1280px]:max-w-[24rem]">
-            <label htmlFor={`${role}-faculty-directory-search`} className="sr-only">
-              Search faculty directory
-            </label>
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id={`${role}-faculty-directory-search`}
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Search teacher's name..."
-              className="h-11 rounded-xl pl-10"
-            />
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="relative w-full min-[1280px]:max-w-[24rem]">
+              <label htmlFor={`${role}-faculty-directory-search`} className="sr-only">
+                Search faculty directory
+              </label>
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id={`${role}-faculty-directory-search`}
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Search teacher's name..."
+                className="h-11 rounded-xl pl-10"
+              />
+            </div>
+
+            {role === 'university_admin' ? (
+              <SelectField
+                id={`${role}-faculty-directory-department`}
+                label="Department"
+                value={departmentId}
+                onValueChange={setDepartmentId}
+                options={departmentOptions}
+                className="xl:flex xl:items-center xl:gap-3 xl:space-y-0"
+                labelClassName="xl:whitespace-nowrap"
+                triggerClassName="h-11 min-w-[16rem] rounded-xl"
+                containerClassName="w-full xl:w-auto"
+              />
+            ) : null}
           </div>
         </section>
 
@@ -328,8 +387,8 @@ export default function FacultyDirectoryScreen({
                       colSpan={columnCount}
                       className="px-5 py-12 text-center text-sm text-muted-foreground"
                     >
-                      {deferredSearch.length > 0
-                        ? 'No faculty matched the current search.'
+                      {hasActiveDirectoryFilters
+                        ? 'No faculty matched the current filters.'
                         : 'No faculty directory entries are available yet.'}
                     </TableCell>
                   </TableRow>
@@ -476,7 +535,14 @@ export default function FacultyDirectoryScreen({
         label: item.subject_code || item.subject_name,
       })),
     ]
-    const canShowSubject = isSubjectVisible(detailFilters.evaluationSource)
+    const evaluationSourceOptions: SelectFieldOption[] = isDepartmentHeadSelfDetail
+      ? ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => option.value === 'students')
+      : ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) =>
+          detail.filter_options.evaluation_sources
+            .map((source) => toAnalysisUiEvaluatorSource(source))
+            .includes(option.value),
+        )
+    const canShowSubject = isSubjectVisible(effectiveEvaluationSource)
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">
@@ -488,20 +554,15 @@ export default function FacultyDirectoryScreen({
             onBack={handleBackToDirectory}
             identityLabel="Faculty Name"
             identityValue={detail.faculty_info.full_name}
+            identitySubtext={detail.faculty_info.department_name ?? undefined}
             action={<ResultsRespondentsMeta count={detail.respondent_count} />}
           />
 
-          {detail.faculty_info.department_name ? (
-            <div className="mt-4 border-t border-border pt-4">
-              <p className="text-sm text-muted-foreground">{detail.faculty_info.department_name}</p>
-            </div>
-          ) : null}
-
-          <ResultsReportControls>
+          <ResultsReportControls contentClassName="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5 xl:items-end">
             <SelectField
               id={`${role}-faculty-directory-source`}
               label="Evaluation Source"
-              value={detailFilters.evaluationSource}
+              value={effectiveEvaluationSource}
               onValueChange={(value) =>
                 setDetailFilters((current) => ({
                   ...current,
@@ -512,9 +573,10 @@ export default function FacultyDirectoryScreen({
                       : current.subjectId || OVERALL_SUBJECT_VALUE,
                 }))
               }
-              options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
+              options={evaluationSourceOptions}
               placeholder="Select Evaluation Source"
-              containerClassName="w-full sm:w-[15rem]"
+              containerClassName="min-w-0 w-full"
+              disabled={isDepartmentHeadSelfDetail}
             />
             <SelectField
               id={`${role}-faculty-directory-academic-year`}
@@ -531,7 +593,7 @@ export default function FacultyDirectoryScreen({
               }
               options={academicYearOptions}
               placeholder="Select Academic Year"
-              containerClassName="w-full sm:w-[14rem]"
+              containerClassName="min-w-0 w-full"
             />
             <SelectField
               id={`${role}-faculty-directory-semester`}
@@ -547,7 +609,7 @@ export default function FacultyDirectoryScreen({
               }
               options={semesterOptions}
               placeholder="Select Semester"
-              containerClassName="w-full sm:w-[14rem]"
+              containerClassName="min-w-0 w-full"
             />
             <SelectField
               id={`${role}-faculty-directory-period`}
@@ -562,7 +624,7 @@ export default function FacultyDirectoryScreen({
               }
               options={periodOptions}
               placeholder="Select Period"
-              containerClassName="w-full sm:w-[12rem]"
+              containerClassName="min-w-0 w-full"
             />
             {canShowSubject ? (
               <SelectField
@@ -577,31 +639,10 @@ export default function FacultyDirectoryScreen({
                 }
                 options={subjectOptions}
                 placeholder="Select Subject"
-                containerClassName="w-full sm:w-[14rem]"
+                containerClassName="min-w-0 w-full"
               />
             ) : null}
-            <Button
-              type="button"
-              onClick={handleGenerateReport}
-              disabled={generateReportContext.isPending || detailQuery.isFetching}
-              className="h-11 rounded-lg px-5"
-            >
-              {generateReportContext.isPending ? 'Generating...' : 'Generate Report'}
-            </Button>
           </ResultsReportControls>
-
-          {generateReportContext.isError ? (
-            <div className="mt-4">
-              <AnalysisSurfaceState
-                title="We couldn’t hand off this report to Reports Center"
-                description={resolveAnalysisErrorMessage(
-                  generateReportContext.error,
-                  'Try again after confirming the report-context endpoint is reachable.',
-                )}
-                tone="error"
-              />
-            </div>
-          ) : null}
 
           <div className="mt-4">
             <ResultsLegendCard
@@ -623,8 +664,8 @@ export default function FacultyDirectoryScreen({
                 <ResultsTemplateSections
                   sections={detail.report.collections.sections}
                   templateMode={detail.report.summary.template_mode}
-                  pageIndex={0}
-                  onPageChange={() => {}}
+                  pageIndex={detailSectionPage}
+                  onPageChange={setDetailSectionPage}
                   overallQualitativeScore={detail.report.summary.qualitative_score}
                 />
               </div>
@@ -633,6 +674,30 @@ export default function FacultyDirectoryScreen({
               </div>
             </>
           )}
+
+          {generateReportContext.isError ? (
+            <div className="mt-6">
+              <AnalysisSurfaceState
+                title="We couldn’t hand off this report to Reports Center"
+                description={resolveAnalysisErrorMessage(
+                  generateReportContext.error,
+                  'Try again after confirming the report-context endpoint is reachable.',
+                )}
+                tone="error"
+              />
+            </div>
+          ) : null}
+
+          <div className="mt-8 flex justify-center border-t border-border pt-6">
+            <Button
+              type="button"
+              onClick={handleGenerateReport}
+              disabled={generateReportContext.isPending || detailQuery.isFetching}
+              className="h-11 rounded-lg px-6"
+            >
+              {generateReportContext.isPending ? 'Generating...' : 'Generate Report'}
+            </Button>
+          </div>
         </section>
       </div>
     )

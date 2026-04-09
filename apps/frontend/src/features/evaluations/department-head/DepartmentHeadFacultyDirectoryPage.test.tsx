@@ -2,10 +2,15 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { SESSION_QUERY_KEY, type SessionResponse } from '@/api/auth'
 import type { AnalysisResultEvaluatorSource } from '@/api/evaluations/analysis'
 import DepartmentHeadFacultyDirectoryPage from '@/features/evaluations/department-head/DepartmentHeadFacultyDirectoryPage'
 import { createDefaultFacultyAnalysisTemplateDetail } from '@/test/api/evaluations'
-import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
+import {
+  createTestQueryClient,
+  renderWithQueryClient,
+  selectOptionByLabel,
+} from '@/test/utils'
 
 const {
   mockUseFacultyDirectoryList,
@@ -38,6 +43,13 @@ const FACULTY_ROWS = [
     department: 'College of Computer Studies',
     latest_evaluation_score: 0.817,
   },
+  {
+    faculty_user_id: 21,
+    faculty_id: 'DMQ-HEAD-01',
+    full_name: 'Ariana Navarro',
+    department: 'College of Computer Studies',
+    latest_evaluation_score: 0.812,
+  },
 ] as const
 
 function buildListResult(search?: string) {
@@ -68,6 +80,7 @@ function buildListResult(search?: string) {
   return {
     data: {
       items,
+      available_departments: [],
       pagination: {
         page: 1,
         page_size: 5,
@@ -159,7 +172,7 @@ describe('DepartmentHeadFacultyDirectoryPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/?view=faculty_directory')
 
-    mockUseFacultyDirectoryList.mockImplementation((params?: { search?: string }) =>
+    mockUseFacultyDirectoryList.mockImplementation((params?: { search?: string; department_id?: number }) =>
       buildListResult(params?.search),
     )
     mockUseFacultyDirectoryDetail.mockImplementation(
@@ -205,6 +218,61 @@ describe('DepartmentHeadFacultyDirectoryPage', { timeout: 30_000 }, () => {
 
     await selectOptionByLabel(user, 'Evaluation Source', 'Students')
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
+  })
+
+  it('lets department heads switch to the next template page in the faculty directory report', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentHeadFacultyDirectoryPage />)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: /View evaluation results for Engr\. Virginia Verdun/i,
+      }),
+    )
+
+    expect(await screen.findByText('Template 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('Student Evaluation')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Show next template section' }))
+
+    expect(await screen.findByText('Template 2 of 2')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Department Head Evaluation', level: 3 }),
+    ).toBeInTheDocument()
+  })
+
+  it('locks self faculty-directory reports to student-only results for department heads', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    const queryClient = createTestQueryClient()
+    const session: SessionResponse = {
+      userId: 21,
+      role: 'department_head',
+      tenantId: 1,
+      redirectPath: '/department-head/dashboard',
+    }
+    queryClient.setQueryDefaults(SESSION_QUERY_KEY, {
+      gcTime: Number.POSITIVE_INFINITY,
+      staleTime: Number.POSITIVE_INFINITY,
+    })
+    queryClient.setQueryData(SESSION_QUERY_KEY, session)
+
+    renderWithQueryClient(<DepartmentHeadFacultyDirectoryPage />, queryClient)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: /View evaluation results for Ariana Navarro/i,
+      }),
+    )
+
+    const evaluationSource = await screen.findByRole('combobox', { name: 'Evaluation Source' })
+
+    expect(evaluationSource).toHaveClass('pointer-events-none')
+    expect(evaluationSource).toHaveTextContent('Students')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
+    expect(screen.queryByText('Department Head Evaluation')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show next template section' })).not.toBeInTheDocument()
   })
 
   it('returns to the faculty directory and preserves the current search state', async () => {

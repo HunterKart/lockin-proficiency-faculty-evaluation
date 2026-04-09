@@ -47,6 +47,14 @@ import {
   ResultsWarningBanner,
 } from '@/features/evaluations/shared/evaluation-results-components'
 import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+  toReportCenterSubject,
+} from '@/features/evaluations/shared/report-center-prefill'
+import {
   buildResultsSearchText,
   createDefaultResultsFeedbackPages,
   formatNormalizedResultsScore,
@@ -139,6 +147,10 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
 
   const recordsQuery = useFacultyAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const selectedRecord = useMemo(
+    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
+    [records, selectedPeriodId],
+  )
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
     () => buildDashboardSemesterOptions(records, screen1State.academicYear),
@@ -285,6 +297,45 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   function handleOpenDetailedResults(): void {
     setReportState(createDefaultReportState())
     setViewMode('report')
+  }
+
+  function getSelectedSubjectPrefillValue(): string {
+    if (!reportSubjectVisible || reportState.subjectValue === OVERALL_SUBJECT_VALUE) {
+      return ''
+    }
+
+    const selectedSubject =
+      reportQuery.data?.subject_options.find(
+        (subject) => String(subject.subject_id) === reportState.subjectValue,
+      ) ?? null
+
+    return toReportCenterSubject(
+      selectedSubject?.subject_code ?? selectedSubject?.subject_name ?? '',
+    )
+  }
+
+  function handleGenerateReport(): void {
+    const activePeriod = reportQuery.data?.period ?? selectedRecord?.period ?? null
+    const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
+    if (!activePeriod || !activeScope) {
+      return
+    }
+
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope: 'self',
+      academicYear: toReportCenterAcademicYear(activePeriod.school_year_label ?? ''),
+      semester: toReportCenterSemester(activePeriod.semester ?? ''),
+      period: toReportCenterPeriod(activePeriod.assessment_period ?? ''),
+      evaluationSource: toReportCenterEvaluationSource(reportState.evaluatorSource),
+      subject: getSelectedSubjectPrefillValue(),
+      departmentId:
+        activeScope.department_id != null ? String(activeScope.department_id) : undefined,
+      departmentName: activeScope.department_name ?? undefined,
+      facultyId: String(activeScope.faculty_id),
+      facultyName: activeScope.faculty_name,
+      origin: 'evaluation_result',
+    })
   }
 
   function resetScreen1Filters(): void {
@@ -651,6 +702,14 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     const universityName = profileQuery.data?.university_name?.trim() || 'Loading university...'
     const termLine = response ? formatResultsOverviewTerm(response.period) : 'Loading period...'
     const reportSubjectOptions = reportSubjectVisible ? subjectOptions : []
+    const departmentName =
+      response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined
+    const canGenerateReport =
+      selectedPeriodId != null &&
+      !reportQuery.isPending &&
+      !profileQuery.isPending &&
+      reportQuery.error == null &&
+      profileQuery.error == null
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">
@@ -662,6 +721,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
             onBack={handleBackFromReport}
             identityLabel="Faculty"
             identityValue={response?.scope.faculty_name ?? 'Loading faculty...'}
+            identitySubtext={departmentName}
             action={<ResultsRespondentsMeta count={response?.summary.respondents_count ?? 0} />}
           />
 
@@ -765,6 +825,17 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
               </div>
             </>
           ) : null}
+
+          <div className="mt-8 flex justify-center border-t border-border pt-6">
+            <Button
+              type="button"
+              onClick={handleGenerateReport}
+              disabled={!canGenerateReport}
+              className="h-11 rounded-lg px-6"
+            >
+              Generate Report
+            </Button>
+          </div>
         </section>
       </div>
     )

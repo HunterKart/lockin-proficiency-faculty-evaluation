@@ -1169,6 +1169,16 @@ async def test_faculty_directory_list_is_scoped_and_uses_latest_period_ordering(
     assert admin_response.status_code == 200, admin_response.text
     admin_body = admin_response.json()
     assert admin_body['pagination']['total_items'] == 2
+    assert admin_body['available_departments'] == [
+        {
+            'department_id': analysis_result_seed.other_faculty_context.user.department_id,
+            'department_name': 'Other Analytics',
+        },
+        {
+            'department_id': analysis_result_seed.faculty_context.user.department_id,
+            'department_name': 'Result Analytics',
+        },
+    ]
 
     faculty_item = next(
         item
@@ -1200,6 +1210,18 @@ async def test_faculty_directory_list_is_scoped_and_uses_latest_period_ordering(
     assert search_body['pagination']['total_items'] == 1
     assert (
         search_body['items'][0]['faculty_id']
+        == analysis_result_seed.other_faculty_context.user.school_id
+    )
+
+    department_response = await api_client.get(
+        '/api/v1/faculty-directory',
+        params={'department_id': analysis_result_seed.other_faculty_context.user.department_id},
+    )
+    assert department_response.status_code == 200, department_response.text
+    department_body = department_response.json()
+    assert department_body['pagination']['total_items'] == 1
+    assert (
+        department_body['items'][0]['faculty_id']
         == analysis_result_seed.other_faculty_context.user.school_id
     )
 
@@ -1330,6 +1352,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     first_section = template_detail_body['collections']['sections'][0]
     open_ended_response = first_section['open_ended_questions'][0]['responses'][0]
     assert first_section['scale_max'] == 5.0
+    assert first_section['criteria'][0]['weight_pct'] == 60.0
     assert open_ended_response['text'].startswith('Student kept line 1')
 
     subject_detail = await api_client.get(

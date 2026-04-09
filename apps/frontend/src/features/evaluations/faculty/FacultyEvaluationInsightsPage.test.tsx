@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
@@ -64,11 +64,18 @@ describe('FacultyEvaluationInsightsPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
     expect(screen.getByText('Faculty')).toBeInTheDocument()
+    expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
     expect(screen.getByText('Respondents')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Rating Scale Legend' })).toBeInTheDocument()
     expect(screen.getByText('Overall Quantitative Score (60%)')).toBeInTheDocument()
+    expect(screen.getByText('I. Teaching effectiveness (40%)')).toBeInTheDocument()
+    expect(screen.getByText('1. Explains concepts clearly.')).toBeInTheDocument()
+    expect(screen.getByText('2. Uses activities that support understanding.')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Explains concepts clearly and keeps the class engaged.'),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
     await user.click(await screen.findByRole('option', { name: 'Dept. Head' }))
@@ -83,5 +90,37 @@ describe('FacultyEvaluationInsightsPage', () => {
     expect(
       within(summaryCriteriaCard as HTMLElement).queryByRole('radiogroup'),
     ).not.toBeInTheDocument()
+  })
+
+  it('shows a bottom Generate Report action and forwards the current faculty report filters to Reports Center', async () => {
+    installAnalysisResultsHandlers()
+
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/faculty/dashboard?view=evaluation_result')
+
+    renderWithQueryClient(<FacultyEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+
+    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
+    await user.click(await screen.findByRole('option', { name: 'Students' }))
+    await user.click(screen.getByRole('combobox', { name: 'Subject' }))
+    await user.click(await screen.findByRole('option', { name: /CS-401/i }))
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('view')).toBe('reports_center')
+      expect(params.get('report_scope')).toBe('self')
+      expect(params.get('report_academic_year')).toBe('2025-2026')
+      expect(params.get('report_semester')).toBe('second-semester')
+      expect(params.get('report_period')).toBe('final')
+      expect(params.get('report_source')).toBe('students')
+      expect(params.get('report_subject')).toBe('CS-401')
+      expect(params.get('report_department_name')).toBe('College of Computer Studies')
+      expect(params.get('report_faculty_name')).toBe('Prof. Clara Dizon')
+      expect(params.get('report_origin')).toBe('evaluation_result')
+    })
   })
 })

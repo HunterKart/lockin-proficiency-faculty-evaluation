@@ -2868,6 +2868,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     criterion_id=criterion_id,
                     title=str(criterion.get('title') or ''),
                     description=criterion.get('description'),
+                    weight_pct=self._as_float(criterion.get('weight_pct')),
                     average_score=mean(averages) if averages else None,
                     questions=question_items,
                 )
