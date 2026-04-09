@@ -23,6 +23,7 @@ This note summarizes the current shipped behavior of the Evaluation Assignment m
 - `GET /api/v1/evaluations/templates/{templateId}/usage`
 - `GET /api/v1/notifications`
 - `POST /api/v1/notifications/{notificationId}/acknowledge`
+- `POST /api/v1/notifications/acknowledge-all`
 
 Removed endpoints:
 
@@ -57,7 +58,7 @@ Removed endpoints:
 - Restore is allowed only for pre-start archived assignments with no downstream evaluation activity.
 - Scheduler-backed jobs still advance assignments from `scheduled -> active -> ended`.
 - While the Assignment workspace is open, the list, KPI summary, and open detail view auto-refresh on a short polling interval so worker-driven lifecycle changes appear without a manual browser refresh.
-- Activation still materializes evaluator tasks using the same backend-owned eligibility rules used for notifications.
+- Activation still materializes evaluator tasks using backend-owned eligibility rules. Assignment `scheduled`, `updated`, and `started` notifications use the roster-backed eligibility path, while the `starting soon` and `ending soon` reminders deliberately target every active student and department head in the same university tenant.
 
 ## Template Rules
 
@@ -93,9 +94,12 @@ This document is the surviving operational note for assigned-template behavior. 
 
 - One-off create queues `scheduled` recipient notifications when notifications are enabled.
 - Pre-start replace queues `updated` recipient notifications when notifications are enabled.
-- Reminder delivery remains per assignment period.
+- `starting soon` reminder delivery runs 3 days before `start_at`, or immediately when a new or edited assignment is already inside that reminder window.
+- `ending soon` reminder delivery runs 3 days before `end_at`, or immediately when the assignment is already inside that reminder window.
+- The reminder audience is all active same-university students and department heads, regardless of enrollment or teaching-load records. Users from other universities must never be included.
 - Activation emits the `started` recipient notification from the lifecycle job.
 - Recipients with `email: null` still receive in-app notifications even when email delivery is skipped.
+- The shared inbox returns presentation fields for the card-style notification panel and supports both single and bulk mark-as-read actions.
 
 ## Evaluator Queue Behavior
 

@@ -1844,6 +1844,12 @@ type NotificationItemStub = {
   content: string
   status: 'unread' | 'read' | 'archived'
   createdAt: string
+  title: string
+  badgeLabel: string
+  badgeTone: string
+  actionLabel: string | null
+  actionPath: string | null
+  actionSearch: Record<string, string> | null
 }
 
 const defaultTemplateDetails: TemplateDetailStub[] = [
@@ -2217,13 +2223,25 @@ const defaultEvaluationState: EvaluationState = {
       content: 'A new midterm evaluation assignment has been scheduled.',
       status: 'unread',
       createdAt: new Date(Date.now() - 3600000).toISOString(),
+      title: 'Evaluation assignment scheduled',
+      badgeLabel: 'Scheduled',
+      badgeTone: 'info',
+      actionLabel: 'Open',
+      actionPath: '/student/dashboard',
+      actionSearch: { view: 'home' },
     },
     {
       id: 802,
-      actionType: 'EVALUATION_ASSIGNMENT_REMINDER',
+      actionType: 'EVALUATION_ASSIGNMENT_STARTING_SOON',
       content: 'Your assigned evaluation starts in 3 days.',
       status: 'read',
       createdAt: new Date(Date.now() - 86400000).toISOString(),
+      title: 'Evaluation assignment starts soon',
+      badgeLabel: 'Starts Soon',
+      badgeTone: 'warning',
+      actionLabel: 'Open',
+      actionPath: '/student/dashboard',
+      actionSearch: { view: 'home' },
     },
   ],
   nextTemplateId: 4,
@@ -4345,6 +4363,14 @@ export function getEvaluationHandlers(): HttpHandler[] {
         )
       }
       notification.status = 'read'
+      return HttpResponse.text('', { status: 204 })
+    }),
+    http.post(`${API_BASE_URL}/notifications/acknowledge-all`, () => {
+      evaluationState.notifications.forEach((notification) => {
+        if (notification.status === 'unread') {
+          notification.status = 'read'
+        }
+      })
       return HttpResponse.text('', { status: 204 })
     }),
   ]

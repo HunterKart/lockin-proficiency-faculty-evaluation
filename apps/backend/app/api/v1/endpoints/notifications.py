@@ -56,3 +56,20 @@ async def acknowledge_notification(
 
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    '/acknowledge-all',
+    response_class=Response,
+    responses={
+        status.HTTP_204_NO_CONTENT: {'description': 'All notifications acknowledged'},
+    },
+)
+async def acknowledge_all_notifications(
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    service = NotificationInboxService(session=session)
+    await service.acknowledge_all_notifications(recipient_id=user.id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

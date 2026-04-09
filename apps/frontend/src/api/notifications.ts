@@ -6,6 +6,12 @@ export interface NotificationItem {
   content: string
   status: 'unread' | 'read' | 'archived'
   createdAt: string | null
+  title: string
+  badgeLabel: string
+  badgeTone: string
+  actionLabel: string | null
+  actionPath: string | null
+  actionSearch: Record<string, string> | null
 }
 
 export interface NotificationListResponse {
@@ -22,4 +28,8 @@ export async function fetchNotifications(limit = 20): Promise<NotificationListRe
 
 export async function acknowledgeNotification(id: number): Promise<void> {
   await apiClient.post(`/api/v1/notifications/${id}/acknowledge`)
+}
+
+export async function acknowledgeAllNotifications(): Promise<void> {
+  await apiClient.post('/api/v1/notifications/acknowledge-all')
 }

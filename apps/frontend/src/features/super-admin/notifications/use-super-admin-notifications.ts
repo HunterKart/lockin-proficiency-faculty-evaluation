@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import {
+  acknowledgeAllSuperAdminNotifications,
   acknowledgeNotification,
   fetchSuperAdminNotifications,
   type NotificationsResponse,
@@ -40,6 +41,22 @@ export function useAcknowledgeNotification() {
     },
     onError: () => {
       toast.error('We could not mark the notification as read. Please try again.')
+    },
+  })
+}
+
+export function useAcknowledgeAllSuperAdminNotifications() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: acknowledgeAllSuperAdminNotifications,
+    onSuccess: () => {
+      queryClient
+        .invalidateQueries({ queryKey: ['superAdminNotifications'], exact: false })
+        .catch(() => {})
+    },
+    onError: () => {
+      toast.error('We could not mark all notifications as read. Please try again.')
     },
   })
 }

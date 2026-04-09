@@ -1053,6 +1053,7 @@ CREATE TABLE `notifications` (
     `action_type` VARCHAR(100) NOT NULL COMMENT 'e.g., IMPORT_COMPLETE',
     `content` TEXT NOT NULL,
     `delivery_methods` JSON NOT NULL COMMENT 'e.g., [\"IN_APP\", \"EMAIL\"]',
+    `metadata` JSON NULL COMMENT 'Optional structured context for notification presentation, target routing, and event dedupe.',
     `status` ENUM('unread', 'read', 'archived') NOT NULL DEFAULT 'unread',
     `read_at` DATETIME NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

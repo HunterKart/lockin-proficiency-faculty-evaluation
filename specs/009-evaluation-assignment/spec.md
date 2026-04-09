@@ -68,6 +68,9 @@ Independent test:
 - **FR-014**: New one-off assignment creation MUST require the typed confirmation phrase `SCHEDULE`.
 - **FR-015**: Successful create MUST persist one ordinary `scheduled` assignment record immediately visible in the workspace.
 - **FR-016**: Participant notifications MUST default to enabled and remain configurable before save.
+- **FR-016a**: Assignment `starting soon` notifications MUST be sent 3 days before `start_at`, or immediately when the assignment is created or edited inside that window, to every active student and department head in the same university regardless of enrollment records.
+- **FR-016b**: Assignment `ending soon` notifications MUST be sent 3 days before `end_at`, or immediately when the assignment is inside that window, to every active student and department head in the same university regardless of enrollment records.
+- **FR-016c**: Assignment reminder recipient queries MUST enforce tenant scoping by `university_id` and MUST NOT notify users from other universities.
 - **FR-017**: The module MUST expose assignment detail with academic context, lifecycle state, schedule window, template setup, and visible audit events.
 - **FR-018**: Assignment lifecycle states MUST remain `scheduled`, `active`, `ended`, and `archived`.
 - **FR-019**: Ordinary edit MUST remain allowed only while an assignment is `scheduled` and more than 30 minutes away from `start_at`.

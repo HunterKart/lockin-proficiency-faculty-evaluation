@@ -497,16 +497,18 @@ def _build_result_from_run(
     )
 
 
-async def _dispatch_terminal_run_alerts_if_needed(
+async def _dispatch_run_alerts_if_needed(
     *,
     session: AsyncSession,
     run,
     request_id: str | None,
 ) -> None:
-    if run.status not in {AnalysisRunStatus.FAILED, AnalysisRunStatus.COMPLETED_PARTIAL}:
-        return
     alert_service = EvaluationAnalysisAlertService(session=session, settings=settings)
-    await alert_service.dispatch_run_alert(run=run, request_id=request_id)
+    if run.status in {AnalysisRunStatus.FAILED, AnalysisRunStatus.COMPLETED_PARTIAL}:
+        await alert_service.dispatch_run_alert(run=run, request_id=request_id)
+        return
+    if run.status is AnalysisRunStatus.COMPLETED:
+        await alert_service.dispatch_results_available_alert(run=run, request_id=request_id)
 
 
 async def _initialize_analysis_run(
@@ -534,7 +536,7 @@ async def _initialize_analysis_run(
     if preflight.no_responses:
         run.faculty_with_no_results = []
         run_service.mark_no_response_success(run)
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
@@ -685,7 +687,7 @@ async def run_evaluation_analysis_coordinator_job(
             aggregation=aggregates,
         )
         run_service.finalize_run(run=run)
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
@@ -712,7 +714,7 @@ async def run_evaluation_analysis_coordinator_job(
             )
         await run_service.clear_batches(run=run)
         run_service.mark_failed(run, errors=[exc.to_error_summary()])
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
@@ -748,7 +750,7 @@ async def run_evaluation_analysis_coordinator_job(
                 }
             ],
         )
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
@@ -934,7 +936,7 @@ async def run_evaluation_analysis_batch_job(
                     }
                 ],
             )
-            await _dispatch_terminal_run_alerts_if_needed(
+            await _dispatch_run_alerts_if_needed(
                 session=session,
                 run=run,
                 request_id=request_id,

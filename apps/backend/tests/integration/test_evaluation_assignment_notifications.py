@@ -15,10 +15,12 @@ from app.models.evaluations import EvaluationPeriod
 from app.models.notification import Notification
 from app.models.role import RoleName
 from app.models.user import User
+from app.models.user_role import UserRole
 from app.services.evaluations.assignment_notifications import (
-    ASSIGNMENT_NOTIFICATION_REMINDER,
+    ASSIGNMENT_NOTIFICATION_ENDING_SOON,
     ASSIGNMENT_NOTIFICATION_SCHEDULED,
     ASSIGNMENT_NOTIFICATION_STARTED,
+    ASSIGNMENT_NOTIFICATION_STARTING_SOON,
     ASSIGNMENT_NOTIFICATION_UPDATED,
     build_assignment_notification_snapshot,
 )
@@ -64,6 +66,17 @@ async def _create_period_via_api(
     response = await api_client.post('/api/v1/evaluations/periods', json=payload)
     assert response.status_code == status.HTTP_201_CREATED
     return response.json()
+
+
+async def _assign_role(
+    db_session: AsyncSession,
+    *,
+    user_id: int,
+    roles: dict[RoleName, object],
+    role_name: RoleName,
+) -> None:
+    db_session.add(UserRole(user_id=user_id, role_id=roles[role_name].id))
+    await db_session.flush()
 
 
 @pytest.mark.asyncio
@@ -271,12 +284,13 @@ async def test_assignment_notification_job_preserves_in_app_delivery_when_email_
 
 
 @pytest.mark.asyncio
-async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
+async def test_assignment_starting_soon_notification_backfills_immediately_and_is_replay_safe(
     api_client: AsyncClient,
     db_session: AsyncSession,
     evaluation_assignment_workflow: AssignmentWorkflowContext,
     roles: dict[RoleName, object],
     user_factory,
+    university_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     await login_assignment_admin(
@@ -294,6 +308,49 @@ async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
         roles=roles,
         user_factory=user_factory,
     )
+    unenrolled_student = await user_factory(
+        university=evaluation_assignment_workflow.university,
+        username='phase7b.student.no_enrollment',
+    )
+    await _assign_role(
+        db_session,
+        user_id=unenrolled_student.id,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+    )
+    extra_department_head = await user_factory(
+        university=evaluation_assignment_workflow.university,
+        username='phase7b.department_head.extra',
+    )
+    await _assign_role(
+        db_session,
+        user_id=extra_department_head.id,
+        roles=roles,
+        role_name=RoleName.DEPARTMENT_HEAD,
+    )
+    other_university = await university_factory(name='Other Assignment Notification University')
+    other_student = await user_factory(
+        university=other_university,
+        username='phase7b.other.student',
+    )
+    await _assign_role(
+        db_session,
+        user_id=other_student.id,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+    )
+    other_department_head = await user_factory(
+        university=other_university,
+        username='phase7b.other.department_head',
+    )
+    await _assign_role(
+        db_session,
+        user_id=other_department_head.id,
+        roles=roles,
+        role_name=RoleName.DEPARTMENT_HEAD,
+    )
+    await db_session.commit()
+
     created = await _create_period_via_api(
         api_client,
         evaluation_assignment_workflow,
@@ -318,7 +375,10 @@ async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
         request_id='phase7b-reminder',
         reference_time=fixed_now,
     )
-    assert captured_when == [fixed_now]
+    assert captured_when == [
+        fixed_now,
+        normalize_assignment_record_datetime(period.end_at) - timedelta(days=3),
+    ]
 
     email_recipients: list[str | None] = []
 
@@ -335,7 +395,7 @@ async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
     first_run = await run_assignment_notification_job(
         session=db_session,
         period_id=period_id,
-        action_type=ASSIGNMENT_NOTIFICATION_REMINDER,
+        action_type=ASSIGNMENT_NOTIFICATION_STARTING_SOON,
         summary_snapshot=period_snapshot,
         require_notifications_enabled=True,
         required_state='scheduled',
@@ -345,7 +405,7 @@ async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
     second_run = await run_assignment_notification_job(
         session=db_session,
         period_id=period_id,
-        action_type=ASSIGNMENT_NOTIFICATION_REMINDER,
+        action_type=ASSIGNMENT_NOTIFICATION_STARTING_SOON,
         summary_snapshot=period_snapshot,
         require_notifications_enabled=True,
         required_state='scheduled',
@@ -357,7 +417,7 @@ async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
         (
             await db_session.execute(
                 select(Notification).where(
-                    Notification.action_type == ASSIGNMENT_NOTIFICATION_REMINDER
+                    Notification.action_type == ASSIGNMENT_NOTIFICATION_STARTING_SOON
                 )
             )
         )
@@ -365,17 +425,187 @@ async def test_assignment_reminder_job_backfills_immediately_and_is_replay_safe(
         .all()
     )
 
-    assert first_run.dispatched_notification_count == 2
+    assert first_run.dispatched_notification_count == 4
     assert second_run.dispatched_notification_count == 0
-    assert len(notifications) == 2
+    assert len(notifications) == 4
     assert {notification.recipient_id for notification in notifications} == {
         roster.department_head_id,
         roster.matched_student_id,
+        unenrolled_student.id,
+        extra_department_head.id,
     }
     assert sorted(email_recipients) == sorted(
         [
             'phase7a.department_head@example.edu',
             'phase7a.student@example.edu',
+            'phase7b.department_head.extra@example.edu',
+            'phase7b.student.no_enrollment@example.edu',
+        ]
+    )
+    assert other_student.id not in {notification.recipient_id for notification in notifications}
+    assert other_department_head.id not in {
+        notification.recipient_id for notification in notifications
+    }
+
+    period.start_at = normalize_assignment_record_datetime(period.start_at) + timedelta(days=1)
+    if isinstance(period.summary_snapshot, dict):
+        period.summary_snapshot = {
+            **period.summary_snapshot,
+            'start_at': normalize_assignment_record_datetime(period.start_at).isoformat(),
+            'end_at': normalize_assignment_record_datetime(period.end_at).isoformat(),
+        }
+    await db_session.commit()
+    refreshed_snapshot = build_assignment_notification_snapshot(period)
+    rescheduled_run = await run_assignment_notification_job(
+        session=db_session,
+        period_id=period_id,
+        action_type=ASSIGNMENT_NOTIFICATION_STARTING_SOON,
+        summary_snapshot=refreshed_snapshot,
+        require_notifications_enabled=True,
+        required_state='scheduled',
+        expected_start_at_iso=normalize_assignment_record_datetime(period.start_at).isoformat(),
+        reference_time=fixed_now,
+    )
+
+    refreshed_notifications = (
+        (
+            await db_session.execute(
+                select(Notification).where(
+                    Notification.action_type == ASSIGNMENT_NOTIFICATION_STARTING_SOON
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    assert rescheduled_run.dispatched_notification_count == 4
+    assert len(refreshed_notifications) == 8
+
+
+@pytest.mark.asyncio
+async def test_assignment_ending_soon_notification_targets_same_university_only(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    roles: dict[RoleName, object],
+    user_factory,
+    university_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+    roster = await seed_assignment_lifecycle_roster(
+        db_session,
+        workflow=evaluation_assignment_workflow,
+        roles=roles,
+        user_factory=user_factory,
+    )
+    extra_student = await user_factory(
+        university=evaluation_assignment_workflow.university,
+        username='phase7c.student.extra',
+    )
+    await _assign_role(
+        db_session,
+        user_id=extra_student.id,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+    )
+    extra_department_head = await user_factory(
+        university=evaluation_assignment_workflow.university,
+        username='phase7c.department_head.extra',
+    )
+    await _assign_role(
+        db_session,
+        user_id=extra_department_head.id,
+        roles=roles,
+        role_name=RoleName.DEPARTMENT_HEAD,
+    )
+    other_university = await university_factory(name='Other Ending Soon University')
+    other_student = await user_factory(
+        university=other_university,
+        username='phase7c.other.student',
+    )
+    await _assign_role(
+        db_session,
+        user_id=other_student.id,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+    )
+    await db_session.commit()
+
+    created = await _create_period_via_api(
+        api_client,
+        evaluation_assignment_workflow,
+        start_days=4,
+        end_days=8,
+    )
+    period = await _load_period(db_session, period_id=int(created['id']))
+
+    email_recipients: list[str | None] = []
+
+    def _fake_enqueue_email_job(*args, **kwargs):
+        email_recipients.append(kwargs.get('recipient'))
+        return 'email-job'
+
+    monkeypatch.setattr(
+        assignment_notifications_service,
+        'enqueue_email_job',
+        _fake_enqueue_email_job,
+    )
+
+    await run_activation_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=normalize_assignment_record_datetime(period.start_at) + timedelta(minutes=1),
+    )
+    await db_session.refresh(period)
+    email_recipients.clear()
+
+    dispatch = await run_assignment_notification_job(
+        session=db_session,
+        period_id=period.id,
+        action_type=ASSIGNMENT_NOTIFICATION_ENDING_SOON,
+        summary_snapshot=build_assignment_notification_snapshot(period),
+        require_notifications_enabled=True,
+        expected_end_at_iso=normalize_assignment_record_datetime(period.end_at).isoformat(),
+        reference_time=normalize_assignment_record_datetime(period.end_at) - timedelta(days=2),
+    )
+
+    notifications = (
+        (
+            await db_session.execute(
+                select(Notification).where(
+                    Notification.action_type == ASSIGNMENT_NOTIFICATION_ENDING_SOON
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    assert dispatch.dispatched_notification_count == 4
+    assert len(notifications) == 4
+    assert {notification.recipient_id for notification in notifications} == {
+        roster.department_head_id,
+        roster.matched_student_id,
+        extra_student.id,
+        extra_department_head.id,
+    }
+    assert other_student.id not in {notification.recipient_id for notification in notifications}
+    assert sorted(email_recipients) == sorted(
+        [
+            'phase7a.department_head@example.edu',
+            'phase7a.student@example.edu',
+            'phase7c.department_head.extra@example.edu',
+            'phase7c.student.extra@example.edu',
         ]
     )
 
