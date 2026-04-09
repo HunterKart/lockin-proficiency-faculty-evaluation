@@ -57,6 +57,13 @@ import {
   ResultsWarningBanner,
 } from '@/features/evaluations/shared/evaluation-results-components'
 import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+} from '@/features/evaluations/shared/report-center-prefill'
+import {
   buildResultsSearchText,
   createDefaultResultsFeedbackPages,
   formatNormalizedResultsScore,
@@ -374,6 +381,31 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       assessmentPeriod: '',
       page: 1,
     }))
+  }
+
+  function handleGenerateReport(): void {
+    const activePeriod = reportQuery.data?.period ?? selectedRecord?.period ?? null
+    if (!activePeriod) {
+      return
+    }
+
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope: selectionState.scope,
+      academicYear: toReportCenterAcademicYear(activePeriod.school_year_label ?? ''),
+      semester: toReportCenterSemester(activePeriod.semester ?? ''),
+      period: toReportCenterPeriod(activePeriod.assessment_period ?? ''),
+      evaluationSource: toReportCenterEvaluationSource(reportState.evaluatorSource),
+      departmentId:
+        selectionState.scope === 'department' && selectionState.departmentId
+          ? selectionState.departmentId
+          : undefined,
+      departmentName:
+        selectionState.scope === 'department'
+          ? (selectedDepartment?.department_name ?? undefined)
+          : undefined,
+      origin: 'evaluation_result',
+    })
   }
 
   function renderListView(): JSX.Element {
@@ -878,6 +910,12 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
     const showReportLoading =
       profileQuery.isPending || (reportQueryEnabled && reportQuery.isPending)
     const showReportError = reportQueryEnabled && reportQuery.error != null
+    const canGenerateReport =
+      selectedPeriodId != null &&
+      !showReportLoading &&
+      !showReportError &&
+      profileQuery.error == null &&
+      !departmentSelectionNeeded
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">
@@ -1069,6 +1107,17 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
               ) : null}
             </>
           ) : null}
+
+          <div className="mt-8 flex justify-center border-t border-border pt-6">
+            <Button
+              type="button"
+              onClick={handleGenerateReport}
+              disabled={!canGenerateReport}
+              className="h-11 rounded-lg px-6"
+            >
+              Generate Report
+            </Button>
+          </div>
         </section>
       </div>
     )

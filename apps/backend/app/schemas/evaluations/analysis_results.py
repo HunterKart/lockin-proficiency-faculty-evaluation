@@ -522,6 +522,7 @@ class AnalysisTemplateCriterionMetric(BaseModel):
     criterion_id: int
     title: str
     description: str | None = None
+    weight_pct: float | None = None
     average_score: float | None = None
     questions: list[AnalysisTemplateQuestionMetric] = Field(default_factory=list)
 

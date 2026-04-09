@@ -53,7 +53,6 @@ import {
   getResultsVerdictLabelForNativeScore,
   getResultsVerdictLabelForNormalizedScore,
   getResultsVerdictTextClasses,
-  getResultsVerdictToneClasses,
 } from '@/features/evaluations/shared/evaluation-results-utils'
 import {
   ResultsOpenEndedResponsesModal,
@@ -123,11 +122,44 @@ function formatApiEvaluatorSourceLabel(
   return formatEvaluatorSourceLabel(value as AnalysisResultUiEvaluatorSource)
 }
 
-function formatQuestionTypeLabel(value: string): string {
-  return value
-    .split('_')
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join(' ')
+function toRomanNumeral(value: number): string {
+  const numerals: Array<[number, string]> = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ]
+
+  let remaining = value
+  let result = ''
+
+  numerals.forEach(([numericValue, numeral]) => {
+    while (remaining >= numericValue) {
+      result += numeral
+      remaining -= numericValue
+    }
+  })
+
+  return result || String(value)
+}
+
+function formatCriterionWeight(value: number | null | undefined): string | null {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    return null
+  }
+
+  return new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+  }).format(value)
 }
 
 function contextLabel(value: AnalysisResultContextLabel): string {
@@ -227,31 +259,6 @@ function buildSentimentCounts(
     neutral: responses.filter((response) => response.sentiment_label === 'neutral').length,
     negative: responses.filter((response) => response.sentiment_label === 'negative').length,
   }
-}
-
-function ResultVerdictBadge({
-  label,
-  className,
-}: {
-  label: string | null
-  className?: string
-}): JSX.Element | null {
-  if (!label) {
-    return null
-  }
-
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        'rounded-md px-2.5 py-1 text-[11px] font-semibold',
-        getResultsVerdictToneClasses(label),
-        className,
-      )}
-    >
-      {label}
-    </Badge>
-  )
 }
 
 function ResponseTextCard({
@@ -827,6 +834,7 @@ export function ResultsReportHeader({
   onBack,
   identityLabel,
   identityValue,
+  identitySubtext,
   action,
 }: {
   universityName: string
@@ -835,8 +843,11 @@ export function ResultsReportHeader({
   onBack: () => void
   identityLabel: string
   identityValue: string
+  identitySubtext?: string
   action?: ReactNode
 }): JSX.Element {
+  const showIdentitySubtext = Boolean(identitySubtext?.trim())
+
   return (
     <header className="space-y-8">
       <div className="flex flex-col gap-5 sm:relative sm:items-center sm:justify-center">
@@ -863,13 +874,21 @@ export function ResultsReportHeader({
         </div>
       </div>
 
-      <div className="border-t border-border pt-6">
+      <div
+        className={cn(
+          'border-t border-border pt-6',
+          showIdentitySubtext && 'border-b border-border pb-4',
+        )}
+      >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
             <p className="text-sm font-medium text-muted-foreground">{identityLabel}</p>
             <h3 className="text-[1.9rem] font-semibold tracking-tight text-foreground sm:text-[2.05rem]">
               {identityValue}
             </h3>
+            {showIdentitySubtext ? (
+              <p className="text-sm text-muted-foreground">{identitySubtext}</p>
+            ) : null}
           </div>
           {action ? <div className="shrink-0 self-start lg:self-center">{action}</div> : null}
         </div>
@@ -881,9 +900,11 @@ export function ResultsReportHeader({
 export function ResultsReportControls({
   children,
   className,
+  contentClassName,
 }: {
   children: ReactNode
   className?: string
+  contentClassName?: string
 }): JSX.Element {
   return (
     <section
@@ -892,7 +913,9 @@ export function ResultsReportControls({
         className,
       )}
     >
-      <div className="flex flex-wrap items-end justify-center gap-4">{children}</div>
+      <div className={cn('flex flex-wrap items-end justify-start gap-4', contentClassName)}>
+        {children}
+      </div>
     </section>
   )
 }
@@ -1088,7 +1111,8 @@ export function ResultsTemplateSections({
               </div>
 
               <div className="space-y-5 px-5 py-5">
-                {section.criteria.map((criterion) => {
+                {section.criteria.map((criterion, criterionIndex) => {
+                  const criterionWeight = formatCriterionWeight(criterion.weight_pct)
                   const criterionVerdict = getResultsVerdictLabelForNativeScore(
                     criterion.average_score,
                     section.scale_max,
@@ -1099,30 +1123,11 @@ export function ResultsTemplateSections({
                       key={`${section.label}-${criterion.criterion_id}`}
                       className="rounded-xl border border-border/80 bg-background/70"
                     >
-                      <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="space-y-1">
-                          <h4 className="text-lg font-semibold text-foreground">
-                            {criterion.title}
-                          </h4>
-                          {criterion.description ? (
-                            <p className="text-sm leading-6 text-muted-foreground">
-                              {criterion.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-col items-start gap-2 sm:items-end">
-                          <Badge
-                            variant="outline"
-                            className="rounded-md px-3 py-1 text-sm font-semibold"
-                          >
-                            Avg{' '}
-                            {formatResultsNativeScoreWithScale(
-                              criterion.average_score,
-                              section.scale_max,
-                            )}
-                          </Badge>
-                          <ResultVerdictBadge label={criterionVerdict} />
-                        </div>
+                      <div className="border-b border-border px-4 py-4">
+                        <h4 className="text-lg font-semibold text-foreground">
+                          {toRomanNumeral(criterionIndex + 1)}. {criterion.title}
+                          {criterionWeight ? ` (${criterionWeight}%)` : ''}
+                        </h4>
                       </div>
 
                       <div className="overflow-x-auto">
@@ -1130,17 +1135,16 @@ export function ResultsTemplateSections({
                           <TableHeader className="bg-background/90">
                             <TableRow className="hover:bg-transparent">
                               <TableHead className="min-w-[24rem] px-4 py-3">Question</TableHead>
-                              <TableHead className="w-[10rem] px-4 py-3">Type</TableHead>
                               <TableHead className="w-[11rem] px-4 py-3 text-right">
-                                Average
+                                Score
                               </TableHead>
-                              <TableHead className="w-[9rem] px-4 py-3 text-right">
-                                Responses
+                              <TableHead className="w-[12rem] px-4 py-3 text-right">
+                                Rating
                               </TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {criterion.questions.map((question) => {
+                            {criterion.questions.map((question, questionIndex) => {
                               const questionVerdict = getResultsVerdictLabelForNativeScore(
                                 question.average_score,
                                 section.scale_max,
@@ -1151,35 +1155,52 @@ export function ResultsTemplateSections({
                                   key={`${criterion.criterion_id}-${question.template_question_id ?? question.prompt}`}
                                 >
                                   <TableCell className="px-4 py-4 text-sm leading-6 text-foreground">
-                                    {question.prompt}
-                                  </TableCell>
-                                  <TableCell className="px-4 py-4 text-sm text-muted-foreground">
-                                    {formatQuestionTypeLabel(question.question_type)}
+                                    {questionIndex + 1}. {question.prompt}
                                   </TableCell>
                                   <TableCell className="px-4 py-4 text-right">
-                                    <div className="space-y-1">
-                                      <p className="text-sm font-semibold text-foreground">
-                                        {formatResultsNativeScoreWithScale(
-                                          question.average_score,
-                                          section.scale_max,
-                                        )}
-                                      </p>
-                                      <p
-                                        className={cn(
-                                          'text-xs font-medium',
-                                          getResultsVerdictTextClasses(questionVerdict),
-                                        )}
-                                      >
-                                        {questionVerdict ?? 'Not available'}
-                                      </p>
-                                    </div>
+                                    <p className="text-sm font-semibold text-foreground">
+                                      {formatResultsNativeScoreWithScale(
+                                        question.average_score,
+                                        section.scale_max,
+                                      )}
+                                    </p>
                                   </TableCell>
-                                  <TableCell className="px-4 py-4 text-right text-sm text-muted-foreground">
-                                    {formatCount(question.response_count)}
+                                  <TableCell className="px-4 py-4 text-right">
+                                    <p
+                                      className={cn(
+                                        'text-sm font-semibold',
+                                        getResultsVerdictTextClasses(questionVerdict),
+                                      )}
+                                    >
+                                      {questionVerdict ?? 'Not available'}
+                                    </p>
                                   </TableCell>
                                 </TableRow>
                               )
                             })}
+                            <TableRow className="bg-primary/5 hover:bg-primary/5">
+                              <TableCell className="px-4 py-4 text-right text-sm font-semibold text-foreground">
+                                Section Rating Average
+                              </TableCell>
+                              <TableCell className="px-4 py-4 text-right">
+                                <p className="text-sm font-semibold text-primary">
+                                  {formatResultsNativeScoreWithScale(
+                                    criterion.average_score,
+                                    section.scale_max,
+                                  )}
+                                </p>
+                              </TableCell>
+                              <TableCell className="px-4 py-4 text-right">
+                                <p
+                                  className={cn(
+                                    'text-sm font-semibold',
+                                    getResultsVerdictTextClasses(criterionVerdict),
+                                  )}
+                                >
+                                  {criterionVerdict ?? 'Not available'}
+                                </p>
+                              </TableCell>
+                            </TableRow>
                           </TableBody>
                         </Table>
                       </div>
@@ -1391,7 +1412,7 @@ export function ResultsTemplateSummaryFooter({
                   row.highlighted && 'bg-primary text-primary-foreground',
                 )}
               >
-                <td className="px-5 py-4">
+                <td className={cn('px-5 py-4', row.highlighted && 'text-right')}>
                   <div className="space-y-1">
                     <p
                       className={cn(

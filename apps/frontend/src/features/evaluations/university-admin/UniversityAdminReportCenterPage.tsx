@@ -1,4 +1,5 @@
-import { useState, type JSX, type ReactNode } from 'react'
+import { useEffect, useState, type JSX, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen,
   Building2,
@@ -15,8 +16,14 @@ import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { Button } from '@/components/ui/button'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import { Separator } from '@/components/ui/separator'
+import type { FacultyDirectoryResolvedReportContext } from '@/api/evaluations/faculty-directory'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
-import { AnalysisWarningState } from '@/features/evaluations/shared/AnalysisSurfaceState'
+import {
+  AnalysisLoadingState,
+  AnalysisSurfaceState,
+  AnalysisWarningState,
+} from '@/features/evaluations/shared/AnalysisSurfaceState'
+import { resolveAnalysisErrorMessage } from '@/features/evaluations/shared/analysis-contract'
 import {
   DepartmentFilterDropdown,
   type DepartmentFilterOption,
@@ -31,6 +38,7 @@ import {
   printReportCenterSummaryPayload,
   type ReportCenterSummaryPrintSection,
 } from '@/features/evaluations/university-admin/report-center-summary-print'
+import { facultyDirectoryReportContextQueryOptions } from '@/hooks/useFacultyDirectory'
 import { cn } from '@/lib/utils'
 import type { RoleName } from '@/api/auth'
 
@@ -153,6 +161,10 @@ const DEFAULT_ASSIGNED_DEPARTMENT =
   UNIVERSITY_DEPARTMENT_DEFINITIONS[0] ??
   null
 
+const DEPARTMENT_PREFILL_VALUE_ALIASES: Record<string, string> = {
+  'computing and data studies': 'CCS',
+}
+
 const SUMMARY_REPORT_IDENTITIES = {
   faculty: {
     name: 'Dr. Alexander Y. Bucol',
@@ -267,6 +279,8 @@ function getDepartmentValueFromPrefill(prefill: ReportCenterPrefill): string | n
     if (labelMatch) {
       return labelMatch.value
     }
+
+    return DEPARTMENT_PREFILL_VALUE_ALIASES[normalized] ?? null
   }
 
   return null
@@ -298,7 +312,11 @@ function sanitizeReportCenterPrefill(
     return null
   }
 
-  if (role === 'department_head' && prefill.scope === 'self') {
+  if (
+    role === 'department_head' &&
+    prefill.scope === 'self' &&
+    prefill.origin !== 'faculty_directory'
+  ) {
     evaluationSource = 'students'
   }
 
@@ -316,11 +334,7 @@ function sanitizeReportCenterPrefill(
   const subjectFromPrefill = prefill.subject?.trim() ?? ''
   const subject = allowPrefilledSubject ? subjectFromPrefill : ''
 
-  const department =
-    role === 'university_admin' &&
-    (prefill.scope === 'department' || prefill.origin === 'faculty_directory')
-      ? getDepartmentValueFromPrefill(prefill)
-      : null
+  const department = getDepartmentValueFromPrefill(prefill)
 
   return {
     reportType: prefill.reportType,
@@ -339,12 +353,39 @@ function sanitizeReportCenterPrefill(
 
 function getInitialReportCenterPrefill(
   role: ReportCenterRole,
+  search = typeof window === 'undefined' ? '' : window.location.search,
 ): SanitizedReportCenterPrefill | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
+  return sanitizeReportCenterPrefill(parseReportCenterPrefill(search), role)
+}
 
-  return sanitizeReportCenterPrefill(parseReportCenterPrefill(window.location.search), role)
+function getReportContextToken(
+  search = typeof window === 'undefined' ? '' : window.location.search,
+): string | null {
+  const params = new URLSearchParams(search)
+  const token = params.get('report_context_token')
+  return token && token.trim().length > 0 ? token.trim() : null
+}
+
+function facultyDirectoryContextToPrefill(
+  context: FacultyDirectoryResolvedReportContext,
+): ReportCenterPrefill {
+  return {
+    reportType: context.report_type,
+    scope: context.scope,
+    academicYear: context.academic_year,
+    semester: context.semester,
+    period: context.period,
+    evaluationSource: context.evaluation_source,
+    subject: context.subject ?? undefined,
+    departmentName: context.department_name ?? undefined,
+    facultyId: context.faculty_id,
+    facultyName: context.faculty_name,
+    origin: context.origin,
+  }
+}
+
+function buildPrefillStateKey(prefill: SanitizedReportCenterPrefill): string {
+  return JSON.stringify(prefill)
 }
 
 function getOptionLabel(
@@ -378,6 +419,10 @@ function getSubjectDisplayLabel(subject: string | null): string | null {
   const optionLabel = getOptionLabel(SUBJECT_OPTIONS, trimmed)
   if (optionLabel) {
     return optionLabel
+  }
+
+  if (trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed)) {
+    return trimmed
   }
 
   const normalized = trimmed.toLowerCase()
@@ -1057,9 +1102,11 @@ function buildReviewRows({
   subject: string
 }): Array<{ label: string; value: string }> {
   const selectedDepartment = getSelectedDepartment(department)
+  const normalizedPrefilledDepartmentName = prefilledDepartmentName?.trim() ?? ''
   const departmentLabel =
-    selectedDepartment?.label ??
-    (prefilledDepartmentName?.trim().length ? prefilledDepartmentName.trim() : null)
+    normalizedPrefilledDepartmentName.length > 0
+      ? normalizedPrefilledDepartmentName
+      : (selectedDepartment?.label ?? null)
   const facultyName = prefilledFacultyName?.trim() ?? ''
   const subjectLabel = getSubjectDisplayLabel(subject)
   const hasFacultyContext = facultyName.length > 0
@@ -1465,9 +1512,20 @@ export default function UniversityAdminReportCenterPage({
   role?: ReportCenterRole
 }): JSX.Element {
   const defaultScope = getDefaultScopeForRole(role)
-  const [prefilledState] = useState<SanitizedReportCenterPrefill | null>(() =>
-    getInitialReportCenterPrefill(role),
+  const [locationSearch, setLocationSearch] = useState(() =>
+    typeof window === 'undefined' ? '' : window.location.search,
   )
+  const reportContextToken = getReportContextToken(locationSearch)
+  const staticPrefilledState = getInitialReportCenterPrefill(role, locationSearch)
+  const reportContextQuery = useQuery({
+    ...facultyDirectoryReportContextQueryOptions(reportContextToken ?? ''),
+    enabled: reportContextToken !== null,
+  })
+  const tokenPrefilledState = reportContextQuery.data
+    ? sanitizeReportCenterPrefill(facultyDirectoryContextToPrefill(reportContextQuery.data), role)
+    : null
+  const prefilledState =
+    tokenPrefilledState ?? (reportContextToken === null ? staticPrefilledState : null)
   const showScopeSection = role !== 'faculty'
   const scopeOptions: Array<SegmentedOption<ReportScope>> =
     role === 'department_head' ? DEPARTMENT_HEAD_SCOPE_OPTIONS : UNIVERSITY_ADMIN_SCOPE_OPTIONS
@@ -1488,12 +1546,55 @@ export default function UniversityAdminReportCenterPage({
   )
   const [subject, setSubject] = useState(prefilledState?.subject ?? '')
   const [outputFormat, setOutputFormat] = useState<OutputFormat | null>(null)
+  const [appliedPrefillKey, setAppliedPrefillKey] = useState<string | null>(
+    prefilledState ? buildPrefillStateKey(prefilledState) : null,
+  )
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    const syncLocationSearch = (): void => {
+      setLocationSearch(window.location.search)
+    }
+
+    window.addEventListener('popstate', syncLocationSearch)
+    return () => {
+      window.removeEventListener('popstate', syncLocationSearch)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!prefilledState) {
+      return
+    }
+
+    const nextKey = buildPrefillStateKey(prefilledState)
+    if (appliedPrefillKey === nextKey) {
+      return
+    }
+
+    setCurrentStep(3)
+    setReportType(prefilledState.reportType)
+    setScope(prefilledState.scope)
+    setDepartment(prefilledState.department)
+    setAcademicYear(prefilledState.academicYear)
+    setSemester(prefilledState.semester)
+    setPeriod(prefilledState.period)
+    setEvaluationSource(prefilledState.evaluationSource)
+    setSubject(prefilledState.subject)
+    setOutputFormat(null)
+    setAppliedPrefillKey(nextKey)
+  }, [appliedPrefillKey, prefilledState])
 
   const selectedReportType = reportType
     ? (REPORT_TYPE_OPTIONS.find((option) => option.value === reportType) ?? null)
     : null
-  const effectiveDepartmentValue = role === 'university_admin' ? department : roleDepartmentValue
-  const isDepartmentHeadSelfScope = role === 'department_head' && scope === 'self'
+  const effectiveDepartmentValue =
+    role === 'university_admin' ? department : (department ?? roleDepartmentValue)
+  const isDepartmentHeadSelfScope =
+    role === 'department_head' && scope === 'self' && prefilledState?.origin !== 'faculty_directory'
   const effectiveEvaluationSource: EvaluationSource | null = isDepartmentHeadSelfScope
     ? 'students'
     : evaluationSource
@@ -1520,13 +1621,14 @@ export default function UniversityAdminReportCenterPage({
   const isDirectContextEntry =
     prefilledState !== null &&
     (prefilledState.origin === 'evaluation_result' || prefilledState.origin === 'faculty_directory')
+  const includeScopeInReview = showScopeSection && prefilledState?.origin !== 'faculty_directory'
 
   const reviewRows =
     reportType && scope && effectiveEvaluationSource
       ? buildReviewRows({
           reportType,
           scope,
-          includeScope: showScopeSection,
+          includeScope: includeScopeInReview,
           department: effectiveDepartmentValue,
           prefilledDepartmentName: prefilledState?.departmentName ?? null,
           prefilledFacultyName: prefilledState?.facultyName ?? null,
@@ -1722,6 +1824,35 @@ export default function UniversityAdminReportCenterPage({
 
     const blob = outputFormat === 'csv' ? buildCsvBlob(rows) : createXlsxBlob(rows)
     triggerBlobDownload(blob, filename)
+  }
+
+  if (reportContextToken !== null && reportContextQuery.isPending) {
+    return (
+      <WizardBody>
+        <ReportCenterFrame>
+          <WizardPageIntro />
+          <AnalysisLoadingState label="Loading report context." />
+        </ReportCenterFrame>
+      </WizardBody>
+    )
+  }
+
+  if (reportContextToken !== null && reportContextQuery.isError) {
+    return (
+      <WizardBody>
+        <ReportCenterFrame>
+          <WizardPageIntro />
+          <AnalysisSurfaceState
+            title="We couldn’t load the requested report context"
+            description={resolveAnalysisErrorMessage(
+              reportContextQuery.error,
+              'Try again from Faculty Directory after confirming the report-context endpoint is reachable.',
+            )}
+            tone="error"
+          />
+        </ReportCenterFrame>
+      </WizardBody>
+    )
   }
 
   return (

@@ -24,7 +24,10 @@ const VALID_SEMESTER_VALUES = new Set([
 const VALID_PERIOD_VALUES = new Set(['all-period', 'midterm', 'final'])
 
 export function toReportCenterAcademicYear(academicYear: string): string {
-  return academicYear.trim().replace(/\s*-\s*/g, '-')
+  return academicYear
+    .trim()
+    .replace(/^a\.?\s*y\.?\s*/i, '')
+    .replace(/\s*-\s*/g, '-')
 }
 
 export function toReportCenterSemester(semester: string): string {

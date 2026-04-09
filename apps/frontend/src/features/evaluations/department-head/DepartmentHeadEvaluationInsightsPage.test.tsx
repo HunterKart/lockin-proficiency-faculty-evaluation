@@ -1,9 +1,10 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import DepartmentHeadEvaluationInsightsPage from '@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'
 import {
+  createDepartmentTemplateDetailResponse,
   createDepartmentOverviewResponse,
   installAnalysisResultsHandlers,
   renderWithQueryClient,
@@ -55,8 +56,10 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     expect(within(scopeGroup).getByRole('radio', { name: 'Self' })).toBeDisabled()
   })
 
-  it('hides self-authored remarks in self scope and keeps subject filtering only for supported self reports', async () => {
+  it('hides self-authored remarks in self scope and locks detailed self reports to student evaluation only', async () => {
     const baseOverview = createDepartmentOverviewResponse()
+    const baseTemplateDetail = createDepartmentTemplateDetailResponse()
+    let requestedEvaluatorSource: string | null = null
 
     installAnalysisResultsHandlers({
       departmentOverview: createDepartmentOverviewResponse({
@@ -71,6 +74,14 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
           ],
         },
       }),
+      departmentTemplateDetail: createDepartmentTemplateDetailResponse({
+        collections: {
+          sections: [baseTemplateDetail.collections.sections[0]],
+        },
+      }),
+      onDepartmentTemplateDetailRequest: (request) => {
+        requestedEvaluatorSource = new URL(request.url).searchParams.get('evaluator_source')
+      },
     })
 
     const user = userEvent.setup()
@@ -88,14 +99,45 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
 
+    const evaluationSource = await screen.findByRole('combobox', { name: 'Evaluation Source' })
+    expect(evaluationSource).toHaveTextContent('Students')
+    expect(evaluationSource).toHaveClass('pointer-events-none')
     expect(await screen.findByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
     expect(screen.getByText('Department Head')).toBeInTheDocument()
+    expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+    expect(screen.queryByText('Department Head Evaluation')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Show next template section' }),
+    ).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(requestedEvaluatorSource).toBe('student')
+    })
+  })
 
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(await screen.findByRole('option', { name: 'Dept. Head' }))
-    expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
+  it('shows a bottom Generate Report action and forwards the current department report filters to Reports Center', async () => {
+    installAnalysisResultsHandlers()
 
-    await user.click(screen.getByRole('radio', { name: 'Department' }))
-    expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/department-head/dashboard?view=evaluation_result')
+
+    renderWithQueryClient(<DepartmentHeadEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
+
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('view')).toBe('reports_center')
+      expect(params.get('report_scope')).toBe('department')
+      expect(params.get('report_academic_year')).toBe('2025-2026')
+      expect(params.get('report_semester')).toBe('second-semester')
+      expect(params.get('report_period')).toBe('final')
+      expect(params.get('report_source')).toBe('combined')
+      expect(params.get('report_department_id')).toBe('12')
+      expect(params.get('report_department_name')).toBe('College of Computer Studies')
+      expect(params.get('report_faculty_name')).toBeNull()
+      expect(params.get('report_origin')).toBe('evaluation_result')
+    })
   })
 })

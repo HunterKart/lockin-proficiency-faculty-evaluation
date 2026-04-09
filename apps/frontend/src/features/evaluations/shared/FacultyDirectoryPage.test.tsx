@@ -1,174 +1,345 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/features/evaluations/shared/report-center-prefill', async () => {
-  const actual = await vi.importActual<
-    typeof import('@/features/evaluations/shared/report-center-prefill')
-  >('@/features/evaluations/shared/report-center-prefill')
+import type { AnalysisResultEvaluatorSource } from '@/api/evaluations/analysis'
+import FacultyDirectoryPage from '@/features/evaluations/shared/FacultyDirectoryPage'
+import { createDefaultFacultyAnalysisTemplateDetail } from '@/test/api/evaluations'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
+
+const {
+  mockUseFacultyDirectoryList,
+  mockUseFacultyDirectoryDetail,
+  mockUseGenerateFacultyDirectoryReportContext,
+} = vi.hoisted(() => ({
+  mockUseFacultyDirectoryList: vi.fn(),
+  mockUseFacultyDirectoryDetail: vi.fn(),
+  mockUseGenerateFacultyDirectoryReportContext: vi.fn(),
+}))
+
+vi.mock('@/hooks/useFacultyDirectory', () => ({
+  useFacultyDirectoryList: mockUseFacultyDirectoryList,
+  useFacultyDirectoryDetail: mockUseFacultyDirectoryDetail,
+  useGenerateFacultyDirectoryReportContext: mockUseGenerateFacultyDirectoryReportContext,
+}))
+
+const FACULTY_ROWS = [
+  {
+    faculty_user_id: 11,
+    faculty_id: 'UCLM-FAC-001',
+    full_name: 'Dr. Alexander Y. Bucol',
+    department: 'College of Computer Studies',
+    latest_evaluation_score: 0.842,
+  },
+  {
+    faculty_user_id: 14,
+    faculty_id: 'UCLM-FAC-004',
+    full_name: 'Engr. Virginia Verdun',
+    department: 'College of Computer Studies',
+    latest_evaluation_score: 0.817,
+  },
+  {
+    faculty_user_id: 21,
+    faculty_id: 'UCLM-FAC-0302',
+    full_name: 'Ariana Morales',
+    department: 'Education and Communication',
+    latest_evaluation_score: 0.714,
+  },
+] as const
+
+function buildListResult(search?: string, departmentId?: number) {
+  const available_departments = [
+    { department_id: 1, department_name: 'College of Computer Studies' },
+    { department_id: 2, department_name: 'Education and Communication' },
+  ]
+  const selectedDepartmentName =
+    available_departments.find((item) => item.department_id === departmentId)?.department_name ??
+    null
+  const tokens = (search ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const items = FACULTY_ROWS.filter((item) => {
+    if (selectedDepartmentName && item.department !== selectedDepartmentName) {
+      return false
+    }
+    if (tokens.length === 0) {
+      return true
+    }
+    const haystack = `${item.faculty_id} ${item.full_name} ${item.department}`.toLowerCase()
+    return tokens.every((token) => haystack.includes(token))
+  }).map((item) => ({
+    ...item,
+    latest_evaluation_period: {
+      period_id: 301,
+      academic_year_id: 2,
+      semester_id: 5,
+      academic_year_label: '2025 - 2026',
+      semester_label: '2nd Semester',
+      assessment_period: 'final',
+      assessment_period_label: 'Final',
+    },
+  }))
 
   return {
-    ...actual,
-    redirectToReportCenter: vi.fn(),
+    data: {
+      items,
+      available_departments,
+      pagination: {
+        page: 1,
+        page_size: 5,
+        total_items: items.length,
+        total_pages: items.length === 0 ? 0 : 1,
+      },
+    },
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    error: null,
   }
-})
+}
 
-import FacultyDirectoryPage from '@/features/evaluations/shared/FacultyDirectoryPage'
-import { redirectToReportCenter } from '@/features/evaluations/shared/report-center-prefill'
+function buildDetailResult(
+  facultyUserId: number,
+  evaluationSource: AnalysisResultEvaluatorSource = 'combined',
+) {
+  const faculty = FACULTY_ROWS.find((item) => item.faculty_user_id === facultyUserId)
+  const report = createDefaultFacultyAnalysisTemplateDetail()
+  report.evaluator_source.selected = evaluationSource
 
-async function chooseDepartment(
-  user: ReturnType<typeof userEvent.setup>,
-  optionName: string,
-): Promise<void> {
-  await user.click(screen.getByRole('combobox', { name: /Filter by Department/i }))
-  await user.click(screen.getByRole('option', { name: new RegExp(optionName, 'i') }))
+  if (evaluationSource === 'student') {
+    report.collections.sections = report.collections.sections.filter(
+      (section) => section.evaluator_source === 'student',
+    )
+    report.summary.respondents_count = 27
+    report.selected_subject_id = 77
+  } else if (evaluationSource === 'department_head') {
+    report.collections.sections = report.collections.sections.filter(
+      (section) => section.evaluator_source === 'department_head',
+    )
+    report.summary.respondents_count = 1
+    report.selected_subject_id = null
+  } else {
+    report.summary.respondents_count = 28
+    report.selected_subject_id = null
+  }
+
+  return {
+    data: faculty
+      ? {
+          faculty_info: {
+            faculty_user_id: faculty.faculty_user_id,
+            faculty_id: faculty.faculty_id,
+            full_name: faculty.full_name,
+            department_name: faculty.department,
+            university_name: 'University of Cebu Lapu-Lapu and Mandaue',
+          },
+          filter_options: {
+            academic_years: [{ id: 2, label: '2025 - 2026' }],
+            semesters: [{ id: 5, academic_year_id: 2, label: '2nd Semester' }],
+            periods: [
+              {
+                period_id: 301,
+                academic_year_id: 2,
+                semester_id: 5,
+                academic_year_label: '2025 - 2026',
+                semester_label: '2nd Semester',
+                assessment_period: 'final',
+                assessment_period_label: 'Final',
+              },
+            ],
+            evaluation_sources: ['combined', 'student', 'department_head'],
+            subjects: [
+              { subject_id: 77, subject_code: 'CS-401', subject_name: 'Distributed Systems' },
+            ],
+          },
+          default_values: {
+            academic_year_id: 2,
+            semester_id: 5,
+            period_id: 301,
+            evaluation_source: evaluationSource,
+            subject_id: report.selected_subject_id,
+          },
+          respondent_count: report.summary.respondents_count,
+          rating_legend: [{ label: 'Excellent', range: '4.20 - 5.00' }],
+          report,
+        }
+      : undefined,
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    error: null,
+  }
 }
 
 describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
-    vi.mocked(redirectToReportCenter).mockClear()
+    window.history.replaceState({}, '', '/?view=faculty_directory')
+
+    mockUseFacultyDirectoryList.mockImplementation(
+      (params?: { search?: string; department_id?: number }) =>
+        buildListResult(params?.search, params?.department_id),
+    )
+    mockUseFacultyDirectoryDetail.mockImplementation(
+      (
+        facultyUserId: number | null,
+        params?: { evaluation_source?: AnalysisResultEvaluatorSource },
+      ) =>
+        facultyUserId == null
+          ? { data: undefined, isPending: false, isError: false, isFetching: false, error: null }
+          : buildDetailResult(facultyUserId, params?.evaluation_source),
+    )
+    mockUseGenerateFacultyDirectoryReportContext.mockImplementation(
+      (facultyUserId: number | null) => ({
+        mutate: (
+          _payload: unknown,
+          options?: {
+            onSuccess?: (response: {
+              report_context_token: string
+              redirect_url_to_reports_center_step_3: string
+            }) => void
+          },
+        ) => {
+          if (facultyUserId == null) {
+            return
+          }
+          options?.onSuccess?.({
+            report_context_token: `faculty-directory-${facultyUserId}-report`,
+            redirect_url_to_reports_center_step_3: `?view=reports_center&report_context_token=faculty-directory-${facultyUserId}-report`,
+          })
+        },
+        isPending: false,
+        isError: false,
+        error: null,
+      }),
+    )
   })
 
-  it('renders the university admin faculty directory with search and department filtering', async () => {
-    render(<FacultyDirectoryPage />)
+  it('renders the live university-admin directory with department context', async () => {
+    renderWithQueryClient(<FacultyDirectoryPage />)
 
     expect(screen.getByText('Evaluation Analytics')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Faculty Directory', level: 2 })).toBeInTheDocument()
     expect(screen.getByPlaceholderText("Search teacher's name...")).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: /Filter by Department/i })).toBeInTheDocument()
-    expect(screen.queryByText('Department')).not.toBeInTheDocument()
-    expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
-    expect(screen.getAllByText('AY 2025 - 2026 • 2nd Semester').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Final').length).toBeGreaterThan(0)
+    expect(screen.getByRole('combobox', { name: 'Department' })).toBeInTheDocument()
+
+    expect(await screen.findByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Department' })).toBeInTheDocument()
+    expect(screen.getAllByText('College of Computer Studies').length).toBeGreaterThan(0)
     expect(screen.getByText(/Page 1 of/i)).toBeInTheDocument()
-    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
+  })
 
-    fireEvent.change(screen.getByPlaceholderText("Search teacher's name..."), {
-      target: { value: 'UCLM-FAC-007' },
+  it('filters the live list using the search query', async () => {
+    const user = userEvent.setup()
+
+    renderWithQueryClient(<FacultyDirectoryPage />)
+    await screen.findByText('Dr. Alexander Y. Bucol')
+
+    await user.type(screen.getByPlaceholderText("Search teacher's name..."), 'Virginia')
+
+    expect(await screen.findByText('Engr. Virginia Verdun')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
     })
-
-    expect(
-      await screen.findByText('Engr. Paolo Sarmiento', {}, { timeout: 5_000 }),
-    ).toBeInTheDocument()
-    await waitFor(
-      () => {
-        expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
-      },
-      { timeout: 5_000 },
-    )
   })
 
-  it('filters by department using the full department directory options', async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+  it('filters the live list by department for university admins', async () => {
+    const user = userEvent.setup()
 
-    render(<FacultyDirectoryPage />)
+    renderWithQueryClient(<FacultyDirectoryPage />)
+    await screen.findByText('Dr. Alexander Y. Bucol')
 
-    await user.click(screen.getByRole('combobox', { name: /Filter by Department/i }))
+    await selectOptionByLabel(user, 'Department', 'Education and Communication')
 
-    expect(
-      screen.getByRole('option', {
-        name: /College of Computer Studies — Dr\. Janette Tanquis/i,
-      }),
-    ).toBeInTheDocument()
-
-    await user.keyboard('{Escape}')
-    await chooseDepartment(user, 'Engineering')
-
-    expect(screen.getByRole('combobox', { name: /Filter by Department/i })).toHaveTextContent(
-      'Engineering',
-    )
-    expect(screen.getByText('Engr. Paolo Sarmiento')).toBeInTheDocument()
-    expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
+    expect(await screen.findByText('Ariana Morales')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
+    })
+    expect(screen.queryByText('Engr. Virginia Verdun')).not.toBeInTheDocument()
   })
 
-  it('opens the faculty report with the required time and source filters', async () => {
+  it('opens the shared evaluation report layout and hides subject for dept-head source', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<FacultyDirectoryPage />)
+    renderWithQueryClient(<FacultyDirectoryPage />)
 
     await user.click(
-      screen.getByRole('button', {
+      await screen.findByRole('button', {
         name: /View evaluation results for Dr\. Alexander Y\. Bucol/i,
       }),
     )
 
     expect(await screen.findByRole('heading', { name: 'Evaluation Report' })).toBeInTheDocument()
-    expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
-    expect(screen.getByText('2nd Semester AY 2025 - 2026 Final')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent('2025 - 2026')
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent('2nd Semester')
-    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveTextContent('Final')
+    expect(screen.getByText('Open-Ended Questions')).toBeInTheDocument()
+    expect(screen.getByText('Evaluation Result')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'Department' })).not.toBeInTheDocument()
+    const teachingEffectivenessSection = screen
+      .getByText('I. Teaching effectiveness (40%)')
+      .closest('section')
+    expect(teachingEffectivenessSection).not.toBeNull()
+    expect(
+      within(teachingEffectivenessSection as HTMLElement).queryByRole('columnheader', {
+        name: 'Type',
+      }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(teachingEffectivenessSection as HTMLElement).queryByRole('columnheader', {
+        name: 'Responses',
+      }),
+    ).not.toBeInTheDocument()
+    expect(
+      within(teachingEffectivenessSection as HTMLElement).getByRole('columnheader', {
+        name: 'Score',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(teachingEffectivenessSection as HTMLElement).getByRole('columnheader', {
+        name: 'Rating',
+      }),
+    ).toBeInTheDocument()
+    expect(
+      within(teachingEffectivenessSection as HTMLElement).getByText('Section Rating Average'),
+    ).toBeInTheDocument()
+    const overallEvaluationScoreCell = screen.getByText('Overall Evaluation Score').closest('td')
+    expect(overallEvaluationScoreCell).toHaveClass('text-right')
+
+    await selectOptionByLabel(user, 'Evaluation Source', 'Dept. Head')
+    expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
   })
 
-  it('shows subject only for combined and students sources', async () => {
+  it('renders the department name inside the report header below the faculty name', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<FacultyDirectoryPage />)
+    renderWithQueryClient(<FacultyDirectoryPage />)
 
     await user.click(
-      screen.getByRole('button', {
+      await screen.findByRole('button', {
         name: /View evaluation results for Dr\. Alexander Y\. Bucol/i,
       }),
     )
 
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Dept. Head' }))
+    const reportHeader = screen.getByText('Faculty Name').closest('header')
 
-    expect(screen.queryByRole('combobox', { name: 'Subject' })).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Students' }))
-
-    expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
+    expect(reportHeader).not.toBeNull()
+    expect(
+      within(reportHeader as HTMLElement).getByText('College of Computer Studies'),
+    ).toBeInTheDocument()
   })
 
-  it('redirects to report center with prefilled directory context', async () => {
+  it('redirects Generate Report to Reports Center step 3 with a report-context token', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    render(<FacultyDirectoryPage />)
+    renderWithQueryClient(<FacultyDirectoryPage />)
 
     await user.click(
-      screen.getByRole('button', {
-        name: /View evaluation results for Engr\. Paolo Sarmiento/i,
+      await screen.findByRole('button', {
+        name: /View evaluation results for Engr\. Virginia Verdun/i,
       }),
     )
-    await user.click(screen.getByRole('button', { name: /Export Report/i }))
+    await screen.findByRole('heading', { name: 'Evaluation Report' })
 
-    expect(redirectToReportCenter).toHaveBeenCalledWith({
-      reportType: 'summary',
-      scope: 'self',
-      academicYear: '2025-2026',
-      semester: 'second-semester',
-      period: 'final',
-      evaluationSource: 'combined',
-      subject: '',
-      departmentId: 'ENG',
-      departmentName: 'Engineering',
-      facultyId: 'UCLM-FAC-007',
-      facultyName: 'Engr. Paolo Sarmiento',
-      origin: 'faculty_directory',
-    })
+    await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    await user.click(screen.getByRole('option', { name: 'Dept. Head' }))
-    await user.click(screen.getByRole('button', { name: /Export Report/i }))
-
-    expect(redirectToReportCenter).toHaveBeenLastCalledWith({
-      reportType: 'summary',
-      scope: 'self',
-      academicYear: '2025-2026',
-      semester: 'second-semester',
-      period: 'final',
-      evaluationSource: 'department_head',
-      subject: '',
-      departmentId: 'ENG',
-      departmentName: 'Engineering',
-      facultyId: 'UCLM-FAC-007',
-      facultyName: 'Engr. Paolo Sarmiento',
-      origin: 'faculty_directory',
+    await waitFor(() => {
+      expect(window.location.search).toContain('view=reports_center')
+      expect(window.location.search).toContain('report_context_token=faculty-directory-14-report')
     })
   })
 })

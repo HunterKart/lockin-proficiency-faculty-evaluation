@@ -791,6 +791,7 @@ export function createFacultyTemplateDetailResponse(
               criterion_id: 1,
               title: 'Teaching effectiveness',
               description: 'Explains concepts clearly and keeps the class engaged.',
+              weight_pct: 40,
               average_score: 4.51,
               questions: [
                 {
@@ -831,6 +832,7 @@ export function createFacultyTemplateDetailResponse(
               criterion_id: 2,
               title: 'Professional practice',
               description: 'Demonstrates instructional leadership and course stewardship.',
+              weight_pct: 60,
               average_score: 4.62,
               questions: [
                 {
@@ -915,6 +917,7 @@ export function createDepartmentTemplateDetailResponse(
               criterion_id: 1,
               title: 'Teaching effectiveness',
               description: 'Department-level student responses.',
+              weight_pct: 40,
               average_score: 4.32,
               questions: [
                 {
@@ -948,6 +951,7 @@ export function createDepartmentTemplateDetailResponse(
               criterion_id: 2,
               title: 'Instructional leadership',
               description: 'Department-head criteria for the department aggregate.',
+              weight_pct: 60,
               average_score: 4.04,
               questions: [
                 {
@@ -1032,6 +1036,7 @@ export function createUniversityTemplateDetailResponse(
               criterion_id: 1,
               title: 'Teaching effectiveness',
               description: 'Institution-wide shared-template aggregate.',
+              weight_pct: 40,
               average_score: 4.18,
               questions: [
                 {

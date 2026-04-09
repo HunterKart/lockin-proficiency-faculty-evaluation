@@ -53,6 +53,14 @@ import {
   ResultsWarningBanner,
 } from '@/features/evaluations/shared/evaluation-results-components'
 import {
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+  toReportCenterSubject,
+} from '@/features/evaluations/shared/report-center-prefill'
+import {
   buildResultsSearchText,
   createDefaultResultsFeedbackPages,
   formatNormalizedResultsScore,
@@ -171,6 +179,10 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   const recordsQuery = useDepartmentAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const selectedRecord = useMemo(
+    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
+    [records, selectedPeriodId],
+  )
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
     () => buildDashboardSemesterOptions(records, screen1State.academicYear),
@@ -251,7 +263,9 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
     ...departmentAnalysisTemplateDetailQueryOptions({
       periodId: selectedPeriodId ?? 0,
       scope: reportState.scope,
-      evaluatorSource: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
+      evaluatorSource: toAnalysisApiEvaluatorSource(
+        reportState.scope === 'self' ? 'students' : reportState.evaluatorSource,
+      ),
       subjectId:
         reportState.scope === 'self' && reportState.subjectValue !== OVERALL_SUBJECT_VALUE
           ? Number(reportState.subjectValue)
@@ -268,9 +282,19 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const summaryResponse = summaryQuery.data ?? null
   const reportResponse = reportQuery.data ?? null
   const selfAvailable = summaryResponse?.self_available ?? reportResponse?.self_available ?? false
+  const reportIsSelfScope = reportState.scope === 'self'
+  const effectiveReportEvaluatorSource = reportIsSelfScope
+    ? 'students'
+    : reportState.evaluatorSource
 
-  const reportSubjectVisible =
-    reportState.scope === 'self' && reportState.evaluatorSource !== 'dept_head'
+  const reportSubjectVisible = reportIsSelfScope && effectiveReportEvaluatorSource !== 'dept_head'
+  const reportEvaluationSourceOptions = useMemo<SelectFieldOption[]>(() => {
+    if (reportIsSelfScope) {
+      return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => option.value === 'students')
+    }
+
+    return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS
+  }, [reportIsSelfScope])
   const reportSubjectOptions = useMemo<SelectFieldOption[]>(() => {
     return [
       { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
@@ -317,6 +341,50 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   function handleOpenDetailedResults(): void {
     setReportState(createDefaultReportState(summaryState))
     setViewMode('report')
+  }
+
+  function getSelectedSubjectPrefillValue(): string {
+    if (!reportSubjectVisible || reportState.subjectValue === OVERALL_SUBJECT_VALUE) {
+      return ''
+    }
+
+    const selectedSubject =
+      reportQuery.data?.subject_options.find(
+        (subject) => String(subject.subject_id) === reportState.subjectValue,
+      ) ?? null
+
+    return toReportCenterSubject(
+      selectedSubject?.subject_code ?? selectedSubject?.subject_name ?? '',
+    )
+  }
+
+  function handleGenerateReport(): void {
+    const activePeriod = reportQuery.data?.period ?? selectedRecord?.period ?? null
+    const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
+    if (!activePeriod || !activeScope) {
+      return
+    }
+
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope: reportState.scope,
+      academicYear: toReportCenterAcademicYear(activePeriod.school_year_label ?? ''),
+      semester: toReportCenterSemester(activePeriod.semester ?? ''),
+      period: toReportCenterPeriod(activePeriod.assessment_period ?? ''),
+      evaluationSource:
+        reportState.scope === 'self'
+          ? 'students'
+          : toReportCenterEvaluationSource(reportState.evaluatorSource),
+      subject: reportState.scope === 'self' ? getSelectedSubjectPrefillValue() : '',
+      departmentId: String(activeScope.department_id),
+      departmentName: activeScope.department_name,
+      facultyName:
+        reportState.scope === 'self'
+          ? `${profileQuery.data?.first_name ?? ''} ${profileQuery.data?.last_name ?? ''}`.trim() ||
+            undefined
+          : undefined,
+      origin: 'evaluation_result',
+    })
   }
 
   function resetScreen1Filters(): void {
@@ -764,6 +832,16 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       reportState.scope === 'self'
         ? facultyName || 'Loading faculty...'
         : (response?.scope.department_name ?? 'Loading department...')
+    const identitySubtext =
+      reportState.scope === 'self'
+        ? (response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined)
+        : undefined
+    const canGenerateReport =
+      selectedPeriodId != null &&
+      !reportQuery.isPending &&
+      !profileQuery.isPending &&
+      reportQuery.error == null &&
+      profileQuery.error == null
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">
@@ -775,6 +853,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
             onBack={() => setViewMode('summary')}
             identityLabel={identityLabel}
             identityValue={identityValue}
+            identitySubtext={identitySubtext}
             action={<ResultsRespondentsMeta count={response?.summary.respondents_count ?? 0} />}
           />
 
@@ -815,7 +894,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                 <SelectField
                   id="department-head-evaluation-report-source"
                   label="Evaluation Source"
-                  value={reportState.evaluatorSource}
+                  value={effectiveReportEvaluatorSource}
                   onValueChange={(value) =>
                     setReportState((current) => ({
                       ...current,
@@ -827,10 +906,11 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                       sectionPage: 0,
                     }))
                   }
-                  options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
+                  options={reportEvaluationSourceOptions}
                   placeholder="Select Evaluation Source"
                   containerClassName="w-full sm:w-[15rem]"
                   triggerClassName={dashboardEnabledTriggerClassName}
+                  disabled={reportIsSelfScope}
                 />
 
                 <ResultsSegmentedControl
@@ -902,6 +982,17 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
               </div>
             </>
           ) : null}
+
+          <div className="mt-8 flex justify-center border-t border-border pt-6">
+            <Button
+              type="button"
+              onClick={handleGenerateReport}
+              disabled={!canGenerateReport}
+              className="h-11 rounded-lg px-6"
+            >
+              Generate Report
+            </Button>
+          </div>
         </section>
       </div>
     )

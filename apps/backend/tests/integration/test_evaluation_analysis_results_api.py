@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
@@ -25,6 +26,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
+    EvaluationFacultyResult,
 )
 from app.models.role import Role, RoleName
 from app.models.university import University
@@ -59,8 +61,10 @@ pytestmark = pytest.mark.asyncio
 class ResultApiSeed:
     university: University
     department_id: int
+    other_department_id: int
     admin_context: AdminContext
     faculty_context: AdminContext
+    other_faculty_context: AdminContext
     department_head_context: AdminContext
     completed_period_id: int
     partial_period_id: int
@@ -127,23 +131,27 @@ async def _seed_shared_result_period(
     student_user: User,
     run_status: AnalysisRunStatus,
 ) -> int:
-    shared_template = await _create_template(
-        db_session,
-        university=university,
-        created_by=admin_user_id,
-        code=f'RES-SHARED-{run_status.value}',
-        name=f'Result Shared {run_status.value}',
-        intended=IntendedEvaluator.SHARED,
-        likert_scale=LikertScale.FIVE_POINT,
-        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
-        question_criterion_indexes=(0, 1),
-        open_ended_prompts=('Shared Result Feedback',),
-    )
     period = await _create_period(
         db_session,
         university=university,
         created_by=admin_user_id,
         template_mode=TemplateMode.SHARED,
+    )
+    status_code = {
+        AnalysisRunStatus.COMPLETED: 'COMP',
+        AnalysisRunStatus.COMPLETED_PARTIAL: 'PART',
+    }.get(run_status, run_status.value[:4].upper())
+    shared_template = await _create_template(
+        db_session,
+        university=university,
+        created_by=admin_user_id,
+        code=f'RES-SH-{status_code}-{period.id}',
+        name=f'Result Shared {run_status.value} {period.id}',
+        intended=IntendedEvaluator.SHARED,
+        likert_scale=LikertScale.FIVE_POINT,
+        criterion_weights=(Decimal('50.00'), Decimal('50.00')),
+        question_criterion_indexes=(0, 1),
+        open_ended_prompts=('Shared Result Feedback',),
     )
     period.summary_snapshot = {
         'school_year_label': 'AY 2025 - 2026',
@@ -409,6 +417,14 @@ async def _seed_shared_result_period(
                 low_confidence=False,
                 qualitative_score=Decimal('0.4000'),
             ),
+            EvaluationFacultyResult(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                overall_score=Decimal('0.6350'),
+                score_composition=AnalysisScoreComposition.COMPOSITE,
+                partial_fallback=run_status is AnalysisRunStatus.COMPLETED_PARTIAL,
+            ),
         ]
     )
     await db_session.flush()
@@ -485,6 +501,8 @@ async def _seed_single_source_result_period(
         created_by=admin_user_id,
         template_mode=TemplateMode.SEPARATE,
     )
+    period.term_id = 5
+    period.assessment_period = 'final'
     period.summary_snapshot = {
         'school_year_label': 'AY 2025 - 2026',
         'semester': '2nd Semester',
@@ -661,6 +679,14 @@ async def _seed_single_source_result_period(
                 low_confidence=False,
                 qualitative_score=Decimal('0.9000'),
             ),
+            EvaluationFacultyResult(
+                run_id=run.id,
+                period_id=period.id,
+                faculty_id=faculty_user_id,
+                overall_score=Decimal('0.8850'),
+                score_composition=AnalysisScoreComposition.COMPOSITE,
+                partial_fallback=False,
+            ),
         ]
     )
     await db_session.flush()
@@ -700,6 +726,12 @@ async def analysis_result_seed(
         name='Result Analytics',
         short_name='RA',
     )
+    other_department = await _create_department(
+        db_session,
+        university_id=university.id,
+        name='Other Analytics',
+        short_name='OA',
+    )
     admin_context = await _create_role_context(
         db_session,
         university=university,
@@ -722,6 +754,17 @@ async def analysis_result_seed(
         first_name='Faye',
         last_name='Faculty',
     )
+    other_faculty_context = await _create_role_context(
+        db_session,
+        university=university,
+        role=roles[RoleName.FACULTY],
+        password='FacultyPass!3',
+        pin=None,
+        username='result.faculty.other',
+        email='result.faculty.other@example.edu',
+        first_name='Olive',
+        last_name='Otherfaculty',
+    )
     department_head_context = await _create_role_context(
         db_session,
         university=university,
@@ -734,6 +777,7 @@ async def analysis_result_seed(
         last_name='Head',
     )
     faculty_context.user.department_id = department.id
+    other_faculty_context.user.department_id = other_department.id
     department_head_context.user.department_id = department.id
     await db_session.commit()
 
@@ -766,12 +810,31 @@ async def analysis_result_seed(
         faculty_user_id=faculty_context.user.id,
         student_user=student_user,
     )
+    await _seed_shared_result_period(
+        db_session,
+        university=university,
+        department_id=other_department.id,
+        admin_user_id=admin_context.user.id,
+        faculty_user_id=other_faculty_context.user.id,
+        department_head_user_id=department_head_context.user.id,
+        student_user=student_user,
+        run_status=AnalysisRunStatus.COMPLETED,
+    )
+
+    partial_run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == partial_period_id)
+    )
+    assert partial_run is not None
+    partial_run.triggered_at = datetime(2030, 1, 15, 12, 0, 0)
+    await db_session.commit()
 
     return ResultApiSeed(
         university=university,
         department_id=department.id,
+        other_department_id=other_department.id,
         admin_context=admin_context,
         faculty_context=faculty_context,
+        other_faculty_context=other_faculty_context,
         department_head_context=department_head_context,
         completed_period_id=completed_period_id,
         partial_period_id=partial_period_id,
@@ -1106,7 +1169,7 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     assert university_records.status_code == 200, university_records.text
     university_records_body = university_records.json()
     assert list(university_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert len(university_records_body['records']) == 3
+    assert len(university_records_body['records']) == 4
 
     university_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/dashboard',
@@ -1114,8 +1177,155 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert university_dashboard.status_code == 200, university_dashboard.text
     university_dashboard_body = university_dashboard.json()
-    assert len(university_dashboard_body['available_departments']) == 1
+    assert len(university_dashboard_body['available_departments']) == 2
     assert university_dashboard_body['summary']['response_count'] == 2
+
+
+@pytest.mark.asyncio
+async def test_faculty_directory_list_is_scoped_and_uses_latest_period_ordering(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    admin_response = await api_client.get('/api/v1/faculty-directory')
+
+    assert admin_response.status_code == 200, admin_response.text
+    admin_body = admin_response.json()
+    assert admin_body['pagination']['total_items'] == 2
+    assert admin_body['available_departments'] == [
+        {
+            'department_id': analysis_result_seed.other_faculty_context.user.department_id,
+            'department_name': 'Other Analytics',
+        },
+        {
+            'department_id': analysis_result_seed.faculty_context.user.department_id,
+            'department_name': 'Result Analytics',
+        },
+    ]
+
+    faculty_item = next(
+        item
+        for item in admin_body['items']
+        if item['faculty_id'] == analysis_result_seed.faculty_context.user.school_id
+    )
+    other_faculty_item = next(
+        item
+        for item in admin_body['items']
+        if item['faculty_id'] == analysis_result_seed.other_faculty_context.user.school_id
+    )
+    assert faculty_item['latest_evaluation_period'] == {
+        'period_id': analysis_result_seed.single_source_period_id,
+        'academic_year_id': faculty_item['latest_evaluation_period']['academic_year_id'],
+        'semester_id': faculty_item['latest_evaluation_period']['semester_id'],
+        'academic_year_label': '2025 - 2026',
+        'semester_label': '2nd Semester',
+        'assessment_period': 'final',
+        'assessment_period_label': 'Final',
+    }
+    assert other_faculty_item['department'] == 'Other Analytics'
+
+    search_response = await api_client.get(
+        '/api/v1/faculty-directory',
+        params={'search': 'Olive', 'page_size': 10},
+    )
+    assert search_response.status_code == 200, search_response.text
+    search_body = search_response.json()
+    assert search_body['pagination']['total_items'] == 1
+    assert (
+        search_body['items'][0]['faculty_id']
+        == analysis_result_seed.other_faculty_context.user.school_id
+    )
+
+    department_response = await api_client.get(
+        '/api/v1/faculty-directory',
+        params={'department_id': analysis_result_seed.other_faculty_context.user.department_id},
+    )
+    assert department_response.status_code == 200, department_response.text
+    department_body = department_response.json()
+    assert department_body['pagination']['total_items'] == 1
+    assert (
+        department_body['items'][0]['faculty_id']
+        == analysis_result_seed.other_faculty_context.user.school_id
+    )
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    scoped_response = await api_client.get('/api/v1/faculty-directory')
+    assert scoped_response.status_code == 200, scoped_response.text
+    scoped_body = scoped_response.json()
+    assert scoped_body['pagination']['total_items'] == 1
+    assert (
+        scoped_body['items'][0]['faculty_id'] == analysis_result_seed.faculty_context.user.school_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_faculty_directory_detail_reuses_template_detail_contract(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    response = await api_client.get(
+        f'/api/v1/faculty-directory/{analysis_result_seed.faculty_context.user.id}',
+        params={'evaluation_source': 'student'},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['faculty_info']['faculty_id'] == analysis_result_seed.faculty_context.user.school_id
+    assert body['faculty_info']['department_name'] == 'Result Analytics'
+    assert body['default_values']['evaluation_source'] == 'student'
+    assert body['respondent_count'] == body['report']['summary']['respondents_count']
+    assert body['rating_legend'][0] == {'label': 'Excellent', 'range': '4.20 - 5.00'}
+    assert body['filter_options']['subjects']
+    assert body['report']['collections']['sections']
+    assert all(
+        section['evaluator_source'] == 'student'
+        for section in body['report']['collections']['sections']
+    )
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    forbidden_response = await api_client.get(
+        f'/api/v1/faculty-directory/{analysis_result_seed.other_faculty_context.user.id}'
+    )
+    assert forbidden_response.status_code == 404, forbidden_response.text
+
+
+@pytest.mark.asyncio
+async def test_faculty_directory_generate_report_context_requires_same_user_for_resolution(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    handoff_response = await api_client.post(
+        f'/api/v1/faculty-directory/{analysis_result_seed.faculty_context.user.id}/generate-report-context',
+        json={'evaluation_source': 'combined'},
+    )
+
+    assert handoff_response.status_code == 200, handoff_response.text
+    handoff_body = handoff_response.json()
+    assert handoff_body['report_context_token']
+    assert (
+        handoff_body['redirect_url_to_reports_center_step_3']
+        == f'?view=reports_center&report_context_token={handoff_body["report_context_token"]}'
+    )
+
+    resolve_response = await api_client.get(
+        '/api/v1/faculty-directory/report-context',
+        params={'token': handoff_body['report_context_token']},
+    )
+    assert resolve_response.status_code == 200, resolve_response.text
+    resolve_body = resolve_response.json()
+    assert resolve_body['origin'] == 'faculty_directory'
+    assert resolve_body['faculty_id'] == analysis_result_seed.faculty_context.user.school_id
+    assert resolve_body['faculty_name'] == 'Faye Faculty'
+    assert resolve_body['scope'] == 'self'
+
+    await login_context(api_client, analysis_result_seed.department_head_context)
+    forbidden_response = await api_client.get(
+        '/api/v1/faculty-directory/report-context',
+        params={'token': handoff_body['report_context_token']},
+    )
+    assert forbidden_response.status_code == 403, forbidden_response.text
 
 
 @pytest.mark.asyncio
@@ -1165,6 +1375,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     first_section = template_detail_body['collections']['sections'][0]
     open_ended_response = first_section['open_ended_questions'][0]['responses'][0]
     assert first_section['scale_max'] == 5.0
+    assert first_section['criteria'][0]['weight_pct'] == 50.0
     assert open_ended_response['text'].startswith('Student kept line 1')
 
     subject_detail = await api_client.get(
