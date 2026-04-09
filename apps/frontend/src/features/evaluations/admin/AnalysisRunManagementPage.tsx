@@ -236,9 +236,7 @@ function AnalysisRunsTable({
     return (
       <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
         <p className="text-base font-semibold text-foreground">Unable to load analysis runs</p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          Please refresh or try again.
-        </p>
+        <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
         <Button variant="outline" onClick={onRetry}>
           Retry
         </Button>
@@ -896,9 +894,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                     </article>
 
                     <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
-                      <h3 className="text-sm font-semibold text-foreground">
-                        Warnings and Errors
-                      </h3>
+                      <h3 className="text-sm font-semibold text-foreground">Warnings and Errors</h3>
                       {detailQuery.data.error_summary.length === 0 ? (
                         <p className="mt-4 text-sm text-muted-foreground">
                           No recorded batch errors for this run.

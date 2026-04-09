@@ -59,9 +59,7 @@ export function formatAnalysisRunStatus(status: AnalysisRunStatus | null | undef
     .join(' ')
 }
 
-export function formatAnalysisAssessmentPeriodLabel(
-  value: string | null | undefined,
-): string {
+export function formatAnalysisAssessmentPeriodLabel(value: string | null | undefined): string {
   if (!value) {
     return ''
   }

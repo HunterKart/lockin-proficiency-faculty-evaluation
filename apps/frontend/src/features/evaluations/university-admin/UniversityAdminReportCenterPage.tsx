@@ -1544,21 +1544,12 @@ export default function UniversityAdminReportCenterPage({
   const summaryPreviewSubjectLabel = getSubjectDisplayLabel(subject) ?? 'Overall'
   const summaryPreviewControls = (
     <div
-      className={cn(
-        'grid w-full gap-4',
-        showSubjectSection ? 'sm:grid-cols-2' : 'sm:grid-cols-1',
-      )}
+      className={cn('grid w-full gap-4', showSubjectSection ? 'sm:grid-cols-2' : 'sm:grid-cols-1')}
     >
-      <PreviewFilterField
-        label="Evaluation Source"
-        value={summaryPreviewSourceLabel}
-      />
+      <PreviewFilterField label="Evaluation Source" value={summaryPreviewSourceLabel} />
 
       {showSubjectSection ? (
-        <PreviewFilterField
-          label="Subject"
-          value={summaryPreviewSubjectLabel}
-        />
+        <PreviewFilterField label="Subject" value={summaryPreviewSubjectLabel} />
       ) : null}
     </div>
   )

@@ -34,7 +34,9 @@ function getPreviewTermLine(period: ReportSummaryPreviewPeriod): string {
     metadata.semester,
     formatResultsAssessmentPeriodLabel(metadata.assessment_period),
   ]
-    .filter((segment): segment is string => typeof segment === 'string' && segment.trim().length > 0)
+    .filter(
+      (segment): segment is string => typeof segment === 'string' && segment.trim().length > 0,
+    )
     .join(' - ')
 }
 
@@ -136,10 +138,7 @@ export default function ReportCenterSummaryPreview({
         />
       ) : null}
 
-      <ResultsLegendCard
-        expanded
-        collapsible={false}
-      />
+      <ResultsLegendCard expanded collapsible={false} />
 
       <ResultsTemplateSections
         sections={detail.collections.sections}

@@ -81,7 +81,9 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByText('Rating Scale Legend')).toBeInTheDocument()
     expect(screen.getByText('Open-Ended Questions')).toBeInTheDocument()
     expect(screen.getByText('Evaluation Result')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /View Detailed Comments/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /View Detailed Comments/i }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByText(/^Output Format$/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Back' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
@@ -193,11 +195,11 @@ describe('UniversityAdminReportCenterPage', () => {
 
     expect(await screen.findByText('Preview combined CS-450')).toBeInTheDocument()
     expect(screen.getByText('CS-450')).toBeInTheDocument()
-    expect(
-      screen.queryByRole('combobox', { name: /Evaluation Source/i }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Evaluation Source/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: /Subject/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /View Detailed Comments/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /View Detailed Comments/i }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('button', { name: /Show next template section/i }),
     ).not.toBeInTheDocument()

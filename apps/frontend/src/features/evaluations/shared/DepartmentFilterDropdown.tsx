@@ -141,7 +141,7 @@ function DepartmentFilterDropdown({
                     : option.label
 
                   return (
-                      <CommandItem
+                    <CommandItem
                       key={option.value}
                       value={optionSearchValue}
                       role="option"
