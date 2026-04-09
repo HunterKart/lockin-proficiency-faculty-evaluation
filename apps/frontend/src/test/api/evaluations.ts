@@ -2,6 +2,11 @@ import type { HttpHandler } from 'msw'
 import { http, HttpResponse } from 'msw'
 
 import type {
+  DepartmentHeadAISuggestionFacultyOptionsResponse,
+  DepartmentHeadAISuggestionsGenerateResponse,
+  FacultyAISuggestionsGenerateResponse,
+} from '@/api/evaluations/ai-suggestions'
+import type {
   DepartmentDashboardResponse,
   DepartmentOverviewResponse,
   DepartmentRecordsResponse,
@@ -2816,6 +2821,149 @@ function createFacultyDirectoryResolvedContext(
   return null
 }
 
+function createDefaultDepartmentHeadAISuggestionFacultyOptions(): DepartmentHeadAISuggestionFacultyOptionsResponse {
+  return {
+    items: [
+      { faculty_id: 201, faculty_name: 'Prof. Elena Cruz' },
+      { faculty_id: 202, faculty_name: 'Prof. Marco Santos' },
+    ],
+  }
+}
+
+function createDefaultDepartmentHeadAISuggestionsResponse(): DepartmentHeadAISuggestionsGenerateResponse {
+  return {
+    scope: {
+      mode: 'self',
+      faculty_id: 2,
+      faculty_name: 'Eduardo Perez',
+    },
+    period: {
+      period_id: 81,
+      run_id: 301,
+      period_label: 'Midterm',
+      school_year_label: 'AY 2025 - 2026',
+      semester: '1st Semester',
+      assessment_period: 'midterm',
+      run_status: 'completed',
+    },
+    respondent_count: 24,
+    filter_context_label: 'Self · AY 2025 - 2026 · 1st Semester · midterm',
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    suggestion_result: {
+      summary:
+        'Students consistently describe clear explanations and dependable classroom structure. The strongest improvement opportunity is creating more active participation moments and tighter feedback loops during the term.',
+      key_takeaway:
+        'Preserve your clarity while adding more structured interaction and faster formative feedback touchpoints.',
+      confidence_percentage: 84,
+      strengths: [
+        {
+          title: 'Instructional clarity',
+          description: 'Lessons are consistently described as understandable and well organized.',
+        },
+        {
+          title: 'Prepared delivery',
+          description: 'Feedback points to reliable pacing and clear lesson goals at the start of class.',
+        },
+        {
+          title: 'Subject command',
+          description: 'Comments indicate strong confidence in explaining complex concepts.',
+        },
+      ],
+      growth_areas: [
+        {
+          title: 'Interactive participation',
+          description: 'Students want more opportunities to ask, discuss, and respond during class.',
+        },
+        {
+          title: 'Feedback visibility',
+          description: 'Comment themes suggest students need clearer, more frequent progress feedback.',
+        },
+        {
+          title: 'Applied examples',
+          description: 'Some comments ask for more real-world or step-by-step examples in harder topics.',
+        },
+      ],
+      suggestions: [
+        {
+          title: 'Add short discussion checkpoints',
+          description: 'Pause after dense segments for a quick question or pair discussion before moving on.',
+        },
+        {
+          title: 'Use visible feedback routines',
+          description: 'Set a repeatable pattern for return times and short comments on student work.',
+        },
+        {
+          title: 'Increase worked examples',
+          description: 'Model one full example before independent practice when concepts become abstract.',
+        },
+      ],
+    },
+  }
+}
+
+function createDefaultFacultyAISuggestionsResponse(): FacultyAISuggestionsGenerateResponse {
+  return {
+    scope: {
+      mode: 'self',
+      faculty_id: 2,
+      faculty_name: 'Eduardo Perez',
+    },
+    period: {
+      period_id: 81,
+      run_id: 301,
+      period_label: 'Midterm',
+      school_year_label: 'AY 2025 - 2026',
+      semester: '1st Semester',
+      assessment_period: 'midterm',
+      run_status: 'completed',
+    },
+    selected_subject: {
+      subject_id: 77,
+      subject_code: 'CS101',
+      subject_name: 'Programming 1',
+    },
+    respondent_count: 18,
+    filter_context_label: 'AY 2025 - 2026 · 1st Semester · midterm · CS101',
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    suggestion_result: {
+      summary:
+        'Students consistently describe clear explanations and dependable classroom structure. The strongest improvement opportunity is creating more active participation moments and tighter feedback loops during the term.',
+      key_takeaway:
+        'Preserve your clarity while adding more structured interaction and faster formative feedback touchpoints.',
+      confidence_percentage: 84,
+      strengths: [
+        { title: 'Strength 1', description: 'Description 1' },
+        { title: 'Strength 2', description: 'Description 2' },
+        { title: 'Strength 3', description: 'Description 3' },
+      ],
+      growth_areas: [
+        { title: 'Growth 1', description: 'Description 1' },
+        { title: 'Growth 2', description: 'Description 2' },
+        { title: 'Growth 3', description: 'Description 3' },
+      ],
+      suggestions: [
+        { title: 'Suggestion 1', description: 'Description 1' },
+        { title: 'Suggestion 2', description: 'Description 2' },
+        { title: 'Suggestion 3', description: 'Description 3' },
+      ],
+    },
+  }
+}
+
 export function getEvaluationHandlers(): HttpHandler[] {
   return [
     http.get(/\/api\/v1\/faculty-directory\/?$/, ({ request }) => {
@@ -2905,8 +3053,17 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/evaluations/analysis/results/faculty/template-detail`, () =>
       HttpResponse.json(createDefaultFacultyAnalysisTemplateDetail(), { status: 200 }),
     ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/generate`, () =>
+      HttpResponse.json(createDefaultFacultyAISuggestionsResponse(), { status: 200 }),
+    ),
     http.get(`${API_BASE_URL}/evaluations/analysis/results/department/records`, () =>
       HttpResponse.json(createDefaultDepartmentAnalysisRecords(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/faculty-options`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionFacultyOptions(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/generate`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionsResponse(), { status: 200 }),
     ),
     http.get(`${API_BASE_URL}/evaluations/analysis/results/department/dashboard`, () =>
       HttpResponse.json(createDefaultDepartmentDashboard(), { status: 200 }),

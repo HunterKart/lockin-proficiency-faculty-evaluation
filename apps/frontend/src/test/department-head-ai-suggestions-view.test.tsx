@@ -68,7 +68,7 @@ describe('Department Head AI Suggestions view routing', () => {
       await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
     ).toBeInTheDocument()
     expect(screen.getByText('No AI suggestions generated yet')).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Department' })).toHaveAttribute(
+    expect(screen.getByRole('radio', { name: 'Self' })).toHaveAttribute(
       'aria-checked',
       'true',
     )

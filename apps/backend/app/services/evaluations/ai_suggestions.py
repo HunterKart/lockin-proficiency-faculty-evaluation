@@ -1,0 +1,881 @@
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+from time import perf_counter
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import select
+
+from app.models.evaluations_analysis import EvaluationAnalysisQualitativeResponse
+from app.models.role import Role, RoleName
+from app.models.user import User
+from app.models.user_role import UserRole
+from app.schemas.evaluations.ai_suggestions import (
+    AISuggestionResult,
+    AISuggestionScopeMode,
+    DepartmentHeadAISuggestionFacultyOption,
+    DepartmentHeadAISuggestionFacultyOptionsResponse,
+    DepartmentHeadAISuggestionsGenerateRequest,
+    DepartmentHeadAISuggestionsGenerateResponse,
+    DepartmentHeadAISuggestionsScopeMetadata,
+    FacultyAISuggestionsGenerateRequest,
+    FacultyAISuggestionsGenerateResponse,
+    FacultyAISuggestionsScopeMetadata,
+)
+from app.schemas.evaluations.analysis_results import (
+    AnalysisResultEmptyReason,
+    AnalysisResultEmptyState,
+    AnalysisResultEvaluatorSourceState,
+    AnalysisSubjectOption,
+)
+from app.services.evaluations.analysis_results import EvaluationAnalysisResultsService
+from app.services.evaluations.gemini_pool import (
+    GEMINI_POOL_AI_SUGGESTIONS,
+    GeminiApiKeyPool,
+    should_retry_with_next_gemini_key,
+)
+
+logger = logging.getLogger(__name__)
+
+_MAX_PROMPT_COMMENTS = 12
+_MAX_COMMENT_CHARS = 280
+_AI_SUGGESTIONS_SYSTEM_INSTRUCTION = (
+    'You are an academic evaluation coach.\n'
+    'Return only valid JSON.\n'
+    'Produce coaching-style suggestions only.\n'
+    'Focus on actionable teaching improvement.\n'
+    'Ground every strength, growth area, and suggestion in recurring evidence provided.\n'
+    'Do not speculate about evaluator identity.\n'
+    'Do not include student names, department-head identity, or any evaluator metadata.\n'
+    'Do not quote comments verbatim unless the quote is short, fully anonymized, and necessary.\n'
+    'Always provide exactly 3 strengths, 3 growth_areas, and 3 suggestions.\n'
+    'Each item must have non-empty title and description fields.'
+)
+_AI_SUGGESTIONS_RESPONSE_JSON_SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'summary': {'type': 'string', 'minLength': 1},
+        'key_takeaway': {'type': 'string', 'minLength': 1},
+        'confidence_percentage': {'type': 'integer', 'minimum': 0, 'maximum': 100},
+        'strengths': {
+            'type': 'array',
+            'minItems': 3,
+            'maxItems': 3,
+            'items': {
+                'type': 'object',
+                'properties': {
+                    'title': {'type': 'string', 'minLength': 1},
+                    'description': {'type': 'string', 'minLength': 1},
+                },
+                'required': ['title', 'description'],
+                'additionalProperties': False,
+            },
+        },
+        'growth_areas': {
+            'type': 'array',
+            'minItems': 3,
+            'maxItems': 3,
+            'items': {
+                'type': 'object',
+                'properties': {
+                    'title': {'type': 'string', 'minLength': 1},
+                    'description': {'type': 'string', 'minLength': 1},
+                },
+                'required': ['title', 'description'],
+                'additionalProperties': False,
+            },
+        },
+        'suggestions': {
+            'type': 'array',
+            'minItems': 3,
+            'maxItems': 3,
+            'items': {
+                'type': 'object',
+                'properties': {
+                    'title': {'type': 'string', 'minLength': 1},
+                    'description': {'type': 'string', 'minLength': 1},
+                },
+                'required': ['title', 'description'],
+                'additionalProperties': False,
+            },
+        },
+    },
+    'required': [
+        'summary',
+        'key_takeaway',
+        'confidence_percentage',
+        'strengths',
+        'growth_areas',
+        'suggestions',
+    ],
+    'additionalProperties': False,
+}
+
+
+def _build_gemini_client(*, api_key: str | None) -> Any:
+    from google import genai
+
+    return genai.Client(api_key=api_key)
+
+
+def _build_gemini_generate_content_config() -> Any:
+    from google.genai import types
+
+    return types.GenerateContentConfig(
+        systemInstruction=_AI_SUGGESTIONS_SYSTEM_INSTRUCTION,
+        responseMimeType='application/json',
+        responseJsonSchema=_AI_SUGGESTIONS_RESPONSE_JSON_SCHEMA,
+        temperature=0.2,
+    )
+
+
+class AISuggestionsError(RuntimeError):
+    def __init__(self, message: str, *, error_category: str) -> None:
+        super().__init__(message)
+        self.error_category = error_category
+
+
+class AISuggestionsContractError(AISuggestionsError):
+    """Raised when Gemini returns a payload outside the required JSON contract."""
+
+
+class DepartmentHeadAISuggestionsAccessError(Exception):
+    def __init__(self, *, code: str, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+class FacultyAISuggestionsAccessError(Exception):
+    def __init__(self, *, code: str, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+
+
+class GeminiAISuggestionsService:
+    def __init__(
+        self,
+        *,
+        api_keys: list[str] | tuple[str, ...],
+        model_name: str,
+        client_factory: Any | None = None,
+        config_factory: Any | None = None,
+    ) -> None:
+        self.model_name = model_name
+        self.pool_name = GEMINI_POOL_AI_SUGGESTIONS
+        self._api_keys = tuple(
+            key.strip() for key in api_keys if isinstance(key, str) and key.strip()
+        )
+        self._client_factory = client_factory or _build_gemini_client
+        self._config_factory = config_factory or _build_gemini_generate_content_config
+        self._clients: dict[str, Any] = {}
+
+    @classmethod
+    def from_settings(cls, *, settings: Any) -> GeminiAISuggestionsService:
+        pool = GeminiApiKeyPool.from_settings(
+            settings=settings,
+            pool_name=GEMINI_POOL_AI_SUGGESTIONS,
+        )
+        model_name = getattr(settings, 'gemini_default_model', None) or getattr(
+            settings, 'analysis_pipeline_gemini_model', 'gemini-2.5-flash-lite'
+        )
+        return cls(api_keys=pool.api_keys, model_name=model_name)
+
+    def generate(
+        self,
+        *,
+        prompt_payload: Mapping[str, object],
+        metadata: Mapping[str, object] | None = None,
+    ) -> AISuggestionResult:
+        if not self._api_keys:
+            raise AISuggestionsError(
+                'AI Suggestions Gemini API key pool is not configured.',
+                error_category='missing_api_key',
+            )
+
+        contents = json.dumps(prompt_payload, ensure_ascii=True, sort_keys=True)
+        last_retryable_error: Exception | None = None
+        total_keys = len(self._api_keys)
+        for attempt_index, api_key in enumerate(self._api_keys, start=1):
+            started_at = perf_counter()
+            response: Any | None = None
+            try:
+                response = self._get_client(api_key=api_key).models.generate_content(
+                    model=self.model_name,
+                    contents=contents,
+                    config=self._config_factory(),
+                )
+                payload = self._extract_payload(response)
+                result = AISuggestionResult.model_validate(payload)
+            except ValidationError as exc:
+                self._log_request(
+                    metadata=metadata,
+                    outcome='failed',
+                    latency_ms=self._latency_ms(started_at),
+                    response=response,
+                    error_category='invalid_contract',
+                    exception_type=type(exc).__name__,
+                    exception_message=str(exc),
+                    attempt_index=attempt_index,
+                    total_keys=total_keys,
+                )
+                raise AISuggestionsContractError(
+                    'AI Suggestions Gemini payload does not match the required response schema.',
+                    error_category='invalid_contract',
+                ) from exc
+            except AISuggestionsError as exc:
+                self._log_request(
+                    metadata=metadata,
+                    outcome='failed',
+                    latency_ms=self._latency_ms(started_at),
+                    response=response,
+                    error_category=exc.error_category,
+                    exception_type=type(exc).__name__,
+                    exception_message=str(exc),
+                    attempt_index=attempt_index,
+                    total_keys=total_keys,
+                )
+                raise
+            except Exception as exc:
+                retry_next_key = attempt_index < total_keys and should_retry_with_next_gemini_key(
+                    exc
+                )
+                self._log_request(
+                    metadata=metadata,
+                    outcome='failed',
+                    latency_ms=self._latency_ms(started_at),
+                    response=response,
+                    error_category='client_error',
+                    exception_type=type(exc).__name__,
+                    exception_message=str(exc),
+                    attempt_index=attempt_index,
+                    total_keys=total_keys,
+                    retry_next_key=retry_next_key,
+                )
+                if retry_next_key:
+                    last_retryable_error = exc
+                    continue
+                raise AISuggestionsError(
+                    'AI Suggestions generation failed.',
+                    error_category='client_error',
+                ) from exc
+
+            self._log_request(
+                metadata=metadata,
+                outcome='success',
+                latency_ms=self._latency_ms(started_at),
+                response=response,
+                attempt_index=attempt_index,
+                total_keys=total_keys,
+            )
+            return result
+
+        raise AISuggestionsError(
+            'AI Suggestions generation failed.',
+            error_category='client_error',
+        ) from last_retryable_error
+
+    def _get_client(self, *, api_key: str) -> Any:
+        client = self._clients.get(api_key)
+        if client is None:
+            try:
+                client = self._client_factory(api_key=api_key)
+            except Exception as exc:  # pragma: no cover
+                raise AISuggestionsError(
+                    'AI Suggestions Gemini client initialization failed.',
+                    error_category='client_initialization_failed',
+                ) from exc
+            self._clients[api_key] = client
+        return client
+
+    def _extract_payload(self, response: Any) -> object:
+        if isinstance(getattr(response, 'parsed', None), dict):
+            return response.parsed
+        response_text = getattr(response, 'text', None)
+        if not isinstance(response_text, str) or not response_text.strip():
+            raise AISuggestionsContractError(
+                'AI Suggestions Gemini response text is empty.',
+                error_category='empty_response',
+            )
+        normalized = response_text.strip()
+        if normalized.startswith('```'):
+            normalized = normalized.strip('`').strip()
+            if normalized.startswith('json'):
+                normalized = normalized[4:].strip()
+        try:
+            return json.loads(normalized)
+        except json.JSONDecodeError as exc:
+            raise AISuggestionsContractError(
+                'AI Suggestions Gemini response is not valid JSON.',
+                error_category='invalid_json',
+            ) from exc
+
+    def _log_request(
+        self,
+        *,
+        metadata: Mapping[str, object] | None,
+        outcome: str,
+        latency_ms: int,
+        response: Any | None,
+        attempt_index: int,
+        total_keys: int,
+        error_category: str | None = None,
+        exception_type: str | None = None,
+        exception_message: str | None = None,
+        retry_next_key: bool = False,
+    ) -> None:
+        log_fields: dict[str, object] = {
+            'event': 'ai_suggestions_generation',
+            'pool_name': self.pool_name,
+            'model_name': self.model_name,
+            'attempt_count': attempt_index,
+            'key_count': total_keys,
+            'outcome': outcome,
+            'latency_ms': latency_ms,
+        }
+        if metadata:
+            log_fields.update(dict(metadata))
+        if response is not None:
+            response_id = getattr(response, 'response_id', None)
+            if response_id:
+                log_fields['response_id'] = response_id
+            model_version = getattr(response, 'model_version', None)
+            if model_version:
+                log_fields['model_version'] = model_version
+        if error_category:
+            log_fields['error_category'] = error_category
+        if exception_type:
+            log_fields['exception_type'] = exception_type
+        if exception_message:
+            log_fields['exception_message'] = exception_message
+        if retry_next_key:
+            log_fields['retry_next_key'] = True
+        log_method = logger.info if outcome == 'success' else logger.warning
+        log_method('Department head AI suggestions generation %s.', outcome, extra=log_fields)
+
+    def _latency_ms(self, started_at: float) -> int:
+        return int((perf_counter() - started_at) * 1000)
+
+
+@dataclass(frozen=True, slots=True)
+class _PromptEvidenceItem:
+    prompt: str | None
+    text: str
+    sentiment_label: str | None
+    qualitative_score: float | None
+    keyphrases: list[str]
+
+
+class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
+    def __init__(
+        self,
+        *,
+        session,
+        settings,
+        generator: GeminiAISuggestionsService | None = None,
+    ) -> None:
+        super().__init__(session=session, settings=settings)
+        self._generator = generator or GeminiAISuggestionsService.from_settings(settings=settings)
+
+    async def _resolve_period_meta(self, *, university_id: int, period_id: int):
+        resolved = await self._resolve_run_for_university(
+            university_id=university_id,
+            period_id=period_id,
+        )
+        return self._build_period_metadata(resolved=resolved), resolved
+
+    def _build_prompt_payload(
+        self,
+        *,
+        scope_label: str,
+        target_user: User,
+        period,
+        respondent_count: int,
+        template_detail,
+        evidence_rows: list[_PromptEvidenceItem],
+        selected_subject: AnalysisSubjectOption | None = None,
+    ) -> dict[str, object]:
+        criteria_sections: list[dict[str, object]] = []
+        for section in template_detail.collections.sections:
+            criteria_sections.append(
+                {
+                    'section_label': section.label,
+                    'evaluator_source': section.evaluator_source,
+                    'criteria': [
+                        {
+                            'title': criterion.title,
+                            'description': criterion.description,
+                            'average_score': criterion.average_score,
+                            'question_metrics': [
+                                {
+                                    'prompt': question.prompt,
+                                    'average_score': question.average_score,
+                                    'response_count': question.response_count,
+                                }
+                                for question in criterion.questions
+                            ],
+                        }
+                        for criterion in section.criteria
+                    ],
+                }
+            )
+        return {
+            'analysis_target': {
+                'scope': scope_label,
+                'faculty_name': self._display_name(target_user),
+                'department_name': template_detail.scope.department_name,
+                'period': {
+                    'period_label': period.period_label,
+                    'school_year_label': period.school_year_label,
+                    'semester': period.semester,
+                    'assessment_period': period.assessment_period,
+                },
+                'subject': (
+                    {
+                        'subject_id': selected_subject.subject_id,
+                        'subject_code': selected_subject.subject_code,
+                        'subject_name': selected_subject.subject_name,
+                    }
+                    if selected_subject is not None
+                    else None
+                ),
+                'respondent_count': respondent_count,
+            },
+            'summary_metrics': {
+                'overall_numerical_score': template_detail.summary.overall_numerical_score,
+                'qualitative_score': template_detail.summary.qualitative_score,
+                'overall_evaluation_score': template_detail.summary.overall_evaluation_score,
+                'dominant_sentiment': template_detail.summary.dominant_sentiment,
+                'sentiment_distribution': [
+                    {
+                        'label': item.label,
+                        'count': item.count,
+                        'percentage': item.percentage,
+                    }
+                    for item in template_detail.summary.sentiment_distribution
+                ],
+            },
+            'criteria_sections': criteria_sections,
+            'comment_evidence': [
+                {
+                    'prompt': item.prompt,
+                    'comment_excerpt': item.text,
+                    'sentiment_label': item.sentiment_label,
+                    'qualitative_score': item.qualitative_score,
+                    'keyphrases': item.keyphrases,
+                }
+                for item in evidence_rows
+            ],
+        }
+
+    def _prompt_evidence_rows(
+        self,
+        qualitative_rows: list[EvaluationAnalysisQualitativeResponse],
+        *,
+        subject_id: int | None = None,
+    ) -> list[_PromptEvidenceItem]:
+        items: list[_PromptEvidenceItem] = []
+        for row in qualitative_rows:
+            if row.skipped:
+                continue
+            if subject_id is not None:
+                submission_subject_id = getattr(row.submission, 'subject_id', None)
+                if int(submission_subject_id or 0) != int(subject_id):
+                    continue
+            text = row.raw_text.strip()
+            if not text:
+                continue
+            items.append(
+                _PromptEvidenceItem(
+                    prompt=getattr(row.submission_item, 'question_prompt', None),
+                    text=text[:_MAX_COMMENT_CHARS].strip(),
+                    sentiment_label=(
+                        row.sentiment_label.value if row.sentiment_label is not None else None
+                    ),
+                    qualitative_score=self._as_float(row.qualitative_score),
+                    keyphrases=[
+                        keyphrase.normalized_keyphrase or keyphrase.keyphrase_text
+                        for keyphrase in row.keyphrases
+                        if (keyphrase.normalized_keyphrase or keyphrase.keyphrase_text).strip()
+                    ],
+                )
+            )
+            if len(items) >= _MAX_PROMPT_COMMENTS:
+                break
+        return items
+
+
+class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
+    async def list_faculty_options(
+        self,
+        *,
+        user: User,
+    ) -> DepartmentHeadAISuggestionFacultyOptionsResponse:
+        department_id = self._require_department_assignment(user)
+        rows = (
+            await self.session.execute(
+                select(User.id, User.first_name, User.last_name)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    User.university_id == user.university_id,
+                    User.department_id == department_id,
+                    Role.name == RoleName.FACULTY.value,
+                )
+                .order_by(User.first_name.asc(), User.last_name.asc(), User.id.asc())
+            )
+        ).all()
+        items = [
+            DepartmentHeadAISuggestionFacultyOption(
+                faculty_id=int(faculty_id),
+                faculty_name=f'{first_name} {last_name}'.strip(),
+            )
+            for faculty_id, first_name, last_name in rows
+        ]
+        return DepartmentHeadAISuggestionFacultyOptionsResponse(items=items)
+
+    async def generate_department_head_suggestions(
+        self,
+        *,
+        user: User,
+        payload: DepartmentHeadAISuggestionsGenerateRequest,
+    ) -> DepartmentHeadAISuggestionsGenerateResponse:
+        self._require_department_assignment(user)
+        target_user = await self._resolve_target_user(user=user, payload=payload)
+        scope = DepartmentHeadAISuggestionsScopeMetadata(
+            mode=payload.scope,
+            faculty_id=int(target_user.id),
+            faculty_name=self._display_name(target_user),
+        )
+        period_meta, resolved = await self._resolve_period_meta(
+            university_id=user.university_id,
+            period_id=payload.period_id,
+        )
+        filter_context_label = self._build_filter_context_label(
+            scope=payload.scope,
+            user=target_user,
+            period=period_meta,
+        )
+        if resolved.run is None:
+            return DepartmentHeadAISuggestionsGenerateResponse(
+                scope=scope,
+                period=period_meta,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=AnalysisResultEvaluatorSourceState(selected=payload.evaluator_source),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
+                ),
+            )
+
+        aggregation = await self._aggregate_for_source(
+            run=resolved.run,
+            evaluator_source=payload.evaluator_source,
+        )
+        faculty_bundle = self._find_faculty_bundle(
+            aggregation=aggregation,
+            faculty_id=int(target_user.id),
+        )
+        if faculty_bundle is None:
+            return DepartmentHeadAISuggestionsGenerateResponse(
+                scope=scope,
+                period=period_meta,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
+            )
+
+        qualitative_rows = await self._load_qualitative_rows_for_scope(
+            run_id=resolved.run.id,
+            faculty_id=int(target_user.id),
+            evaluator_source=payload.evaluator_source,
+        )
+        evidence_rows = self._prompt_evidence_rows(qualitative_rows)
+        respondent_count = await self._count_scope_responses(
+            period_id=resolved.run.period_id,
+            faculty_ids=[int(target_user.id)],
+            evaluator_source=payload.evaluator_source,
+        )
+        if not evidence_rows or respondent_count <= 0:
+            return DepartmentHeadAISuggestionsGenerateResponse(
+                scope=scope,
+                period=period_meta,
+                respondent_count=max(respondent_count, 0),
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
+            )
+
+        faculty_scope = await self._build_faculty_scope(user=target_user)
+        template_detail = await self._build_template_detail_for_faculty_scope(
+            scope=faculty_scope,
+            university_id=user.university_id,
+            period_id=payload.period_id,
+            faculty_id=int(target_user.id),
+            evaluator_source=payload.evaluator_source,
+            subject_id=None,
+        )
+        suggestion_result = self._generator.generate(
+            prompt_payload=self._build_prompt_payload(
+                scope_label=payload.scope.value,
+                target_user=target_user,
+                period=period_meta,
+                respondent_count=respondent_count,
+                template_detail=template_detail,
+                evidence_rows=evidence_rows,
+            ),
+            metadata={
+                'target_user_id': int(target_user.id),
+                'period_id': int(payload.period_id),
+                'scope_mode': payload.scope.value,
+                'evaluator_source': payload.evaluator_source.value,
+            },
+        )
+        return DepartmentHeadAISuggestionsGenerateResponse(
+            scope=scope,
+            period=period_meta,
+            respondent_count=respondent_count,
+            filter_context_label=filter_context_label,
+            evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            suggestion_result=suggestion_result,
+        )
+
+    async def _resolve_target_user(
+        self,
+        *,
+        user: User,
+        payload: DepartmentHeadAISuggestionsGenerateRequest,
+    ) -> User:
+        if payload.scope == AISuggestionScopeMode.SELF:
+            return user
+
+        assert payload.faculty_id is not None
+        target_user = await self.session.get(User, payload.faculty_id)
+        if (
+            target_user is None
+            or int(target_user.university_id) != int(user.university_id)
+            or int(target_user.department_id or 0) != int(user.department_id or 0)
+        ):
+            raise DepartmentHeadAISuggestionsAccessError(
+                code='AI_SUGGESTIONS_FACULTY_UNAVAILABLE',
+                message='The selected faculty member is not available in your department.',
+                status_code=404,
+            )
+
+        role_names = {
+            role_name
+            for (role_name,) in (
+                await self.session.execute(
+                    select(Role.name)
+                    .join(UserRole, UserRole.role_id == Role.id)
+                    .where(UserRole.user_id == target_user.id)
+                )
+            ).all()
+        }
+        if RoleName.FACULTY.value not in role_names:
+            raise DepartmentHeadAISuggestionsAccessError(
+                code='AI_SUGGESTIONS_FACULTY_UNAVAILABLE',
+                message='The selected faculty member is not available in your department.',
+                status_code=404,
+            )
+        return target_user
+
+    def _require_department_assignment(self, user: User) -> int:
+        if user.department_id is None:
+            raise DepartmentHeadAISuggestionsAccessError(
+                code='AI_SUGGESTIONS_SCOPE_UNAVAILABLE',
+                message='Your account is not assigned to a department AI Suggestions scope.',
+                status_code=409,
+            )
+        return int(user.department_id)
+
+    def _build_filter_context_label(
+        self,
+        *,
+        scope: AISuggestionScopeMode,
+        user: User,
+        period,
+    ) -> str:
+        scope_label = 'Self' if scope == AISuggestionScopeMode.SELF else self._display_name(user)
+        parts = [
+            scope_label,
+            period.school_year_label,
+            period.semester,
+            period.assessment_period,
+        ]
+        return ' · '.join(part for part in parts if isinstance(part, str) and part.strip())
+
+
+class FacultyAISuggestionsService(_BaseAISuggestionsService):
+    async def generate_faculty_suggestions(
+        self,
+        *,
+        user: User,
+        payload: FacultyAISuggestionsGenerateRequest,
+    ) -> FacultyAISuggestionsGenerateResponse:
+        scope = FacultyAISuggestionsScopeMetadata(
+            faculty_id=int(user.id),
+            faculty_name=self._display_name(user),
+        )
+        period_meta, resolved = await self._resolve_period_meta(
+            university_id=user.university_id,
+            period_id=payload.period_id,
+        )
+        selected_subject = await self._resolve_selected_subject(
+            faculty_id=int(user.id),
+            period_id=payload.period_id,
+            subject_id=payload.subject_id,
+        )
+        if payload.subject_id is not None and selected_subject is None:
+            raise FacultyAISuggestionsAccessError(
+                code='AI_SUGGESTIONS_SUBJECT_UNAVAILABLE',
+                message='The selected subject is not available for this faculty period.',
+                status_code=404,
+            )
+        filter_context_label = self._build_filter_context_label(
+            period=period_meta,
+            selected_subject=selected_subject,
+        )
+        if resolved.run is None:
+            return FacultyAISuggestionsGenerateResponse(
+                scope=scope,
+                period=period_meta,
+                selected_subject=selected_subject,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=AnalysisResultEvaluatorSourceState(selected=payload.evaluator_source),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
+                ),
+            )
+
+        aggregation = await self._aggregate_for_source(
+            run=resolved.run,
+            evaluator_source=payload.evaluator_source,
+        )
+        faculty_bundle = self._find_faculty_bundle(aggregation=aggregation, faculty_id=int(user.id))
+        if faculty_bundle is None:
+            return FacultyAISuggestionsGenerateResponse(
+                scope=scope,
+                period=period_meta,
+                selected_subject=selected_subject,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
+            )
+
+        qualitative_rows = await self._load_qualitative_rows_for_scope(
+            run_id=resolved.run.id,
+            faculty_id=int(user.id),
+            evaluator_source=payload.evaluator_source,
+        )
+        evidence_rows = self._prompt_evidence_rows(
+            qualitative_rows,
+            subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
+        )
+        respondent_count = await self._count_scope_responses(
+            period_id=resolved.run.period_id,
+            faculty_ids=[int(user.id)],
+            evaluator_source=payload.evaluator_source,
+            subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
+        )
+        if not evidence_rows or respondent_count <= 0:
+            return FacultyAISuggestionsGenerateResponse(
+                scope=scope,
+                period=period_meta,
+                selected_subject=selected_subject,
+                respondent_count=max(respondent_count, 0),
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
+            )
+
+        faculty_scope = await self._build_faculty_scope(user=user)
+        template_detail = await self._build_template_detail_for_faculty_scope(
+            scope=faculty_scope,
+            university_id=user.university_id,
+            period_id=payload.period_id,
+            faculty_id=int(user.id),
+            evaluator_source=payload.evaluator_source,
+            subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
+        )
+        suggestion_result = self._generator.generate(
+            prompt_payload=self._build_prompt_payload(
+                scope_label=AISuggestionScopeMode.SELF.value,
+                target_user=user,
+                period=period_meta,
+                respondent_count=respondent_count,
+                template_detail=template_detail,
+                evidence_rows=evidence_rows,
+                selected_subject=selected_subject,
+            ),
+            metadata={
+                'target_user_id': int(user.id),
+                'period_id': int(payload.period_id),
+                'scope_mode': AISuggestionScopeMode.SELF.value,
+                'subject_id': int(selected_subject.subject_id) if selected_subject else None,
+                'evaluator_source': payload.evaluator_source.value,
+            },
+        )
+        return FacultyAISuggestionsGenerateResponse(
+            scope=scope,
+            period=period_meta,
+            selected_subject=selected_subject,
+            respondent_count=respondent_count,
+            filter_context_label=filter_context_label,
+            evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            suggestion_result=suggestion_result,
+        )
+
+    async def _resolve_selected_subject(
+        self,
+        *,
+        faculty_id: int,
+        period_id: int,
+        subject_id: int | None,
+    ) -> AnalysisSubjectOption | None:
+        if subject_id is None:
+            return None
+        subject_options = await self._subject_options_for_faculty_period(
+            faculty_id=faculty_id,
+            period_id=period_id,
+        )
+        return next(
+            (
+                option
+                for option in subject_options
+                if int(option.subject_id) == int(subject_id)
+            ),
+            None,
+        )
+
+    def _build_filter_context_label(
+        self,
+        *,
+        period,
+        selected_subject: AnalysisSubjectOption | None,
+    ) -> str:
+        parts = [
+            period.school_year_label,
+            period.semester,
+            period.assessment_period,
+            (
+                selected_subject.subject_code or selected_subject.subject_name
+                if selected_subject is not None
+                else 'Overall'
+            ),
+        ]
+        return ' · '.join(part for part in parts if isinstance(part, str) and part.strip())
