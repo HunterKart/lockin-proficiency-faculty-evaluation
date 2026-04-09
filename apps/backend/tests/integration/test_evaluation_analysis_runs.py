@@ -671,6 +671,91 @@ async def test_preflight_failure_records_missing_keyphrase_assets_before_batch_c
 
 
 @pytest.mark.asyncio
+async def test_preflight_failure_rejects_invalid_or_unhydrated_release_files_before_batch_creation(
+    db_session: AsyncSession,
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    release_name = 'invalid-release-for-preflight'
+    release_root = tmp_path / release_name
+    release_root.mkdir()
+
+    pointer_text = (
+        'version https://git-lfs.github.com/spec/v1\n'
+        'oid sha256:test\n'
+        'size 147\n'
+    )
+    (release_root / 'artifact-manifest.json').write_text('{}', encoding='utf-8')
+    (release_root / 'config.json').write_text('{}', encoding='utf-8')
+    (release_root / 'label_map.json').write_text(pointer_text, encoding='utf-8')
+    (release_root / 'metrics.json').write_text('{}', encoding='utf-8')
+    (release_root / 'model.safetensors').write_bytes(b'not-a-real-model')
+    (release_root / 'special_tokens_map.json').write_text('{}', encoding='utf-8')
+    (release_root / 'tokenizer.json').write_text('{}', encoding='utf-8')
+    (release_root / 'tokenizer_config.json').write_text('{}', encoding='utf-8')
+    (release_root / 'training_config.yaml').write_text('max_length: 256\n', encoding='utf-8')
+
+    patched_settings = _analysis_test_settings(
+        analysis_pipeline_model_root=str(tmp_path),
+        analysis_pipeline_model_release_name=release_name,
+    )
+    monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    _patch_task_materialization(monkeypatch)
+    patch_noop_keyphrase_service(monkeypatch)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+
+    await lifecycle_jobs.run_end_job(
+        session=db_session,
+        period_id=period.id,
+        reference_time=period.end_at + timedelta(minutes=10),
+    )
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun).where(EvaluationAnalysisRun.period_id == period.id)
+    )
+    assert run is not None
+
+    analysis_result = await analysis_jobs.run_evaluation_analysis_job(
+        session=db_session,
+        period_id=period.id,
+    )
+    assert analysis_result.action == 'failed'
+    assert analysis_result.run_id == run.id
+    assert analysis_result.status_after == 'failed'
+    assert analysis_result.no_responses is False
+    assert analysis_result.has_incomplete_results_warning is False
+
+    await db_session.refresh(run)
+    assert run.status is AnalysisRunStatus.FAILED
+    assert run.batch_count == 0
+    assert await db_session.scalar(select(func.count(EvaluationAnalysisBatch.id))) == 0
+    assert run.error_summary == [
+        {
+            'stage': 'preflight',
+            'code': 'analysis_model_release_invalid',
+            'message': 'The staged sentiment model release contains invalid or unhydrated files.',
+            'meta': {
+                'release_path': str(release_root),
+                'invalid_files': [
+                    {
+                        'file': 'label_map.json',
+                        'reason': 'git_lfs_pointer',
+                    }
+                ],
+            },
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test_failed_run_rerun_reuses_run_id_and_rematerializes_results_cleanly(
     db_session: AsyncSession,
     evaluation_template_factory,

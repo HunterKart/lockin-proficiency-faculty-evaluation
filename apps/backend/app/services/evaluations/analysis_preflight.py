@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from math import ceil
 from pathlib import Path
 
+import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -46,6 +48,16 @@ _REQUIRED_MODEL_FILES = (
     'tokenizer_config.json',
     'training_config.yaml',
 )
+_GIT_LFS_POINTER_PREFIX = b'version https://git-lfs.github.com/spec/v1'
+_JSON_RELEASE_METADATA_FILES = (
+    'artifact-manifest.json',
+    'config.json',
+    'label_map.json',
+    'metrics.json',
+    'special_tokens_map.json',
+    'tokenizer_config.json',
+)
+_YAML_RELEASE_METADATA_FILES = ('training_config.yaml',)
 
 
 class AnalysisPreflightError(RuntimeError):
@@ -326,6 +338,85 @@ class EvaluationAnalysisPreflightService(BaseEvaluationService):
                     'missing_files': missing_files,
                 },
             )
+
+        invalid_files = self._collect_invalid_release_files(release_path=release_path)
+        if invalid_files:
+            raise AnalysisPreflightError(
+                'The staged sentiment model release contains invalid or unhydrated files.',
+                code='analysis_model_release_invalid',
+                meta={
+                    'release_path': str(release_path),
+                    'invalid_files': invalid_files,
+                },
+            )
+
+    def _collect_invalid_release_files(self, *, release_path: Path) -> list[dict[str, str]]:
+        invalid_files: list[dict[str, str]] = []
+
+        for filename in _REQUIRED_MODEL_FILES:
+            file_path = release_path / filename
+            if self._is_git_lfs_pointer(file_path):
+                invalid_files.append(
+                    {
+                        'file': filename,
+                        'reason': 'git_lfs_pointer',
+                    }
+                )
+
+        for filename in _JSON_RELEASE_METADATA_FILES:
+            file_path = release_path / filename
+            if not file_path.exists() or self._is_git_lfs_pointer(file_path):
+                continue
+            try:
+                payload = json.loads(file_path.read_text(encoding='utf-8'))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                invalid_files.append(
+                    {
+                        'file': filename,
+                        'reason': 'invalid_json',
+                    }
+                )
+                continue
+            if not isinstance(payload, dict):
+                invalid_files.append(
+                    {
+                        'file': filename,
+                        'reason': 'invalid_json_object',
+                    }
+                )
+
+        for filename in _YAML_RELEASE_METADATA_FILES:
+            file_path = release_path / filename
+            if not file_path.exists() or self._is_git_lfs_pointer(file_path):
+                continue
+            try:
+                payload = yaml.safe_load(file_path.read_text(encoding='utf-8'))
+            except (OSError, UnicodeDecodeError, yaml.YAMLError):
+                invalid_files.append(
+                    {
+                        'file': filename,
+                        'reason': 'invalid_yaml',
+                    }
+                )
+                continue
+            if not isinstance(payload, dict):
+                invalid_files.append(
+                    {
+                        'file': filename,
+                        'reason': 'invalid_yaml_object',
+                    }
+                )
+
+        return invalid_files
+
+    @staticmethod
+    def _is_git_lfs_pointer(path: Path) -> bool:
+        try:
+            with path.open('rb') as file_handle:
+                header = file_handle.read(len(_GIT_LFS_POINTER_PREFIX))
+        except OSError:
+            return False
+        return header.startswith(_GIT_LFS_POINTER_PREFIX)
 
     def _ensure_keyphrase_runtime_assets_are_available(self) -> None:
         try:
