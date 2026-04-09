@@ -196,9 +196,7 @@ describe('Evaluator queue states', () => {
     renderRoute('/student/dashboard?view=home')
 
     await screen.findByRole('heading', { name: /the evaluation period has ended/i })
-    expect(
-      screen.getByRole('table', { name: /upcoming evaluation periods/i }),
-    ).toBeVisible()
+    expect(screen.getByRole('table', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getByRole('heading', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getAllByText('AY 2025 - 2026')).toHaveLength(2)
     expect(screen.getAllByText('1st Semester')).toHaveLength(2)
@@ -208,9 +206,7 @@ describe('Evaluator queue states', () => {
     expect(screen.getByText('Final evaluation')).toBeVisible()
     expect(screen.getByText('Jun 10, 2026 to Jun 20, 2026')).toBeVisible()
     expect(screen.queryByRole('searchbox', { name: /search evaluations/i })).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('heading', { name: /assigned evaluations/i }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /assigned evaluations/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/active evaluation period/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/evaluations completed/i)).not.toBeInTheDocument()
   })
@@ -228,9 +224,7 @@ describe('Evaluator queue states', () => {
     renderRoute('/student/dashboard?view=home')
 
     await screen.findByRole('heading', { name: /no evaluations right now/i })
-    expect(
-      screen.getByRole('table', { name: /upcoming evaluation periods/i }),
-    ).toBeVisible()
+    expect(screen.getByRole('table', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getByText(/there are no upcoming evaluation periods posted yet\./i)).toBeVisible()
   })
 
@@ -274,12 +268,12 @@ describe('Evaluator queue states', () => {
     renderRoute('/department-head/dashboard?view=evaluate_faculty')
 
     await screen.findByRole('heading', { name: /no faculty evaluations right now/i })
-    expect(
-      screen.getByRole('table', { name: /upcoming evaluation periods/i }),
-    ).toBeVisible()
+    expect(screen.getByRole('table', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getByRole('heading', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getByText('May 18, 2026 to May 28, 2026')).toBeVisible()
-    expect(screen.queryByRole('searchbox', { name: /search faculty queue/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('searchbox', { name: /search faculty queue/i }),
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole('heading', { name: /department faculty queue/i }),
     ).not.toBeInTheDocument()
