@@ -1,57 +1,74 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react'
+import { isAxiosError } from 'axios'
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   BookOpen,
   Building2,
   CalendarRange,
+  CheckCircle2,
   ChevronRight,
   Database,
+  Download,
   FileSpreadsheet,
   FileText,
-  ShieldCheck,
+  LoaderCircle,
   type LucideIcon,
 } from 'lucide-react'
 
+import { type RoleName } from '@/api/auth'
+import {
+  generateEvaluationReport,
+  type GenerateReportPayload,
+  type ReportAssessmentPeriod,
+  type ReportAvailableDepartmentsResponse,
+  type ReportAvailableSourcesResponse,
+  type ReportAvailableSubjectsResponse,
+  type ReportEvaluationSource,
+  type ReportOption,
+  type ReportScope,
+  type ReportSemester,
+  type ReportTimeframeMap,
+  type ReportType,
+} from '@/api/evaluations/reports'
+import type { FacultyDirectoryResolvedReportContext } from '@/api/evaluations/faculty-directory'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import { Separator } from '@/components/ui/separator'
-import type { FacultyDirectoryResolvedReportContext } from '@/api/evaluations/faculty-directory'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import {
   AnalysisLoadingState,
   AnalysisSurfaceState,
-  AnalysisWarningState,
 } from '@/features/evaluations/shared/AnalysisSurfaceState'
 import { resolveAnalysisErrorMessage } from '@/features/evaluations/shared/analysis-contract'
 import {
   DepartmentFilterDropdown,
   type DepartmentFilterOption,
 } from '@/features/evaluations/shared/DepartmentFilterDropdown'
-import { UNIVERSITY_DEPARTMENT_DEFINITIONS } from '@/features/evaluations/shared/department-directory'
 import {
   parseReportCenterPrefill,
   type ReportCenterPrefill,
 } from '@/features/evaluations/shared/report-center-prefill'
-import {
-  buildReportCenterSummaryPrintPayload,
-  printReportCenterSummaryPayload,
-  type ReportCenterSummaryPrintSection,
-} from '@/features/evaluations/university-admin/report-center-summary-print'
 import { facultyDirectoryReportContextQueryOptions } from '@/hooks/useFacultyDirectory'
+import {
+  useAvailableReportDepartments,
+  useAvailableReportSources,
+  useAvailableReportSubjects,
+  useAvailableReportTimeframes,
+} from '@/hooks/useEvaluationReports'
 import { cn } from '@/lib/utils'
-import type { RoleName } from '@/api/auth'
 
-type ReportType = 'summary' | 'data_export'
-type ReportScope = 'university' | 'department' | 'self'
-type EvaluationSource = 'students' | 'department_head' | 'combined'
-type OutputFormat = 'csv' | 'xlsx'
 type ReportStep = 1 | 2 | 3
 type ReportCenterRole = Extract<RoleName, 'university_admin' | 'department_head' | 'faculty'>
+type GenerationState = 'review' | 'generating' | 'success' | 'error'
 
 type SegmentedOption<T extends string> = {
   value: T
   label: string
+  disabled?: boolean
+  disabledReason?: string
 }
 
 type ReportCardOption = {
@@ -62,23 +79,43 @@ type ReportCardOption = {
   icon: LucideIcon
 }
 
-type ExportRow = Record<string, string | number>
-type SummaryQuestionTemplate = {
-  prompt: string
-  baseScore: number
+type SanitizedReportCenterPrefill = {
+  reportType: ReportType
+  scope: ReportScope
+  academicYear: string
+  semester: string
+  period: string
+  evaluationSource: ReportEvaluationSource
+  subject: string
+  department: string | null
+  departmentName: string | null
+  facultyName: string | null
+  facultyId: string | null
+  origin: ReportCenterPrefill['origin']
 }
-type SummarySectionTemplate = {
-  title: string
-  questions: SummaryQuestionTemplate[]
+
+type GeneratedReportResult = {
+  blob: Blob
+  filename: string
+  fileTypeLabel: string
+  fileSizeLabel: string
 }
-type SummaryReportSection = ReportCenterSummaryPrintSection
+
+type GenerationStage = {
+  id: 'fetching' | 'computing' | 'building' | 'finalizing'
+  label: string
+}
+
+const ALL_SEMESTER_VALUE = 'all-semester'
+const ALL_PERIOD_VALUE = 'all-period'
+const ALL_SUBJECTS_VALUE = 'all-subjects'
 
 const REPORT_TYPE_OPTIONS: ReportCardOption[] = [
   {
     value: 'summary',
     label: 'Summary Report',
     description:
-      'Formatted for leadership review. Includes structured summaries and evaluation insights in a polished document format.',
+      'A detailed PDF summary of evaluation results using the established analytics output.',
     outputLabel: 'PDF',
     icon: FileText,
   },
@@ -86,161 +123,24 @@ const REPORT_TYPE_OPTIONS: ReportCardOption[] = [
     value: 'data_export',
     label: 'Data Export',
     description:
-      'Raw structured data optimized for spreadsheet analysis or BI tools. No evaluator identity is included.',
-    outputLabel: 'CSV & XLSX',
+      'An Excel export with raw evaluation rows, computed summaries, and chart-ready analysis data.',
+    outputLabel: 'XLSX',
     icon: FileSpreadsheet,
   },
 ]
 
-const UNIVERSITY_ADMIN_SCOPE_OPTIONS: Array<SegmentedOption<'university' | 'department'>> = [
-  { value: 'university', label: 'University' },
-  { value: 'department', label: 'Department' },
-]
-
-const DEPARTMENT_HEAD_SCOPE_OPTIONS: Array<SegmentedOption<'department' | 'self'>> = [
-  { value: 'department', label: 'Department' },
-  { value: 'self', label: 'Self' },
-]
-
-const EVALUATION_SOURCE_OPTIONS: Array<SegmentedOption<EvaluationSource>> = [
-  { value: 'combined', label: 'Combined' },
-  { value: 'students', label: 'Students' },
-  { value: 'department_head', label: 'Dept. Head' },
-]
-
-const OUTPUT_FORMAT_OPTIONS: Array<SegmentedOption<OutputFormat>> = [
-  { value: 'csv', label: 'CSV' },
-  { value: 'xlsx', label: 'XLSX' },
-]
-
-const ACADEMIC_YEAR_OPTIONS: SelectFieldOption[] = [
-  { value: '2025-2026', label: '2025 - 2026' },
-  { value: '2024-2025', label: '2024 - 2025' },
-  { value: '2023-2024', label: '2023 - 2024' },
-  { value: '2022-2023', label: '2022 - 2023' },
-]
-
-const SEMESTER_OPTIONS: SelectFieldOption[] = [
-  { value: 'all-semester', label: 'All Semester' },
-  { value: 'first-semester', label: '1st Semester' },
-  { value: 'second-semester', label: '2nd Semester' },
-  { value: 'summer', label: 'Summer' },
-]
-
-const PERIOD_OPTIONS: SelectFieldOption[] = [
-  { value: 'all-period', label: 'All Period' },
-  { value: 'midterm', label: 'Midterm' },
-  { value: 'final', label: 'Final' },
-]
-
-const SUBJECT_OPTIONS: SelectFieldOption[] = [
-  { value: 'CC-PRACT40', label: 'CC-PRACT40' },
-  { value: 'IT-CPSTONE40', label: 'IT-CPSTONE40' },
-  { value: 'CC-TECHNO32', label: 'CC-TECHNO32' },
-  { value: 'IT-INTPROG32', label: 'IT-INTPROG32' },
-]
-
-const ALL_SUBJECTS_VALUE = 'all-subjects'
-
-const SUBJECT_FILTER_OPTIONS: SelectFieldOption[] = [
-  { value: ALL_SUBJECTS_VALUE, label: 'All Subjects' },
-  ...SUBJECT_OPTIONS,
-]
-
-const DEPARTMENT_OPTIONS: DepartmentFilterOption[] = UNIVERSITY_DEPARTMENT_DEFINITIONS.map(
-  (department) => ({
-    value: department.value,
-    label: department.label,
-    departmentHead: department.departmentHead,
-    code: department.code,
-  }),
-)
-
-const DEFAULT_ASSIGNED_DEPARTMENT =
-  UNIVERSITY_DEPARTMENT_DEFINITIONS.find((department) => department.value === 'CCS') ??
-  UNIVERSITY_DEPARTMENT_DEFINITIONS[0] ??
-  null
-
-const DEPARTMENT_PREFILL_VALUE_ALIASES: Record<string, string> = {
-  'computing and data studies': 'CCS',
+const SOURCE_LABELS: Record<ReportEvaluationSource, string> = {
+  combined: 'Combined',
+  students: 'Students',
+  department_head: 'Dept. Head',
 }
 
-const SUMMARY_REPORT_IDENTITIES = {
-  faculty: {
-    name: 'Dr. Alexander Y. Bucol',
-    department: 'College of Computer Studies',
-  },
-  department_head: {
-    name: 'Eduardo Perez',
-    department: 'College of Computer Studies',
-  },
-} as const
-
-const SUMMARY_REPORT_SECTION_TEMPLATES: SummarySectionTemplate[] = [
-  {
-    title: 'I. Instruction Clarity (40%)',
-    questions: [
-      {
-        prompt:
-          'Provides students opportunities to engage in active learning (i.e. peer review, interactive simulations, web research, problem/project-based learning and multimedia presentations) and responds to questions with clarity.',
-        baseScore: 4.7,
-      },
-      {
-        prompt:
-          'Utilizes appropriate online and offline applications and/or multimedia resources to enhance the teaching-learning process.',
-        baseScore: 4.5,
-      },
-      {
-        prompt: 'Encourages mutual respect among students.',
-        baseScore: 4.4,
-      },
-    ],
-  },
-  {
-    title: 'II. Teaching and Learning Process',
-    questions: [
-      {
-        prompt: 'Checks attendance and manages class session time efficiently.',
-        baseScore: 4.88,
-      },
-      {
-        prompt: 'Demonstrates mastery of the subject matter and answers questions confidently.',
-        baseScore: 4.92,
-      },
-      {
-        prompt: 'Uses various teaching strategies that engage students in critical thinking.',
-        baseScore: 4.64,
-      },
-    ],
-  },
-  {
-    title: 'III. Assessment',
-    questions: [
-      {
-        prompt: 'Provides constructive feedback on student performance and requirements.',
-        baseScore: 4.36,
-      },
-      {
-        prompt: 'Explains rubrics and grading criteria before assessment activities.',
-        baseScore: 4.45,
-      },
-    ],
-  },
+const GENERATION_STAGES: GenerationStage[] = [
+  { id: 'fetching', label: 'Fetching evaluation data…' },
+  { id: 'computing', label: 'Computing summaries…' },
+  { id: 'building', label: 'Building report…' },
+  { id: 'finalizing', label: 'Finalizing file…' },
 ]
-
-type SanitizedReportCenterPrefill = {
-  reportType: ReportType
-  scope: ReportScope
-  academicYear: string
-  semester: string
-  period: string
-  evaluationSource: EvaluationSource
-  subject: string
-  department: string | null
-  departmentName: string | null
-  facultyName: string | null
-  origin: ReportCenterPrefill['origin']
-}
 
 function hasSelectOptionValue(options: SelectFieldOption[], value: string): boolean {
   return options.some((option) => option.value === value)
@@ -263,27 +163,27 @@ function getAllowedScopesForRole(role: ReportCenterRole): ReportScope[] {
   return ['university', 'department']
 }
 
-function getDepartmentValueFromPrefill(prefill: ReportCenterPrefill): string | null {
-  if (prefill.departmentId) {
-    const exactMatch = DEPARTMENT_OPTIONS.find((option) => option.value === prefill.departmentId)
-    if (exactMatch) {
-      return exactMatch.value
-    }
+function getDefaultScopeForRole(role: ReportCenterRole): ReportScope | null {
+  if (role === 'faculty') {
+    return 'self'
   }
-
-  if (prefill.departmentName) {
-    const normalized = prefill.departmentName.trim().toLowerCase()
-    const labelMatch = DEPARTMENT_OPTIONS.find(
-      (option) => option.label.trim().toLowerCase() === normalized,
-    )
-    if (labelMatch) {
-      return labelMatch.value
-    }
-
-    return DEPARTMENT_PREFILL_VALUE_ALIASES[normalized] ?? null
-  }
-
   return null
+}
+
+function getScopeLabel(scope: ReportScope): string {
+  if (scope === 'university') return 'University'
+  if (scope === 'department') return 'Department'
+  return 'Self'
+}
+
+function shouldShowSubjectField({
+  scope,
+  evaluationSource,
+}: {
+  scope: ReportScope | null
+  evaluationSource: ReportEvaluationSource | null
+}): boolean {
+  return scope === 'self' && evaluationSource !== null && evaluationSource !== 'department_head'
 }
 
 function sanitizeReportCenterPrefill(
@@ -303,50 +203,38 @@ function sanitizeReportCenterPrefill(
     return null
   }
 
-  if (!hasSelectOptionValue(ACADEMIC_YEAR_OPTIONS, prefill.academicYear)) {
+  if (!hasSegmentedOptionValue(REPORT_TYPE_OPTIONS, prefill.reportType)) {
     return null
   }
-
-  let evaluationSource: EvaluationSource = prefill.evaluationSource
-  if (!hasSegmentedOptionValue(EVALUATION_SOURCE_OPTIONS, evaluationSource)) {
-    return null
-  }
-
   if (
-    role === 'department_head' &&
-    prefill.scope === 'self' &&
-    prefill.origin !== 'faculty_directory'
+    prefill.evaluationSource !== 'combined' &&
+    prefill.evaluationSource !== 'students' &&
+    prefill.evaluationSource !== 'department_head'
   ) {
-    evaluationSource = 'students'
+    return null
   }
 
-  const semester = hasSelectOptionValue(SEMESTER_OPTIONS, prefill.semester) ? prefill.semester : ''
-  const period = hasSelectOptionValue(PERIOD_OPTIONS, prefill.period) ? prefill.period : ''
-
-  const allowPrefilledSubject =
-    prefill.origin === 'evaluation_result' ||
-    prefill.origin === 'faculty_directory' ||
-    shouldShowSubjectField({
-      role,
-      scope: prefill.scope,
-      evaluationSource,
-    })
-  const subjectFromPrefill = prefill.subject?.trim() ?? ''
-  const subject = allowPrefilledSubject ? subjectFromPrefill : ''
-
-  const department = getDepartmentValueFromPrefill(prefill)
+  const semester =
+    prefill.semester === ALL_SEMESTER_VALUE
+      ? ''
+      : (prefill.semester ?? '').trim()
+  const period =
+    prefill.period === ALL_PERIOD_VALUE
+      ? ''
+      : (prefill.period ?? '').trim()
 
   return {
     reportType: prefill.reportType,
     scope: prefill.scope,
-    academicYear: prefill.academicYear,
+    academicYear: prefill.academicYear.trim(),
     semester,
     period,
-    evaluationSource,
-    subject,
-    department,
+    evaluationSource: prefill.evaluationSource,
+    subject: prefill.subject?.trim() ?? '',
+    department: prefill.departmentId?.trim() ?? null,
     departmentName: prefill.departmentName?.trim() ?? null,
     facultyName: prefill.facultyName?.trim() ?? null,
+    facultyId: prefill.facultyId?.trim() ?? null,
     origin: prefill.origin,
   }
 }
@@ -378,7 +266,7 @@ function facultyDirectoryContextToPrefill(
     evaluationSource: context.evaluation_source,
     subject: context.subject ?? undefined,
     departmentName: context.department_name ?? undefined,
-    facultyId: context.faculty_id,
+    facultyId: String(context.faculty_user_id),
     facultyName: context.faculty_name,
     origin: context.origin,
   }
@@ -388,728 +276,264 @@ function buildPrefillStateKey(prefill: SanitizedReportCenterPrefill): string {
   return JSON.stringify(prefill)
 }
 
-function getOptionLabel(
-  options: SelectFieldOption[] | Array<SegmentedOption<string>>,
-  value: string | null,
-): string | null {
-  if (!value) {
-    return null
+function normalizeOptionalSemester(value: string): ReportSemester | undefined {
+  if (
+    value === 'first-semester' ||
+    value === 'second-semester' ||
+    value === 'summer'
+  ) {
+    return value
   }
-
-  const option = options.find((item) => item.value === value)
-  return option?.label ?? null
+  return undefined
 }
 
-const SUBJECT_LABEL_OVERRIDES: Record<string, string> = {
-  'math-101': 'MATH 101',
-  'programming-1': 'Programming 1',
-  'distributed-systems': 'Distributed Systems',
+function normalizeOptionalPeriod(value: string): ReportAssessmentPeriod | undefined {
+  if (value === 'midterm' || value === 'final') {
+    return value
+  }
+  return undefined
+}
+
+function getAcademicYearLabel(value: string): string {
+  if (!value.trim()) {
+    return value
+  }
+  return value.includes(' - ') ? value : value.replace('-', ' - ')
+}
+
+function getSemesterLabel(value: string | null): string {
+  if (value === 'first-semester') return '1st Semester'
+  if (value === 'second-semester') return '2nd Semester'
+  if (value === 'summer') return 'Summer'
+  return 'All Semester'
+}
+
+function getPeriodLabel(value: string | null): string {
+  if (value === 'midterm') return 'Midterm'
+  if (value === 'final') return 'Final'
+  return 'All Period'
 }
 
 function getSubjectDisplayLabel(subject: string | null): string | null {
   if (!subject) {
     return null
   }
-
   const trimmed = subject.trim()
-  if (!trimmed) {
-    return null
-  }
-
-  const optionLabel = getOptionLabel(SUBJECT_OPTIONS, trimmed)
-  if (optionLabel) {
-    return optionLabel
-  }
-
-  if (trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed)) {
-    return trimmed
-  }
-
-  const normalized = trimmed.toLowerCase()
-  if (normalized === 'overall') {
-    return 'Overall'
-  }
-
-  const overrideLabel = SUBJECT_LABEL_OVERRIDES[normalized]
-  if (overrideLabel) {
-    return overrideLabel
-  }
-
-  return trimmed
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase())
+  return trimmed.length > 0 ? trimmed : null
 }
 
-function getDefaultScopeForRole(role: ReportCenterRole): ReportScope | null {
-  if (role === 'faculty') {
-    return 'self'
+function getOutputFormatLabel(reportType: ReportType | null): string {
+  if (reportType === 'summary') {
+    return 'PDF'
   }
-  return null
+  if (reportType === 'data_export') {
+    return 'XLSX'
+  }
+  return 'Output'
 }
 
-function getScopeLabel(scope: ReportScope): string {
-  if (scope === 'university') return 'University'
-  if (scope === 'department') return 'Department'
-  return 'Self'
+function formatBytes(size: number): string {
+  if (size < 1024) {
+    return `${size} B`
+  }
+  if (size < 1024 * 1024) {
+    return `${(size / 1024).toFixed(1)} KB`
+  }
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function shouldShowSubjectField({
-  role,
-  scope,
-  evaluationSource,
-}: {
-  role: ReportCenterRole
-  scope: ReportScope | null
-  evaluationSource: EvaluationSource | null
-}): boolean {
-  if (evaluationSource === null || evaluationSource === 'department_head') {
+function buildAcademicYearOptions(timeframes: ReportTimeframeMap | undefined): SelectFieldOption[] {
+  return (timeframes?.academic_years ?? []).map((option) => ({
+    value: option.value,
+    label: option.label,
+    disabled: !option.available,
+    disabledReason: option.disabled_reason ?? undefined,
+  }))
+}
+
+function buildSemesterOptions(
+  timeframes: ReportTimeframeMap | undefined,
+  academicYear: string,
+): SelectFieldOption[] {
+  if (!academicYear) {
+    return []
+  }
+  return [
+    { value: ALL_SEMESTER_VALUE, label: 'All Semester' },
+    ...(timeframes?.semesters[academicYear] ?? []).map((option) => ({
+      value: option.value,
+      label: option.label,
+      disabled: !option.available,
+      disabledReason: option.disabled_reason ?? undefined,
+    })),
+  ]
+}
+
+function buildPeriodOptions(
+  timeframes: ReportTimeframeMap | undefined,
+  academicYear: string,
+  semester: string,
+): SelectFieldOption[] {
+  if (!academicYear) {
+    return []
+  }
+
+  const optionMap = new Map<string, ReportOption>()
+  if (semester) {
+    for (const option of timeframes?.periods[academicYear]?.[semester] ?? []) {
+      optionMap.set(option.value, option)
+    }
+  } else {
+    for (const semesterOptions of Object.values(timeframes?.periods[academicYear] ?? {})) {
+      for (const option of semesterOptions) {
+        const existing = optionMap.get(option.value)
+        if (!existing || (!existing.available && option.available)) {
+          optionMap.set(option.value, option)
+        }
+      }
+    }
+  }
+
+  const periodOptions = ['midterm', 'final']
+    .map((value) => optionMap.get(value))
+    .filter((option): option is ReportOption => option !== undefined)
+    .map((option) => ({
+      value: option.value,
+      label: option.label,
+      disabled: !option.available,
+      disabledReason: option.disabled_reason ?? undefined,
+    }))
+
+  return [{ value: ALL_PERIOD_VALUE, label: 'All Period' }, ...periodOptions]
+}
+
+function scopeHasAvailableTimeframe(
+  timeframes: ReportTimeframeMap | undefined,
+  academicYear: string,
+  semester: string,
+  period: string,
+): boolean {
+  if (!timeframes) {
     return false
   }
+  if (!academicYear) {
+    return timeframes.academic_years.some((option) => option.available)
+  }
 
-  if (role === 'faculty') {
+  const yearOption = timeframes.academic_years.find((option) => option.value === academicYear)
+  if (!yearOption?.available) {
+    return false
+  }
+  if (!semester) {
+    if (!period) {
+      return true
+    }
+    return Object.values(timeframes.periods[academicYear] ?? {}).some((options) =>
+      options.some((option) => option.value === period && option.available),
+    )
+  }
+
+  const semesterOption = (timeframes.semesters[academicYear] ?? []).find(
+    (option) => option.value === semester,
+  )
+  if (!semesterOption?.available) {
+    return false
+  }
+  if (!period) {
     return true
   }
 
-  if (role === 'department_head') {
-    return scope === 'self'
-  }
-
-  return false
+  return Boolean(
+    (timeframes.periods[academicYear]?.[semester] ?? []).find(
+      (option) => option.value === period && option.available,
+    ),
+  )
 }
 
-function slugify(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+function buildSourceOptions(
+  availability: ReportAvailableSourcesResponse | undefined,
+): Array<SegmentedOption<ReportEvaluationSource>> {
+  return (Object.keys(SOURCE_LABELS) as ReportEvaluationSource[]).map((value) => {
+    const available = availability ? availability[value] : false
+    return {
+      value,
+      label: SOURCE_LABELS[value],
+      disabled: availability ? !available : true,
+      disabledReason: availability
+        ? available
+          ? undefined
+          : 'No data is available for this source in the selected timeframe.'
+        : 'Loading available sources.',
+    }
+  })
 }
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
-}
-
-function roundTo(value: number, precision = 2): number {
-  return Number(value.toFixed(precision))
-}
-
-function clampScore(value: number): number {
-  return roundTo(Math.min(5, Math.max(1, value)))
-}
-
-function average(values: number[]): number {
-  if (values.length === 0) {
-    return 0
-  }
-  return roundTo(values.reduce((sum, value) => sum + value, 0) / values.length)
-}
-
-function getRatingLabel(score: number): string {
-  if (score >= 4.2) return 'Excellent'
-  if (score >= 3.4) return 'Very Satisfactory'
-  if (score >= 2.6) return 'Satisfactory'
-  if (score >= 1.8) return 'Not Bad'
-  return 'Need Improvement'
-}
-
-function getAcademicYearBoost(value: string): number {
-  if (value === '2025-2026') return 0.18
-  if (value === '2024-2025') return 0.11
-  if (value === '2023-2024') return 0.05
-  return -0.02
-}
-
-function getSemesterBoost(value: string): number {
-  if (value === 'second-semester') return 0.05
-  if (value === 'first-semester') return 0.01
-  if (value === 'summer') return -0.04
-  return 0
-}
-
-function getPeriodBoost(value: string): number {
-  if (value === 'final') return 0.06
-  if (value === 'midterm') return 0.02
-  return 0
-}
-
-function getEvaluationSourceBoost(value: EvaluationSource): number {
-  if (value === 'combined') return 0.08
-  if (value === 'students') return 0.03
-  return -0.02
-}
-
-function getSelectedDepartment(value: string | null) {
-  if (!value) {
+function getAutoSelectableSource(
+  availability: ReportAvailableSourcesResponse | undefined,
+): ReportEvaluationSource | null {
+  if (!availability) {
     return null
   }
-
-  return UNIVERSITY_DEPARTMENT_DEFINITIONS.find((department) => department.value === value) ?? null
-}
-
-function buildExportRows({
-  scope,
-  department,
-  academicYear,
-  semester,
-  period,
-  evaluationSource,
-  subject,
-}: {
-  scope: ReportScope
-  department: string | null
-  academicYear: string
-  semester: string
-  period: string
-  evaluationSource: EvaluationSource
-  subject: string
-}): ExportRow[] {
-  const selectedDepartment = getSelectedDepartment(department)
-  const academicYearLabel = getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear
-  const semesterLabel = getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All Semester'
-  const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All Period'
-  const evaluationSourceLabel =
-    getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource
-  const subjectLabel = getSubjectDisplayLabel(subject)
-  const scopeLabel = getScopeLabel(scope)
-
-  if (scope === 'self') {
-    const fallbackDepartment = selectedDepartment ?? DEFAULT_ASSIGNED_DEPARTMENT
-    if (!fallbackDepartment) {
-      return []
-    }
-
-    const score = clampScore(
-      4.12 +
-        fallbackDepartment.delta * 0.42 +
-        getAcademicYearBoost(academicYear) +
-        getSemesterBoost(semester) +
-        getPeriodBoost(period) +
-        getEvaluationSourceBoost(evaluationSource),
-    )
-
-    const respondents = Math.max(
-      48,
-      Math.round(
-        96 +
-          getAcademicYearBoost(academicYear) * 42 +
-          getSemesterBoost(semester) * 34 +
-          getPeriodBoost(period) * 22 +
-          fallbackDepartment.delta * 35,
-      ),
-    )
-
-    const row: ExportRow = {
-      department_code: fallbackDepartment.code,
-      department_name: fallbackDepartment.label,
-      scope: scopeLabel,
-      academic_year: academicYearLabel,
-      semester: semesterLabel,
-      period: periodLabel,
-      evaluation_source: evaluationSourceLabel,
-      respondents,
-      overall_score: roundTo(score),
-      rating: getRatingLabel(score),
-    }
-
-    if (subjectLabel) {
-      row.subject = subjectLabel
-    }
-
-    return [row]
-  }
-
-  const departments =
-    scope === 'department' && selectedDepartment
-      ? [selectedDepartment]
-      : UNIVERSITY_DEPARTMENT_DEFINITIONS
-
-  return departments.map((departmentDefinition, index) => {
-    const score = clampScore(
-      4.08 +
-        departmentDefinition.delta * 0.55 +
-        getAcademicYearBoost(academicYear) +
-        getSemesterBoost(semester) +
-        getPeriodBoost(period) +
-        getEvaluationSourceBoost(evaluationSource),
-    )
-
-    const respondents = Math.max(
-      64,
-      Math.round(
-        (scope === 'department' ? 148 : 112) +
-          index * 9 +
-          getAcademicYearBoost(academicYear) * 60 +
-          getSemesterBoost(semester) * 45 +
-          getPeriodBoost(period) * 30 +
-          departmentDefinition.delta * 48,
-      ),
-    )
-
-    return {
-      department_code: departmentDefinition.code,
-      department_name: departmentDefinition.label,
-      scope: scopeLabel,
-      academic_year: academicYearLabel,
-      semester: semesterLabel,
-      period: periodLabel,
-      evaluation_source: evaluationSourceLabel,
-      respondents,
-      overall_score: roundTo(score),
-      rating: getRatingLabel(score),
-    } as ExportRow
-  })
-}
-
-function buildCsvBlob(rows: ExportRow[]): Blob {
-  if (rows.length === 0) {
-    return new Blob([''], { type: 'text/csv;charset=utf-8' })
-  }
-
-  const headers = Object.keys(rows[0])
-  const lines = [
-    headers.join(','),
-    ...rows.map((row) =>
-      headers
-        .map((header) => {
-          const value = row[header]
-          const raw = typeof value === 'number' ? value.toString() : String(value)
-          return `"${raw.replace(/"/g, '""')}"`
-        })
-        .join(','),
-    ),
-  ]
-
-  return new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' })
-}
-
-function createCrc32Table(): Uint32Array {
-  const table = new Uint32Array(256)
-
-  for (let index = 0; index < 256; index += 1) {
-    let current = index
-
-    for (let bit = 0; bit < 8; bit += 1) {
-      current = current & 1 ? 0xedb88320 ^ (current >>> 1) : current >>> 1
-    }
-
-    table[index] = current >>> 0
-  }
-
-  return table
-}
-
-const CRC32_TABLE = createCrc32Table()
-
-function getCrc32(bytes: Uint8Array): number {
-  let current = 0xffffffff
-
-  for (let index = 0; index < bytes.length; index += 1) {
-    current = CRC32_TABLE[(current ^ bytes[index]) & 0xff] ^ (current >>> 8)
-  }
-
-  return (current ^ 0xffffffff) >>> 0
-}
-
-function createZipHeader(size: number): DataView {
-  return new DataView(new ArrayBuffer(size))
-}
-
-function toBlobPart(bytes: Uint8Array): ArrayBuffer {
-  return new Uint8Array(bytes).buffer
-}
-
-function toExcelColumn(index: number): string {
-  let value = index + 1
-  let column = ''
-
-  while (value > 0) {
-    const remainder = (value - 1) % 26
-    column = String.fromCharCode(65 + remainder) + column
-    value = Math.floor((value - 1) / 26)
-  }
-
-  return column
-}
-
-function createXlsxBlob(rows: ExportRow[]): Blob {
-  const encoder = new TextEncoder()
-  const headers = rows.length > 0 ? Object.keys(rows[0]) : []
-  const sheetRows: Array<Array<string | number>> = [
-    headers,
-    ...rows.map((row) => headers.map((header) => row[header])),
-  ]
-
-  const worksheetRows = sheetRows
-    .map((row, rowIndex) => {
-      const cells = row
-        .map((value, cellIndex) => {
-          const cellReference = `${toExcelColumn(cellIndex)}${rowIndex + 1}`
-          if (typeof value === 'number') {
-            return `<c r="${cellReference}"><v>${value}</v></c>`
-          }
-
-          return `<c r="${cellReference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`
-        })
-        .join('')
-
-      return `<row r="${rowIndex + 1}">${cells}</row>`
-    })
-    .join('')
-
-  const files = [
-    {
-      name: '[Content_Types].xml',
-      data: encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-          '<Default Extension="xml" ContentType="application/xml"/>' +
-          '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-          '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
-          '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
-          '</Types>',
-      ),
-    },
-    {
-      name: '_rels/.rels',
-      data: encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
-          '</Relationships>',
-      ),
-    },
-    {
-      name: 'xl/workbook.xml',
-      data: encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-          '<sheets><sheet name="Report Export" sheetId="1" r:id="rId1"/></sheets>' +
-          '</workbook>',
-      ),
-    },
-    {
-      name: 'xl/_rels/workbook.xml.rels',
-      data: encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-          '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-          '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-          '</Relationships>',
-      ),
-    },
-    {
-      name: 'xl/styles.xml',
-      data: encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-          '<fonts count="1"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font></fonts>' +
-          '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>' +
-          '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
-          '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-          '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>' +
-          '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
-          '</styleSheet>',
-      ),
-    },
-    {
-      name: 'xl/worksheets/sheet1.xml',
-      data: encoder.encode(
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-          `<sheetData>${worksheetRows}</sheetData>` +
-          '</worksheet>',
-      ),
-    },
-  ]
-
-  const localParts: Uint8Array[] = []
-  const centralParts: Uint8Array[] = []
-  let offset = 0
-
-  files.forEach((file) => {
-    const nameBytes = encoder.encode(file.name)
-    const dataBytes = file.data
-    const crc32 = getCrc32(dataBytes)
-
-    const localHeaderView = createZipHeader(30 + nameBytes.length)
-    localHeaderView.setUint32(0, 0x04034b50, true)
-    localHeaderView.setUint16(4, 20, true)
-    localHeaderView.setUint16(6, 0, true)
-    localHeaderView.setUint16(8, 0, true)
-    localHeaderView.setUint16(10, 0, true)
-    localHeaderView.setUint16(12, 0, true)
-    localHeaderView.setUint32(14, crc32, true)
-    localHeaderView.setUint32(18, dataBytes.length, true)
-    localHeaderView.setUint32(22, dataBytes.length, true)
-    localHeaderView.setUint16(26, nameBytes.length, true)
-    localHeaderView.setUint16(28, 0, true)
-
-    const localHeader = new Uint8Array(localHeaderView.buffer)
-    localHeader.set(nameBytes, 30)
-    localParts.push(localHeader, dataBytes)
-
-    const centralHeaderView = createZipHeader(46 + nameBytes.length)
-    centralHeaderView.setUint32(0, 0x02014b50, true)
-    centralHeaderView.setUint16(4, 20, true)
-    centralHeaderView.setUint16(6, 20, true)
-    centralHeaderView.setUint16(8, 0, true)
-    centralHeaderView.setUint16(10, 0, true)
-    centralHeaderView.setUint16(12, 0, true)
-    centralHeaderView.setUint16(14, 0, true)
-    centralHeaderView.setUint32(16, crc32, true)
-    centralHeaderView.setUint32(20, dataBytes.length, true)
-    centralHeaderView.setUint32(24, dataBytes.length, true)
-    centralHeaderView.setUint16(28, nameBytes.length, true)
-    centralHeaderView.setUint16(30, 0, true)
-    centralHeaderView.setUint16(32, 0, true)
-    centralHeaderView.setUint16(34, 0, true)
-    centralHeaderView.setUint16(36, 0, true)
-    centralHeaderView.setUint32(38, 0, true)
-    centralHeaderView.setUint32(42, offset, true)
-
-    const centralHeader = new Uint8Array(centralHeaderView.buffer)
-    centralHeader.set(nameBytes, 46)
-    centralParts.push(centralHeader)
-
-    offset += localHeader.length + dataBytes.length
-  })
-
-  const centralDirectorySize = centralParts.reduce((sum, part) => sum + part.length, 0)
-  const endRecordView = createZipHeader(22)
-  endRecordView.setUint32(0, 0x06054b50, true)
-  endRecordView.setUint16(4, 0, true)
-  endRecordView.setUint16(6, 0, true)
-  endRecordView.setUint16(8, files.length, true)
-  endRecordView.setUint16(10, files.length, true)
-  endRecordView.setUint32(12, centralDirectorySize, true)
-  endRecordView.setUint32(16, offset, true)
-  endRecordView.setUint16(20, 0, true)
-
-  const blobParts: BlobPart[] = [
-    ...localParts,
-    ...centralParts,
-    new Uint8Array(endRecordView.buffer),
-  ].map((part) => toBlobPart(part))
-
-  return new Blob(blobParts, {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  })
-}
-
-function buildSummarySectionDataset({
-  scope,
-  department,
-  academicYear,
-  semester,
-  period,
-  evaluationSource,
-  subject,
-}: {
-  scope: ReportScope
-  department: string | null
-  academicYear: string
-  semester: string
-  period: string
-  evaluationSource: EvaluationSource
-  subject: string
-}): SummaryReportSection[] {
-  const selectedDepartment = getSelectedDepartment(department)
-  const departmentDelta = selectedDepartment?.delta ?? DEFAULT_ASSIGNED_DEPARTMENT?.delta ?? 0
-  const scopeBoost = scope === 'self' ? 0.08 : scope === 'department' ? 0.04 : -0.02
-  const subjectBoost = subject.length > 0 ? ((subject.charCodeAt(0) % 5) - 2) * 0.012 : 0
-  const adjustment =
-    getAcademicYearBoost(academicYear) +
-    getSemesterBoost(semester) +
-    getPeriodBoost(period) +
-    getEvaluationSourceBoost(evaluationSource) +
-    departmentDelta * 0.34 +
-    scopeBoost +
-    subjectBoost
-
-  return SUMMARY_REPORT_SECTION_TEMPLATES.map((section, sectionIndex) => {
-    const questions = section.questions.map((question, questionIndex) => {
-      const score = clampScore(
-        question.baseScore + adjustment + sectionIndex * 0.02 - questionIndex * 0.015,
-      )
-      return {
-        prompt: question.prompt,
-        score,
-        rating: getRatingLabel(score),
-      }
-    })
-    const averageScore = average(questions.map((question) => question.score))
-
-    return {
-      title: section.title,
-      questions,
-      averageScore,
-      averageRating: getRatingLabel(averageScore),
-    }
-  })
-}
-
-function buildSummaryRespondentsCount({
-  scope,
-  department,
-  academicYear,
-  semester,
-  period,
-  evaluationSource,
-}: {
-  scope: ReportScope
-  department: string | null
-  academicYear: string
-  semester: string
-  period: string
-  evaluationSource: EvaluationSource
-}): number {
-  const selectedDepartment = getSelectedDepartment(department)
-  const departmentDelta = selectedDepartment?.delta ?? DEFAULT_ASSIGNED_DEPARTMENT?.delta ?? 0
-  const baseRespondents = scope === 'self' ? 141 : scope === 'department' ? 196 : 318
-  const computed = Math.round(
-    baseRespondents +
-      getAcademicYearBoost(academicYear) * 60 +
-      getSemesterBoost(semester) * 42 +
-      getPeriodBoost(period) * 28 +
-      getEvaluationSourceBoost(evaluationSource) * 36 +
-      departmentDelta * 55,
+  const availableSources = (Object.keys(SOURCE_LABELS) as ReportEvaluationSource[]).filter(
+    (value) => availability[value],
   )
-
-  return Math.max(scope === 'self' ? 45 : 90, computed)
+  return availableSources.length === 1 ? availableSources[0] : null
 }
 
-function buildSummaryTermLine({
-  academicYear,
-  semester,
-  period,
-}: {
-  academicYear: string
-  semester: string
-  period: string
-}): string {
-  const year = getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear
-  const semesterLabel = getOptionLabel(SEMESTER_OPTIONS, semester) ?? 'All Semester'
-  const periodLabel = getOptionLabel(PERIOD_OPTIONS, period) ?? 'All Period'
-  return `${semesterLabel} AY ${year} ${periodLabel}`
+function buildDepartmentOptions(
+  response: ReportAvailableDepartmentsResponse | undefined,
+): DepartmentFilterOption[] {
+  return (response?.departments ?? []).map((department) => ({
+    value: department.value,
+    label: department.label,
+    departmentHead: '',
+    disabled: !department.available,
+    disabledReason: department.disabled_reason ?? undefined,
+  }))
 }
 
-function normalizePrintTitleEntity(value: string): string {
-  return value
-    .replace(/\b(Dr|Mr|Mrs|Ms|Prof)\.\s+/g, '$1.')
-    .replace(/\s+/g, ' ')
-    .trim()
+function buildSubjectOptions(
+  response: ReportAvailableSubjectsResponse | undefined,
+): SelectFieldOption[] {
+  return [
+    { value: ALL_SUBJECTS_VALUE, label: 'All Subjects' },
+    ...(response?.subjects ?? []).map((subject) => ({
+      value: subject.value,
+      label: subject.label,
+    })),
+  ]
 }
 
-function resolveSummaryPrintTitleEntity({
-  role,
-  scope,
-  department,
-  prefilledDepartmentName,
-  prefilledFacultyName,
-}: {
-  role: ReportCenterRole
-  scope: ReportScope
-  department: string | null
-  prefilledDepartmentName: string | null
-  prefilledFacultyName: string | null
-}): string | null {
-  if (scope === 'self') {
-    const fallbackFacultyName =
-      role === 'department_head'
-        ? SUMMARY_REPORT_IDENTITIES.department_head.name
-        : SUMMARY_REPORT_IDENTITIES.faculty.name
-    return normalizePrintTitleEntity(prefilledFacultyName?.trim() || fallbackFacultyName)
+function isCanceledError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return true
   }
-
-  if (scope === 'department') {
-    const selectedDepartment = getSelectedDepartment(department)
-    const fallbackDepartmentName =
-      role === 'department_head'
-        ? SUMMARY_REPORT_IDENTITIES.department_head.department
-        : (selectedDepartment?.label ?? '')
-    const departmentName = (prefilledDepartmentName?.trim() || fallbackDepartmentName).trim()
-    return departmentName.length > 0 ? departmentName : null
-  }
-
-  return null
-}
-
-function buildSummaryPrintTitle({
-  role,
-  scope,
-  department,
-  academicYear,
-  semester,
-  period,
-  prefilledDepartmentName,
-  prefilledFacultyName,
-}: {
-  role: ReportCenterRole
-  scope: ReportScope
-  department: string | null
-  academicYear: string
-  semester: string
-  period: string
-  prefilledDepartmentName: string | null
-  prefilledFacultyName: string | null
-}): string {
-  const termLine = buildSummaryTermLine({ academicYear, semester, period })
-  const titleEntity = resolveSummaryPrintTitleEntity({
-    role,
-    scope,
-    department,
-    prefilledDepartmentName,
-    prefilledFacultyName,
-  })
-
-  return titleEntity ? `${termLine} - ${titleEntity}` : termLine
+  return isAxiosError(error) && error.code === 'ERR_CANCELED'
 }
 
 function buildReviewRows({
   reportType,
   scope,
   includeScope,
-  department,
-  prefilledDepartmentName,
-  prefilledFacultyName,
-  origin,
   academicYear,
   semester,
   period,
   evaluationSource,
-  outputFormat,
+  departmentLabel,
+  facultyName,
   subject,
 }: {
   reportType: ReportType
   scope: ReportScope
   includeScope: boolean
-  department: string | null
-  prefilledDepartmentName: string | null
-  prefilledFacultyName: string | null
-  origin: ReportCenterPrefill['origin'] | null
   academicYear: string
   semester: string
   period: string
-  evaluationSource: EvaluationSource
-  outputFormat: OutputFormat | null
+  evaluationSource: ReportEvaluationSource
+  departmentLabel: string | null
+  facultyName: string | null
   subject: string
 }): Array<{ label: string; value: string }> {
-  const selectedDepartment = getSelectedDepartment(department)
-  const normalizedPrefilledDepartmentName = prefilledDepartmentName?.trim() ?? ''
-  const departmentLabel =
-    normalizedPrefilledDepartmentName.length > 0
-      ? normalizedPrefilledDepartmentName
-      : (selectedDepartment?.label ?? null)
-  const facultyName = prefilledFacultyName?.trim() ?? ''
-  const subjectLabel = getSubjectDisplayLabel(subject)
-  const hasFacultyContext = facultyName.length > 0
   const rows: Array<{ label: string; value: string }> = [
     {
       label: 'Report Type',
@@ -1117,91 +541,42 @@ function buildReviewRows({
     },
     {
       label: 'Output Format',
-      value:
-        reportType === 'summary'
-          ? 'PDF'
-          : (getOptionLabel(OUTPUT_FORMAT_OPTIONS, outputFormat) ?? 'Unselected'),
+      value: getOutputFormatLabel(reportType),
     },
   ]
 
   if (includeScope) {
-    rows.push({
-      label: 'Scope',
-      value: getScopeLabel(scope),
-    })
+    rows.push({ label: 'Scope', value: getScopeLabel(scope) })
   }
-
-  if (hasFacultyContext) {
+  if (facultyName) {
     rows.push({ label: 'Faculty Name', value: facultyName })
   }
-
-  if (origin === 'faculty_directory' && departmentLabel) {
+  if (departmentLabel) {
     rows.push({ label: 'Department', value: departmentLabel })
-    if (subjectLabel) {
-      rows.push({ label: 'Subject', value: subjectLabel })
-    }
-  } else if (origin === 'evaluation_result') {
-    if (departmentLabel && (scope === 'department' || hasFacultyContext)) {
-      rows.push({ label: 'Department', value: departmentLabel })
-    }
-    if (subjectLabel) {
-      rows.push({ label: 'Subject', value: subjectLabel })
-    }
-  } else {
-    if (departmentLabel && (scope === 'department' || hasFacultyContext)) {
-      rows.push({ label: 'Department', value: departmentLabel })
-    }
-    if (subjectLabel) {
-      rows.push({
-        label: 'Subject',
-        value: subjectLabel,
-      })
-    }
+  }
+
+  const subjectLabel = getSubjectDisplayLabel(subject)
+  if (subjectLabel) {
+    rows.push({ label: 'Subject', value: subjectLabel })
   }
 
   rows.push({
     label: 'Academic Year',
-    value: getOptionLabel(ACADEMIC_YEAR_OPTIONS, academicYear) ?? academicYear,
+    value: getAcademicYearLabel(academicYear),
   })
-
-  if (semester) {
-    rows.push({
-      label: 'Semester',
-      value: getOptionLabel(SEMESTER_OPTIONS, semester) ?? semester,
-    })
-  }
-
-  if (period) {
-    rows.push({
-      label: 'Period',
-      value: getOptionLabel(PERIOD_OPTIONS, period) ?? period,
-    })
-  }
-
+  rows.push({
+    label: 'Semester',
+    value: getSemesterLabel(semester || null),
+  })
+  rows.push({
+    label: 'Period',
+    value: getPeriodLabel(period || null),
+  })
   rows.push({
     label: 'Evaluation Source',
-    value: getOptionLabel(EVALUATION_SOURCE_OPTIONS, evaluationSource) ?? evaluationSource,
+    value: SOURCE_LABELS[evaluationSource],
   })
-
   return rows
-}
-
-function buildDownloadFileName({
-  reportType,
-  scope,
-  department,
-  academicYear,
-  outputFormat,
-}: {
-  reportType: ReportType
-  scope: ReportScope
-  department: string | null
-  academicYear: string
-  outputFormat: 'pdf' | OutputFormat
-}): string {
-  const departmentSlug = department ? `-${slugify(department)}` : ''
-
-  return `${reportType === 'summary' ? 'summary-report' : 'data-export'}-${scope}-${slugify(academicYear)}${departmentSlug}.${outputFormat}`
 }
 
 function SectionHeading({
@@ -1429,7 +804,6 @@ function SegmentedChoiceGroup<T extends string>({
   onChange,
   required = false,
   className,
-  showLabel = true,
 }: {
   label: string
   helperText?: string
@@ -1438,20 +812,17 @@ function SegmentedChoiceGroup<T extends string>({
   onChange: (value: T) => void
   required?: boolean
   className?: string
-  showLabel?: boolean
 }): JSX.Element {
   return (
     <div className={cn('space-y-2.5', className)}>
-      {showLabel ? (
-        <p className="text-sm font-semibold text-foreground">
-          {label}
-          {required ? (
-            <span aria-hidden="true" className="ml-1 text-destructive">
-              *
-            </span>
-          ) : null}
-        </p>
-      ) : null}
+      <p className="text-sm font-semibold text-foreground">
+        {label}
+        {required ? (
+          <span aria-hidden="true" className="ml-1 text-destructive">
+            *
+          </span>
+        ) : null}
+      </p>
 
       {helperText ? <p className="text-sm leading-6 text-muted-foreground">{helperText}</p> : null}
 
@@ -1462,25 +833,40 @@ function SegmentedChoiceGroup<T extends string>({
       >
         {options.map((option) => {
           const isActive = value === option.value
-
-          return (
-            <Button
-              key={option.value}
-              type="button"
-              role="radio"
-              aria-checked={isActive}
-              variant="ghost"
-              onClick={() => onChange(option.value)}
-              className={cn(
-                'h-9 flex-none rounded-md px-5 text-sm font-medium whitespace-nowrap shadow-none',
-                isActive
-                  ? 'bg-primary text-primary-foreground hover:bg-primary/95'
-                  : 'text-primary hover:bg-primary/10 hover:text-primary',
-              )}
-            >
-              {option.label}
-            </Button>
+          const button = (
+            <span key={option.value}>
+              <Button
+                type="button"
+                role="radio"
+                aria-checked={isActive}
+                variant="ghost"
+                onClick={() => onChange(option.value)}
+                disabled={option.disabled}
+                className={cn(
+                  'h-9 flex-none rounded-md px-5 text-sm font-medium whitespace-nowrap shadow-none',
+                  isActive
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/95'
+                    : 'text-primary hover:bg-primary/10 hover:text-primary',
+                  option.disabled && 'cursor-not-allowed opacity-45',
+                )}
+              >
+                {option.label}
+              </Button>
+            </span>
           )
+
+          if (option.disabled && option.disabledReason) {
+            return (
+              <Tooltip key={option.value}>
+                <TooltipTrigger asChild>{button}</TooltipTrigger>
+                <TooltipContent side="top" sideOffset={6}>
+                  {option.disabledReason}
+                </TooltipContent>
+              </Tooltip>
+            )
+          }
+
+          return button
         })}
       </div>
     </div>
@@ -1506,6 +892,98 @@ function ReviewRow({ label, value }: { label: string; value: string }): JSX.Elem
   )
 }
 
+function GenerationProgress({
+  currentStageIndex,
+}: {
+  currentStageIndex: number
+}): JSX.Element {
+  const progressValue = ((currentStageIndex + 1) / GENERATION_STAGES.length) * 100
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-sm font-medium text-foreground">
+          <span>{GENERATION_STAGES[currentStageIndex]?.label ?? GENERATION_STAGES[0].label}</span>
+          <span>{Math.round(progressValue)}%</span>
+        </div>
+        <Progress value={progressValue} className="h-2.5 bg-primary/10" />
+      </div>
+
+      <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+        {GENERATION_STAGES.map((stage, index) => {
+          const isComplete = index < currentStageIndex
+          const isCurrent = index === currentStageIndex
+          return (
+            <div key={stage.id} className="flex items-center gap-3">
+              <span
+                className={cn(
+                  'inline-flex size-7 items-center justify-center rounded-full border',
+                  isComplete
+                    ? 'border-primary/20 bg-primary/10 text-primary'
+                    : isCurrent
+                      ? 'border-primary/20 bg-background text-primary'
+                      : 'border-border bg-background text-muted-foreground',
+                )}
+              >
+                {isComplete ? (
+                  <CheckCircle2 className="size-4" />
+                ) : isCurrent ? (
+                  <LoaderCircle className="size-4 animate-spin" />
+                ) : (
+                  <span className="text-xs font-semibold">{index + 1}</span>
+                )}
+              </span>
+              <span
+                className={cn(
+                  'text-sm',
+                  isCurrent ? 'font-semibold text-foreground' : 'text-muted-foreground',
+                )}
+              >
+                {stage.label}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function ReportFileCard({
+  result,
+  onDownload,
+}: {
+  result: GeneratedReportResult
+  onDownload: () => void
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      onClick={onDownload}
+      className="flex w-full items-center justify-between gap-4 rounded-xl border border-primary/20 bg-primary/[0.04] p-5 text-left transition-colors hover:bg-primary/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+    >
+      <div className="flex min-w-0 items-center gap-4">
+        <span className="inline-flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          {result.fileTypeLabel === 'PDF' ? (
+            <FileText className="size-6" />
+          ) : (
+            <FileSpreadsheet className="size-6" />
+          )}
+        </span>
+        <div className="min-w-0 space-y-1">
+          <p className="truncate text-base font-semibold text-foreground">{result.filename}</p>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>{result.fileTypeLabel}</span>
+            <span>•</span>
+            <span>{result.fileSizeLabel}</span>
+          </div>
+        </div>
+      </div>
+      <Download className="size-5 shrink-0 text-primary" />
+    </button>
+  )
+}
+
 export default function UniversityAdminReportCenterPage({
   role = 'university_admin',
 }: {
@@ -1526,29 +1004,34 @@ export default function UniversityAdminReportCenterPage({
     : null
   const prefilledState =
     tokenPrefilledState ?? (reportContextToken === null ? staticPrefilledState : null)
-  const showScopeSection = role !== 'faculty'
-  const scopeOptions: Array<SegmentedOption<ReportScope>> =
-    role === 'department_head' ? DEPARTMENT_HEAD_SCOPE_OPTIONS : UNIVERSITY_ADMIN_SCOPE_OPTIONS
-  const roleDepartmentValue =
-    role === 'university_admin' ? null : (DEFAULT_ASSIGNED_DEPARTMENT?.value ?? null)
+  const lockedFacultyUserId =
+    prefilledState?.origin === 'faculty_directory' && prefilledState.facultyId
+      ? Number(prefilledState.facultyId)
+      : null
 
   const [currentStep, setCurrentStep] = useState<ReportStep>(prefilledState ? 3 : 1)
   const [reportType, setReportType] = useState<ReportType | null>(
     prefilledState?.reportType ?? null,
   )
-  const [scope, setScope] = useState<ReportScope | null>(prefilledState?.scope ?? defaultScope)
+  const [scope, setScope] = useState<ReportScope | null>(
+    lockedFacultyUserId ? 'self' : (prefilledState?.scope ?? defaultScope),
+  )
   const [department, setDepartment] = useState<string | null>(prefilledState?.department ?? null)
   const [academicYear, setAcademicYear] = useState(prefilledState?.academicYear ?? '')
   const [semester, setSemester] = useState(prefilledState?.semester ?? '')
   const [period, setPeriod] = useState(prefilledState?.period ?? '')
-  const [evaluationSource, setEvaluationSource] = useState<EvaluationSource | null>(
+  const [evaluationSource, setEvaluationSource] = useState<ReportEvaluationSource | null>(
     prefilledState?.evaluationSource ?? null,
   )
   const [subject, setSubject] = useState(prefilledState?.subject ?? '')
-  const [outputFormat, setOutputFormat] = useState<OutputFormat | null>(null)
   const [appliedPrefillKey, setAppliedPrefillKey] = useState<string | null>(
     prefilledState ? buildPrefillStateKey(prefilledState) : null,
   )
+  const [generationState, setGenerationState] = useState<GenerationState>('review')
+  const [generatedReport, setGeneratedReport] = useState<GeneratedReportResult | null>(null)
+  const [generationError, setGenerationError] = useState<string | null>(null)
+  const [generationStageIndex, setGenerationStageIndex] = useState(0)
+  const generationAbortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -1577,100 +1060,412 @@ export default function UniversityAdminReportCenterPage({
 
     setCurrentStep(3)
     setReportType(prefilledState.reportType)
-    setScope(prefilledState.scope)
+    setScope(
+      prefilledState.origin === 'faculty_directory' && prefilledState.facultyId
+        ? 'self'
+        : prefilledState.scope,
+    )
     setDepartment(prefilledState.department)
     setAcademicYear(prefilledState.academicYear)
     setSemester(prefilledState.semester)
     setPeriod(prefilledState.period)
     setEvaluationSource(prefilledState.evaluationSource)
     setSubject(prefilledState.subject)
-    setOutputFormat(null)
+    setGenerationState('review')
+    setGeneratedReport(null)
+    setGenerationError(null)
     setAppliedPrefillKey(nextKey)
   }, [appliedPrefillKey, prefilledState])
+
+  useEffect(() => {
+    if (generationState !== 'generating') {
+      return
+    }
+
+    setGenerationStageIndex(0)
+    const timers = [
+      window.setTimeout(() => setGenerationStageIndex(1), 350),
+      window.setTimeout(() => setGenerationStageIndex(2), 900),
+      window.setTimeout(() => setGenerationStageIndex(3), 1500),
+    ]
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId))
+    }
+  }, [generationState])
+
+  const showScopeSection =
+    role !== 'faculty' && !(prefilledState?.origin === 'faculty_directory' && lockedFacultyUserId)
+  const effectiveScope = showScopeSection ? scope : 'self'
+  const selectedFacultyUserId =
+    prefilledState?.facultyId && Number.isFinite(Number(prefilledState.facultyId))
+      ? Number(prefilledState.facultyId)
+      : null
+
+  const landingSelfTimeframesQuery = useAvailableReportTimeframes(
+    {
+      scope: 'self',
+      faculty_user_id: lockedFacultyUserId ?? selectedFacultyUserId ?? undefined,
+    },
+    role === 'faculty' || role === 'department_head' || lockedFacultyUserId != null,
+  )
+  const landingDepartmentTimeframesQuery = useAvailableReportTimeframes(
+    { scope: 'department' },
+    role === 'department_head' && lockedFacultyUserId == null,
+  )
+  const landingUniversityTimeframesQuery = useAvailableReportTimeframes(
+    { scope: 'university' },
+    role === 'university_admin' && lockedFacultyUserId == null,
+  )
+  const departmentOptionsQuery = useAvailableReportDepartments(
+    {
+      academic_year: academicYear || undefined,
+      semester: normalizeOptionalSemester(semester),
+      period: normalizeOptionalPeriod(period),
+    },
+    role === 'university_admin' && lockedFacultyUserId == null,
+  )
+
+  const selectedDepartmentId =
+    department && Number.isFinite(Number(department)) ? Number(department) : null
+  const canQueryScopeTimeframes =
+    reportType !== null &&
+    effectiveScope !== null &&
+    (effectiveScope !== 'department' || role !== 'university_admin' || selectedDepartmentId !== null)
+
+  const currentScopeTimeframesQuery = useAvailableReportTimeframes(
+    {
+      scope: effectiveScope ?? 'self',
+      faculty_user_id:
+        effectiveScope === 'self' ? (lockedFacultyUserId ?? selectedFacultyUserId ?? undefined) : undefined,
+      department_id:
+        effectiveScope === 'department' && role === 'university_admin'
+          ? (selectedDepartmentId ?? undefined)
+          : undefined,
+    },
+    canQueryScopeTimeframes,
+  )
+
+  const currentTimeframes = currentScopeTimeframesQuery.data
+  const academicYearOptions = useMemo(
+    () => buildAcademicYearOptions(currentTimeframes),
+    [currentTimeframes],
+  )
+  const semesterOptions = useMemo(
+    () => buildSemesterOptions(currentTimeframes, academicYear),
+    [academicYear, currentTimeframes],
+  )
+  const periodOptions = useMemo(
+    () => buildPeriodOptions(currentTimeframes, academicYear, semester),
+    [academicYear, currentTimeframes, semester],
+  )
+
+  const sourcesQuery = useAvailableReportSources(
+    {
+      scope: effectiveScope ?? 'self',
+      academic_year: academicYear,
+      semester: normalizeOptionalSemester(semester),
+      period: normalizeOptionalPeriod(period),
+      faculty_user_id:
+        effectiveScope === 'self' ? (lockedFacultyUserId ?? selectedFacultyUserId ?? undefined) : undefined,
+      department_id:
+        effectiveScope === 'department' && role === 'university_admin'
+          ? (selectedDepartmentId ?? undefined)
+          : undefined,
+    },
+    Boolean(canQueryScopeTimeframes && academicYear),
+  )
+  const sourceOptions = useMemo(
+    () => buildSourceOptions(sourcesQuery.data),
+    [sourcesQuery.data],
+  )
+
+  const subjectsQuery = useAvailableReportSubjects(
+    {
+      academic_year: academicYear,
+      semester: normalizeOptionalSemester(semester),
+      period: normalizeOptionalPeriod(period),
+      source: evaluationSource ?? 'combined',
+      faculty_user_id: lockedFacultyUserId ?? selectedFacultyUserId ?? undefined,
+    },
+    Boolean(
+      academicYear &&
+        effectiveScope === 'self' &&
+        evaluationSource &&
+        evaluationSource !== 'department_head',
+    ),
+  )
+  const subjectOptions = useMemo(
+    () => buildSubjectOptions(subjectsQuery.data),
+    [subjectsQuery.data],
+  )
 
   const selectedReportType = reportType
     ? (REPORT_TYPE_OPTIONS.find((option) => option.value === reportType) ?? null)
     : null
-  const effectiveDepartmentValue =
-    role === 'university_admin' ? department : (department ?? roleDepartmentValue)
-  const isDepartmentHeadSelfScope =
-    role === 'department_head' && scope === 'self' && prefilledState?.origin !== 'faculty_directory'
-  const effectiveEvaluationSource: EvaluationSource | null = isDepartmentHeadSelfScope
-    ? 'students'
-    : evaluationSource
+
+  const scopeAvailability = useMemo(() => {
+    if (role === 'faculty') {
+      return []
+    }
+
+    if (role === 'department_head') {
+      return [
+        {
+          value: 'department' as const,
+          label: 'Department',
+          disabled: !scopeHasAvailableTimeframe(
+            landingDepartmentTimeframesQuery.data,
+            academicYear,
+            semester,
+            period,
+          ),
+          disabledReason: 'No data is available for your department in the selected timeframe.',
+        },
+        {
+          value: 'self' as const,
+          label: 'Self',
+          disabled: !scopeHasAvailableTimeframe(
+            landingSelfTimeframesQuery.data,
+            academicYear,
+            semester,
+            period,
+          ),
+          disabledReason: 'No personal evaluation data is available in the selected timeframe.',
+        },
+      ]
+    }
+
+    const hasDepartmentData =
+      (departmentOptionsQuery.data?.departments ?? []).some((item) => item.available) ||
+      academicYear.length === 0
+    return [
+      {
+        value: 'university' as const,
+        label: 'University',
+        disabled: !scopeHasAvailableTimeframe(
+          landingUniversityTimeframesQuery.data,
+          academicYear,
+          semester,
+          period,
+        ),
+        disabledReason: 'No university-wide data is available in the selected timeframe.',
+      },
+      {
+        value: 'department' as const,
+        label: 'Department',
+        disabled: !hasDepartmentData,
+        disabledReason: 'No department data is available in the selected timeframe.',
+      },
+    ]
+  }, [
+    academicYear,
+    departmentOptionsQuery.data,
+    landingDepartmentTimeframesQuery.data,
+    landingSelfTimeframesQuery.data,
+    landingUniversityTimeframesQuery.data,
+    period,
+    role,
+    semester,
+  ])
+
+  useEffect(() => {
+    if (!showScopeSection || scope !== null) {
+      return
+    }
+    const available = scopeAvailability.filter((option) => !option.disabled)
+    if (available.length === 1) {
+      setScope(available[0].value)
+    }
+  }, [scope, scopeAvailability, showScopeSection])
+
+  useEffect(() => {
+    if (!currentTimeframes) {
+      return
+    }
+    if (!academicYear) {
+      return
+    }
+    if (!hasSelectOptionValue(academicYearOptions, academicYear)) {
+      setAcademicYear('')
+      setSemester('')
+      setPeriod('')
+      setEvaluationSource(null)
+      setSubject('')
+    }
+  }, [academicYear, academicYearOptions, currentTimeframes])
+
+  useEffect(() => {
+    if (!currentTimeframes) {
+      return
+    }
+    if (!semester) {
+      return
+    }
+    const selectedSemester = semesterOptions.find((option) => option.value === semester)
+    if (!selectedSemester || selectedSemester.disabled) {
+      setSemester('')
+      setPeriod('')
+    }
+  }, [currentTimeframes, semester, semesterOptions])
+
+  useEffect(() => {
+    if (!currentTimeframes) {
+      return
+    }
+    if (!period) {
+      return
+    }
+    const selectedPeriod = periodOptions.find((option) => option.value === period)
+    if (!selectedPeriod || selectedPeriod.disabled) {
+      setPeriod('')
+    }
+  }, [currentTimeframes, period, periodOptions])
+
+  useEffect(() => {
+    if (!sourcesQuery.data) {
+      return
+    }
+    const selectedOption = sourceOptions.find((option) => option.value === evaluationSource)
+    if (selectedOption && !selectedOption.disabled) {
+      return
+    }
+    const autoSelectable = getAutoSelectableSource(sourcesQuery.data)
+    if (autoSelectable) {
+      setEvaluationSource(autoSelectable)
+      return
+    }
+    setEvaluationSource(null)
+  }, [evaluationSource, sourceOptions, sourcesQuery.data])
+
+  useEffect(() => {
+    if (!shouldShowSubjectField({ scope: effectiveScope, evaluationSource })) {
+      setSubject('')
+    }
+  }, [effectiveScope, evaluationSource])
+
+  useEffect(() => {
+    if (!subject || subject === ALL_SUBJECTS_VALUE) {
+      return
+    }
+    if (!subjectsQuery.data) {
+      return
+    }
+    if (!hasSelectOptionValue(subjectOptions, subject)) {
+      setSubject('')
+    }
+  }, [subject, subjectOptions, subjectsQuery.data])
+
   const isScopeComplete =
-    scope === 'university' ||
-    scope === 'self' ||
-    (scope === 'department' && (role !== 'university_admin' || department !== null))
+    effectiveScope !== null &&
+    (effectiveScope !== 'department' || role !== 'university_admin' || selectedDepartmentId !== null)
   const showTimeframeSection = isScopeComplete
   const isTimeframeConfigured = showTimeframeSection && academicYear.length > 0
-  const showDataSourceSection = isTimeframeConfigured && !isDepartmentHeadSelfScope
-  const showSubjectSection =
-    isTimeframeConfigured &&
-    shouldShowSubjectField({ role, scope, evaluationSource: effectiveEvaluationSource })
-  const showOutputFormatSection =
-    reportType === 'data_export' && isTimeframeConfigured && effectiveEvaluationSource !== null
-
+  const showDataSourceSection = isTimeframeConfigured
+  const showSubjectSection = shouldShowSubjectField({
+    scope: effectiveScope,
+    evaluationSource,
+  })
   const isConfigurationComplete =
     reportType !== null &&
-    scope !== null &&
+    effectiveScope !== null &&
     academicYear.length > 0 &&
-    effectiveEvaluationSource !== null &&
-    (scope !== 'department' || role !== 'university_admin' || department !== null) &&
-    (reportType !== 'data_export' || outputFormat !== null)
+    evaluationSource !== null &&
+    (effectiveScope !== 'department' || role !== 'university_admin' || selectedDepartmentId !== null)
+
   const isDirectContextEntry =
     prefilledState !== null &&
     (prefilledState.origin === 'evaluation_result' || prefilledState.origin === 'faculty_directory')
   const includeScopeInReview = showScopeSection && prefilledState?.origin !== 'faculty_directory'
 
+  const departmentOptions = useMemo(
+    () => buildDepartmentOptions(departmentOptionsQuery.data),
+    [departmentOptionsQuery.data],
+  )
+  const selectedDepartmentOption =
+    departmentOptions.find((option) => option.value === department) ?? null
+  const reviewDepartmentLabel =
+    prefilledState?.departmentName ??
+    selectedDepartmentOption?.label ??
+    (role === 'department_head' && effectiveScope === 'department' ? 'My Department' : null)
+  const reviewFacultyName = prefilledState?.facultyName ?? null
   const reviewRows =
-    reportType && scope && effectiveEvaluationSource
+    reportType && effectiveScope && evaluationSource
       ? buildReviewRows({
           reportType,
-          scope,
+          scope: effectiveScope,
           includeScope: includeScopeInReview,
-          department: effectiveDepartmentValue,
-          prefilledDepartmentName: prefilledState?.departmentName ?? null,
-          prefilledFacultyName: prefilledState?.facultyName ?? null,
-          origin: prefilledState?.origin ?? null,
           academicYear,
           semester,
           period,
-          evaluationSource: effectiveEvaluationSource,
-          outputFormat,
+          evaluationSource,
+          departmentLabel: reviewDepartmentLabel,
+          facultyName: reviewFacultyName,
           subject,
         })
       : []
 
+  const landingQueries = [
+    role === 'faculty' || role === 'department_head' || lockedFacultyUserId != null
+      ? landingSelfTimeframesQuery
+      : null,
+    role === 'department_head' ? landingDepartmentTimeframesQuery : null,
+    role === 'university_admin' && lockedFacultyUserId == null ? landingUniversityTimeframesQuery : null,
+    role === 'university_admin' && lockedFacultyUserId == null ? departmentOptionsQuery : null,
+  ].filter(Boolean)
+  const landingIsLoading = landingQueries.some((query) => query?.isPending)
+  const landingError = landingQueries.find((query) => query?.isError)?.error
+  const hasAnyReportData = (() => {
+    if (lockedFacultyUserId != null) {
+      return (landingSelfTimeframesQuery.data?.academic_years ?? []).length > 0
+    }
+    if (role === 'faculty') {
+      return (landingSelfTimeframesQuery.data?.academic_years ?? []).length > 0
+    }
+    if (role === 'department_head') {
+      return (
+        (landingSelfTimeframesQuery.data?.academic_years ?? []).length > 0 ||
+        (landingDepartmentTimeframesQuery.data?.academic_years ?? []).length > 0
+      )
+    }
+    return (
+      (landingUniversityTimeframesQuery.data?.academic_years ?? []).length > 0 ||
+      (departmentOptionsQuery.data?.departments ?? []).some((departmentOption) => departmentOption.available)
+    )
+  })()
+
   function resetWizard(): void {
     setCurrentStep(1)
     setReportType(null)
-    setScope(defaultScope)
+    setScope(lockedFacultyUserId ? 'self' : defaultScope)
     setDepartment(null)
     setAcademicYear('')
     setSemester('')
     setPeriod('')
     setEvaluationSource(null)
     setSubject('')
-    setOutputFormat(null)
+    setGenerationState('review')
+    setGeneratedReport(null)
+    setGenerationError(null)
   }
 
   function handleReportTypeSelect(nextReportType: ReportType): void {
     setReportType(nextReportType)
-    setScope(defaultScope)
+    setScope(lockedFacultyUserId ? 'self' : defaultScope)
     setDepartment(null)
     setAcademicYear('')
     setSemester('')
     setPeriod('')
     setEvaluationSource(null)
     setSubject('')
-    setOutputFormat(null)
+    setGenerationState('review')
+    setGeneratedReport(null)
+    setGenerationError(null)
     setCurrentStep(2)
   }
 
   function handleScopeChange(nextScope: ReportScope): void {
     setScope(nextScope)
-    if (role === 'university_admin' && nextScope === 'university') {
+    if (role === 'university_admin' && nextScope !== 'department') {
       setDepartment(null)
     }
     setAcademicYear('')
@@ -1678,7 +1473,6 @@ export default function UniversityAdminReportCenterPage({
     setPeriod('')
     setEvaluationSource(null)
     setSubject('')
-    setOutputFormat(null)
   }
 
   function handleAcademicYearChange(value: string): void {
@@ -1687,17 +1481,20 @@ export default function UniversityAdminReportCenterPage({
     setPeriod('')
     setEvaluationSource(null)
     setSubject('')
-    setOutputFormat(null)
   }
 
   function handleSemesterChange(value: string): void {
-    setSemester(value)
+    setSemester(value === ALL_SEMESTER_VALUE ? '' : value)
     setPeriod('')
   }
 
-  function handleEvaluationSourceChange(value: EvaluationSource): void {
+  function handlePeriodChange(value: string): void {
+    setPeriod(value === ALL_PERIOD_VALUE ? '' : value)
+  }
+
+  function handleEvaluationSourceChange(value: ReportEvaluationSource): void {
     setEvaluationSource(value)
-    if (!shouldShowSubjectField({ role, scope, evaluationSource: value })) {
+    if (value === 'department_head') {
       setSubject('')
     }
   }
@@ -1710,7 +1507,9 @@ export default function UniversityAdminReportCenterPage({
     if (!isConfigurationComplete) {
       return
     }
-
+    setGenerationState('review')
+    setGeneratedReport(null)
+    setGenerationError(null)
     setCurrentStep(3)
   }
 
@@ -1719,111 +1518,88 @@ export default function UniversityAdminReportCenterPage({
       window.history.back()
       return
     }
-
     setCurrentStep(2)
+    setGenerationState('review')
   }
 
-  function handleGenerate(): void {
-    if (!reportType || !scope || !effectiveEvaluationSource || !academicYear) {
+  async function handleGenerate(): Promise<void> {
+    if (!reportType || !effectiveScope || !evaluationSource || !academicYear) {
       return
     }
 
-    if (reportType === 'summary') {
-      const selectedDepartment = getSelectedDepartment(effectiveDepartmentValue)
-      const summaryPrintTitle = buildSummaryPrintTitle({
-        role,
-        scope,
-        department: effectiveDepartmentValue,
-        academicYear,
-        semester,
-        period,
-        prefilledDepartmentName: prefilledState?.departmentName ?? null,
-        prefilledFacultyName: prefilledState?.facultyName ?? null,
-      })
-      const summarySections = buildSummarySectionDataset({
-        scope,
-        department: effectiveDepartmentValue,
-        academicYear,
-        semester,
-        period,
-        evaluationSource: effectiveEvaluationSource,
-        subject,
-      })
-      const summaryRespondentsCount = buildSummaryRespondentsCount({
-        scope,
-        department: effectiveDepartmentValue,
-        academicYear,
-        semester,
-        period,
-        evaluationSource: effectiveEvaluationSource,
-      })
-      let identityLabel = 'Report Scope'
-      let identityValue =
-        scope === 'university' ? 'University-wide Evaluation Results' : getScopeLabel(scope)
-      let identitySubtext = ''
+    const payload: GenerateReportPayload = {
+      report_type: reportType,
+      scope: effectiveScope,
+      academic_year: academicYear,
+      semester: normalizeOptionalSemester(semester),
+      period: normalizeOptionalPeriod(period),
+      source: evaluationSource,
+      department_id: selectedDepartmentId ?? undefined,
+      faculty_user_id: lockedFacultyUserId ?? selectedFacultyUserId ?? undefined,
+      subjects: subject ? [subject] : [],
+      include_open_ended: false,
+    }
 
-      if (scope === 'self') {
-        identityLabel = 'Faculty Name'
-        identityValue =
-          prefilledState?.facultyName ??
-          (role === 'department_head'
-            ? SUMMARY_REPORT_IDENTITIES.department_head.name
-            : SUMMARY_REPORT_IDENTITIES.faculty.name)
-        identitySubtext =
-          prefilledState?.departmentName ??
-          (role === 'department_head'
-            ? SUMMARY_REPORT_IDENTITIES.department_head.department
-            : SUMMARY_REPORT_IDENTITIES.faculty.department)
-      } else if (scope === 'department') {
-        identityLabel = 'Department Name'
-        identityValue =
-          prefilledState?.departmentName ??
-          selectedDepartment?.label ??
-          'Department-level aggregate view'
-        identitySubtext = 'Department-level aggregate view'
+    generationAbortRef.current?.abort()
+    const abortController = new AbortController()
+    generationAbortRef.current = abortController
+    setGenerationState('generating')
+    setGenerationError(null)
+    setGeneratedReport(null)
+    setGenerationStageIndex(0)
+
+    try {
+      const result = await generateEvaluationReport(payload, {
+        signal: abortController.signal,
+      })
+      const nextResult = {
+        blob: result.blob,
+        filename: result.filename,
+        fileTypeLabel: getOutputFormatLabel(reportType),
+        fileSizeLabel: formatBytes(result.blob.size),
       }
+      setGenerationStageIndex(GENERATION_STAGES.length - 1)
+      setGeneratedReport(nextResult)
+      setGenerationState('success')
+      triggerBlobDownload(nextResult.blob, nextResult.filename)
+    } catch (error) {
+      if (isCanceledError(error)) {
+        setGenerationState('review')
+        return
+      }
+      setGenerationError(
+        resolveAnalysisErrorMessage(
+          error,
+          'Unable to generate the selected report. Please check the selected filters and try again.',
+        ),
+      )
+      setGenerationState('error')
+    } finally {
+      if (generationAbortRef.current === abortController) {
+        generationAbortRef.current = null
+      }
+    }
+  }
 
-      const summaryPrintPayload = buildReportCenterSummaryPrintPayload({
-        title: summaryPrintTitle,
-        termLine: buildSummaryTermLine({ academicYear, semester, period }),
-        respondentsCount: summaryRespondentsCount,
-        sourceLabel:
-          getOptionLabel(EVALUATION_SOURCE_OPTIONS, effectiveEvaluationSource) ??
-          effectiveEvaluationSource,
-        subjectLabel: getSubjectDisplayLabel(subject),
-        identityLabel,
-        identityValue,
-        identitySubtext,
-        sections: summarySections,
-        evaluationSource: effectiveEvaluationSource,
-      })
-      printReportCenterSummaryPayload(summaryPrintPayload)
+  function handleCancelGeneration(): void {
+    generationAbortRef.current?.abort()
+    generationAbortRef.current = null
+    setGenerationState('review')
+  }
+
+  function handleDownloadGeneratedReport(): void {
+    if (!generatedReport) {
       return
     }
+    triggerBlobDownload(generatedReport.blob, generatedReport.filename)
+  }
 
-    if (!outputFormat) {
+  function handleGoBack(): void {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      window.history.back()
       return
     }
-
-    const filename = buildDownloadFileName({
-      reportType,
-      scope,
-      department: scope === 'department' ? effectiveDepartmentValue : null,
-      academicYear,
-      outputFormat,
-    })
-    const rows = buildExportRows({
-      scope,
-      department: effectiveDepartmentValue,
-      academicYear,
-      semester,
-      period,
-      evaluationSource: effectiveEvaluationSource,
-      subject,
-    })
-
-    const blob = outputFormat === 'csv' ? buildCsvBlob(rows) : createXlsxBlob(rows)
-    triggerBlobDownload(blob, filename)
+    resetWizard()
   }
 
   if (reportContextToken !== null && reportContextQuery.isPending) {
@@ -1855,15 +1631,53 @@ export default function UniversityAdminReportCenterPage({
     )
   }
 
+  if (landingIsLoading && !prefilledState) {
+    return (
+      <WizardBody>
+        <ReportCenterFrame>
+          <WizardPageIntro />
+          <AnalysisLoadingState label="Loading available reports." />
+        </ReportCenterFrame>
+      </WizardBody>
+    )
+  }
+
+  if (landingError && !prefilledState) {
+    return (
+      <WizardBody>
+        <ReportCenterFrame>
+          <WizardPageIntro />
+          <AnalysisSurfaceState
+            title="We couldn’t load Reports Center"
+            description={resolveAnalysisErrorMessage(
+              landingError,
+              'Try again after confirming the reports endpoints are reachable.',
+            )}
+            tone="error"
+          />
+        </ReportCenterFrame>
+      </WizardBody>
+    )
+  }
+
+  if (!hasAnyReportData && !prefilledState) {
+    return (
+      <WizardBody>
+        <ReportCenterFrame>
+          <WizardPageIntro />
+          <AnalysisSurfaceState
+            title="No reports available yet"
+            description="There are no completed evaluations in your current scope. Reports will be available once evaluation cycles have been completed."
+          />
+        </ReportCenterFrame>
+      </WizardBody>
+    )
+  }
+
   return (
     <WizardBody>
       <ReportCenterFrame>
         <WizardPageIntro />
-
-        <AnalysisWarningState
-          title="Preview-only report generation"
-          description="Reports and exports on this page are currently generated from local template data and configuration previews, not live analysis-pipeline result or export endpoints. Use this surface for UI validation only until a backend reporting contract lands."
-        />
 
         {currentStep === 1 ? (
           <WizardStepCard
@@ -1914,20 +1728,20 @@ export default function UniversityAdminReportCenterPage({
                       <SegmentedChoiceGroup
                         label="Scope Selection"
                         value={scope}
-                        options={scopeOptions}
+                        options={scopeAvailability}
                         onChange={handleScopeChange}
                         required
                         className="w-full lg:w-auto lg:max-w-[26rem]"
                       />
 
-                      {role === 'university_admin' && scope === 'department' ? (
+                      {role === 'university_admin' && effectiveScope === 'department' ? (
                         <RevealBlock>
-                          <div className="w-full lg:w-[23rem] xl:w-[26rem] space-y-2">
+                          <div className="w-full space-y-2 lg:w-[23rem] xl:w-[26rem]">
                             <DepartmentFilterDropdown
                               id="report-center-department"
                               label="Department"
                               value={department}
-                              options={DEPARTMENT_OPTIONS}
+                              options={departmentOptions}
                               onValueChange={setDepartment}
                               placeholder="Select Department"
                               searchPlaceholder="Search department..."
@@ -1954,48 +1768,58 @@ export default function UniversityAdminReportCenterPage({
                           description="Academic Year is required."
                         />
 
-                        <div className="grid gap-4 lg:grid-cols-3">
-                          <SelectField
-                            id="report-center-academic-year"
-                            label="Academic Year"
-                            value={academicYear}
-                            options={ACADEMIC_YEAR_OPTIONS}
-                            onValueChange={handleAcademicYearChange}
-                            placeholder="Select Academic Year"
-                            containerClassName="space-y-2"
-                            labelClassName="text-sm font-semibold text-foreground after:ml-1 after:text-destructive after:content-['*']"
-                            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                        {currentScopeTimeframesQuery.isPending && !currentScopeTimeframesQuery.data ? (
+                          <AnalysisLoadingState label="Loading available report timeframes." />
+                        ) : currentScopeTimeframesQuery.isError ? (
+                          <AnalysisSurfaceState
+                            title="We couldn’t load timeframe options"
+                            description={resolveAnalysisErrorMessage(
+                              currentScopeTimeframesQuery.error,
+                              'Try again after confirming the report availability endpoints are reachable.',
+                            )}
+                            tone="error"
                           />
+                        ) : (
+                          <div className="grid gap-4 lg:grid-cols-3">
+                            <SelectField
+                              id="report-center-academic-year"
+                              label="Academic Year"
+                              value={academicYear}
+                              options={academicYearOptions}
+                              onValueChange={handleAcademicYearChange}
+                              placeholder="Select Academic Year"
+                              containerClassName="space-y-2"
+                              labelClassName="text-sm font-semibold text-foreground after:ml-1 after:text-destructive after:content-['*']"
+                              triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                            />
 
-                          <SelectField
-                            id="report-center-semester"
-                            label="Semester"
-                            value={semester}
-                            options={SEMESTER_OPTIONS}
-                            onValueChange={handleSemesterChange}
-                            placeholder="All or Select Semester"
-                            disabled={academicYear.length === 0}
-                            containerClassName="space-y-2"
-                            labelClassName="text-sm font-semibold text-foreground"
-                            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
-                          />
+                            <SelectField
+                              id="report-center-semester"
+                              label="Semester"
+                              value={semester || ALL_SEMESTER_VALUE}
+                              options={semesterOptions}
+                              onValueChange={handleSemesterChange}
+                              placeholder="All or Select Semester"
+                              disabled={academicYear.length === 0}
+                              containerClassName="space-y-2"
+                              labelClassName="text-sm font-semibold text-foreground"
+                              triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                            />
 
-                          <SelectField
-                            id="report-center-period"
-                            label="Period"
-                            value={period}
-                            options={PERIOD_OPTIONS}
-                            onValueChange={setPeriod}
-                            placeholder="All or Select Period"
-                            disabled={
-                              academicYear.length === 0 ||
-                              (role === 'university_admin' && semester.length === 0)
-                            }
-                            containerClassName="space-y-2"
-                            labelClassName="text-sm font-semibold text-foreground"
-                            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
-                          />
-                        </div>
+                            <SelectField
+                              id="report-center-period"
+                              label="Period"
+                              value={period || ALL_PERIOD_VALUE}
+                              options={periodOptions}
+                              onValueChange={handlePeriodChange}
+                              placeholder="All or Select Period"
+                              disabled={academicYear.length === 0}
+                              containerClassName="space-y-2"
+                              labelClassName="text-sm font-semibold text-foreground"
+                              triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                            />
+                          </div>
+                        )}
                       </section>
                     </div>
                   </RevealBlock>
@@ -2011,14 +1835,27 @@ export default function UniversityAdminReportCenterPage({
                           title="Data Source"
                           description="Select evaluation source."
                         />
-                        <SegmentedChoiceGroup
-                          label="Evaluation Source Selection"
-                          value={evaluationSource}
-                          options={EVALUATION_SOURCE_OPTIONS}
-                          onChange={handleEvaluationSourceChange}
-                          required
-                          className="w-full lg:max-w-[50rem]"
-                        />
+                        {sourcesQuery.isPending && !sourcesQuery.data ? (
+                          <AnalysisLoadingState label="Loading available evaluation sources." />
+                        ) : sourcesQuery.isError ? (
+                          <AnalysisSurfaceState
+                            title="We couldn’t load evaluation sources"
+                            description={resolveAnalysisErrorMessage(
+                              sourcesQuery.error,
+                              'Try again after confirming the report availability endpoints are reachable.',
+                            )}
+                            tone="error"
+                          />
+                        ) : (
+                          <SegmentedChoiceGroup
+                            label="Evaluation Source Selection"
+                            value={evaluationSource}
+                            options={sourceOptions}
+                            onChange={handleEvaluationSourceChange}
+                            required
+                            className="w-full lg:max-w-[50rem]"
+                          />
+                        )}
                       </section>
                     </div>
                   </RevealBlock>
@@ -2034,42 +1871,32 @@ export default function UniversityAdminReportCenterPage({
                           title="Subject"
                           description="Optional filter."
                         />
-                        <div className="w-full lg:max-w-[24rem]">
-                          <SelectField
-                            id="report-center-subject"
-                            label="Subject"
-                            value={subject || ALL_SUBJECTS_VALUE}
-                            options={SUBJECT_FILTER_OPTIONS}
-                            onValueChange={handleSubjectChange}
-                            placeholder="All or Select Subject"
-                            containerClassName="space-y-2"
-                            labelClassName="text-sm font-semibold text-foreground"
-                            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                        {subjectsQuery.isPending && !subjectsQuery.data ? (
+                          <AnalysisLoadingState label="Loading available subjects." />
+                        ) : subjectsQuery.isError ? (
+                          <AnalysisSurfaceState
+                            title="We couldn’t load subjects"
+                            description={resolveAnalysisErrorMessage(
+                              subjectsQuery.error,
+                              'Try again after confirming the report availability endpoints are reachable.',
+                            )}
+                            tone="error"
                           />
-                        </div>
-                      </section>
-                    </div>
-                  </RevealBlock>
-                ) : null}
-
-                {showOutputFormatSection ? (
-                  <RevealBlock>
-                    <div className="space-y-6">
-                      <Separator />
-                      <section className="space-y-5">
-                        <SectionHeading
-                          icon={FileSpreadsheet}
-                          title="Output Format"
-                          description="Required for Data Export."
-                        />
-                        <SegmentedChoiceGroup
-                          label="Output Format"
-                          value={outputFormat}
-                          options={OUTPUT_FORMAT_OPTIONS}
-                          onChange={setOutputFormat}
-                          required
-                          className="w-full lg:max-w-[24rem]"
-                        />
+                        ) : (
+                          <div className="w-full lg:max-w-[24rem]">
+                            <SelectField
+                              id="report-center-subject"
+                              label="Subject"
+                              value={subject || ALL_SUBJECTS_VALUE}
+                              options={subjectOptions}
+                              onValueChange={handleSubjectChange}
+                              placeholder="All or Select Subject"
+                              containerClassName="space-y-2"
+                              labelClassName="text-sm font-semibold text-foreground"
+                              triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
+                            />
+                          </div>
+                        )}
                       </section>
                     </div>
                   </RevealBlock>
@@ -2100,65 +1927,133 @@ export default function UniversityAdminReportCenterPage({
           />
         ) : null}
 
-        {currentStep === 3 &&
-        selectedReportType &&
-        reportType &&
-        scope &&
-        effectiveEvaluationSource ? (
+        {currentStep === 3 && selectedReportType && reportType && effectiveScope ? (
           <WizardStepCard
             step={3}
-            title="Review Preview Output"
-            description="Confirm the selected configuration before opening the current preview output."
+            title={
+              generationState === 'generating'
+                ? 'Generating Report'
+                : generationState === 'success'
+                  ? 'Report Ready'
+                  : generationState === 'error'
+                    ? 'Generation Failed'
+                    : 'Review Report Output'
+            }
+            description={
+              generationState === 'generating'
+                ? 'Please wait while the report is being prepared.'
+                : generationState === 'success'
+                  ? 'The report file has been generated and downloaded.'
+                  : generationState === 'error'
+                    ? 'Review the error message and try again.'
+                    : 'Confirm the selected configuration before generating the report.'
+            }
             meta={
               <StepMeta
                 reportLabel={selectedReportType.label}
-                outputLabel={
-                  reportType === 'summary'
-                    ? 'PDF'
-                    : (getOptionLabel(OUTPUT_FORMAT_OPTIONS, outputFormat) ?? 'Export')
-                }
+                outputLabel={getOutputFormatLabel(reportType)}
               />
             }
             children={
-              <div className="space-y-6">
-                <div className="rounded-xl border border-border bg-muted/25 px-5 py-2">
-                  {reviewRows.map((row, index) => (
-                    <div key={`${row.label}-${index}`}>
-                      <ReviewRow label={row.label} value={row.value} />
-                      {index < reviewRows.length - 1 ? <Separator /> : null}
-                    </div>
-                  ))}
+              generationState === 'review' ? (
+                <div className="space-y-6">
+                  <div className="rounded-xl border border-border bg-muted/25 px-5 py-2">
+                    {reviewRows.map((row, index) => (
+                      <div key={`${row.label}-${index}`}>
+                        <ReviewRow label={row.label} value={row.value} />
+                        {index < reviewRows.length - 1 ? <Separator /> : null}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-
-                <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/25 px-4 py-4 text-sm leading-6 text-muted-foreground">
-                  <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" />
-                  <p>
-                    This review reflects the current preview configuration only. Any file opened
-                    from this screen uses local template data and must not be treated as a live
-                    analysis-pipeline export.
-                  </p>
+              ) : generationState === 'generating' ? (
+                <GenerationProgress currentStageIndex={generationStageIndex} />
+              ) : generationState === 'success' && generatedReport ? (
+                <div className="space-y-5">
+                  <div className="flex items-center gap-3 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-4 text-sm leading-6 text-foreground">
+                    <CheckCircle2 className="size-5 shrink-0 text-primary" />
+                    <p>The file download has started. Use the card below to download it again.</p>
+                  </div>
+                  <ReportFileCard result={generatedReport} onDownload={handleDownloadGeneratedReport} />
                 </div>
-              </div>
+              ) : (
+                <AnalysisSurfaceState
+                  title="We couldn’t generate the selected report"
+                  description={generationError ?? 'Try again with the same configuration or start over.'}
+                  tone="error"
+                />
+              )
             }
             footer={
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={handleBackFromReview}
-                  className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
-                >
-                  Back
-                </Button>
+              generationState === 'review' ? (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleBackFromReview}
+                    className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                  >
+                    Back
+                  </Button>
 
-                <Button
-                  type="button"
-                  onClick={handleGenerate}
-                  className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
-                >
-                  {reportType === 'summary' ? 'Preview Report' : 'Preview Export'}
-                </Button>
-              </div>
+                  <Button
+                    type="button"
+                    onClick={() => void handleGenerate()}
+                    className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
+                  >
+                    {reportType === 'summary' ? 'Generate Report' : 'Generate Export'}
+                  </Button>
+                </div>
+              ) : generationState === 'generating' ? (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleCancelGeneration}
+                    className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : generationState === 'success' ? (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleGoBack}
+                    className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                  >
+                    Go Back
+                  </Button>
+
+                  <Button
+                    type="button"
+                    onClick={resetWizard}
+                    className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-52"
+                  >
+                    Generate Another Report
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={resetWizard}
+                    className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                  >
+                    Start Over
+                  </Button>
+
+                  <Button
+                    type="button"
+                    onClick={() => void handleGenerate()}
+                    className="h-11 rounded-lg px-6 text-base font-semibold sm:min-w-40"
+                  >
+                    Try Again
+                  </Button>
+                </div>
+              )
             }
           />
         ) : null}

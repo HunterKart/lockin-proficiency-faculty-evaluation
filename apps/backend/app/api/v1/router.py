@@ -25,6 +25,7 @@ from app.api.v1.endpoints import (
     university_admin_university_setup,
     university_admin_users,
     users,
+    reports,
 )
 
 api_router = APIRouter()
@@ -42,6 +43,7 @@ api_router.include_router(evaluations.router)
 api_router.include_router(evaluations_analysis.router)
 api_router.include_router(evaluations_analysis_results.router)
 api_router.include_router(faculty_directory.router)
+api_router.include_router(reports.router)
 api_router.include_router(me_evaluations.router)
 api_router.include_router(notifications.router)
 api_router.include_router(users.router)

@@ -20,6 +20,8 @@ export type DepartmentFilterOption = {
   label: string
   departmentHead: string
   code?: string
+  disabled?: boolean
+  disabledReason?: string | null
 }
 
 type DepartmentFilterDropdownProps = {
@@ -139,17 +141,25 @@ function DepartmentFilterDropdown({
                     : option.label
 
                   return (
-                    <CommandItem
+                      <CommandItem
                       key={option.value}
                       value={optionSearchValue}
                       role="option"
                       aria-label={optionAriaLabel}
+                      aria-disabled={option.disabled ? true : undefined}
                       aria-selected={isSelected}
+                      disabled={option.disabled}
                       onSelect={() => {
+                        if (option.disabled) {
+                          return
+                        }
                         onValueChange(option.value)
                         setOpen(false)
                       }}
-                      className="items-start gap-3 px-3 py-3"
+                      className={cn(
+                        'items-start gap-3 px-3 py-3',
+                        option.disabled && 'cursor-not-allowed opacity-60',
+                      )}
                     >
                       <Check
                         className={cn(
@@ -164,6 +174,11 @@ function DepartmentFilterDropdown({
                         {showDepartmentHead ? (
                           <p className="truncate text-xs font-medium leading-5 text-muted-foreground">
                             {option.departmentHead}
+                          </p>
+                        ) : null}
+                        {option.disabledReason ? (
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            {option.disabledReason}
                           </p>
                         ) : null}
                       </div>
