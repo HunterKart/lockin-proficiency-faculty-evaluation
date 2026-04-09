@@ -79,6 +79,26 @@ def _not_found_response(request: Request, *, message: str) -> Response:
     )
 
 
+def _validate_scope_selector(
+    request: Request,
+    *,
+    period_id: int | None,
+    scope_id: int | None,
+    require_selection: bool,
+) -> Response | None:
+    if period_id is not None and scope_id is not None:
+        return _validation_error_response(
+            request,
+            message='Provide only one of period_id or scope_id.',
+        )
+    if require_selection and period_id is None and scope_id is None:
+        return _validation_error_response(
+            request,
+            message='Provide exactly one of period_id or scope_id.',
+        )
+    return None
+
+
 async def _ensure_scope_access(
     *,
     request: Request,
@@ -108,6 +128,7 @@ async def get_faculty_result_summary(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -121,10 +142,19 @@ async def get_faculty_result_summary(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     return await service.get_faculty_summary(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
     )
 
@@ -136,6 +166,7 @@ async def get_faculty_result_detail(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -149,10 +180,19 @@ async def get_faculty_result_detail(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     return await service.get_faculty_detail(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
     )
 
@@ -184,6 +224,7 @@ async def get_faculty_result_dashboard(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
 ) -> FacultyDashboardResponse | Response:
     access_denied = await _ensure_scope_access(
         request=request,
@@ -194,8 +235,16 @@ async def get_faculty_result_dashboard(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
-    return await service.get_faculty_dashboard(user=user, period_id=period_id)
+    return await service.get_faculty_dashboard(user=user, period_id=period_id, scope_id=scope_id)
 
 
 @router.get('/faculty/overview', response_model=FacultyOverviewResponse)
@@ -204,7 +253,8 @@ async def get_faculty_result_overview(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    period_id: int = Query(..., ge=1),
+    period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
 ) -> FacultyOverviewResponse | Response:
     access_denied = await _ensure_scope_access(
         request=request,
@@ -215,8 +265,16 @@ async def get_faculty_result_overview(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=True,
+    )
+    if selector_error is not None:
+        return selector_error
 
-    return await service.get_faculty_overview(user=user, period_id=period_id)
+    return await service.get_faculty_overview(user=user, period_id=period_id, scope_id=scope_id)
 
 
 @router.get('/faculty/template-detail', response_model=FacultyTemplateDetailResponse)
@@ -225,7 +283,8 @@ async def get_faculty_template_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    period_id: int = Query(..., ge=1),
+    period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -240,6 +299,14 @@ async def get_faculty_template_detail(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=True,
+    )
+    if selector_error is not None:
+        return selector_error
     if subject_id is not None and evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
         return _validation_error_response(
             request,
@@ -249,6 +316,7 @@ async def get_faculty_template_detail(
     return await service.get_faculty_template_detail(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
         subject_id=subject_id,
     )
@@ -261,6 +329,7 @@ async def get_department_result_summary(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -281,10 +350,19 @@ async def get_department_result_summary(
             message='Your account is not assigned to a department analysis scope.',
             request_id=_request_id(request),
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     return await service.get_department_summary(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
     )
 
@@ -296,6 +374,7 @@ async def get_department_result_detail(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -316,10 +395,19 @@ async def get_department_result_detail(
             message='Your account is not assigned to a department analysis scope.',
             request_id=_request_id(request),
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     return await service.get_department_detail(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
     )
 
@@ -358,6 +446,7 @@ async def get_department_result_dashboard(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -378,8 +467,21 @@ async def get_department_result_dashboard(
             message='Your account is not assigned to a department analysis scope.',
             request_id=_request_id(request),
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
-    return await service.get_department_dashboard(user=user, period_id=period_id, scope=scope)
+    return await service.get_department_dashboard(
+        user=user,
+        period_id=period_id,
+        scope_id=scope_id,
+        scope=scope,
+    )
 
 
 @router.get('/department/overview', response_model=DepartmentOverviewResponse)
@@ -388,7 +490,8 @@ async def get_department_result_overview(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    period_id: int = Query(..., ge=1),
+    period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -409,8 +512,21 @@ async def get_department_result_overview(
             message='Your account is not assigned to a department analysis scope.',
             request_id=_request_id(request),
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=True,
+    )
+    if selector_error is not None:
+        return selector_error
 
-    return await service.get_department_overview(user=user, period_id=period_id, scope=scope)
+    return await service.get_department_overview(
+        user=user,
+        period_id=period_id,
+        scope_id=scope_id,
+        scope=scope,
+    )
 
 
 @router.get('/department/template-detail', response_model=DepartmentTemplateDetailResponse)
@@ -419,7 +535,8 @@ async def get_department_template_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    period_id: int = Query(..., ge=1),
+    period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -444,6 +561,14 @@ async def get_department_template_detail(
             message='Your account is not assigned to a department analysis scope.',
             request_id=_request_id(request),
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=True,
+    )
+    if selector_error is not None:
+        return selector_error
     if scope is AnalysisResultDepartmentScope.DEPARTMENT and subject_id is not None:
         return _validation_error_response(
             request,
@@ -462,6 +587,7 @@ async def get_department_template_detail(
     return await service.get_department_template_detail(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         scope=scope,
         evaluator_source=evaluator_source,
         subject_id=subject_id,
@@ -475,6 +601,7 @@ async def get_university_result_summary(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -488,10 +615,19 @@ async def get_university_result_summary(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     return await service.get_university_summary(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
     )
 
@@ -503,6 +639,7 @@ async def get_university_result_detail(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -516,10 +653,19 @@ async def get_university_result_detail(
     )
     if access_denied is not None:
         return access_denied
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     return await service.get_university_detail(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         evaluator_source=evaluator_source,
     )
 
@@ -551,6 +697,7 @@ async def get_university_result_dashboard(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -570,10 +717,19 @@ async def get_university_result_dashboard(
             request,
             message='Department scope requires a department_id query parameter.',
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=False,
+    )
+    if selector_error is not None:
+        return selector_error
 
     response = await service.get_university_dashboard(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         scope=scope,
         department_id=department_id,
     )
@@ -591,7 +747,8 @@ async def get_university_result_overview(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    period_id: int = Query(..., ge=1),
+    period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -611,10 +768,19 @@ async def get_university_result_overview(
             request,
             message='Department scope requires a department_id query parameter.',
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=True,
+    )
+    if selector_error is not None:
+        return selector_error
 
     response = await service.get_university_overview(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         scope=scope,
         department_id=department_id,
     )
@@ -632,7 +798,8 @@ async def get_university_template_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    period_id: int = Query(..., ge=1),
+    period_id: int | None = Query(default=None, ge=1),
+    scope_id: int | None = Query(default=None, ge=1),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -662,10 +829,19 @@ async def get_university_template_detail(
             request,
             message='University template detail only supports the combined evaluator source.',
         )
+    selector_error = _validate_scope_selector(
+        request,
+        period_id=period_id,
+        scope_id=scope_id,
+        require_selection=True,
+    )
+    if selector_error is not None:
+        return selector_error
 
     response = await service.get_university_template_detail(
         user=user,
         period_id=period_id,
+        scope_id=scope_id,
         scope=scope,
         department_id=department_id,
         evaluator_source=evaluator_source,

@@ -36,6 +36,10 @@ import {
   buildDashboardAcademicYearOptions,
   buildDashboardAssessmentOptions,
   buildDashboardSemesterOptions,
+  getAnalysisRecordSelectionKey,
+  getAnalysisRecordSelector,
+  normalizeDashboardAssessmentFilterValue,
+  normalizeDashboardSemesterFilterValue,
 } from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
   ResultsComparisonCard,
@@ -56,8 +60,6 @@ import {
   redirectToReportCenter,
   toReportCenterAcademicYear,
   toReportCenterEvaluationSource,
-  toReportCenterPeriod,
-  toReportCenterSemester,
   toReportCenterSubject,
 } from '@/features/evaluations/shared/report-center-prefill'
 import {
@@ -66,6 +68,8 @@ import {
   formatNormalizedResultsScore,
   formatResultsOverviewTerm,
   formatResultsPeriodTerm,
+  toReportCenterPeriodFromAnalysisPeriod,
+  toReportCenterSemesterFromAnalysisPeriod,
   type ResultsFeedbackTabValue,
 } from '@/features/evaluations/shared/evaluation-results-utils'
 import {
@@ -158,7 +162,7 @@ function combineOverallFeedbackBuckets(
 export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [selectedRecordKey, setSelectedRecordKey] = useState<string | null>(null)
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -180,9 +184,13 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const recordsQuery = useDepartmentAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
   const selectedRecord = useMemo(
-    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
-    [records, selectedPeriodId],
+    () =>
+      records.find(
+        (record) => getAnalysisRecordSelectionKey(record.period) === selectedRecordKey,
+      ) ?? null,
+    [records, selectedRecordKey],
   )
+  const selectedRecordSelector = getAnalysisRecordSelector(selectedRecord?.period)
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
     () => buildDashboardSemesterOptions(records, screen1State.academicYear),
@@ -254,14 +262,14 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   const summaryQuery = useQuery({
     ...departmentAnalysisOverviewQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      ...selectedRecordSelector,
       scope: summaryState.scope,
     }),
-    enabled: viewMode === 'summary' && selectedPeriodId != null,
+    enabled: viewMode === 'summary' && selectedRecordKey != null,
   })
   const reportQuery = useQuery({
     ...departmentAnalysisTemplateDetailQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      ...selectedRecordSelector,
       scope: reportState.scope,
       evaluatorSource: toAnalysisApiEvaluatorSource(
         reportState.scope === 'self' ? 'students' : reportState.evaluatorSource,
@@ -271,7 +279,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           ? Number(reportState.subjectValue)
           : undefined,
     }),
-    enabled: viewMode === 'report' && selectedPeriodId != null,
+    enabled: viewMode === 'report' && selectedRecordKey != null,
   })
   const profileQuery = useQuery({
     queryKey: ['auth', 'me'],
@@ -331,7 +339,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }, [reportState.subjectValue, reportSubjectOptions, viewMode])
 
   function openRecord(record: DepartmentRecordItem): void {
-    setSelectedPeriodId(record.period.period_id ?? null)
+    setSelectedRecordKey(getAnalysisRecordSelectionKey(record.period))
     const nextSummaryState = createDefaultSummaryState()
     setSummaryState(nextSummaryState)
     setReportState(createDefaultReportState(nextSummaryState))
@@ -369,8 +377,8 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       reportType: 'summary',
       scope: reportState.scope,
       academicYear: toReportCenterAcademicYear(activePeriod.school_year_label ?? ''),
-      semester: toReportCenterSemester(activePeriod.semester ?? ''),
-      period: toReportCenterPeriod(activePeriod.assessment_period ?? ''),
+      semester: toReportCenterSemesterFromAnalysisPeriod(activePeriod),
+      period: toReportCenterPeriodFromAnalysisPeriod(activePeriod),
       evaluationSource:
         reportState.scope === 'self'
           ? 'students'
@@ -459,7 +467,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                   onValueChange={(value) =>
                     setScreen1State((current) => ({
                       ...current,
-                      semester: value,
+                      semester: normalizeDashboardSemesterFilterValue(value),
                       assessmentPeriod: '',
                     }))
                   }
@@ -476,7 +484,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                   onValueChange={(value) =>
                     setScreen1State((current) => ({
                       ...current,
-                      assessmentPeriod: value,
+                      assessmentPeriod: normalizeDashboardAssessmentFilterValue(value),
                     }))
                   }
                   options={assessmentOptions}
@@ -551,7 +559,12 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                 ) : (
                   paginatedRecords.map((record) => (
                     <TableRow
-                      key={record.period.period_id ?? record.period.run_id}
+                      key={
+                        getAnalysisRecordSelectionKey(record.period) ??
+                        record.period.run_id ??
+                        record.period.period_label ??
+                        'record'
+                      }
                       className="h-[4.9rem]"
                     >
                       <TableCell className="px-5 py-4 font-medium text-foreground">
@@ -837,11 +850,12 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
         ? (response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined)
         : undefined
     const canGenerateReport =
-      selectedPeriodId != null &&
+      selectedRecordKey != null &&
       !reportQuery.isPending &&
       !profileQuery.isPending &&
       reportQuery.error == null &&
-      profileQuery.error == null
+      profileQuery.error == null &&
+      reportResponse?.period.details_available !== false
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">

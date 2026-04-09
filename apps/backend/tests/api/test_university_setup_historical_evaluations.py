@@ -23,7 +23,9 @@ from app.models.evaluations import (
     TemplateStatus,
 )
 from app.models.historical_evaluations import (
+    HistoricalEvaluationAnalysisStatus,
     HistoricalEvaluationArchive,
+    HistoricalEvaluationLinkageStatus,
     HistoricalEvaluationOpenResponse,
     HistoricalEvaluationRecord,
     HistoricalEvaluationSection,
@@ -633,11 +635,18 @@ async def test_apply_list_and_download_historical_archive(
 
     assert apply_response.status_code == status.HTTP_200_OK, apply_response.text
     apply_body = apply_response.json()
+    assert apply_body['analysisStatus'] == 'analyzing'
     assert apply_body['recordsCreated'] == 1
     assert apply_body['sectionsCreated'] == 5
 
     archive = await db_session.get(HistoricalEvaluationArchive, apply_body['archiveId'])
     assert archive is not None
+    assert archive.scope_level.value == 'semester'
+    assert archive.analysis_status is HistoricalEvaluationAnalysisStatus.ANALYZING
+    assert archive.linkage_status is HistoricalEvaluationLinkageStatus.FULLY_LINKED
+    assert archive.unmatched_student_count == 0
+    assert archive.unmatched_faculty_count == 0
+    assert archive.unmatched_subject_offering_count == 0
     assert archive.template_version_id == version.id
     record = await db_session.scalar(
         select(HistoricalEvaluationRecord).where(
@@ -685,6 +694,13 @@ async def test_apply_list_and_download_historical_archive(
     assert list_body['archives'][0]['id'] == archive.id
     assert list_body['archives'][0]['sourceKind'] == 'imported_file'
     assert list_body['archives'][0]['sourceLabel'] == 'College.xlsx'
+    assert list_body['archives'][0]['scopeLevel'] == 'semester'
+    assert list_body['archives'][0]['semesterLabel'] == '1st Semester'
+    assert list_body['archives'][0]['assessmentPeriodLabel'] is None
+    assert list_body['archives'][0]['analysisStatus'] == 'analyzing'
+    assert list_body['archives'][0]['linkageStatus'] == 'fully_linked'
+    assert list_body['archives'][0]['unmatchedStudentCount'] == 0
+    assert list_body['archives'][0]['availableResultScopes'] == []
 
     download_response = await api_client.get(
         f'/api/v1/university-admin/university-setup/historical-evaluations/archives/{archive.id}/download'
@@ -693,11 +709,224 @@ async def test_apply_list_and_download_historical_archive(
     text = download_response.text
     assert 'evaluation_form_template_name' in text
     assert 'class_section' in text
+    assert 'assessment_period' in text
     assert 'open_response_1' in text
     assert template.name in text
     assert _section_values(PARTNER_SECTION_COUNTS[0]) in text
     assert 'Respectful teacher' in text
     assert 'College of Nursing' in text
+
+
+@pytest.mark.asyncio
+async def test_apply_historical_import_blocks_exact_scope_overlap(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        school_id='8399206',
+        first_name='MARY JOYCE',
+        last_name='OCAÑA',
+        username='overlap.student',
+    )
+    faculty = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        school_id='200324',
+        first_name='MARIA LEE',
+        last_name='ARANZADO',
+        username='overlap.faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='BRN CHEM 101',
+        descriptive_title='BRN CHEM 101',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    db_session.add(
+        SubjectOffering(
+            university_id=admin_context.university.id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=term_id,
+            modality_id=modality_id,
+            edp_code='39016',
+            subject_type=SubjectType.STANDARD,
+        )
+    )
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    await db_session.commit()
+
+    payload = {
+        'sourceLabel': 'College.xlsx',
+        'educationLevel': 'college',
+        'scopeLevel': 'semester',
+        'academicYearLabel': '2024-2025',
+        'semesterLabel': '1st Semester',
+        'templateId': template.id,
+        'templateVersionNumber': template.version,
+        'rows': [
+            {
+                'rowNumber': 2,
+                'studentSchoolId': '8399206',
+                'studentLastName': 'OCAÑA',
+                'studentFirstName': 'MARY JOYCE',
+                'subjectOfferingEdpCode': '39016',
+                'subjectTitle': 'BRN CHEM 101',
+                'subjectSubType': None,
+                'facultySchoolId': '200324',
+                'facultyLastName': 'ARANZADO',
+                'facultyFirstName': 'MARIA LEE',
+                'majorDepartmentLabel': 'College',
+                'departmentLabel': 'College of Nursing',
+                'programLabel': 'BSN',
+                'classSectionLabel': 'BSN-1A',
+                'activeTermLabel': '2024-2025 1st sem',
+                'registeredOn': '8/12/2024 16:40',
+                'sections': [
+                    {
+                        'sectionNumber': index,
+                        'ratingValuesCsv': _section_values(count),
+                        'sectionScore': 4.0,
+                    }
+                    for index, count in enumerate(PARTNER_SECTION_COUNTS, start=1)
+                ],
+                'openResponses': [
+                    {'responseOrder': 1, 'responseText': 'Respectful teacher'},
+                ],
+            }
+        ],
+    }
+
+    first_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json=payload,
+    )
+    assert first_response.status_code == status.HTTP_200_OK, first_response.text
+
+    second_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json=payload,
+    )
+    assert second_response.status_code == status.HTTP_409_CONFLICT, second_response.text
+    assert second_response.json()['error']['code'] == 'HISTORICAL_EVALUATION_SCOPE_OVERLAP'
+
+
+@pytest.mark.asyncio
+async def test_apply_historical_import_accepts_academic_year_scope_without_semester(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        school_id='8399206',
+        first_name='JANE',
+        last_name='DOE',
+        username='year.student',
+    )
+    faculty = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        school_id='200324',
+        first_name='MARIA LEE',
+        last_name='ARANZADO',
+        username='year.faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='BRN CHEM 101',
+        descriptive_title='BRN CHEM 101',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    db_session.add(
+        SubjectOffering(
+            university_id=admin_context.university.id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=term_id,
+            modality_id=modality_id,
+            edp_code='39016',
+            subject_type=SubjectType.STANDARD,
+        )
+    )
+    template, version = await _seed_student_template(db_session, admin_context=admin_context)
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={
+            'sourceLabel': 'Annual History.xlsx',
+            'educationLevel': 'college',
+            'scopeLevel': 'academic_year',
+            'academicYearLabel': '2023-2024',
+            'templateId': template.id,
+            'templateVersionNumber': template.version,
+            'rows': [
+                {
+                    'rowNumber': 2,
+                    'studentSchoolId': '8399206',
+                    'studentLastName': 'DOE',
+                    'studentFirstName': 'JANE',
+                    'subjectOfferingEdpCode': '39016',
+                    'subjectTitle': 'BRN CHEM 101',
+                    'subjectSubType': None,
+                    'facultySchoolId': '200324',
+                    'facultyLastName': 'ARANZADO',
+                    'facultyFirstName': 'MARIA LEE',
+                    'majorDepartmentLabel': 'College',
+                    'departmentLabel': 'College of Nursing',
+                    'programLabel': 'BSN',
+                    'classSectionLabel': 'BSN-1A',
+                    'activeTermLabel': '2023-2024 annual',
+                    'registeredOn': '8/12/2024 16:40',
+                    'sections': [
+                        {
+                            'sectionNumber': index,
+                            'ratingValuesCsv': _section_values(count),
+                            'sectionScore': 4.0,
+                        }
+                        for index, count in enumerate(PARTNER_SECTION_COUNTS, start=1)
+                    ],
+                    'openResponses': [
+                        {'responseOrder': 1, 'responseText': 'Respectful teacher'},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    archive = await db_session.get(HistoricalEvaluationArchive, body['archiveId'])
+    assert archive is not None
+    assert archive.template_version_id == version.id
+    assert archive.scope_level.value == 'academic_year'
+    assert archive.semester_label == ''
+    assert archive.assessment_period_label == ''
 
 
 @pytest.mark.asyncio

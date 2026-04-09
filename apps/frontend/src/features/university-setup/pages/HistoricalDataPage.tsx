@@ -21,6 +21,7 @@ import {
   downloadHistoricalEvaluationArchive,
   downloadHistoricalEvaluationsImportTemplate,
   listHistoricalEvaluationArchives,
+  type HistoricalEvaluationArchive,
   type HistoricalEvaluationsImportAnalyzeResponse,
 } from '@/api/university-admin/historical-evaluations'
 import type { TemplateStatus, TemplateSummary } from '@/api/evaluations/templates'
@@ -76,16 +77,20 @@ type ImportState = {
   file: File | null
   error: string | null
   educationLevel: HistoricalRowType | ''
+  scopeLevel: 'period' | 'semester' | 'academic_year'
   academicYearLabel: string
   semesterLabel: string
+  assessmentPeriodLabel: string
   templateId: string
   showMetaValidation: boolean
   analysis: HistoricalEvaluationsImportAnalyzeResponse | null
   completed: {
     sourceLabel: string
     uploadedAt: string
+    scopeLevel: 'period' | 'semester' | 'academic_year'
     academicYearLabel: string
-    semesterLabel: string
+    semesterLabel: string | null
+    assessmentPeriodLabel: string | null
     evaluationTemplate: HistoricalTemplateBinding
     rowsDetected: number
     warningCount: number
@@ -109,6 +114,20 @@ const SEMESTER_OPTIONS: SelectFieldOption[] = [
   { value: 'Summer', label: 'Summer' },
 ]
 
+const SCOPE_LEVEL_OPTIONS: SelectFieldOption[] = [
+  { value: 'semester', label: 'Semester Rollup' },
+  { value: 'period', label: 'Assessment Period' },
+  { value: 'academic_year', label: 'Academic Year Rollup' },
+]
+
+const ASSESSMENT_PERIOD_OPTIONS: SelectFieldOption[] = [
+  { value: '', label: 'Select assessment period' },
+  { value: 'Midterm', label: 'Midterm' },
+  { value: 'Finals', label: 'Finals' },
+]
+
+const HISTORICAL_ARCHIVE_COLUMN_COUNT = 8
+
 function emptyImportState(): ImportState {
   return {
     open: false,
@@ -116,8 +135,10 @@ function emptyImportState(): ImportState {
     file: null,
     error: null,
     educationLevel: '',
+    scopeLevel: 'semester',
     academicYearLabel: '',
     semesterLabel: '',
+    assessmentPeriodLabel: '',
     templateId: '',
     showMetaValidation: false,
     analysis: null,
@@ -141,6 +162,53 @@ function formatUploadDate(value: string): string {
     day: 'numeric',
     year: 'numeric',
   }).format(parsed)
+}
+
+function formatArchiveTermLabel(archive: {
+  scopeLevel: 'period' | 'semester' | 'academic_year'
+  semesterLabel: string | null
+  assessmentPeriodLabel: string | null
+}): string {
+  const parts = [archive.semesterLabel, archive.assessmentPeriodLabel].filter(
+    (value): value is string => Boolean(value),
+  )
+  if (parts.length > 0) return parts.join(' · ')
+  if (archive.scopeLevel === 'academic_year') return 'Academic Year'
+  return '—'
+}
+
+function formatScopeLevelLabel(value: 'period' | 'semester' | 'academic_year'): string {
+  if (value === 'academic_year') return 'Academic Year'
+  if (value === 'semester') return 'Semester'
+  return 'Assessment Period'
+}
+
+function requiresSemester(scopeLevel: ImportState['scopeLevel']): boolean {
+  return scopeLevel !== 'academic_year'
+}
+
+function requiresAssessmentPeriod(scopeLevel: ImportState['scopeLevel']): boolean {
+  return scopeLevel === 'period'
+}
+
+function formatAnalysisStatus(value: HistoricalEvaluationArchive['analysisStatus']): string {
+  if (value === 'analyzing') return 'Analyzing'
+  if (value === 'analyzed') return 'Analyzed'
+  if (value === 'failed') return 'Failed'
+  return 'Stored'
+}
+
+function formatLinkageStatus(value: HistoricalEvaluationArchive['linkageStatus']): string {
+  if (value === 'fully_linked') return 'Fully Linked'
+  if (value === 'partially_linked') return 'Partially Linked'
+  return 'Unlinked'
+}
+
+function archiveResultScopeSummary(archive: HistoricalEvaluationArchive): string {
+  if (archive.availableResultScopes.length === 0) {
+    return archive.analysisStatus === 'analyzed' ? 'No readable scopes yet' : 'Pending analysis'
+  }
+  return archive.availableResultScopes.map((scope) => scope.scopeLabel).join(' | ')
 }
 
 function isAllowedImportFile(file: File): boolean {
@@ -383,6 +451,12 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
           <TableCell>
             <Skeleton className="h-4 w-40" />
           </TableCell>
+          <TableCell>
+            <Skeleton className="h-10 w-40" />
+          </TableCell>
+          <TableCell>
+            <Skeleton className="h-10 w-48" />
+          </TableCell>
           <TableCell className="text-right">
             <Skeleton className="ml-auto h-8 w-8 rounded-md" />
           </TableCell>
@@ -434,7 +508,9 @@ export default function HistoricalDataPage(): JSX.Element {
   const metaReady =
     importState.educationLevel !== '' &&
     importState.academicYearLabel !== '' &&
-    importState.semesterLabel !== '' &&
+    (!requiresSemester(importState.scopeLevel) || importState.semesterLabel !== '') &&
+    (!requiresAssessmentPeriod(importState.scopeLevel) ||
+      importState.assessmentPeriodLabel !== '') &&
     selectedTemplate != null
 
   const importAcademicYearOptions = useMemo(() => {
@@ -475,10 +551,15 @@ export default function HistoricalDataPage(): JSX.Element {
       if (!term) return true
       return (
         archive.academicYearLabel.toLowerCase().includes(term) ||
-        archive.semesterLabel.toLowerCase().includes(term) ||
+        (archive.semesterLabel ?? '').toLowerCase().includes(term) ||
+        (archive.assessmentPeriodLabel ?? '').toLowerCase().includes(term) ||
+        formatScopeLevelLabel(archive.scopeLevel).toLowerCase().includes(term) ||
         archive.sourceLabel.toLowerCase().includes(term) ||
         archive.templateNameSnapshot.toLowerCase().includes(term) ||
-        formatEducationLevel(archive.educationLevel).toLowerCase().includes(term)
+        formatEducationLevel(archive.educationLevel).toLowerCase().includes(term) ||
+        formatAnalysisStatus(archive.analysisStatus).toLowerCase().includes(term) ||
+        formatLinkageStatus(archive.linkageStatus).toLowerCase().includes(term) ||
+        archive.availableResultScopes.some((scope) => scope.scopeLabel.toLowerCase().includes(term))
       )
     })
   }, [academicYearFilter, archives, debouncedSearch])
@@ -515,8 +596,14 @@ export default function HistoricalDataPage(): JSX.Element {
         {
           sourceLabel: importState.file.name,
           educationLevel: importState.educationLevel,
+          scopeLevel: importState.scopeLevel,
           academicYearLabel: importState.academicYearLabel,
-          semesterLabel: importState.semesterLabel,
+          semesterLabel: requiresSemester(importState.scopeLevel)
+            ? importState.semesterLabel
+            : undefined,
+          assessmentPeriodLabel: requiresAssessmentPeriod(importState.scopeLevel)
+            ? importState.assessmentPeriodLabel
+            : undefined,
           templateId: selectedTemplate.id,
           templateVersionNumber: selectedTemplate.version,
         },
@@ -552,8 +639,14 @@ export default function HistoricalDataPage(): JSX.Element {
       return applyHistoricalEvaluationsImport({
         sourceLabel: importState.file.name,
         educationLevel: importState.educationLevel,
+        scopeLevel: importState.scopeLevel,
         academicYearLabel: importState.academicYearLabel,
-        semesterLabel: importState.semesterLabel,
+        semesterLabel: requiresSemester(importState.scopeLevel)
+          ? importState.semesterLabel
+          : undefined,
+        assessmentPeriodLabel: requiresAssessmentPeriod(importState.scopeLevel)
+          ? importState.assessmentPeriodLabel
+          : undefined,
         templateId: selectedTemplate.id,
         templateVersionNumber: selectedTemplate.version,
         rows: analysis.rows.map((row) => ({
@@ -596,8 +689,12 @@ export default function HistoricalDataPage(): JSX.Element {
         completed: {
           sourceLabel: importState.file?.name ?? current.file?.name ?? 'Historical file',
           uploadedAt: formatUploadDate(new Date().toISOString()),
+          scopeLevel: current.scopeLevel,
           academicYearLabel: current.academicYearLabel,
-          semesterLabel: current.semesterLabel,
+          semesterLabel: requiresSemester(current.scopeLevel) ? current.semesterLabel : null,
+          assessmentPeriodLabel: requiresAssessmentPeriod(current.scopeLevel)
+            ? current.assessmentPeriodLabel
+            : null,
           evaluationTemplate: selectedTemplateBinding,
           rowsDetected: summary.rowsDetected,
           warningCount: summary.warningCount,
@@ -771,95 +868,139 @@ export default function HistoricalDataPage(): JSX.Element {
       />
 
       <div className="overflow-hidden rounded-xl border border-border bg-background">
-        <Table aria-label="Historical evaluation archives">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Academic Year</TableHead>
-              <TableHead>Semester</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Evaluation Form</TableHead>
-              <TableHead>Date Uploaded</TableHead>
-              <TableHead className="w-[72px] text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {archivesQuery.isLoading ? (
-              <SkeletonRows count={5} />
-            ) : archivesQuery.isError ? (
+        <div className="overflow-x-auto">
+          <Table aria-label="Historical evaluation archives" className="min-w-[1080px]">
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={6} className="px-6 py-16 text-center text-sm text-destructive">
-                  Unable to load historical evaluation archives.
-                </TableCell>
+                <TableHead>Academic Year</TableHead>
+                <TableHead>Scope</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Evaluation Form</TableHead>
+                <TableHead>Analysis</TableHead>
+                <TableHead>Readable Result Scopes</TableHead>
+                <TableHead>Date Uploaded</TableHead>
+                <TableHead className="w-[72px] text-right">Action</TableHead>
               </TableRow>
-            ) : filteredArchives.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="px-6 py-16">
-                  {archives.length === 0 ? (
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
-                      <div className="grid size-12 place-items-center rounded-lg bg-muted/40 text-muted-foreground">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-base font-semibold text-foreground">
-                          No historical evaluation archives yet
-                        </p>
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Import past evaluation spreadsheets to create normalized historical
-                          archives for analysis and download.
-                        </p>
-                      </div>
-                      <Button onClick={openImportDialog}>
-                        <Upload className="mr-2 size-4" />
-                        Import Historical Evaluations
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="text-center text-sm text-muted-foreground">
-                      No historical evaluation archives match the current search or filters.
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
-            ) : (
-              pageRows.map((archive) => (
-                <TableRow key={archive.id}>
-                  <TableCell className="font-semibold text-foreground">
-                    {archive.academicYearLabel}
-                  </TableCell>
-                  <TableCell className="text-foreground">{archive.semesterLabel}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {formatEducationLevel(archive.educationLevel)}
-                  </TableCell>
-                  <TableCell>
-                    <p className="text-foreground">
-                      {archive.templateNameSnapshot} · v{archive.templateVersionNumber}
-                    </p>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <p>{formatUploadDate(archive.createdAt)}</p>
-                    <p className="text-xs">{archive.sourceLabel}</p>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8"
-                      aria-label={`Download archive for ${archive.academicYearLabel} ${archive.semesterLabel}`}
-                      disabled={
-                        !archive.downloadAvailable ||
-                        (downloadArchiveMutation.isPending && downloadingArchiveId === archive.id)
-                      }
-                      onClick={() => downloadArchiveMutation.mutate(archive.id)}
-                    >
-                      <Download className="size-4" />
-                    </Button>
+            </TableHeader>
+            <TableBody>
+              {archivesQuery.isLoading ? (
+                <SkeletonRows count={5} />
+              ) : archivesQuery.isError ? (
+                <TableRow>
+                  <TableCell
+                    colSpan={HISTORICAL_ARCHIVE_COLUMN_COUNT}
+                    className="px-6 py-16 text-center text-sm text-destructive"
+                  >
+                    Unable to load historical evaluation archives.
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ) : filteredArchives.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={HISTORICAL_ARCHIVE_COLUMN_COUNT} className="px-6 py-16">
+                    {archives.length === 0 ? (
+                      <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
+                        <div className="grid size-12 place-items-center rounded-lg bg-muted/40 text-muted-foreground">
+                          <FileSpreadsheet className="size-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-base font-semibold text-foreground">
+                            No historical evaluation archives yet
+                          </p>
+                          <p className="text-sm leading-6 text-muted-foreground">
+                            Import past evaluation spreadsheets to create normalized historical
+                            archives for analysis and download.
+                          </p>
+                        </div>
+                        <Button onClick={openImportDialog}>
+                          <Upload className="mr-2 size-4" />
+                          Import Historical Evaluations
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="text-center text-sm text-muted-foreground">
+                        No historical evaluation archives match the current search or filters.
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ) : (
+                pageRows.map((archive) => (
+                  <TableRow key={archive.id}>
+                    <TableCell className="font-semibold text-foreground">
+                      {archive.academicYearLabel}
+                    </TableCell>
+                    <TableCell className="text-foreground">
+                      <div className="space-y-1">
+                        <p className="font-medium">{formatArchiveTermLabel(archive)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatScopeLevelLabel(archive.scopeLevel)}
+                        </p>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {formatEducationLevel(archive.educationLevel)}
+                    </TableCell>
+                    <TableCell>
+                      <p className="text-foreground">
+                        {archive.templateNameSnapshot} · v{archive.templateVersionNumber}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1 text-sm">
+                        <p className="font-medium text-foreground">
+                          {formatAnalysisStatus(archive.analysisStatus)}
+                        </p>
+                        <p className="text-muted-foreground">
+                          {formatLinkageStatus(archive.linkageStatus)}
+                        </p>
+                        {archive.unmatchedStudentCount > 0 ||
+                        archive.unmatchedFacultyCount > 0 ||
+                        archive.unmatchedSubjectOfferingCount > 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            Unmatched: S {archive.unmatchedStudentCount} / F{' '}
+                            {archive.unmatchedFacultyCount} / O{' '}
+                            {archive.unmatchedSubjectOfferingCount}
+                          </p>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {archive.availableResultScopes.length > 0 ? (
+                        <div className="space-y-1">
+                          {archive.availableResultScopes.map((scope) => (
+                            <p key={scope.scopeId}>{scope.scopeLabel}</p>
+                          ))}
+                        </div>
+                      ) : (
+                        <span>{archiveResultScopeSummary(archive)}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      <p>{formatUploadDate(archive.createdAt)}</p>
+                      <p className="text-xs">{archive.sourceLabel}</p>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        aria-label={`Download archive for ${archive.academicYearLabel} ${formatArchiveTermLabel(archive)}`}
+                        disabled={
+                          !archive.downloadAvailable ||
+                          (downloadArchiveMutation.isPending && downloadingArchiveId === archive.id)
+                        }
+                        onClick={() => downloadArchiveMutation.mutate(archive.id)}
+                      >
+                        <Download className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
 
         <div className="border-t border-border px-4 py-3">
           <TablePagination
@@ -944,9 +1085,23 @@ export default function HistoricalDataPage(): JSX.Element {
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
+                    <p className="text-xs font-semibold text-muted-foreground">SCOPE</p>
                     <p className="font-medium text-foreground">
-                      {importState.completed?.semesterLabel ?? '-'}
+                      {importState.completed
+                        ? formatScopeLevelLabel(importState.completed.scopeLevel)
+                        : '-'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-muted-foreground">TERM</p>
+                    <p className="font-medium text-foreground">
+                      {importState.completed
+                        ? formatArchiveTermLabel({
+                            scopeLevel: importState.completed.scopeLevel,
+                            semesterLabel: importState.completed.semesterLabel,
+                            assessmentPeriodLabel: importState.completed.assessmentPeriodLabel,
+                          })
+                        : '-'}
                     </p>
                   </div>
                   <div className="col-span-2">
@@ -1095,29 +1250,106 @@ export default function HistoricalDataPage(): JSX.Element {
                           </div>
                         </div>
 
-                        <div className="space-y-2">
+                        <div className="space-y-1.5">
                           <SelectField
-                            id="historical-semester"
-                            label="Semester"
-                            value={importState.semesterLabel}
+                            id="historical-scope-level"
+                            label="Scope"
+                            value={importState.scopeLevel}
                             onChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                semesterLabel: value,
-                              }))
+                              setImportState((current) => {
+                                const nextScopeLevel = value as ImportState['scopeLevel']
+                                return {
+                                  ...current,
+                                  scopeLevel: nextScopeLevel,
+                                  semesterLabel: requiresSemester(nextScopeLevel)
+                                    ? current.semesterLabel
+                                    : '',
+                                  assessmentPeriodLabel: requiresAssessmentPeriod(nextScopeLevel)
+                                    ? current.assessmentPeriodLabel
+                                    : '',
+                                }
+                              })
                             }
-                            options={SEMESTER_OPTIONS}
-                            placeholder="Select semester"
-                            ariaInvalid={
-                              importState.showMetaValidation && !importState.semesterLabel
-                            }
+                            options={SCOPE_LEVEL_OPTIONS}
+                            placeholder="Select scope"
                           />
-                          <div className="min-h-4">
-                            {importState.showMetaValidation && !importState.semesterLabel ? (
-                              <p className="text-xs text-destructive">Semester is required.</p>
-                            ) : null}
-                          </div>
+                          <p className="min-h-4 text-xs text-muted-foreground">
+                            Choose whether this archive represents one assessment period, one
+                            semester, or one whole academic year.
+                          </p>
                         </div>
+                      </div>
+                    </div>
+
+                    <div className="px-6 py-5">
+                      <div
+                        className={cn(
+                          'grid gap-4',
+                          requiresSemester(importState.scopeLevel) ? 'md:grid-cols-2' : '',
+                        )}
+                      >
+                        {requiresSemester(importState.scopeLevel) ? (
+                          <div className="space-y-2">
+                            <SelectField
+                              id="historical-semester"
+                              label="Semester"
+                              value={importState.semesterLabel}
+                              onChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  semesterLabel: value,
+                                }))
+                              }
+                              options={SEMESTER_OPTIONS}
+                              placeholder="Select semester"
+                              ariaInvalid={
+                                importState.showMetaValidation && !importState.semesterLabel
+                              }
+                            />
+                            <div className="min-h-4">
+                              {importState.showMetaValidation && !importState.semesterLabel ? (
+                                <p className="text-xs text-destructive">Semester is required.</p>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {requiresAssessmentPeriod(importState.scopeLevel) ? (
+                          <div className="space-y-2">
+                            <SelectField
+                              id="historical-assessment-period"
+                              label="Assessment Period"
+                              value={importState.assessmentPeriodLabel}
+                              onChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  assessmentPeriodLabel: value,
+                                }))
+                              }
+                              options={ASSESSMENT_PERIOD_OPTIONS}
+                              placeholder="Select assessment period"
+                              ariaInvalid={
+                                importState.showMetaValidation && !importState.assessmentPeriodLabel
+                              }
+                            />
+                            <div className="min-h-4">
+                              {importState.showMetaValidation &&
+                              !importState.assessmentPeriodLabel ? (
+                                <p className="text-xs text-destructive">
+                                  Assessment period is required.
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {!requiresSemester(importState.scopeLevel) &&
+                        !requiresAssessmentPeriod(importState.scopeLevel) ? (
+                          <div className="rounded-xl border border-dashed border-border px-4 py-4 text-sm text-muted-foreground">
+                            Academic-year rollups use the selected academic year only. No semester
+                            or assessment period is required for this archive.
+                          </div>
+                        ) : null}
                       </div>
                     </div>
 
@@ -1233,9 +1465,23 @@ export default function HistoricalDataPage(): JSX.Element {
                         </p>
                       </div>
                       <div>
-                        <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
+                        <p className="text-xs font-semibold text-muted-foreground">SCOPE</p>
                         <p className="font-medium text-foreground">
-                          {importState.semesterLabel || '-'}
+                          {formatScopeLevelLabel(importState.scopeLevel)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-muted-foreground">TERM</p>
+                        <p className="font-medium text-foreground">
+                          {formatArchiveTermLabel({
+                            scopeLevel: importState.scopeLevel,
+                            semesterLabel: requiresSemester(importState.scopeLevel)
+                              ? importState.semesterLabel
+                              : null,
+                            assessmentPeriodLabel: requiresAssessmentPeriod(importState.scopeLevel)
+                              ? importState.assessmentPeriodLabel
+                              : null,
+                          })}
                         </p>
                       </div>
                       <div className="sm:col-span-3">

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from app.schemas.common import CamelCaseModel
 
@@ -267,12 +267,32 @@ class HistoricalEvaluationOpenResponseInput(CamelCaseModel):
 class HistoricalEvaluationsImportMetadata(CamelCaseModel):
     source_label: str = Field(..., min_length=1, max_length=255)
     education_level: Literal['basic_ed', 'senior_high', 'college']
+    scope_level: Literal['period', 'semester', 'academic_year'] = 'semester'
     academic_year_label: str = Field(..., min_length=1, max_length=32)
-    semester_label: str = Field(..., min_length=1, max_length=32)
+    semester_label: str | None = Field(default=None, min_length=1, max_length=32)
+    assessment_period_label: str | None = Field(default=None, min_length=1, max_length=32)
     template_id: int = Field(..., ge=1)
     template_version_number: int = Field(..., ge=1)
 
     model_config = ConfigDict(str_strip_whitespace=True)
+
+    @model_validator(mode='after')
+    def validate_scope_fields(self) -> HistoricalEvaluationsImportMetadata:
+        if self.scope_level == 'period':
+            if not self.semester_label:
+                raise ValueError('Semester is required for period-scoped historical imports.')
+            if not self.assessment_period_label:
+                raise ValueError(
+                    'Assessment period is required for period-scoped historical imports.'
+                )
+        elif self.scope_level == 'semester':
+            if not self.semester_label:
+                raise ValueError('Semester is required for semester-scoped historical imports.')
+            self.assessment_period_label = None
+        else:
+            self.semester_label = None
+            self.assessment_period_label = None
+        return self
 
 
 class HistoricalEvaluationsImportRowInput(CamelCaseModel):
@@ -338,6 +358,13 @@ class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
     error_count: int = Field(..., ge=0)
     records_created: int = Field(..., ge=0)
     sections_created: int = Field(..., ge=0)
+    analysis_status: Literal['stored', 'analyzing', 'analyzed', 'failed'] = 'stored'
+
+
+class HistoricalEvaluationAvailableResultScopeRead(CamelCaseModel):
+    scope_id: int
+    scope_level: Literal['period', 'semester', 'academic_year']
+    scope_label: str
 
 
 class HistoricalEvaluationArchiveRead(CamelCaseModel):
@@ -345,8 +372,10 @@ class HistoricalEvaluationArchiveRead(CamelCaseModel):
     source_kind: Literal['imported_file', 'auto_archived_submission']
     source_label: str
     education_level: Literal['basic_ed', 'senior_high', 'college']
+    scope_level: Literal['period', 'semester', 'academic_year']
     academic_year_label: str
-    semester_label: str
+    semester_label: str | None = None
+    assessment_period_label: str | None = None
     template_id: int
     template_version_id: int | None = None
     template_version_number: int
@@ -356,6 +385,14 @@ class HistoricalEvaluationArchiveRead(CamelCaseModel):
     row_count: int
     warning_count: int
     error_count: int
+    analysis_status: Literal['stored', 'analyzing', 'analyzed', 'failed']
+    linkage_status: Literal['unlinked', 'partially_linked', 'fully_linked']
+    unmatched_student_count: int
+    unmatched_faculty_count: int
+    unmatched_subject_offering_count: int
+    available_result_scopes: list[HistoricalEvaluationAvailableResultScopeRead] = Field(
+        default_factory=list
+    )
     created_at: str
     download_available: bool = True
 

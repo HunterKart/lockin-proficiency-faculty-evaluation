@@ -15,7 +15,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
+from app.core.config import get_settings
 from app.core.timezone import PREFERRED_TIMEZONE
+from app.jobs.historical_evaluation_analysis import (
+    queue_historical_archive_analysis_job,
+    queue_historical_university_reconcile_job,
+)
 from app.models.academic import (
     Enrollment,
     Modality,
@@ -35,9 +40,12 @@ from app.models.evaluations import (
     IntendedEvaluator,
     QuestionType,
 )
+from app.models.evaluations_analysis import AnalysisScopeLevel
 from app.models.historical_evaluations import (
+    HistoricalEvaluationAnalysisStatus,
     HistoricalEvaluationArchive,
     HistoricalEvaluationEducationLevel,
+    HistoricalEvaluationLinkageStatus,
     HistoricalEvaluationOpenResponse,
     HistoricalEvaluationRecord,
     HistoricalEvaluationSection,
@@ -68,6 +76,7 @@ from app.schemas.university_setup import (
     HeadUserOption,
     HistoricalEvaluationArchiveRead,
     HistoricalEvaluationArchivesResponse,
+    HistoricalEvaluationAvailableResultScopeRead,
     HistoricalEvaluationOpenResponseInput,
     HistoricalEvaluationSectionInput,
     HistoricalEvaluationsImportAnalyzeResponse,
@@ -103,6 +112,8 @@ from app.schemas.university_setup import (
     SubjectsResponse,
     SubjectUpdateRequest,
 )
+from app.services.evaluations.analysis_scopes import EvaluationAnalysisScopeService
+from app.services.queue.core import QueueJobError
 
 DEPARTMENT_NAME_DUPLICATE_MESSAGE = 'This department name already exists for your university.'
 DEPARTMENT_CODE_DUPLICATE_MESSAGE = 'This department code already exists for your university.'
@@ -163,6 +174,7 @@ HISTORICAL_IMPORT_BASE_TEMPLATE_HEADERS = [
 HISTORICAL_EXPORT_BASE_HEADERS = [
     'academic_year',
     'semester',
+    'assessment_period',
     'education_level',
     'major_department',
     'department',
@@ -333,8 +345,10 @@ class _EnrollmentImportValidationResult:
 class _HistoricalEvaluationImportMetadata:
     source_label: str
     education_level: HistoricalEvaluationEducationLevel
+    scope_level: AnalysisScopeLevel
     academic_year_label: str
-    semester_label: str
+    semester_label: str | None
+    assessment_period_label: str | None
     template_id: int
     template_version_number: int
     template_context: _HistoricalEvaluationTemplateContext
@@ -433,6 +447,16 @@ class UniversitySetupServiceError(Exception):
 class UniversitySetupService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        self._settings = get_settings()
+
+    def _analysis_scope_service(self) -> EvaluationAnalysisScopeService:
+        return EvaluationAnalysisScopeService(session=self._session, settings=self._settings)
+
+    def _queue_historical_reconciliation(self, *, university_id: int) -> None:
+        try:
+            queue_historical_university_reconcile_job(university_id=university_id)
+        except QueueJobError:
+            return
 
     async def list_departments_programs(
         self, *, university_id: int | None
@@ -728,6 +752,8 @@ class UniversitySetupService:
                     message=MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE,
                 ) from exc
             raise
+
+        self._queue_historical_reconciliation(university_id=university_id)
 
         return DepartmentsProgramsImportApplyResponse(
             rows_detected=validation.rows_detected,
@@ -1033,6 +1059,7 @@ class UniversitySetupService:
             )
         )
         archives = result.scalars().all()
+        scope_service = self._analysis_scope_service()
         return HistoricalEvaluationArchivesResponse(
             archives=[
                 HistoricalEvaluationArchiveRead(
@@ -1040,8 +1067,12 @@ class UniversitySetupService:
                     source_kind=archive.source_kind.value,
                     source_label=archive.source_label,
                     education_level=archive.education_level.value,
+                    scope_level=archive.scope_level.value,
                     academic_year_label=archive.academic_year_label,
-                    semester_label=archive.semester_label,
+                    semester_label=scope_service.optional_label_from_db(archive.semester_label),
+                    assessment_period_label=scope_service.optional_label_from_db(
+                        archive.assessment_period_label
+                    ),
                     template_id=int(archive.template_id),
                     template_version_id=(
                         int(archive.template_version_id)
@@ -1063,6 +1094,27 @@ class UniversitySetupService:
                     row_count=int(archive.row_count),
                     warning_count=int(archive.warning_count),
                     error_count=int(archive.error_count),
+                    analysis_status=archive.analysis_status.value,
+                    linkage_status=archive.linkage_status.value,
+                    unmatched_student_count=int(archive.unmatched_student_count or 0),
+                    unmatched_faculty_count=int(archive.unmatched_faculty_count or 0),
+                    unmatched_subject_offering_count=int(
+                        archive.unmatched_subject_offering_count or 0
+                    ),
+                    available_result_scopes=(
+                        [
+                            HistoricalEvaluationAvailableResultScopeRead(
+                                scope_id=scope_ref.scope_id,
+                                scope_level=scope_ref.scope_level.value,
+                                scope_label=scope_ref.scope_label,
+                            )
+                            for scope_ref in await scope_service.scope_refs_for_historical_archive(
+                                archive_id=int(archive.id)
+                            )
+                        ]
+                        if archive.analysis_status is HistoricalEvaluationAnalysisStatus.ANALYZED
+                        else []
+                    ),
                     created_at=archive.created_at.isoformat(),
                     download_available=bool(archive.row_count),
                 )
@@ -1224,13 +1276,33 @@ class UniversitySetupService:
                 message='Resolve all import errors before applying the file.',
             )
 
+        scope_service = self._analysis_scope_service()
+        overlap_source_ids = await scope_service.find_overlap_scope_source_ids(
+            university_id=university_id,
+            scope_level=metadata.scope_level,
+            academic_year_label=metadata.academic_year_label,
+            semester_label=metadata.semester_label,
+            assessment_period_label=metadata.assessment_period_label,
+        )
+        if overlap_source_ids:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='HISTORICAL_EVALUATION_SCOPE_OVERLAP',
+                message=(
+                    'An existing live or historical source already covers this historical '
+                    'evaluation time scope.'
+                ),
+            )
+
         archive = HistoricalEvaluationArchive(
             university_id=university_id,
             source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
             source_label=metadata.source_label,
             education_level=metadata.education_level,
+            scope_level=metadata.scope_level,
             academic_year_label=metadata.academic_year_label,
-            semester_label=metadata.semester_label,
+            semester_label=metadata.semester_label or '',
+            assessment_period_label=metadata.assessment_period_label or '',
             template_id=template.id,
             template_version_id=template_version.id if template_version is not None else None,
             template_version_number=metadata.template_version_number,
@@ -1247,8 +1319,24 @@ class UniversitySetupService:
         preview_by_row = {preview.row_number: preview for preview in validation.rows}
         records_created = 0
         sections_created = 0
+        unmatched_student_count = 0
+        unmatched_faculty_count = 0
+        unmatched_subject_offering_count = 0
+        fully_linked_rows = 0
         for row in rows:
             preview = preview_by_row[row.row_number]
+            if preview.matched_student_id is None:
+                unmatched_student_count += 1
+            if preview.matched_faculty_id is None:
+                unmatched_faculty_count += 1
+            if preview.matched_subject_offering_id is None:
+                unmatched_subject_offering_count += 1
+            if (
+                preview.matched_student_id is not None
+                and preview.matched_faculty_id is not None
+                and preview.matched_subject_offering_id is not None
+            ):
+                fully_linked_rows += 1
             record = HistoricalEvaluationRecord(
                 archive_id=archive.id,
                 source_row_number=row.row_number,
@@ -1316,16 +1404,50 @@ class UniversitySetupService:
                     )
                 )
 
+        archive.unmatched_student_count = unmatched_student_count
+        archive.unmatched_faculty_count = unmatched_faculty_count
+        archive.unmatched_subject_offering_count = unmatched_subject_offering_count
+        if records_created and fully_linked_rows == records_created:
+            archive.linkage_status = HistoricalEvaluationLinkageStatus.FULLY_LINKED
+        elif fully_linked_rows > 0:
+            archive.linkage_status = HistoricalEvaluationLinkageStatus.PARTIALLY_LINKED
+        else:
+            archive.linkage_status = HistoricalEvaluationLinkageStatus.UNLINKED
+
         await self._session.commit()
 
+        archive_id = int(archive.id)
+        analysis_status = HistoricalEvaluationAnalysisStatus.STORED
+        archive = await self._session.get(HistoricalEvaluationArchive, archive_id)
+        if archive is not None:
+            await scope_service.ensure_historical_archive_scope_sources(archive_id=archive_id)
+            try:
+                queue_historical_archive_analysis_job(archive_id=archive_id)
+            except QueueJobError as exc:
+                archive.analysis_status = HistoricalEvaluationAnalysisStatus.STORED
+                archive.analysis_error_summary = [
+                    {
+                        'stage': 'historical_analysis_enqueue',
+                        'code': 'historical_analysis_enqueue_failed',
+                        'message': str(exc),
+                    }
+                ]
+            else:
+                archive.analysis_status = HistoricalEvaluationAnalysisStatus.ANALYZING
+                archive.analysis_error_summary = None
+                analysis_status = HistoricalEvaluationAnalysisStatus.ANALYZING
+            self._session.add(archive)
+            await self._session.commit()
+
         return HistoricalEvaluationsImportApplyResponse(
-            archive_id=int(archive.id),
+            archive_id=archive_id,
             rows_detected=validation.rows_detected,
             valid_rows=validation.valid_rows,
             warning_count=validation.warning_count,
             error_count=0,
             records_created=records_created,
             sections_created=sections_created,
+            analysis_status=analysis_status.value,
         )
 
     async def export_historical_evaluation_archive_csv(
@@ -1385,7 +1507,8 @@ class UniversitySetupService:
             writer.writerow(
                 [
                     archive.academic_year_label,
-                    archive.semester_label,
+                    archive.semester_label or '',
+                    archive.assessment_period_label or '',
                     HISTORICAL_EDUCATION_LEVEL_LABELS[archive.education_level],
                     record.major_department_label or '',
                     record.department_label or '',
@@ -1429,8 +1552,17 @@ class UniversitySetupService:
                 ]
             )
 
-        slug = re.sub(r'[^a-z0-9]+', '-', archive.semester_label.lower()).strip('-')
-        filename = f'historical-evaluations-{archive.academic_year_label}-{slug}.csv'
+        label_slug_source = '-'.join(
+            fragment
+            for fragment in (
+                archive.academic_year_label,
+                archive.semester_label or '',
+                archive.assessment_period_label or '',
+            )
+            if fragment
+        )
+        slug = re.sub(r'[^a-z0-9]+', '-', label_slug_source.lower()).strip('-') or 'archive'
+        filename = f'historical-evaluations-{slug}.csv'
         return output.getvalue().encode('utf-8'), filename
 
     async def analyze_enrollment_import(
@@ -1525,6 +1657,7 @@ class UniversitySetupService:
             enrollments_created += 1
 
         await self._commit_with_conflict_handling(entity='enrollment')
+        self._queue_historical_reconciliation(university_id=university_id)
 
         return EnrollmentImportApplyResponse(
             rows_detected=validation.rows_detected,
@@ -1678,6 +1811,7 @@ class UniversitySetupService:
                 offerings_skipped += 1
 
         await self._commit_with_conflict_handling(entity='subject_offering')
+        self._queue_historical_reconciliation(university_id=university_id)
         return SubjectOfferingsImportApplyResponse(
             rows_detected=validation.rows_detected,
             valid_rows=validation.valid_rows,
@@ -1736,6 +1870,7 @@ class UniversitySetupService:
         )
         self._session.add(offering)
         await self._commit_with_conflict_handling(entity='subject_offering')
+        self._queue_historical_reconciliation(university_id=university_id)
         return await self._serialize_subject_offering(offering=offering, school_term=school_term)
 
     async def update_subject_offering(
@@ -1786,6 +1921,7 @@ class UniversitySetupService:
         offering.end_time = end_time
         offering.room = _normalize_optional(payload.room)
         await self._commit_with_conflict_handling(entity='subject_offering')
+        self._queue_historical_reconciliation(university_id=university_id)
         return await self._serialize_subject_offering(offering=offering, school_term=school_term)
 
     async def delete_subject_offering(
@@ -1893,6 +2029,7 @@ class UniversitySetupService:
         )
         self._session.add(subject)
         await self._commit_with_conflict_handling(entity='subject')
+        self._queue_historical_reconciliation(university_id=university_id)
         return SubjectRead(
             id=int(subject.id),
             course_code=subject.subject_name_abbreviated,
@@ -1915,6 +2052,7 @@ class UniversitySetupService:
         subject.subject_name_abbreviated = payload.course_code
         subject.subject_full_name = _normalize_optional(payload.descriptive_title)
         await self._commit_with_conflict_handling(entity='subject')
+        self._queue_historical_reconciliation(university_id=university_id)
         return SubjectRead(
             id=int(subject.id),
             course_code=subject.subject_name_abbreviated,
@@ -2034,6 +2172,7 @@ class UniversitySetupService:
                 subjects_skipped += 1
 
         await self._commit_with_conflict_handling(entity='subject')
+        self._queue_historical_reconciliation(university_id=university_id)
         return SubjectsImportApplyResponse(
             rows_detected=validation.rows_detected,
             valid_rows=validation.valid_rows,
@@ -2145,6 +2284,7 @@ class UniversitySetupService:
         await self._session.flush()
         self._sync_head_user_assignment(department=department, head_user=head_user)
         await self._commit_with_conflict_handling(entity='department')
+        self._queue_historical_reconciliation(university_id=university_id)
         return await self.get_department(university_id=university_id, department_id=department.id)
 
     async def update_department(
@@ -2189,6 +2329,7 @@ class UniversitySetupService:
         )
         self._sync_head_user_assignment(department=department, head_user=head_user)
         await self._commit_with_conflict_handling(entity='department')
+        self._queue_historical_reconciliation(university_id=university_id)
         return await self.get_department(university_id=university_id, department_id=department.id)
 
     async def delete_department(self, *, university_id: int, department_id: int) -> None:
@@ -2223,6 +2364,7 @@ class UniversitySetupService:
         )
         self._session.add(program)
         await self._commit_with_conflict_handling(entity='program')
+        self._queue_historical_reconciliation(university_id=university_id)
         return ProgramRead(
             id=program.id,
             department_id=program.department_id,
@@ -2247,6 +2389,7 @@ class UniversitySetupService:
         program.name = payload.name
         program.program_code = payload.program_code
         await self._commit_with_conflict_handling(entity='program')
+        self._queue_historical_reconciliation(university_id=university_id)
         return ProgramRead(
             id=program.id,
             department_id=program.department_id,
@@ -2797,8 +2940,12 @@ class UniversitySetupService:
             _HistoricalEvaluationImportMetadata(
                 source_label=metadata.source_label,
                 education_level=education_level,
+                scope_level=AnalysisScopeLevel(metadata.scope_level),
                 academic_year_label=metadata.academic_year_label,
-                semester_label=metadata.semester_label,
+                semester_label=_normalize_historical_optional(metadata.semester_label),
+                assessment_period_label=_normalize_historical_optional(
+                    metadata.assessment_period_label
+                ),
                 template_id=metadata.template_id,
                 template_version_number=metadata.template_version_number,
                 template_context=template_context,

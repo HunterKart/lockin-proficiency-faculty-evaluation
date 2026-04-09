@@ -17,6 +17,7 @@ from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
     AnalysisKeyphraseSentimentSource,
     AnalysisRunStatus,
+    AnalysisScopeLevel,
     AnalysisScoreComposition,
     AnalysisSentimentLabel,
     AnalysisSource,
@@ -31,6 +32,7 @@ from app.models.evaluations_analysis import (
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User
+from app.services.evaluations.analysis_scopes import EvaluationAnalysisScopeService
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -69,6 +71,9 @@ class ResultApiSeed:
     completed_period_id: int
     partial_period_id: int
     single_source_period_id: int
+    completed_period_scope_id: int
+    completed_semester_scope_id: int
+    single_source_period_scope_id: int
 
 
 @pytest.fixture(autouse=True)
@@ -826,6 +831,18 @@ async def analysis_result_seed(
     )
     assert partial_run is not None
     partial_run.triggered_at = datetime(2030, 1, 15, 12, 0, 0)
+
+    scope_service = EvaluationAnalysisScopeService(
+        session=db_session,
+        settings=_analysis_test_settings(),
+    )
+    completed_scope_refs = await scope_service.ensure_period_scope_sources(
+        period_id=completed_period_id
+    )
+    await scope_service.ensure_period_scope_sources(period_id=partial_period_id)
+    single_source_scope_refs = await scope_service.ensure_period_scope_sources(
+        period_id=single_source_period_id
+    )
     await db_session.commit()
 
     return ResultApiSeed(
@@ -839,6 +856,21 @@ async def analysis_result_seed(
         completed_period_id=completed_period_id,
         partial_period_id=partial_period_id,
         single_source_period_id=single_source_period_id,
+        completed_period_scope_id=next(
+            ref.scope_id
+            for ref in completed_scope_refs
+            if ref.scope_level is AnalysisScopeLevel.PERIOD
+        ),
+        completed_semester_scope_id=next(
+            ref.scope_id
+            for ref in completed_scope_refs
+            if ref.scope_level is AnalysisScopeLevel.SEMESTER
+        ),
+        single_source_period_scope_id=next(
+            ref.scope_id
+            for ref in single_source_scope_refs
+            if ref.scope_level is AnalysisScopeLevel.PERIOD
+        ),
     )
 
 
@@ -958,6 +990,46 @@ async def test_summary_endpoints_return_normalized_envelopes_and_filtered_subset
         ),
     }
     assert rows_after == rows_before
+
+
+@pytest.mark.asyncio
+async def test_scope_id_selector_supports_period_scopes_and_reports_unmaterialized_rollups(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_context(api_client, analysis_result_seed.faculty_context)
+
+    period_scope_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/summary',
+        params={'scope_id': analysis_result_seed.completed_period_scope_id},
+    )
+    assert period_scope_response.status_code == 200, period_scope_response.text
+    period_scope_body = period_scope_response.json()
+    assert period_scope_body['period']['scope_id'] == analysis_result_seed.completed_period_scope_id
+    assert period_scope_body['period']['scope_level'] == 'period'
+    assert period_scope_body['period']['details_available'] is True
+    assert period_scope_body['period']['period_id'] == analysis_result_seed.completed_period_id
+    assert period_scope_body['summary']['overall_score'] == 0.635
+
+    semester_scope_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/template-detail',
+        params={'scope_id': analysis_result_seed.completed_semester_scope_id},
+    )
+    assert semester_scope_response.status_code == 200, semester_scope_response.text
+    semester_scope_body = semester_scope_response.json()
+    assert (
+        semester_scope_body['period']['scope_id']
+        == analysis_result_seed.completed_semester_scope_id
+    )
+    assert semester_scope_body['period']['scope_level'] == 'semester'
+    assert semester_scope_body['period']['details_available'] is False
+    assert semester_scope_body['period']['details_unavailable_reason'] == (
+        'Template detail is unavailable for this rollup because its contributors do not share '
+        'one compatible evaluation form template.'
+    )
+    assert semester_scope_body['empty_state'] == {'is_empty': False, 'reason': None}
+    assert semester_scope_body['summary']['overall_evaluation_score'] == 0.635
+    assert semester_scope_body['collections'] == {'sections': []}
 
 
 @pytest.mark.asyncio
@@ -1117,12 +1189,32 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     faculty_records_body = faculty_records.json()
     assert list(faculty_records_body.keys()) == ['scope', 'empty_state', 'records']
     assert faculty_records_body['empty_state'] == {'is_empty': False, 'reason': None}
-    assert [record['period']['period_id'] for record in faculty_records_body['records']] == [
+    assert len(faculty_records_body['records']) == 6
+    assert faculty_records_body['records'][0]['period']['scope_level'] == 'period'
+    assert faculty_records_body['records'][1]['period']['scope_level'] == 'semester'
+    assert {
+        record['period']['period_id']
+        for record in faculty_records_body['records']
+        if record['period']['period_id'] is not None
+    } == {
         analysis_result_seed.single_source_period_id,
         analysis_result_seed.partial_period_id,
         analysis_result_seed.completed_period_id,
-    ]
+    }
+    assert any(
+        record['period']['scope_level'] == 'academic_year'
+        for record in faculty_records_body['records']
+    )
+    assert faculty_records_body['records'][0]['period']['scope_label']
     assert faculty_records_body['records'][0]['department_head_overall_score'] is None
+    for record in faculty_records_body['records']:
+        if record['period']['scope_level'] in {'semester', 'academic_year'}:
+            if record['student_overall_score'] is not None:
+                assert 0 <= record['student_overall_score'] <= 1
+            if record['department_head_overall_score'] is not None:
+                assert 0 <= record['department_head_overall_score'] <= 1
+            if record['overall_score'] is not None:
+                assert 0 <= record['overall_score'] <= 1
 
     faculty_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/dashboard',
@@ -1145,7 +1237,15 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     assert department_records.status_code == 200, department_records.text
     department_records_body = department_records.json()
     assert list(department_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert len(department_records_body['records']) == 3
+    assert len(department_records_body['records']) == 6
+    assert any(
+        record['period']['scope_level'] == 'semester'
+        for record in department_records_body['records']
+    )
+    for record in department_records_body['records']:
+        if record['period']['scope_level'] in {'semester', 'academic_year'}:
+            if record['overall_score'] is not None:
+                assert 0 <= record['overall_score'] <= 1
 
     department_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/dashboard',
@@ -1169,7 +1269,15 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     assert university_records.status_code == 200, university_records.text
     university_records_body = university_records.json()
     assert list(university_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert len(university_records_body['records']) == 4
+    assert len(university_records_body['records']) == 7
+    assert any(
+        record['period']['scope_level'] == 'academic_year'
+        for record in university_records_body['records']
+    )
+    for record in university_records_body['records']:
+        if record['period']['scope_level'] in {'semester', 'academic_year'}:
+            if record['overall_score'] is not None:
+                assert 0 <= record['overall_score'] <= 1
 
     university_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/dashboard',
@@ -1214,14 +1322,22 @@ async def test_faculty_directory_list_is_scoped_and_uses_latest_period_ordering(
         if item['faculty_id'] == analysis_result_seed.other_faculty_context.user.school_id
     )
     assert faculty_item['latest_evaluation_period'] == {
+        'scope_id': analysis_result_seed.single_source_period_scope_id,
+        'scope_level': 'period',
+        'scope_label': faculty_item['latest_evaluation_period']['scope_label'],
         'period_id': analysis_result_seed.single_source_period_id,
         'academic_year_id': faculty_item['latest_evaluation_period']['academic_year_id'],
         'semester_id': faculty_item['latest_evaluation_period']['semester_id'],
-        'academic_year_label': '2025 - 2026',
+        'academic_year_label': 'AY 2025 - 2026',
         'semester_label': '2nd Semester',
         'assessment_period': 'final',
-        'assessment_period_label': 'Final',
+        'assessment_period_label': 'Finals',
+        'details_available': True,
+        'details_unavailable_reason': None,
     }
+    assert faculty_item['latest_evaluation_period']['scope_label']
+    assert 'AY 2025 - 2026' in faculty_item['latest_evaluation_period']['scope_label']
+    assert '2nd Semester' in faculty_item['latest_evaluation_period']['scope_label']
     assert other_faculty_item['department'] == 'Other Analytics'
 
     search_response = await api_client.get(
@@ -1600,6 +1716,9 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
     assert foreign_period.status_code == 200, foreign_period.text
     foreign_body = foreign_period.json()
     assert foreign_body['period'] == {
+        'scope_id': None,
+        'scope_level': None,
+        'scope_label': None,
         'period_id': None,
         'run_id': None,
         'period_label': None,
@@ -1607,6 +1726,8 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
         'semester': None,
         'assessment_period': None,
         'run_status': None,
+        'details_available': True,
+        'details_unavailable_reason': None,
     }
     assert foreign_body['empty_state'] == {
         'is_empty': True,

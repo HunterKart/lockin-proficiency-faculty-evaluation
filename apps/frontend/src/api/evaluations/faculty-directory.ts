@@ -2,32 +2,42 @@ import { apiClient } from '@/api/client'
 import type {
   AnalysisDepartmentOption,
   AnalysisResultEvaluatorSource,
+  AnalysisResultPeriodRecordMetadata,
   AnalysisSubjectOption,
   FacultyTemplateDetailResponse,
 } from '@/api/evaluations/analysis'
 
 export type FacultyDirectoryAcademicYearOption = {
-  id: number
+  id: number | null
+  scope_id: number | null
   label: string
 }
 
 export type FacultyDirectorySemesterOption = {
-  id: number
-  academic_year_id: number
+  id: number | null
+  scope_id: number | null
+  academic_year_id: number | null
   label: string
 }
 
 export type FacultyDirectoryPeriodOption = {
-  period_id: number
-  academic_year_id: number
-  semester_id: number
+  period_id: number | null
+  scope_id: number | null
+  academic_year_id: number | null
+  semester_id: number | null
   academic_year_label: string
-  semester_label: string
-  assessment_period: string
-  assessment_period_label: string
+  semester_label: string | null
+  assessment_period: string | null
+  assessment_period_label: string | null
+}
+
+export type FacultyDirectoryScopeOption = AnalysisResultPeriodRecordMetadata & {
+  academic_year_id: number | null
+  semester_id: number | null
 }
 
 export type FacultyDirectoryFilterOptions = {
+  scopes: FacultyDirectoryScopeOption[]
   academic_years: FacultyDirectoryAcademicYearOption[]
   semesters: FacultyDirectorySemesterOption[]
   periods: FacultyDirectoryPeriodOption[]
@@ -36,6 +46,8 @@ export type FacultyDirectoryFilterOptions = {
 }
 
 export type FacultyDirectoryDefaultValues = {
+  scope_id: number | null
+  scope_level: 'period' | 'semester' | 'academic_year' | null
   academic_year_id: number | null
   semester_id: number | null
   period_id: number | null
@@ -57,13 +69,18 @@ export type FacultyDirectoryRatingLegendItem = {
 }
 
 export type FacultyDirectoryListPeriod = {
-  period_id: number
-  academic_year_id: number
-  semester_id: number
+  scope_id: number | null
+  scope_level: 'period' | 'semester' | 'academic_year' | null
+  scope_label: string | null
+  period_id: number | null
+  academic_year_id: number | null
+  semester_id: number | null
   academic_year_label: string
-  semester_label: string
-  assessment_period: string
-  assessment_period_label: string
+  semester_label: string | null
+  assessment_period: string | null
+  assessment_period_label: string | null
+  details_available: boolean
+  details_unavailable_reason: string | null
 }
 
 export type FacultyDirectoryListItem = {
@@ -103,6 +120,7 @@ export type FacultyDirectoryListParams = {
 }
 
 export type FacultyDirectoryDetailParams = {
+  scope_id?: number
   academic_year_id?: number
   semester_id?: number
   period_id?: number
@@ -111,6 +129,8 @@ export type FacultyDirectoryDetailParams = {
 }
 
 export type FacultyDirectoryGenerateReportContextPayload = {
+  scope_id?: number
+  scope_level?: 'period' | 'semester' | 'academic_year'
   academic_year_id?: number
   semester_id?: number
   period_id?: number
@@ -126,6 +146,9 @@ export type FacultyDirectoryGenerateReportContextResponse = {
 export type FacultyDirectoryResolvedReportContext = {
   report_type: 'summary'
   scope: 'self'
+  scope_id?: number | null
+  scope_level?: 'period' | 'semester' | 'academic_year' | null
+  scope_label?: string | null
   academic_year: string
   semester: string
   period: string

@@ -5,6 +5,14 @@ type PeriodRecordLike = {
   period: AnalysisResultPeriodRecordMetadata
 }
 
+export type AnalysisRecordSelector = {
+  periodId?: number
+  scopeId?: number
+}
+
+export const DASHBOARD_CLEAR_SEMESTER_VALUE = '__all_semesters__'
+export const DASHBOARD_CLEAR_PERIOD_VALUE = '__all_periods__'
+
 function normalizeAssessmentPeriodLabel(value: string | null | undefined): string {
   if (!value) {
     return ''
@@ -40,8 +48,7 @@ export function buildDashboardSemesterOptions<T extends PeriodRecordLike>(
   const filteredRecords = academicYear
     ? records.filter((record) => record.period.school_year_label === academicYear)
     : records
-
-  return Array.from(
+  const options = Array.from(
     new Map(
       filteredRecords
         .map((record) => record.period.semester)
@@ -49,6 +56,26 @@ export function buildDashboardSemesterOptions<T extends PeriodRecordLike>(
         .map((value) => [value, { value, label: value }]),
     ).values(),
   )
+
+  const hasAcademicYearRollup =
+    academicYear.length > 0 &&
+    filteredRecords.some(
+      (record) =>
+        record.period.school_year_label === academicYear &&
+        record.period.scope_level === 'academic_year',
+    )
+
+  if (!hasAcademicYearRollup) {
+    return options
+  }
+
+  return [
+    {
+      value: DASHBOARD_CLEAR_SEMESTER_VALUE,
+      label: 'All semesters',
+    },
+    ...options,
+  ]
 }
 
 export function buildDashboardAssessmentOptions<T extends PeriodRecordLike>(
@@ -66,7 +93,7 @@ export function buildDashboardAssessmentOptions<T extends PeriodRecordLike>(
     return true
   })
 
-  return Array.from(
+  const options = Array.from(
     new Map(
       filteredRecords
         .map((record) => {
@@ -86,6 +113,36 @@ export function buildDashboardAssessmentOptions<T extends PeriodRecordLike>(
         .map(([value, option]) => [value, option]),
     ).values(),
   )
+
+  const hasSemesterRollup =
+    academicYear.length > 0 &&
+    semester.length > 0 &&
+    filteredRecords.some(
+      (record) =>
+        record.period.school_year_label === academicYear &&
+        record.period.semester === semester &&
+        record.period.scope_level === 'semester',
+    )
+
+  if (!hasSemesterRollup) {
+    return options
+  }
+
+  return [
+    {
+      value: DASHBOARD_CLEAR_PERIOD_VALUE,
+      label: 'All periods',
+    },
+    ...options,
+  ]
+}
+
+export function normalizeDashboardSemesterFilterValue(value: string): string {
+  return value === DASHBOARD_CLEAR_SEMESTER_VALUE ? '' : value
+}
+
+export function normalizeDashboardAssessmentFilterValue(value: string): string {
+  return value === DASHBOARD_CLEAR_PERIOD_VALUE ? '' : value
 }
 
 export function resolveDashboardPeriodRecord<T extends PeriodRecordLike>(
@@ -94,18 +151,66 @@ export function resolveDashboardPeriodRecord<T extends PeriodRecordLike>(
   semester: string,
   assessmentPeriod: string,
 ): T | null {
+  if (!academicYear) {
+    return null
+  }
+
+  if (semester && assessmentPeriod) {
+    return (
+      records.find(
+        (record) =>
+          record.period.school_year_label === academicYear &&
+          record.period.semester === semester &&
+          record.period.assessment_period === assessmentPeriod &&
+          record.period.scope_level === 'period',
+      ) ?? null
+    )
+  }
+
+  if (semester) {
+    return (
+      records.find(
+        (record) =>
+          record.period.school_year_label === academicYear &&
+          record.period.semester === semester &&
+          record.period.scope_level === 'semester',
+      ) ?? null
+    )
+  }
+
   return (
-    records.find((record) => {
-      if (academicYear && record.period.school_year_label !== academicYear) {
-        return false
-      }
-      if (semester && record.period.semester !== semester) {
-        return false
-      }
-      if (assessmentPeriod && record.period.assessment_period !== assessmentPeriod) {
-        return false
-      }
-      return true
-    }) ?? null
+    records.find(
+      (record) =>
+        record.period.school_year_label === academicYear &&
+        record.period.scope_level === 'academic_year',
+    ) ?? null
   )
+}
+
+export function getAnalysisRecordSelector(
+  period: AnalysisResultPeriodRecordMetadata | null | undefined,
+): AnalysisRecordSelector {
+  if (typeof period?.scope_id === 'number') {
+    return { scopeId: period.scope_id }
+  }
+  if (typeof period?.period_id === 'number') {
+    return { periodId: period.period_id }
+  }
+  return {}
+}
+
+export function getAnalysisRecordSelectionKey(
+  period: AnalysisResultPeriodRecordMetadata | null | undefined,
+): string | null {
+  if (typeof period?.scope_id === 'number') {
+    return `scope:${period.scope_id}`
+  }
+  if (typeof period?.period_id === 'number') {
+    return `period:${period.period_id}`
+  }
+  return null
+}
+
+export function getCurrentDashboardRecord<T extends PeriodRecordLike>(records: T[]): T | null {
+  return records.find((record) => record.period.scope_level === 'period') ?? records[0] ?? null
 }

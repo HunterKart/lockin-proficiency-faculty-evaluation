@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import inspect
 from collections import defaultdict
 from dataclasses import dataclass
+from decimal import Decimal
 from statistics import mean
+from types import SimpleNamespace
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
@@ -23,9 +26,16 @@ from app.models.evaluations import (
 from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
     AnalysisRunStatus,
+    AnalysisScopeLevel,
+    AnalysisScopeSourceKind,
+    AnalysisScoreComposition,
+    AnalysisSentimentLabel,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
+    EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
+    EvaluationAnalysisScope,
+    EvaluationAnalysisScopeSource,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
     EvaluationDepartmentResult,
     EvaluationFacultyQualitativeResult,
@@ -33,6 +43,13 @@ from app.models.evaluations_analysis import (
     EvaluationFacultyResult,
     EvaluationSubjectResult,
     EvaluationUniversityResult,
+)
+from app.models.historical_evaluations import (
+    HistoricalEvaluationAnalysisResponse,
+    HistoricalEvaluationAnalysisStatus,
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationOpenResponse,
+    HistoricalEvaluationRecord,
 )
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
@@ -110,10 +127,16 @@ from app.schemas.evaluations.analysis_results import (
 from app.services.evaluations.analysis_aggregation import (
     NUMERICAL_SCORE_WEIGHT,
     QUALITATIVE_SCORE_WEIGHT,
+    AggregatedDepartmentResult,
+    AggregatedUniversityResult,
     AnalysisAggregationResult,
     EvaluationAnalysisAggregationService,
 )
 from app.services.evaluations.analysis_runs import _period_labels
+from app.services.evaluations.analysis_scopes import (
+    AnalysisScopeRef,
+    EvaluationAnalysisScopeService,
+)
 from app.services.evaluations.base import BaseEvaluationService
 
 _VISIBLE_RUN_STATUSES = (
@@ -138,12 +161,175 @@ _SEMESTER_SORT_ORDER = {
     '2nd semester': 2,
     'summer': 3,
 }
+_UNMATERIALIZED_SCOPE_REASON = 'This scope does not expose materialized evaluation results yet.'
+_DETAILS_UNAVAILABLE_FOR_ROLLUP_SCOPE_REASON = (
+    'Template detail is unavailable for this rollup because its contributors do not share one '
+    'compatible evaluation form template.'
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupTemplateQuestion:
+    template_question_id: int
+    criterion_id: int | None
+    prompt: str
+    question_type: str
+    order_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupTemplateCriterion:
+    criterion_id: int
+    title: str
+    description: str | None
+    weight_pct: float
+    order_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupTemplateBinding:
+    evaluator_role: AnalysisEvaluatorRole
+    template_id: int | None
+    template_name: str
+    template_version_id: int | None
+    template_version_number: int | None
+    scale_max: float | None
+    criteria: tuple[_RollupTemplateCriterion, ...]
+    questions: tuple[_RollupTemplateQuestion, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupTemplateBundle:
+    mode: TemplateMode
+    bindings_by_role: dict[AnalysisEvaluatorRole, _RollupTemplateBinding]
+
+    @property
+    def detail_signature(self) -> tuple[object, ...]:
+        fragments: list[object] = [self.mode.value]
+        for role in (AnalysisEvaluatorRole.STUDENT, AnalysisEvaluatorRole.DEPARTMENT_HEAD):
+            binding = self.bindings_by_role.get(role)
+            if binding is None:
+                fragments.append((role.value, None, None))
+                continue
+            fragments.append(
+                (
+                    role.value,
+                    binding.template_id,
+                    binding.template_version_id,
+                    binding.template_version_number,
+                )
+            )
+        return tuple(fragments)
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupQuestionAccumulator:
+    faculty_id: int
+    template_question_id: int
+    criterion_id: int | None
+    evaluator_role: AnalysisEvaluatorRole
+    quantitative_sum: Decimal
+    response_count: int
+    question_average: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupSubjectQuestionAccumulator:
+    faculty_id: int
+    subject_id: int
+    template_question_id: int
+    criterion_id: int | None
+    evaluator_role: AnalysisEvaluatorRole
+    quantitative_sum: Decimal
+    response_count: int
+    question_average: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupCriterionAccumulator:
+    faculty_id: int
+    criterion_id: int
+    evaluator_role: AnalysisEvaluatorRole
+    criterion_average: Decimal
+    criterion_weight: Decimal
+    criterion_weight_normalized: Decimal
+    weighted_sum: Decimal
+    question_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupSubjectScore:
+    subject_id: int
+    overall_score: float | None
+    quantitative_score_normalized: float | None
+    response_count: int
+    score_composition: AnalysisScoreComposition
+
+
+@dataclass(slots=True)
+class _RollupFacultySourceMetric:
+    faculty_key: int
+    linked_faculty_id: int | None
+    display_name: str
+    department_id: int | None
+    quantitative_score_normalized: float | None
+    quantitative_response_count: int
+    question_rows_by_role: dict[AnalysisEvaluatorRole, list[_RollupQuestionAccumulator]]
+    criterion_rows_by_role: dict[AnalysisEvaluatorRole, list[_RollupCriterionAccumulator]]
+    subject_rows: list[_RollupSubjectQuestionAccumulator]
+    qualitative_rows: list[
+        EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse
+    ]
+    has_student_source: bool
+    has_department_head_source: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupFacultyMetric:
+    faculty_key: int
+    linked_faculty_id: int | None
+    display_name: str
+    department_id: int | None
+    quantitative_score_normalized: float | None
+    qualitative_score: float | None
+    overall_score: float | None
+    dominant_sentiment: AnalysisSentimentLabel | None
+    score_composition: AnalysisScoreComposition | None
+    partial_fallback: bool
+    low_confidence_response_count: int
+    criterion_averages: dict[str, float]
+    question_averages: dict[str, float]
+    sentiment_distribution_summary: dict[str, object]
+    top_keywords: list[dict[str, object]]
+    response_count: int
+    subject_scores: tuple[_RollupSubjectScore, ...]
+    qualitative_rows: tuple[
+        EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse, ...
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class _RollupScopeBundle:
+    scope: AnalysisScopeRef
+    records_period: AnalysisResultPeriodMetadata
+    faculty_metrics: dict[int, _RollupFacultyMetric]
+    detail_bundle: _RollupTemplateBundle | None
+    source_metrics: tuple[_RollupFacultySourceMetric, ...]
+    department_results: tuple[AggregatedDepartmentResult, ...]
+    university_result: AggregatedUniversityResult
+
+
+@dataclass(frozen=True, slots=True)
+class _ResolvedScopeSelection:
+    resolved: _ResolvedResultRun
+    rollup: _RollupScopeBundle | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _ResolvedResultRun:
     period: EvaluationPeriod | None
     run: EvaluationAnalysisRun | None
+    selected_scope: AnalysisScopeRef | None = None
 
 
 class EvaluationAnalysisResultsService(BaseEvaluationService):
@@ -274,30 +460,1692 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 f'Analysis run {run_id} period mismatch during result materialization.'
             )
         self.apply_aggregates(run=run, aggregates=aggregation)
+        await self._analysis_scope_service().ensure_period_scope_sources(period_id=period_id)
         await self.session.flush()
+
+    def _analysis_scope_service(self) -> EvaluationAnalysisScopeService:
+        return EvaluationAnalysisScopeService(session=self.session, settings=self.settings)
+
+    def _aggregation_decimal(self, value) -> Decimal:
+        return self._aggregation_helper()._to_decimal(value)
+
+    def _quantize_decimal(self, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        return self._aggregation_helper()._quantize(value)
+
+    def _scale_max_for_likert(self, value: LikertScale | str | None) -> float | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            try:
+                value = LikertScale(value)
+            except ValueError:
+                return None
+        scale_max = _LIKERT_SCALE_MAX.get(value)
+        return float(scale_max) if scale_max is not None else None
+
+    def _build_rollup_template_binding_from_payload(
+        self,
+        *,
+        evaluator_role: AnalysisEvaluatorRole,
+        template_id: int | None,
+        template_name: str,
+        template_version_id: int | None,
+        template_version_number: int | None,
+        likert_scale: LikertScale | str | None,
+        payload: dict | None,
+    ) -> _RollupTemplateBinding:
+        raw_payload = payload if isinstance(payload, dict) else {}
+        raw_criteria = raw_payload.get('criteria', [])
+        raw_questions = raw_payload.get('questions', [])
+        criteria = tuple(
+            _RollupTemplateCriterion(
+                criterion_id=int(item.get('id') or 0),
+                title=str(item.get('title') or ''),
+                description=item.get('description'),
+                weight_pct=float(item.get('weight_pct') or 0.0),
+                order_index=int(item.get('order_index') or 0),
+            )
+            for item in raw_criteria
+            if isinstance(item, dict) and item.get('id') is not None
+        )
+        questions = tuple(
+            _RollupTemplateQuestion(
+                template_question_id=int(item.get('id') or 0),
+                criterion_id=(
+                    int(item.get('criterion_id')) if item.get('criterion_id') is not None else None
+                ),
+                prompt=str(item.get('prompt') or ''),
+                question_type=str(item.get('type') or ''),
+                order_index=int(item.get('order_index') or 0),
+            )
+            for item in raw_questions
+            if isinstance(item, dict) and item.get('id') is not None
+        )
+        return _RollupTemplateBinding(
+            evaluator_role=evaluator_role,
+            template_id=template_id,
+            template_name=template_name,
+            template_version_id=template_version_id,
+            template_version_number=template_version_number,
+            scale_max=self._scale_max_for_likert(likert_scale),
+            criteria=tuple(sorted(criteria, key=lambda item: item.order_index)),
+            questions=tuple(sorted(questions, key=lambda item: item.order_index)),
+        )
+
+    def _build_rollup_template_binding_from_template(
+        self,
+        *,
+        evaluator_role: AnalysisEvaluatorRole,
+        template: EvaluationTemplate,
+        template_version_id: int | None,
+        template_version_number: int | None,
+    ) -> _RollupTemplateBinding:
+        payload = {
+            'criteria': [
+                {
+                    'id': int(criterion.id),
+                    'title': criterion.title,
+                    'description': criterion.description,
+                    'weight_pct': float(criterion.weight_pct),
+                    'order_index': int(criterion.order_index),
+                }
+                for criterion in sorted(template.criteria, key=lambda item: int(item.order_index))
+            ],
+            'questions': [
+                {
+                    'id': int(question.id),
+                    'criterion_id': (
+                        int(question.criterion_id) if question.criterion_id is not None else None
+                    ),
+                    'prompt': question.prompt,
+                    'type': question.type.value,
+                    'order_index': int(question.order_index),
+                }
+                for question in sorted(template.questions, key=lambda item: int(item.order_index))
+            ],
+        }
+        return self._build_rollup_template_binding_from_payload(
+            evaluator_role=evaluator_role,
+            template_id=int(template.id),
+            template_name=template.name,
+            template_version_id=template_version_id,
+            template_version_number=template_version_number,
+            likert_scale=template.likert_scale,
+            payload=payload,
+        )
+
+    def _build_rollup_template_bundle_for_period(
+        self,
+        *,
+        period: EvaluationPeriod,
+    ) -> _RollupTemplateBundle:
+        bindings_by_role: dict[AnalysisEvaluatorRole, _RollupTemplateBinding] = {}
+        for assignment in period.assignments:
+            role = AnalysisEvaluatorRole(assignment.evaluator_role.value)
+            template = assignment.template
+            template_version = assignment.template_version
+            if template_version is not None and isinstance(template_version.payload, dict):
+                bindings_by_role[role] = self._build_rollup_template_binding_from_payload(
+                    evaluator_role=role,
+                    template_id=int(template.id) if template is not None else None,
+                    template_name=template.name if template is not None else '',
+                    template_version_id=int(template_version.id),
+                    template_version_number=int(template_version.version_number),
+                    likert_scale=(template.likert_scale if template is not None else None),
+                    payload=template_version.payload,
+                )
+            elif template is not None:
+                bindings_by_role[role] = self._build_rollup_template_binding_from_template(
+                    evaluator_role=role,
+                    template=template,
+                    template_version_id=(
+                        int(template_version.id) if template_version is not None else None
+                    ),
+                    template_version_number=(
+                        int(template_version.version_number)
+                        if template_version is not None
+                        else int(template.version)
+                    ),
+                )
+        return _RollupTemplateBundle(
+            mode=period.template_mode,
+            bindings_by_role=bindings_by_role,
+        )
+
+    def _build_rollup_template_bundle_for_archive(
+        self,
+        *,
+        archive: HistoricalEvaluationArchive,
+    ) -> _RollupTemplateBundle:
+        if archive.template_version is not None and isinstance(
+            archive.template_version.payload, dict
+        ):
+            student_binding = self._build_rollup_template_binding_from_payload(
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                template_id=int(archive.template_id),
+                template_name=archive.template_name_snapshot,
+                template_version_id=int(archive.template_version.id),
+                template_version_number=int(archive.template_version.version_number),
+                likert_scale=(
+                    archive.template.likert_scale if archive.template is not None else None
+                ),
+                payload=archive.template_version.payload,
+            )
+        elif archive.template is not None:
+            student_binding = self._build_rollup_template_binding_from_template(
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                template=archive.template,
+                template_version_id=(
+                    int(archive.template_version.id)
+                    if archive.template_version is not None
+                    else None
+                ),
+                template_version_number=int(archive.template_version_number),
+            )
+        else:
+            student_binding = self._build_rollup_template_binding_from_payload(
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                template_id=int(archive.template_id),
+                template_name=archive.template_name_snapshot,
+                template_version_id=(
+                    int(archive.template_version.id)
+                    if archive.template_version is not None
+                    else None
+                ),
+                template_version_number=int(archive.template_version_number),
+                likert_scale=LikertScale.FIVE_POINT,
+                payload={'criteria': [], 'questions': []},
+            )
+        return _RollupTemplateBundle(
+            mode=TemplateMode.SHARED,
+            bindings_by_role={AnalysisEvaluatorRole.STUDENT: student_binding},
+        )
+
+    def _rollup_bundle_matches_source(
+        self,
+        *,
+        bundle: _RollupTemplateBundle,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> bool:
+        if evaluator_source is AnalysisResultEvaluatorSource.STUDENT:
+            return AnalysisEvaluatorRole.STUDENT in bundle.bindings_by_role
+        if evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+            return AnalysisEvaluatorRole.DEPARTMENT_HEAD in bundle.bindings_by_role
+        if bundle.mode is TemplateMode.SEPARATE:
+            return (
+                AnalysisEvaluatorRole.STUDENT in bundle.bindings_by_role
+                and AnalysisEvaluatorRole.DEPARTMENT_HEAD in bundle.bindings_by_role
+            )
+        return bool(bundle.bindings_by_role)
+
+    def _resolve_rollup_detail_bundle(
+        self,
+        *,
+        bundles: list[_RollupTemplateBundle],
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> _RollupTemplateBundle | None:
+        if not bundles:
+            return None
+        first_bundle = bundles[0]
+        if not self._rollup_bundle_matches_source(
+            bundle=first_bundle,
+            evaluator_source=evaluator_source,
+        ):
+            return None
+        if evaluator_source is AnalysisResultEvaluatorSource.COMBINED:
+            reference_signature = first_bundle.detail_signature
+            if any(
+                (
+                    not self._rollup_bundle_matches_source(
+                        bundle=bundle, evaluator_source=evaluator_source
+                    )
+                )
+                or bundle.detail_signature != reference_signature
+                for bundle in bundles[1:]
+            ):
+                return None
+            return first_bundle
+
+        role = self._evaluator_role_filter(evaluator_source)
+        if role is None:
+            return None
+        reference_binding = first_bundle.bindings_by_role.get(role)
+        if reference_binding is None:
+            return None
+        reference_signature = (
+            first_bundle.mode.value,
+            reference_binding.template_id,
+            reference_binding.template_version_id,
+            reference_binding.template_version_number,
+        )
+        for bundle in bundles[1:]:
+            if not self._rollup_bundle_matches_source(
+                bundle=bundle, evaluator_source=evaluator_source
+            ):
+                return None
+            binding = bundle.bindings_by_role.get(role)
+            if binding is None:
+                return None
+            signature = (
+                bundle.mode.value,
+                binding.template_id,
+                binding.template_version_id,
+                binding.template_version_number,
+            )
+            if signature != reference_signature:
+                return None
+        return first_bundle
+
+    def _criterion_titles_from_rollup_bundle(
+        self,
+        detail_bundle: _RollupTemplateBundle | None,
+    ) -> dict[int, str]:
+        if detail_bundle is None:
+            return {}
+        titles: dict[int, str] = {}
+        for binding in detail_bundle.bindings_by_role.values():
+            for criterion in binding.criteria:
+                titles[int(criterion.criterion_id)] = criterion.title
+        return titles
+
+    async def _load_rollup_scope_sources(
+        self,
+        *,
+        university_id: int,
+        scope_ref: AnalysisScopeRef,
+    ) -> tuple[list[_ResolvedResultRun], list[HistoricalEvaluationArchive]]:
+        scope_sources = await self._analysis_scope_service().scope_sources_for_scope(
+            scope_id=scope_ref.scope_id
+        )
+
+        live_runs: list[_ResolvedResultRun] = []
+        period_ids = [
+            int(source.period_id)
+            for source in scope_sources
+            if source.source_kind is AnalysisScopeSourceKind.LIVE_PERIOD
+            and source.period_id is not None
+        ]
+        for period_id in period_ids:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+                scope_id=None,
+            )
+            if resolved.run is not None:
+                live_runs.append(resolved)
+
+        archive_ids = [
+            int(source.historical_archive_id)
+            for source in scope_sources
+            if (
+                source.source_kind is AnalysisScopeSourceKind.HISTORICAL_ARCHIVE
+                and source.historical_archive_id is not None
+            )
+        ]
+        if not archive_ids:
+            return live_runs, []
+
+        archives = (
+            (
+                await self.session.execute(
+                    select(HistoricalEvaluationArchive)
+                    .options(
+                        selectinload(HistoricalEvaluationArchive.records).selectinload(
+                            HistoricalEvaluationRecord.sections
+                        ),
+                        selectinload(HistoricalEvaluationArchive.records)
+                        .selectinload(HistoricalEvaluationRecord.open_responses)
+                        .selectinload(HistoricalEvaluationOpenResponse.analyzed_response)
+                        .selectinload(HistoricalEvaluationAnalysisResponse.keyphrases),
+                        selectinload(HistoricalEvaluationArchive.analyzed_responses).selectinload(
+                            HistoricalEvaluationAnalysisResponse.keyphrases
+                        ),
+                        selectinload(HistoricalEvaluationArchive.template).selectinload(
+                            EvaluationTemplate.criteria
+                        ),
+                        selectinload(HistoricalEvaluationArchive.template).selectinload(
+                            EvaluationTemplate.questions
+                        ),
+                        selectinload(HistoricalEvaluationArchive.template_version),
+                    )
+                    .where(
+                        HistoricalEvaluationArchive.id.in_(archive_ids),
+                        HistoricalEvaluationArchive.university_id == university_id,
+                        HistoricalEvaluationArchive.analysis_status
+                        == HistoricalEvaluationAnalysisStatus.ANALYZED,
+                    )
+                    .order_by(HistoricalEvaluationArchive.id.asc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return live_runs, list(archives)
+
+    def _role_context_from_rollup_binding(
+        self,
+        *,
+        binding: _RollupTemplateBinding,
+    ):
+        question_to_criterion = {
+            question.template_question_id: int(question.criterion_id)
+            for question in binding.questions
+            if question.question_type == QuestionType.LIKERT.value
+            and question.criterion_id is not None
+        }
+        criterion_weights = {
+            criterion.criterion_id: self._aggregation_decimal(criterion.weight_pct)
+            for criterion in binding.criteria
+        }
+        scale_max = (
+            self._aggregation_decimal(binding.scale_max)
+            if binding.scale_max is not None
+            else Decimal('5')
+        )
+        return SimpleNamespace(
+            scale_max=scale_max,
+            question_to_criterion=question_to_criterion,
+            criterion_weights=criterion_weights,
+        )
+
+    def _historical_faculty_key(
+        self,
+        *,
+        record: HistoricalEvaluationRecord,
+        synthetic_ids: dict[str, int],
+    ) -> tuple[int, int | None, str]:
+        if record.faculty_user_id is not None:
+            faculty_id = int(record.faculty_user_id)
+            display_name = (
+                self._full_name_from_fragments(
+                    record.faculty_first_name,
+                    record.faculty_last_name,
+                )
+                or f'Faculty {faculty_id}'
+            )
+            return faculty_id, faculty_id, display_name
+
+        raw_key = (
+            f'{record.faculty_school_id or ""}|'
+            f'{record.faculty_last_name or ""}|'
+            f'{record.faculty_first_name or ""}'
+        ).strip()
+        faculty_key = synthetic_ids.get(raw_key)
+        if faculty_key is None:
+            faculty_key = -1 * (len(synthetic_ids) + 1)
+            synthetic_ids[raw_key] = faculty_key
+        display_name = self._full_name_from_fragments(
+            record.faculty_first_name,
+            record.faculty_last_name,
+        ) or (record.faculty_school_id or f'Historical Faculty {abs(faculty_key)}')
+        return faculty_key, None, display_name
+
+    def _full_name_from_fragments(
+        self,
+        first_name: str | None,
+        last_name: str | None,
+    ) -> str:
+        return ' '.join(fragment for fragment in [first_name, last_name] if fragment).strip()
+
+    def _parse_rollup_rating_values(self, value: str) -> list[int]:
+        normalized = str(value or '').strip()
+        if not normalized:
+            return []
+        try:
+            return [int(part.strip()) for part in normalized.split(',') if part.strip()]
+        except ValueError:
+            return []
+
+    def _weighted_mean(
+        self,
+        values: list[tuple[float, int]],
+    ) -> float | None:
+        weighted_total = Decimal('0')
+        total_weight = 0
+        for value, weight in values:
+            if weight <= 0:
+                continue
+            weighted_total += self._aggregation_decimal(value) * Decimal(weight)
+            total_weight += int(weight)
+        if total_weight <= 0:
+            return None
+        return self._as_float(self._quantize_decimal(weighted_total / Decimal(total_weight)))
+
+    def _rollup_question_rows_from_live(
+        self,
+        rows: list[EvaluationAnalysisQuantitativeAccumulator],
+    ) -> list[_RollupQuestionAccumulator]:
+        return [
+            _RollupQuestionAccumulator(
+                faculty_id=int(row.faculty_id),
+                template_question_id=int(row.template_question_id),
+                criterion_id=int(row.criterion_id) if row.criterion_id is not None else None,
+                evaluator_role=row.evaluator_role,
+                quantitative_sum=self._aggregation_decimal(row.quantitative_sum),
+                response_count=int(row.response_count),
+                question_average=self._aggregation_decimal(row.question_average),
+            )
+            for row in rows
+        ]
+
+    def _rollup_subject_rows_from_live(
+        self,
+        rows: list[EvaluationAnalysisSubjectQuantitativeAccumulator],
+    ) -> list[_RollupSubjectQuestionAccumulator]:
+        return [
+            _RollupSubjectQuestionAccumulator(
+                faculty_id=int(row.faculty_id),
+                subject_id=int(row.subject_id),
+                template_question_id=int(row.template_question_id),
+                criterion_id=int(row.criterion_id) if row.criterion_id is not None else None,
+                evaluator_role=row.evaluator_role,
+                quantitative_sum=self._aggregation_decimal(row.quantitative_sum),
+                response_count=int(row.response_count),
+                question_average=self._aggregation_decimal(row.question_average),
+            )
+            for row in rows
+        ]
+
+    def _rollup_criterion_rows_from_live(
+        self,
+        rows: list[EvaluationAnalysisQuantitativeCriterionAccumulator],
+    ) -> list[_RollupCriterionAccumulator]:
+        return [
+            _RollupCriterionAccumulator(
+                faculty_id=int(row.faculty_id),
+                criterion_id=int(row.criterion_id),
+                evaluator_role=row.evaluator_role,
+                criterion_average=self._aggregation_decimal(row.criterion_average),
+                criterion_weight=self._aggregation_decimal(row.criterion_weight),
+                criterion_weight_normalized=self._aggregation_decimal(
+                    row.criterion_weight_normalized
+                ),
+                weighted_sum=self._aggregation_decimal(row.weighted_sum),
+                question_count=int(row.question_count),
+            )
+            for row in rows
+        ]
+
+    def _max_response_count_from_question_rows(
+        self,
+        rows: list[_RollupQuestionAccumulator],
+    ) -> int:
+        if not rows:
+            return 0
+        return max(int(row.response_count) for row in rows)
+
+    async def _load_live_rollup_source_metrics(
+        self,
+        *,
+        resolved: _ResolvedResultRun,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> tuple[_RollupTemplateBundle, list[_RollupFacultySourceMetric]]:
+        period = resolved.period
+        run = resolved.run
+        if period is None or run is None:
+            return (
+                _RollupTemplateBundle(mode=TemplateMode.SHARED, bindings_by_role={}),
+                [],
+            )
+
+        bundle = self._build_rollup_template_bundle_for_period(period=period)
+        role_filter = self._evaluator_role_filter(evaluator_source)
+
+        question_rows_by_role: dict[AnalysisEvaluatorRole, list[_RollupQuestionAccumulator]] = {}
+        criterion_rows_by_role: dict[AnalysisEvaluatorRole, list[_RollupCriterionAccumulator]] = {}
+        for role in (AnalysisEvaluatorRole.STUDENT, AnalysisEvaluatorRole.DEPARTMENT_HEAD):
+            if role_filter is not None and role is not role_filter:
+                continue
+            if role not in bundle.bindings_by_role:
+                continue
+            live_question_rows = (
+                (
+                    await self.session.execute(
+                        select(EvaluationAnalysisQuantitativeAccumulator).where(
+                            EvaluationAnalysisQuantitativeAccumulator.run_id == run.id,
+                            EvaluationAnalysisQuantitativeAccumulator.evaluator_role == role,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            question_rows_by_role[role] = self._rollup_question_rows_from_live(
+                list(live_question_rows)
+            )
+
+            live_criterion_rows = (
+                (
+                    await self.session.execute(
+                        select(EvaluationAnalysisQuantitativeCriterionAccumulator).where(
+                            EvaluationAnalysisQuantitativeCriterionAccumulator.run_id == run.id,
+                            EvaluationAnalysisQuantitativeCriterionAccumulator.evaluator_role
+                            == role,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            criterion_rows_by_role[role] = self._rollup_criterion_rows_from_live(
+                list(live_criterion_rows)
+            )
+
+        subject_rows: list[_RollupSubjectQuestionAccumulator] = []
+        if evaluator_source is not AnalysisResultEvaluatorSource.DEPARTMENT_HEAD and (
+            AnalysisEvaluatorRole.STUDENT in bundle.bindings_by_role
+        ):
+            live_subject_rows = (
+                (
+                    await self.session.execute(
+                        select(EvaluationAnalysisSubjectQuantitativeAccumulator).where(
+                            EvaluationAnalysisSubjectQuantitativeAccumulator.run_id == run.id,
+                            EvaluationAnalysisSubjectQuantitativeAccumulator.evaluator_role
+                            == AnalysisEvaluatorRole.STUDENT,
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            subject_rows = self._rollup_subject_rows_from_live(list(live_subject_rows))
+
+        qualitative_rows = await self._load_scope_qualitative_rows(
+            run_id=run.id,
+            faculty_ids=None,
+            evaluator_source=evaluator_source,
+        )
+
+        qualitative_by_faculty: dict[
+            int, list[EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse]
+        ] = defaultdict(list)
+        for row in qualitative_rows:
+            qualitative_by_faculty[int(row.faculty_id)].append(row)
+
+        faculty_ids = sorted(
+            set(qualitative_by_faculty)
+            | {int(row.faculty_id) for rows in question_rows_by_role.values() for row in rows}
+        )
+
+        helper = self._aggregation_helper()
+        metrics: list[_RollupFacultySourceMetric] = []
+        for faculty_id in faculty_ids:
+            student_question_rows = list(
+                row
+                for row in question_rows_by_role.get(AnalysisEvaluatorRole.STUDENT, [])
+                if row.faculty_id == faculty_id
+            )
+            department_question_rows = list(
+                row
+                for row in question_rows_by_role.get(AnalysisEvaluatorRole.DEPARTMENT_HEAD, [])
+                if row.faculty_id == faculty_id
+            )
+            student_criterion_rows = list(
+                row
+                for row in criterion_rows_by_role.get(AnalysisEvaluatorRole.STUDENT, [])
+                if row.faculty_id == faculty_id
+            )
+            department_criterion_rows = list(
+                row
+                for row in criterion_rows_by_role.get(AnalysisEvaluatorRole.DEPARTMENT_HEAD, [])
+                if row.faculty_id == faculty_id
+            )
+            if (
+                bundle.mode is TemplateMode.SEPARATE
+                and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+            ):
+                quantitative_score_normalized = self._as_float(
+                    helper._build_separate_quantitative_values(
+                        student_question_rows=student_question_rows,
+                        department_question_rows=department_question_rows,
+                        student_criterion_rows=student_criterion_rows,
+                        department_criterion_rows=department_criterion_rows,
+                        student_context=self._role_context_from_rollup_binding(
+                            binding=bundle.bindings_by_role[AnalysisEvaluatorRole.STUDENT]
+                        ),
+                        department_context=self._role_context_from_rollup_binding(
+                            binding=bundle.bindings_by_role[AnalysisEvaluatorRole.DEPARTMENT_HEAD]
+                        ),
+                        base_score_composition=AnalysisScoreComposition.COMPOSITE,
+                    )[3]
+                )
+                quantitative_response_count = self._max_response_count_from_question_rows(
+                    student_question_rows
+                ) + self._max_response_count_from_question_rows(department_question_rows)
+            else:
+                if evaluator_source is AnalysisResultEvaluatorSource.COMBINED:
+                    scoped_rows = student_question_rows + department_question_rows
+                    scoped_role = (
+                        AnalysisEvaluatorRole.STUDENT
+                        if AnalysisEvaluatorRole.STUDENT in bundle.bindings_by_role
+                        else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                    )
+                else:
+                    scoped_role = (
+                        AnalysisEvaluatorRole.STUDENT
+                        if evaluator_source is not AnalysisResultEvaluatorSource.DEPARTMENT_HEAD
+                        else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                    )
+                    scoped_rows = (
+                        student_question_rows
+                        if scoped_role is AnalysisEvaluatorRole.STUDENT
+                        else department_question_rows
+                    )
+                if scoped_rows and scoped_role in bundle.bindings_by_role:
+                    quantitative_score_normalized = self._as_float(
+                        helper._build_shared_quantitative_values(
+                            question_rows=scoped_rows,
+                            context=self._role_context_from_rollup_binding(
+                                binding=bundle.bindings_by_role[scoped_role]
+                            ),
+                        )[3]
+                    )
+                    if evaluator_source is AnalysisResultEvaluatorSource.COMBINED:
+                        quantitative_response_count = self._max_response_count_from_question_rows(
+                            student_question_rows
+                        ) + self._max_response_count_from_question_rows(department_question_rows)
+                    else:
+                        quantitative_response_count = self._max_response_count_from_question_rows(
+                            scoped_rows
+                        )
+                else:
+                    quantitative_score_normalized = None
+                    quantitative_response_count = 0
+
+            if quantitative_response_count <= 0 and qualitative_by_faculty.get(faculty_id):
+                quantitative_response_count = len(
+                    {
+                        int(getattr(row, 'response_id', getattr(row, 'record_id', row.id)))
+                        for row in qualitative_by_faculty[faculty_id]
+                    }
+                )
+
+            metrics.append(
+                _RollupFacultySourceMetric(
+                    faculty_key=faculty_id,
+                    linked_faculty_id=faculty_id,
+                    display_name=f'Faculty {faculty_id}',
+                    department_id=None,
+                    quantitative_score_normalized=quantitative_score_normalized,
+                    quantitative_response_count=quantitative_response_count,
+                    question_rows_by_role={
+                        AnalysisEvaluatorRole.STUDENT: student_question_rows,
+                        AnalysisEvaluatorRole.DEPARTMENT_HEAD: department_question_rows,
+                    },
+                    criterion_rows_by_role={
+                        AnalysisEvaluatorRole.STUDENT: student_criterion_rows,
+                        AnalysisEvaluatorRole.DEPARTMENT_HEAD: department_criterion_rows,
+                    },
+                    subject_rows=[row for row in subject_rows if int(row.faculty_id) == faculty_id],
+                    qualitative_rows=list(qualitative_by_faculty.get(faculty_id, [])),
+                    has_student_source=bool(student_question_rows)
+                    or any(
+                        getattr(row, 'evaluator_role', None) is AnalysisEvaluatorRole.STUDENT
+                        for row in qualitative_by_faculty.get(faculty_id, [])
+                    ),
+                    has_department_head_source=bool(department_question_rows)
+                    or any(
+                        getattr(row, 'evaluator_role', None)
+                        is AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                        for row in qualitative_by_faculty.get(faculty_id, [])
+                    ),
+                )
+            )
+
+        return bundle, metrics
+
+    async def _load_historical_rollup_source_metrics(
+        self,
+        *,
+        archive: HistoricalEvaluationArchive,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> tuple[_RollupTemplateBundle, list[_RollupFacultySourceMetric]]:
+        bundle = self._build_rollup_template_bundle_for_archive(archive=archive)
+        if evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+            return bundle, []
+
+        student_binding = bundle.bindings_by_role.get(AnalysisEvaluatorRole.STUDENT)
+        if student_binding is None:
+            return bundle, []
+
+        helper = self._aggregation_helper()
+        role_context = self._role_context_from_rollup_binding(binding=student_binding)
+        criteria_by_section_number = {
+            index: criterion for index, criterion in enumerate(student_binding.criteria, start=1)
+        }
+        questions_by_criterion_id: dict[int, list[_RollupTemplateQuestion]] = defaultdict(list)
+        for question in student_binding.questions:
+            if (
+                question.question_type == QuestionType.LIKERT.value
+                and question.criterion_id is not None
+            ):
+                questions_by_criterion_id[int(question.criterion_id)].append(question)
+        for question_list in questions_by_criterion_id.values():
+            question_list.sort(key=lambda item: item.order_index)
+
+        synthetic_ids: dict[str, int] = {}
+        record_scope_map: dict[int, tuple[int, int | None, str]] = {}
+        question_pool: dict[tuple[int, int], tuple[Decimal, int, int | None]] = {}
+        subject_question_pool: dict[tuple[int, int, int], tuple[Decimal, int, int | None]] = {}
+        faculty_record_counts: dict[int, int] = defaultdict(int)
+        display_name_by_faculty: dict[int, str] = {}
+        qualitative_rows_by_faculty: dict[
+            int, list[EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse]
+        ] = defaultdict(list)
+
+        for record in archive.records:
+            faculty_key, linked_faculty_id, display_name = self._historical_faculty_key(
+                record=record,
+                synthetic_ids=synthetic_ids,
+            )
+            record_scope_map[int(record.id)] = (faculty_key, linked_faculty_id, display_name)
+            display_name_by_faculty[faculty_key] = display_name
+            faculty_record_counts[faculty_key] += 1
+
+            sections_by_number = {
+                int(section.section_number): section for section in record.sections
+            }
+            for section_number, criterion in criteria_by_section_number.items():
+                section = sections_by_number.get(section_number)
+                if section is None:
+                    continue
+                values = self._parse_rollup_rating_values(section.rating_values_csv)
+                if not values:
+                    continue
+                questions = questions_by_criterion_id.get(int(criterion.criterion_id), [])
+                for question, rating_value in zip(questions, values, strict=False):
+                    pool_key = (faculty_key, int(question.template_question_id))
+                    current_sum, current_count, current_criterion_id = question_pool.get(
+                        pool_key,
+                        (Decimal('0'), 0, question.criterion_id),
+                    )
+                    question_pool[pool_key] = (
+                        current_sum + Decimal(rating_value),
+                        current_count + 1,
+                        current_criterion_id,
+                    )
+                    if record.subject_id is not None:
+                        subject_pool_key = (
+                            faculty_key,
+                            int(record.subject_id),
+                            int(question.template_question_id),
+                        )
+                        (
+                            subject_sum,
+                            subject_count,
+                            subject_criterion_id,
+                        ) = subject_question_pool.get(
+                            subject_pool_key,
+                            (Decimal('0'), 0, question.criterion_id),
+                        )
+                        subject_question_pool[subject_pool_key] = (
+                            subject_sum + Decimal(rating_value),
+                            subject_count + 1,
+                            subject_criterion_id,
+                        )
+
+        for row in archive.analyzed_responses:
+            faculty_key: int | None = None
+            linked_faculty_id: int | None = None
+            display_name = ''
+            if row.record_id in record_scope_map:
+                faculty_key, linked_faculty_id, display_name = record_scope_map[int(row.record_id)]
+            elif row.record is not None:
+                faculty_key, linked_faculty_id, display_name = self._historical_faculty_key(
+                    record=row.record,
+                    synthetic_ids=synthetic_ids,
+                )
+            if faculty_key is None:
+                continue
+            display_name_by_faculty[faculty_key] = display_name
+            qualitative_rows_by_faculty[faculty_key].append(row)
+
+        faculty_keys = sorted(set(faculty_record_counts) | set(qualitative_rows_by_faculty))
+        metrics: list[_RollupFacultySourceMetric] = []
+        for faculty_key in faculty_keys:
+            scoped_question_rows = [
+                _RollupQuestionAccumulator(
+                    faculty_id=faculty_key,
+                    template_question_id=question_id,
+                    criterion_id=criterion_id,
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    quantitative_sum=total_sum,
+                    response_count=response_count,
+                    question_average=helper._quantize(total_sum / Decimal(response_count)),
+                )
+                for (row_faculty_key, question_id), (
+                    total_sum,
+                    response_count,
+                    criterion_id,
+                ) in sorted(question_pool.items())
+                if row_faculty_key == faculty_key and response_count > 0
+            ]
+
+            quantitative_score_normalized = None
+            if scoped_question_rows:
+                quantitative_score_normalized = self._as_float(
+                    helper._build_shared_quantitative_values(
+                        question_rows=scoped_question_rows,
+                        context=role_context,
+                    )[3]
+                )
+
+            scoped_subject_rows = [
+                _RollupSubjectQuestionAccumulator(
+                    faculty_id=faculty_key,
+                    subject_id=subject_id,
+                    template_question_id=question_id,
+                    criterion_id=criterion_id,
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    quantitative_sum=total_sum,
+                    response_count=response_count,
+                    question_average=helper._quantize(total_sum / Decimal(response_count)),
+                )
+                for (row_faculty_key, subject_id, question_id), (
+                    total_sum,
+                    response_count,
+                    criterion_id,
+                ) in sorted(subject_question_pool.items())
+                if row_faculty_key == faculty_key and response_count > 0
+            ]
+
+            linked_faculty_id = next(
+                (
+                    candidate_linked_id
+                    for (
+                        candidate_faculty_key,
+                        candidate_linked_id,
+                        _candidate_name,
+                    ) in record_scope_map.values()
+                    if candidate_faculty_key == faculty_key
+                ),
+                None,
+            )
+
+            metrics.append(
+                _RollupFacultySourceMetric(
+                    faculty_key=faculty_key,
+                    linked_faculty_id=linked_faculty_id,
+                    display_name=display_name_by_faculty.get(
+                        faculty_key,
+                        f'Historical Faculty {abs(faculty_key)}',
+                    ),
+                    department_id=None,
+                    quantitative_score_normalized=quantitative_score_normalized,
+                    quantitative_response_count=int(faculty_record_counts.get(faculty_key, 0)),
+                    question_rows_by_role={
+                        AnalysisEvaluatorRole.STUDENT: scoped_question_rows,
+                        AnalysisEvaluatorRole.DEPARTMENT_HEAD: [],
+                    },
+                    criterion_rows_by_role={
+                        AnalysisEvaluatorRole.STUDENT: [],
+                        AnalysisEvaluatorRole.DEPARTMENT_HEAD: [],
+                    },
+                    subject_rows=scoped_subject_rows,
+                    qualitative_rows=list(qualitative_rows_by_faculty.get(faculty_key, [])),
+                    has_student_source=bool(scoped_question_rows)
+                    or bool(qualitative_rows_by_faculty.get(faculty_key)),
+                    has_department_head_source=False,
+                )
+            )
+
+        return bundle, metrics
+
+    async def _linked_faculty_metadata(
+        self,
+        *,
+        faculty_ids: list[int],
+    ) -> dict[int, tuple[str, int | None]]:
+        if not faculty_ids:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(User.id, User.first_name, User.last_name, User.department_id).where(
+                    User.id.in_(faculty_ids)
+                )
+            )
+        ).all()
+        return {
+            int(user_id): (
+                self._full_name_from_fragments(first_name, last_name) or f'Faculty {user_id}',
+                int(department_id) if department_id is not None else None,
+            )
+            for user_id, first_name, last_name, department_id in rows
+        }
+
+    async def _department_counts_for_university(
+        self,
+        *,
+        university_id: int,
+    ) -> tuple[dict[int, int], dict[int, str]]:
+        counts_rows = (
+            await self.session.execute(
+                select(User.department_id, Department.name, User.id)
+                .join(Department, Department.id == User.department_id)
+                .where(
+                    User.university_id == university_id,
+                    User.department_id.is_not(None),
+                )
+                .order_by(Department.name.asc(), User.id.asc())
+            )
+        ).all()
+        department_counts: dict[int, set[int]] = defaultdict(set)
+        department_names: dict[int, str] = {}
+        for department_id, department_name, user_id in counts_rows:
+            if department_id is None:
+                continue
+            department_counts[int(department_id)].add(int(user_id))
+            department_names[int(department_id)] = department_name
+        return (
+            {department_id: len(user_ids) for department_id, user_ids in department_counts.items()},
+            department_names,
+        )
+
+    def _build_rollup_overall_score(
+        self,
+        *,
+        quantitative_score_normalized: float | None,
+        qualitative_score: float | None,
+    ) -> tuple[float | None, AnalysisScoreComposition | None, bool]:
+        if quantitative_score_normalized is not None and qualitative_score is not None:
+            return (
+                self._as_float(
+                    self._quantize_decimal(
+                        (
+                            self._aggregation_decimal(quantitative_score_normalized)
+                            * NUMERICAL_SCORE_WEIGHT
+                        )
+                        + (self._aggregation_decimal(qualitative_score) * QUALITATIVE_SCORE_WEIGHT)
+                    )
+                ),
+                AnalysisScoreComposition.COMPOSITE,
+                False,
+            )
+        if quantitative_score_normalized is not None:
+            return (
+                quantitative_score_normalized,
+                AnalysisScoreComposition.QUANTITATIVE_ONLY,
+                True,
+            )
+        if qualitative_score is not None:
+            return (
+                qualitative_score,
+                AnalysisScoreComposition.QUALITATIVE_ONLY,
+                False,
+            )
+        return (None, None, False)
+
+    def _build_subject_scores_for_rollup(
+        self,
+        *,
+        metrics: list[_RollupFacultySourceMetric],
+        detail_bundle: _RollupTemplateBundle | None,
+    ) -> tuple[_RollupSubjectScore, ...]:
+        if detail_bundle is None:
+            return ()
+        student_binding = detail_bundle.bindings_by_role.get(AnalysisEvaluatorRole.STUDENT)
+        if student_binding is None:
+            return ()
+        helper = self._aggregation_helper()
+        subject_rows = [row for metric in metrics for row in metric.subject_rows]
+        if not subject_rows:
+            return ()
+        subject_results = helper._build_subject_results(
+            role_contexts={
+                AnalysisEvaluatorRole.STUDENT: self._role_context_from_rollup_binding(
+                    binding=student_binding
+                )
+            },
+            subject_question_rows=subject_rows,
+        )
+        response_counts: dict[int, int] = defaultdict(int)
+        for row in subject_rows:
+            response_counts[int(row.subject_id)] = max(
+                response_counts[int(row.subject_id)],
+                int(row.response_count),
+            )
+        return tuple(
+            _RollupSubjectScore(
+                subject_id=int(result.subject_id),
+                overall_score=self._as_float(result.overall_score),
+                quantitative_score_normalized=self._as_float(result.quantitative_score_normalized),
+                response_count=int(response_counts.get(int(result.subject_id), 0)),
+                score_composition=result.score_composition,
+            )
+            for result in subject_results
+        )
+
+    async def _build_rollup_scope_bundle(
+        self,
+        *,
+        university_id: int,
+        scope_ref: AnalysisScopeRef,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> _RollupScopeBundle:
+        live_runs, historical_archives = await self._load_rollup_scope_sources(
+            university_id=university_id,
+            scope_ref=scope_ref,
+        )
+        source_metrics: list[_RollupFacultySourceMetric] = []
+        source_bundles: list[_RollupTemplateBundle] = []
+        for resolved in live_runs:
+            bundle, metrics = await self._load_live_rollup_source_metrics(
+                resolved=resolved,
+                evaluator_source=evaluator_source,
+            )
+            if metrics:
+                source_bundles.append(bundle)
+                source_metrics.extend(metrics)
+        for archive in historical_archives:
+            bundle, metrics = await self._load_historical_rollup_source_metrics(
+                archive=archive,
+                evaluator_source=evaluator_source,
+            )
+            if metrics:
+                source_bundles.append(bundle)
+                source_metrics.extend(metrics)
+
+        detail_bundle = self._resolve_rollup_detail_bundle(
+            bundles=source_bundles,
+            evaluator_source=evaluator_source,
+        )
+        linked_faculty_map = await self._linked_faculty_metadata(
+            faculty_ids=sorted(
+                {
+                    int(metric.linked_faculty_id)
+                    for metric in source_metrics
+                    if metric.linked_faculty_id is not None
+                }
+            )
+        )
+        department_counts, department_names = await self._department_counts_for_university(
+            university_id=university_id
+        )
+
+        for metric in source_metrics:
+            if metric.linked_faculty_id is None:
+                continue
+            linked_display_name, linked_department_id = linked_faculty_map.get(
+                int(metric.linked_faculty_id),
+                (None, None),
+            )
+            if linked_display_name:
+                metric.display_name = linked_display_name
+            metric.department_id = linked_department_id
+
+        grouped_metrics: dict[int, list[_RollupFacultySourceMetric]] = defaultdict(list)
+        for metric in source_metrics:
+            grouped_metrics[int(metric.faculty_key)].append(metric)
+
+        helper = self._aggregation_helper()
+        faculty_metrics: dict[int, _RollupFacultyMetric] = {}
+        for faculty_key, metrics in grouped_metrics.items():
+            linked_faculty_id = next(
+                (
+                    metric.linked_faculty_id
+                    for metric in metrics
+                    if metric.linked_faculty_id is not None
+                ),
+                None,
+            )
+            display_name = (
+                linked_faculty_map.get(int(linked_faculty_id), (None, None))[0]
+                if linked_faculty_id is not None
+                else None
+            ) or metrics[0].display_name
+            department_id = (
+                linked_faculty_map.get(int(linked_faculty_id), (None, None))[1]
+                if linked_faculty_id is not None
+                else None
+            )
+
+            qualitative_rows = [row for metric in metrics for row in metric.qualitative_rows]
+            qualitative_result = helper._build_faculty_qualitative_result(
+                faculty_id=abs(int(faculty_key)),
+                qualitative_rows=qualitative_rows,
+            )
+            qualitative_score = (
+                self._as_float(qualitative_result.result.qualitative_score)
+                if qualitative_result is not None
+                else None
+            )
+            dominant_sentiment = (
+                qualitative_result.result.dominant_sentiment
+                if qualitative_result is not None
+                else None
+            )
+            sentiment_distribution_summary = (
+                qualitative_result.result.sentiment_distribution_summary
+                if qualitative_result is not None
+                else helper._empty_sentiment_distribution_summary(total_skipped=0)
+            )
+            top_keywords = (
+                qualitative_result.result.top_keywords if qualitative_result is not None else []
+            )
+            low_confidence_response_count = (
+                qualitative_result.result.low_confidence_response_count
+                if qualitative_result is not None
+                else 0
+            )
+
+            if detail_bundle is not None:
+                student_rows = [
+                    row
+                    for metric in metrics
+                    for row in metric.question_rows_by_role.get(AnalysisEvaluatorRole.STUDENT, [])
+                ]
+                department_head_rows = [
+                    row
+                    for metric in metrics
+                    for row in metric.question_rows_by_role.get(
+                        AnalysisEvaluatorRole.DEPARTMENT_HEAD, []
+                    )
+                ]
+                student_criterion_rows = [
+                    row
+                    for metric in metrics
+                    for row in metric.criterion_rows_by_role.get(AnalysisEvaluatorRole.STUDENT, [])
+                ]
+                department_head_criterion_rows = [
+                    row
+                    for metric in metrics
+                    for row in metric.criterion_rows_by_role.get(
+                        AnalysisEvaluatorRole.DEPARTMENT_HEAD, []
+                    )
+                ]
+                if (
+                    detail_bundle.mode is TemplateMode.SEPARATE
+                    and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+                ):
+                    (
+                        question_averages,
+                        criterion_averages,
+                        _quantitative_score,
+                        normalized_score,
+                        _score_comp,
+                    ) = helper._build_separate_quantitative_values(
+                        student_question_rows=student_rows,
+                        department_question_rows=department_head_rows,
+                        student_criterion_rows=student_criterion_rows,
+                        department_criterion_rows=department_head_criterion_rows,
+                        student_context=self._role_context_from_rollup_binding(
+                            binding=detail_bundle.bindings_by_role[AnalysisEvaluatorRole.STUDENT]
+                        ),
+                        department_context=self._role_context_from_rollup_binding(
+                            binding=detail_bundle.bindings_by_role[
+                                AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                            ]
+                        ),
+                        base_score_composition=AnalysisScoreComposition.COMPOSITE,
+                    )
+                    quantitative_score_normalized = self._as_float(normalized_score)
+                else:
+                    if evaluator_source is AnalysisResultEvaluatorSource.COMBINED:
+                        scoped_rows = student_rows + department_head_rows
+                        scoped_role = (
+                            AnalysisEvaluatorRole.STUDENT
+                            if AnalysisEvaluatorRole.STUDENT in detail_bundle.bindings_by_role
+                            else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                        )
+                    else:
+                        scoped_role = (
+                            AnalysisEvaluatorRole.STUDENT
+                            if evaluator_source is not AnalysisResultEvaluatorSource.DEPARTMENT_HEAD
+                            else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                        )
+                        scoped_rows = (
+                            student_rows
+                            if scoped_role is AnalysisEvaluatorRole.STUDENT
+                            else department_head_rows
+                        )
+                    scoped_binding = detail_bundle.bindings_by_role.get(scoped_role)
+                    if scoped_rows and scoped_binding is not None:
+                        (
+                            question_averages,
+                            criterion_averages,
+                            _quantitative_score,
+                            normalized_score,
+                        ) = helper._build_shared_quantitative_values(
+                            question_rows=scoped_rows,
+                            context=self._role_context_from_rollup_binding(binding=scoped_binding),
+                        )
+                        quantitative_score_normalized = self._as_float(normalized_score)
+                    else:
+                        question_averages = {}
+                        criterion_averages = {}
+                        quantitative_score_normalized = None
+            else:
+                question_averages = {}
+                criterion_averages = {}
+                quantitative_score_normalized = self._weighted_mean(
+                    [
+                        (metric.quantitative_score_normalized, metric.quantitative_response_count)
+                        for metric in metrics
+                        if metric.quantitative_score_normalized is not None
+                    ]
+                )
+
+            response_count = sum(metric.quantitative_response_count for metric in metrics)
+            qualitative_response_count = len(
+                {
+                    int(getattr(row, 'response_id', getattr(row, 'record_id', row.id)))
+                    for row in qualitative_rows
+                }
+            )
+            response_count = max(response_count, qualitative_response_count)
+            overall_score, score_composition, partial_fallback = self._build_rollup_overall_score(
+                quantitative_score_normalized=quantitative_score_normalized,
+                qualitative_score=qualitative_score,
+            )
+            faculty_metrics[faculty_key] = _RollupFacultyMetric(
+                faculty_key=int(faculty_key),
+                linked_faculty_id=linked_faculty_id,
+                display_name=display_name,
+                department_id=department_id,
+                quantitative_score_normalized=quantitative_score_normalized,
+                qualitative_score=qualitative_score,
+                overall_score=overall_score,
+                dominant_sentiment=dominant_sentiment,
+                score_composition=score_composition,
+                partial_fallback=partial_fallback,
+                low_confidence_response_count=int(low_confidence_response_count),
+                criterion_averages=criterion_averages,
+                question_averages=question_averages,
+                sentiment_distribution_summary=sentiment_distribution_summary,
+                top_keywords=top_keywords,
+                response_count=int(response_count),
+                subject_scores=self._build_subject_scores_for_rollup(
+                    metrics=metrics,
+                    detail_bundle=detail_bundle,
+                ),
+                qualitative_rows=tuple(qualitative_rows),
+            )
+
+        criterion_values_by_department: dict[int, dict[int, list[Decimal]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
+        faculty_by_department: dict[int, list[_RollupFacultyMetric]] = defaultdict(list)
+        for metric in faculty_metrics.values():
+            if metric.department_id is None:
+                continue
+            faculty_by_department[int(metric.department_id)].append(metric)
+            for criterion_id_raw, value in metric.criterion_averages.items():
+                criterion_values_by_department[int(metric.department_id)][
+                    int(criterion_id_raw)
+                ].append(self._aggregation_decimal(value))
+
+        department_results: list[AggregatedDepartmentResult] = []
+        for department_id, faculty_rows in sorted(faculty_by_department.items()):
+            evaluated = [row for row in faculty_rows if row.overall_score is not None]
+            overall_scores = [
+                self._aggregation_decimal(row.overall_score)
+                for row in evaluated
+                if row.overall_score is not None
+            ]
+            criterion_map = {
+                str(criterion_id): float(helper._mean_decimal(values))
+                for criterion_id, values in criterion_values_by_department[
+                    int(department_id)
+                ].items()
+                if values
+            }
+            dominant_candidates = [
+                row.dominant_sentiment for row in evaluated if row.dominant_sentiment is not None
+            ]
+            compositions = {
+                row.score_composition for row in evaluated if row.score_composition is not None
+            }
+            department_results.append(
+                AggregatedDepartmentResult(
+                    department_id=int(department_id),
+                    dept_overall_score=helper._mean_decimal(overall_scores),
+                    criterion_averages=criterion_map,
+                    dominant_sentiment=helper._resolve_mode(dominant_candidates),
+                    faculty_evaluated_count=len(evaluated),
+                    faculty_total_count=int(
+                        department_counts.get(int(department_id), len(faculty_rows))
+                    ),
+                    score_composition=next(iter(compositions)) if len(compositions) == 1 else None,
+                )
+            )
+
+        evaluated_department_results = [
+            row for row in department_results if row.dept_overall_score is not None
+        ]
+        faculty_scores = [
+            self._aggregation_decimal(metric.overall_score)
+            for metric in faculty_metrics.values()
+            if metric.overall_score is not None
+        ]
+        university_overall = (
+            helper._mean_decimal([row.dept_overall_score for row in evaluated_department_results])
+            if evaluated_department_results
+            else helper._mean_decimal(faculty_scores)
+        )
+        university_criterion_values: dict[int, list[Decimal]] = defaultdict(list)
+        for department_result in department_results:
+            for criterion_id_raw, value in department_result.criterion_averages.items():
+                university_criterion_values[int(criterion_id_raw)].append(
+                    self._aggregation_decimal(value)
+                )
+        university_result = AggregatedUniversityResult(
+            university_overall_score=university_overall,
+            department_score_breakdown={
+                str(row.department_id): float(self._aggregation_decimal(row.dept_overall_score))
+                for row in evaluated_department_results
+                if row.dept_overall_score is not None
+            },
+            criterion_averages={
+                str(criterion_id): float(helper._mean_decimal(values))
+                for criterion_id, values in university_criterion_values.items()
+                if values
+            },
+            dominant_sentiment=helper._resolve_mode(
+                [
+                    row.dominant_sentiment
+                    for row in department_results
+                    if row.dominant_sentiment is not None
+                ]
+            ),
+            departments_evaluated_count=len(evaluated_department_results),
+            departments_total_count=max(len(department_names), len(department_results)),
+            total_faculty_evaluated=sum(
+                1 for metric in faculty_metrics.values() if metric.overall_score is not None
+            ),
+            score_composition=(
+                next(
+                    iter(
+                        {
+                            row.score_composition
+                            for row in department_results
+                            if row.score_composition is not None
+                        }
+                    ),
+                    None,
+                )
+                if len(
+                    {
+                        row.score_composition
+                        for row in department_results
+                        if row.score_composition is not None
+                    }
+                )
+                == 1
+                else None
+            ),
+        )
+
+        return _RollupScopeBundle(
+            scope=scope_ref,
+            records_period=self._rollup_period_metadata(
+                scope_ref=scope_ref,
+                detail_bundle=detail_bundle,
+            ),
+            faculty_metrics=faculty_metrics,
+            detail_bundle=detail_bundle,
+            source_metrics=tuple(source_metrics),
+            department_results=tuple(department_results),
+            university_result=university_result,
+        )
+
+    def _rollup_period_metadata(
+        self,
+        *,
+        scope_ref: AnalysisScopeRef,
+        detail_bundle: _RollupTemplateBundle | None,
+    ) -> AnalysisResultPeriodMetadata:
+        return AnalysisResultPeriodMetadata(
+            scope_id=int(scope_ref.scope_id),
+            scope_level=scope_ref.scope_level.value,
+            scope_label=scope_ref.scope_label,
+            period_id=None,
+            run_id=None,
+            period_label=scope_ref.scope_label,
+            school_year_label=scope_ref.academic_year_label,
+            semester=scope_ref.semester_label,
+            assessment_period=scope_ref.assessment_period_label,
+            run_status=None,
+            details_available=detail_bundle is not None,
+            details_unavailable_reason=(
+                None if detail_bundle is not None else _DETAILS_UNAVAILABLE_FOR_ROLLUP_SCOPE_REASON
+            ),
+        )
+
+    async def _resolve_selection_for_university(
+        self,
+        *,
+        university_id: int,
+        period_id: int | None,
+        scope_id: int | None,
+        evaluator_source: AnalysisResultEvaluatorSource | None = None,
+    ) -> _ResolvedScopeSelection:
+        resolved = await self._resolve_run_for_university(
+            university_id=university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+        )
+        if (
+            resolved.run is not None
+            or resolved.selected_scope is None
+            or resolved.selected_scope.scope_level is AnalysisScopeLevel.PERIOD
+            or evaluator_source is None
+        ):
+            return _ResolvedScopeSelection(resolved=resolved)
+        rollup = await self._build_rollup_scope_bundle(
+            university_id=university_id,
+            scope_ref=resolved.selected_scope,
+            evaluator_source=evaluator_source,
+        )
+        return _ResolvedScopeSelection(resolved=resolved, rollup=rollup)
+
+    async def _readable_rollup_scope_refs(
+        self,
+        *,
+        university_id: int,
+    ) -> list[AnalysisScopeRef]:
+        scopes = (
+            await self.session.execute(
+                select(EvaluationAnalysisScope)
+                .where(
+                    EvaluationAnalysisScope.university_id == university_id,
+                    EvaluationAnalysisScope.scope_level.in_(
+                        (
+                            AnalysisScopeLevel.SEMESTER,
+                            AnalysisScopeLevel.ACADEMIC_YEAR,
+                        )
+                    ),
+                )
+                .order_by(
+                    EvaluationAnalysisScope.academic_year_label.desc(),
+                    EvaluationAnalysisScope.semester_label.desc(),
+                    EvaluationAnalysisScope.id.desc(),
+                )
+            )
+        ).scalars()
+        return [
+            self._analysis_scope_service().serialize_scope(scope=scope) for scope in scopes.all()
+        ]
+
+    def _scope_level_sort_value(self, scope_level: str | None) -> int:
+        if scope_level == AnalysisScopeLevel.PERIOD.value:
+            return 3
+        if scope_level == AnalysisScopeLevel.SEMESTER.value:
+            return 2
+        if scope_level == AnalysisScopeLevel.ACADEMIC_YEAR.value:
+            return 1
+        return 0
+
+    def _record_sort_key(
+        self,
+        period: AnalysisResultPeriodRecordMetadata,
+    ) -> tuple[int, int, int, int]:
+        year_start, year_end = self._school_year_sort_value(period.school_year_label)
+        return (
+            year_start * 1000000 + year_end * 1000,
+            self._semester_sort_value(period.semester),
+            self._scope_level_sort_value(period.scope_level),
+            self._assessment_period_sort_value(period.assessment_period),
+        )
+
+    async def _build_rollup_trend_points(
+        self,
+        *,
+        university_id: int,
+        anchor_scope: AnalysisScopeRef,
+        score_resolver,
+    ) -> list[AnalysisDashboardTrendPoint]:
+        scope_refs = [
+            scope_ref
+            for scope_ref in await self._readable_rollup_scope_refs(university_id=university_id)
+            if scope_ref.scope_level is anchor_scope.scope_level
+        ]
+        if not scope_refs:
+            return []
+        scope_refs.sort(
+            key=lambda item: self._record_sort_key(
+                AnalysisResultPeriodRecordMetadata(
+                    scope_id=item.scope_id,
+                    scope_level=item.scope_level.value,
+                    scope_label=item.scope_label,
+                    period_id=None,
+                    run_id=None,
+                    period_label=item.scope_label,
+                    school_year_label=item.academic_year_label,
+                    semester=item.semester_label,
+                    assessment_period=item.assessment_period_label,
+                    assessment_period_label=item.assessment_period_label,
+                    run_status=None,
+                    details_available=False,
+                    details_unavailable_reason=None,
+                )
+            ),
+            reverse=True,
+        )
+        anchor_index = next(
+            (
+                index
+                for index, scope_ref in enumerate(scope_refs)
+                if scope_ref.scope_id == anchor_scope.scope_id
+            ),
+            None,
+        )
+        if anchor_index is None:
+            return []
+
+        selected_scope_refs = scope_refs[anchor_index : anchor_index + 8]
+        hidden_previous_scope_refs = scope_refs[anchor_index + len(selected_scope_refs) :]
+        hidden_previous = False
+        for scope_ref in hidden_previous_scope_refs:
+            bundle = await self._build_rollup_scope_bundle(
+                university_id=university_id,
+                scope_ref=scope_ref,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            score = score_resolver(bundle)
+            if inspect.isawaitable(score):
+                score = await score
+            if score is not None:
+                hidden_previous = True
+                break
+
+        trend_points: list[AnalysisDashboardTrendPoint] = []
+        for scope_ref in reversed(selected_scope_refs):
+            bundle = await self._build_rollup_scope_bundle(
+                university_id=university_id,
+                scope_ref=scope_ref,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            score = score_resolver(bundle)
+            if inspect.isawaitable(score):
+                score = await score
+            if score is None:
+                continue
+            comparison_state, delta_from_previous_term_pp = self._resolve_trend_point_comparison(
+                trend_points=trend_points,
+                current_score=score,
+                has_hidden_previous=hidden_previous,
+            )
+            trend_points.append(
+                AnalysisDashboardTrendPoint(
+                    period=AnalysisResultPeriodRecordMetadata(
+                        **bundle.records_period.model_dump(),
+                        assessment_period_label=scope_ref.assessment_period_label,
+                    ),
+                    overall_score=score,
+                    delta_from_previous_term_pp=delta_from_previous_term_pp,
+                    comparison_state=comparison_state,
+                )
+            )
+        return trend_points
 
     async def get_faculty_summary(
         self,
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> FacultySummaryResponse:
         scope = await self._build_faculty_scope(user=user)
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
         )
+        if selection.rollup is not None:
+            faculty_metric = self._rollup_faculty_metric(
+                bundle=selection.rollup,
+                faculty_id=int(user.id),
+            )
+            if faculty_metric is None or faculty_metric.overall_score is None:
+                return FacultySummaryResponse(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                    summary=FacultyResultSummary(),
+                    collections=FacultySummaryCollections(),
+                )
+            return FacultySummaryResponse(
+                scope=scope,
+                period=selection.rollup.records_period,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=FacultyResultSummary(
+                    overall_score=faculty_metric.overall_score,
+                    quantitative_score_normalized=faculty_metric.quantitative_score_normalized,
+                    qualitative_score=faculty_metric.qualitative_score,
+                    score_composition=faculty_metric.score_composition,
+                    dominant_sentiment=faculty_metric.dominant_sentiment,
+                    low_confidence_response_count=faculty_metric.low_confidence_response_count,
+                    partial_fallback=faculty_metric.partial_fallback,
+                ),
+                collections=FacultySummaryCollections(
+                    criterion_scores=self._criterion_score_items(
+                        faculty_metric.criterion_averages,
+                        criterion_titles=self._criterion_titles_from_rollup_bundle(
+                            selection.rollup.detail_bundle
+                        ),
+                    ),
+                    sentiment_distribution=self._sentiment_distribution_items(
+                        faculty_metric.sentiment_distribution_summary
+                    ),
+                    keyword_summary=self._keyword_summary_items(faculty_metric.top_keywords),
+                ),
+            )
+        resolved = selection.resolved
         if resolved.run is None:
             return FacultySummaryResponse(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=self._build_evaluator_source_state(evaluator_source),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=FacultyResultSummary(),
                 collections=FacultySummaryCollections(),
             )
@@ -360,23 +2208,98 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> FacultyDetailResponse:
         scope = await self._build_faculty_scope(user=user)
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
         )
+        if selection.rollup is not None:
+            faculty_metric = self._rollup_faculty_metric(
+                bundle=selection.rollup,
+                faculty_id=int(user.id),
+            )
+            if faculty_metric is None or faculty_metric.overall_score is None:
+                return FacultyDetailResponse(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                    summary=FacultyResultSummary(),
+                    collections=FacultyDetailCollections(),
+                )
+            subject_map = await self._subject_map(
+                [item.subject_id for item in faculty_metric.subject_scores]
+            )
+            return FacultyDetailResponse(
+                scope=scope,
+                period=selection.rollup.records_period,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=FacultyResultSummary(
+                    overall_score=faculty_metric.overall_score,
+                    quantitative_score_normalized=faculty_metric.quantitative_score_normalized,
+                    qualitative_score=faculty_metric.qualitative_score,
+                    score_composition=faculty_metric.score_composition,
+                    dominant_sentiment=faculty_metric.dominant_sentiment,
+                    low_confidence_response_count=faculty_metric.low_confidence_response_count,
+                    partial_fallback=faculty_metric.partial_fallback,
+                ),
+                collections=FacultyDetailCollections(
+                    subject_results=[
+                        FacultySubjectScoreItem(
+                            subject_id=item.subject_id,
+                            subject_code=subject_map.get(int(item.subject_id), {}).get('code'),
+                            subject_name=subject_map.get(int(item.subject_id), {}).get(
+                                'name', f'Subject {item.subject_id}'
+                            ),
+                            overall_score=item.overall_score,
+                            quantitative_score_normalized=item.quantitative_score_normalized,
+                            score_composition=item.score_composition,
+                        )
+                        for item in faculty_metric.subject_scores
+                    ],
+                    qualitative_responses=[
+                        FacultyQualitativeResponseItem(
+                            analysis_response_id=int(row.id),
+                            evaluator_role=row.evaluator_role,
+                            sentiment_label=row.sentiment_label,
+                            qualitative_score=self._as_float(row.qualitative_score),
+                            analysis_source=row.analysis_source,
+                            low_confidence=bool(row.low_confidence),
+                            truncated=bool(row.truncated),
+                            skipped=bool(row.skipped),
+                            skip_reason=row.skip_reason,
+                            keyphrases=[
+                                QualitativeResponseKeyphraseItem(
+                                    keyphrase_text=keyphrase.keyphrase_text,
+                                    normalized_keyphrase=keyphrase.normalized_keyphrase,
+                                    sentiment_label=keyphrase.sentiment_label,
+                                )
+                                for keyphrase in sorted(
+                                    row.keyphrases,
+                                    key=lambda item: int(item.keyphrase_index),
+                                )
+                            ],
+                        )
+                        for row in faculty_metric.qualitative_rows
+                    ],
+                ),
+            )
+        resolved = selection.resolved
         if resolved.run is None:
             return FacultyDetailResponse(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=self._build_evaluator_source_state(evaluator_source),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=FacultyResultSummary(),
                 collections=FacultyDetailCollections(),
             )
@@ -481,23 +2404,71 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> DepartmentSummaryResponse:
         scope = await self._build_department_scope(user=user)
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
         )
+        if selection.rollup is not None:
+            department_result = next(
+                (
+                    row
+                    for row in selection.rollup.department_results
+                    if int(row.department_id) == int(user.department_id)
+                ),
+                None,
+            )
+            if department_result is None or department_result.dept_overall_score is None:
+                return DepartmentSummaryResponse(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                    summary=DepartmentResultSummary(),
+                    collections=DepartmentSummaryCollections(),
+                )
+            faculty_items = await self._department_rollup_faculty_items(
+                faculty_metrics=selection.rollup.faculty_metrics,
+                department_id=int(user.department_id),
+                preview_limit=5,
+            )
+            return DepartmentSummaryResponse(
+                scope=scope,
+                period=selection.rollup.records_period,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=DepartmentResultSummary(
+                    overall_score=self._as_float(department_result.dept_overall_score),
+                    faculty_evaluated_count=department_result.faculty_evaluated_count,
+                    faculty_total_count=department_result.faculty_total_count,
+                    dominant_sentiment=department_result.dominant_sentiment,
+                    score_composition=department_result.score_composition,
+                ),
+                collections=DepartmentSummaryCollections(
+                    criterion_scores=self._criterion_score_items(
+                        department_result.criterion_averages,
+                        criterion_titles=self._criterion_titles_from_rollup_bundle(
+                            selection.rollup.detail_bundle
+                        ),
+                    ),
+                    faculty_results_preview=faculty_items,
+                ),
+            )
+        resolved = selection.resolved
         if resolved.run is None:
             return DepartmentSummaryResponse(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=self._build_evaluator_source_state(evaluator_source),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=DepartmentResultSummary(),
                 collections=DepartmentSummaryCollections(),
             )
@@ -558,23 +2529,63 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> DepartmentDetailResponse:
         scope = await self._build_department_scope(user=user)
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
         )
+        if selection.rollup is not None:
+            department_result = next(
+                (
+                    row
+                    for row in selection.rollup.department_results
+                    if int(row.department_id) == int(user.department_id)
+                ),
+                None,
+            )
+            if department_result is None or department_result.dept_overall_score is None:
+                return DepartmentDetailResponse(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                    summary=DepartmentResultSummary(),
+                    collections=DepartmentDetailCollections(),
+                )
+            faculty_items = await self._department_rollup_faculty_items(
+                faculty_metrics=selection.rollup.faculty_metrics,
+                department_id=int(user.department_id),
+                preview_limit=None,
+            )
+            return DepartmentDetailResponse(
+                scope=scope,
+                period=selection.rollup.records_period,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=DepartmentResultSummary(
+                    overall_score=self._as_float(department_result.dept_overall_score),
+                    faculty_evaluated_count=department_result.faculty_evaluated_count,
+                    faculty_total_count=department_result.faculty_total_count,
+                    dominant_sentiment=department_result.dominant_sentiment,
+                    score_composition=department_result.score_composition,
+                ),
+                collections=DepartmentDetailCollections(faculty_results=faculty_items),
+            )
+        resolved = selection.resolved
         if resolved.run is None:
             return DepartmentDetailResponse(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=self._build_evaluator_source_state(evaluator_source),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=DepartmentResultSummary(),
                 collections=DepartmentDetailCollections(),
             )
@@ -628,23 +2639,64 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> UniversitySummaryResponse:
         scope = UniversityScopeMetadata(university_id=user.university_id)
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
         )
+        if selection.rollup is not None:
+            if selection.rollup.university_result.university_overall_score is None:
+                return UniversitySummaryResponse(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                    summary=UniversityResultSummary(),
+                    collections=UniversitySummaryCollections(),
+                )
+            department_items = await self._university_rollup_department_items(
+                department_results=selection.rollup.department_results,
+                preview_limit=5,
+            )
+            university_result = selection.rollup.university_result
+            return UniversitySummaryResponse(
+                scope=scope,
+                period=selection.rollup.records_period,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=UniversityResultSummary(
+                    overall_score=self._as_float(university_result.university_overall_score),
+                    departments_evaluated_count=university_result.departments_evaluated_count,
+                    departments_total_count=university_result.departments_total_count,
+                    total_faculty_evaluated=university_result.total_faculty_evaluated,
+                    dominant_sentiment=university_result.dominant_sentiment,
+                    score_composition=university_result.score_composition,
+                ),
+                collections=UniversitySummaryCollections(
+                    criterion_scores=self._criterion_score_items(
+                        university_result.criterion_averages,
+                        criterion_titles=self._criterion_titles_from_rollup_bundle(
+                            selection.rollup.detail_bundle
+                        ),
+                    ),
+                    department_results_preview=department_items,
+                ),
+            )
+        resolved = selection.resolved
         if resolved.run is None:
             return UniversitySummaryResponse(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=self._build_evaluator_source_state(evaluator_source),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=UniversityResultSummary(),
                 collections=UniversitySummaryCollections(),
             )
@@ -701,23 +2753,56 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> UniversityDetailResponse:
         scope = UniversityScopeMetadata(university_id=user.university_id)
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
         )
+        if selection.rollup is not None:
+            if selection.rollup.university_result.university_overall_score is None:
+                return UniversityDetailResponse(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                    summary=UniversityResultSummary(),
+                    collections=UniversityDetailCollections(),
+                )
+            department_items = await self._university_rollup_department_items(
+                department_results=selection.rollup.department_results,
+                preview_limit=None,
+            )
+            university_result = selection.rollup.university_result
+            return UniversityDetailResponse(
+                scope=scope,
+                period=selection.rollup.records_period,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=UniversityResultSummary(
+                    overall_score=self._as_float(university_result.university_overall_score),
+                    departments_evaluated_count=university_result.departments_evaluated_count,
+                    departments_total_count=university_result.departments_total_count,
+                    total_faculty_evaluated=university_result.total_faculty_evaluated,
+                    dominant_sentiment=university_result.dominant_sentiment,
+                    score_composition=university_result.score_composition,
+                ),
+                collections=UniversityDetailCollections(department_results=department_items),
+            )
+        resolved = selection.resolved
         if resolved.run is None:
             return UniversityDetailResponse(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=self._build_evaluator_source_state(evaluator_source),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=UniversityResultSummary(),
                 collections=UniversityDetailCollections(),
             )
@@ -802,6 +2887,32 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             )
 
+        for scope_ref in await self._readable_rollup_scope_refs(university_id=user.university_id):
+            bundle = await self._build_rollup_scope_bundle(
+                university_id=user.university_id,
+                scope_ref=scope_ref,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            faculty_metric = self._rollup_faculty_metric(
+                bundle=bundle,
+                faculty_id=int(user.id),
+            )
+            if faculty_metric is None or faculty_metric.overall_score is None:
+                continue
+            records.append(
+                FacultyRecordItem(
+                    period=AnalysisResultPeriodRecordMetadata(
+                        **bundle.records_period.model_dump(),
+                        assessment_period_label=scope_ref.assessment_period_label,
+                    ),
+                    student_overall_score=faculty_metric.overall_score,
+                    department_head_overall_score=None,
+                    overall_score=faculty_metric.overall_score,
+                )
+            )
+
+        records.sort(key=lambda item: self._record_sort_key(item.period), reverse=True)
+
         return FacultyRecordsResponse(
             scope=scope,
             empty_state=self._records_empty_state(visible_runs=visible_runs, records=records),
@@ -836,6 +2947,34 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             )
 
+        for scope_ref in await self._readable_rollup_scope_refs(university_id=user.university_id):
+            bundle = await self._build_rollup_scope_bundle(
+                university_id=user.university_id,
+                scope_ref=scope_ref,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            department_result = next(
+                (
+                    row
+                    for row in bundle.department_results
+                    if int(row.department_id) == int(user.department_id)
+                ),
+                None,
+            )
+            if department_result is None or department_result.dept_overall_score is None:
+                continue
+            records.append(
+                DepartmentRecordItem(
+                    period=AnalysisResultPeriodRecordMetadata(
+                        **bundle.records_period.model_dump(),
+                        assessment_period_label=scope_ref.assessment_period_label,
+                    ),
+                    overall_score=self._as_float(department_result.dept_overall_score),
+                )
+            )
+
+        records.sort(key=lambda item: self._record_sort_key(item.period), reverse=True)
+
         return DepartmentRecordsResponse(
             scope=scope,
             empty_state=self._records_empty_state(visible_runs=visible_runs, records=records),
@@ -867,6 +3006,26 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             )
 
+        for scope_ref in await self._readable_rollup_scope_refs(university_id=user.university_id):
+            bundle = await self._build_rollup_scope_bundle(
+                university_id=user.university_id,
+                scope_ref=scope_ref,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            if bundle.university_result.university_overall_score is None:
+                continue
+            records.append(
+                UniversityRecordItem(
+                    period=AnalysisResultPeriodRecordMetadata(
+                        **bundle.records_period.model_dump(),
+                        assessment_period_label=scope_ref.assessment_period_label,
+                    ),
+                    overall_score=self._as_float(bundle.university_result.university_overall_score),
+                )
+            )
+
+        records.sort(key=lambda item: self._record_sort_key(item.period), reverse=True)
+
         return UniversityRecordsResponse(
             scope=UniversityScopeMetadata(university_id=user.university_id),
             empty_state=self._records_empty_state(visible_runs=visible_runs, records=records),
@@ -878,94 +3037,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
     ) -> FacultyDashboardResponse:
-        scope = await self._build_faculty_scope(user=user)
-        resolved = await self._resolve_run_for_university(
+        return await self._build_dashboard_for_faculty_scope(
+            scope=await self._build_faculty_scope(user=user),
             university_id=user.university_id,
             period_id=period_id,
-        )
-        if resolved.run is None:
-            return FacultyDashboardResponse(
-                scope=scope,
-                period=self._build_period_metadata(resolved=resolved),
-                incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
-                summary=AnalysisDashboardSummary(),
-                collections=AnalysisDashboardCollections(),
-            )
-
-        aggregation = await self._aggregate_for_source(
-            run=resolved.run,
-            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
-        )
-        faculty_bundle = self._find_faculty_bundle(aggregation=aggregation, faculty_id=user.id)
-        if faculty_bundle is None:
-            return FacultyDashboardResponse(
-                scope=scope,
-                period=self._build_period_metadata(resolved=resolved),
-                incomplete_result_warning=self._build_warning_state(run=resolved.run),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
-                ),
-                summary=AnalysisDashboardSummary(),
-                collections=AnalysisDashboardCollections(),
-            )
-
-        qualitative_rows = await self._load_qualitative_rows_for_scope(
-            run_id=resolved.run.id,
+            scope_id=scope_id,
             faculty_id=user.id,
-            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
-        )
-        criterion_titles = self._criterion_title_map(resolved.period)
-        criterion_scores = self._criterion_score_items(
-            faculty_bundle['quantitative'].criterion_averages,
-            criterion_titles=criterion_titles,
-        )
-        response_count = await self._count_scope_responses(
-            period_id=resolved.run.period_id,
-            faculty_ids=[user.id],
-        )
-        trend_points = await self._build_trend_points(
-            university_id=user.university_id,
-            anchor_resolved=resolved,
-            score_resolver=self._faculty_trend_score_resolver(user.id),
-        )
-        comparison_chart = await self._build_faculty_comparison_chart(
-            aggregation=aggregation,
-            faculty_id=user.id,
-            department_id=user.department_id,
-        )
-        previous_score = trend_points[-2].overall_score if len(trend_points) >= 2 else None
-        return FacultyDashboardResponse(
-            scope=scope,
-            period=self._build_period_metadata(resolved=resolved),
-            incomplete_result_warning=self._build_warning_state(run=resolved.run),
-            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
-            summary=AnalysisDashboardSummary(
-                overall_score=self._faculty_overall_score(faculty_bundle),
-                response_count=response_count,
-                previous_term_overall_score=previous_score,
-                has_previous_term=previous_score is not None,
-            ),
-            collections=AnalysisDashboardCollections(
-                trend_points=trend_points,
-                sentiment_distribution=self._build_scope_sentiment_distribution(qualitative_rows),
-                criterion_scores=criterion_scores,
-                strengths=self._top_criterion_scores(
-                    criterion_scores=criterion_scores,
-                    reverse=True,
-                ),
-                concerns=self._top_criterion_scores(
-                    criterion_scores=criterion_scores,
-                    reverse=False,
-                ),
-                keyword_summary=self._build_scope_keyword_summary(qualitative_rows),
-                comparison_chart=comparison_chart,
-            ),
         )
 
     async def get_department_dashboard(
@@ -973,13 +3052,19 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         scope: AnalysisResultDepartmentScope,
     ) -> DepartmentDashboardResponse:
         if scope is AnalysisResultDepartmentScope.SELF:
-            return await self._get_department_self_dashboard(user=user, period_id=period_id)
+            return await self._get_department_self_dashboard(
+                user=user,
+                period_id=period_id,
+                scope_id=scope_id,
+            )
         return await self._get_department_scope_dashboard(
             user=user,
             period_id=period_id,
+            scope_id=scope_id,
             department_id=int(user.department_id),
             scope_metadata=await self._build_department_scope(user=user),
             include_self_available=True,
@@ -990,6 +3075,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         scope: AnalysisResultUniversityScope,
         department_id: int | None,
     ) -> UniversityDashboardResponse | None:
@@ -1006,6 +3092,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return await self._get_department_scope_dashboard(
                 user=user,
                 period_id=period_id,
+                scope_id=scope_id,
                 department_id=int(department_id),
                 scope_metadata=university_scope,
                 available_departments=await self._department_options(user.university_id),
@@ -1013,20 +3100,105 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 include_self_available=False,
             )
 
-        resolved = await self._resolve_run_for_university(
+        available_departments = await self._department_options(user.university_id)
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
         )
-        available_departments = await self._department_options(user.university_id)
+        resolved = selection.resolved
+        if selection.rollup is not None:
+            if selection.rollup.university_result.university_overall_score is None:
+                return UniversityDashboardResponse(
+                    scope=university_scope,
+                    period=selection.rollup.records_period,
+                    incomplete_result_warning=self._build_warning_state(run=None),
+                    empty_state=AnalysisResultEmptyState(
+                        is_empty=True,
+                        reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+                    ),
+                    summary=AnalysisDashboardSummary(),
+                    collections=AnalysisDashboardCollections(),
+                    available_departments=available_departments,
+                )
+            criterion_scores = (
+                self._criterion_score_items(
+                    selection.rollup.university_result.criterion_averages,
+                    criterion_titles=self._criterion_titles_from_rollup_bundle(
+                        selection.rollup.detail_bundle
+                    ),
+                )
+                if selection.rollup.detail_bundle is not None
+                else []
+            )
+            trend_points = await self._build_rollup_trend_points(
+                university_id=user.university_id,
+                anchor_scope=selection.rollup.scope,
+                score_resolver=lambda bundle: self._as_float(
+                    bundle.university_result.university_overall_score
+                ),
+            )
+            previous_score = trend_points[-2].overall_score if len(trend_points) >= 2 else None
+            qualitative_rows = self._rollup_scope_qualitative_rows(
+                metrics=list(selection.rollup.source_metrics),
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            return UniversityDashboardResponse(
+                scope=university_scope,
+                period=selection.rollup.records_period,
+                incomplete_result_warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=AnalysisDashboardSummary(
+                    overall_score=self._as_float(
+                        selection.rollup.university_result.university_overall_score
+                    ),
+                    response_count=self._rollup_scope_response_count(
+                        metrics=list(selection.rollup.source_metrics),
+                        evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                    ),
+                    previous_term_overall_score=previous_score,
+                    has_previous_term=previous_score is not None,
+                ),
+                collections=AnalysisDashboardCollections(
+                    trend_points=trend_points,
+                    sentiment_distribution=self._build_scope_sentiment_distribution(
+                        qualitative_rows
+                    ),
+                    criterion_scores=criterion_scores,
+                    strengths=self._top_criterion_scores(
+                        criterion_scores=criterion_scores,
+                        reverse=True,
+                    ),
+                    concerns=self._top_criterion_scores(
+                        criterion_scores=criterion_scores,
+                        reverse=False,
+                    ),
+                    keyword_summary=self._build_scope_keyword_summary(qualitative_rows),
+                    comparison_chart=AnalysisDashboardComparison(
+                        title='Department Scores',
+                        items=[
+                            AnalysisDashboardComparisonItem(
+                                label=item.department_name,
+                                overall_score=item.overall_score,
+                                highlighted=False,
+                            )
+                            for item in await self._university_rollup_department_items(
+                                department_results=selection.rollup.department_results,
+                                preview_limit=None,
+                            )
+                        ],
+                        is_single_member_scope=False,
+                    ),
+                ),
+                available_departments=available_departments,
+            )
         if resolved.run is None:
             return UniversityDashboardResponse(
                 scope=university_scope,
                 period=self._build_period_metadata(resolved=resolved),
                 incomplete_result_warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisDashboardSummary(),
                 collections=AnalysisDashboardCollections(),
                 available_departments=available_departments,
@@ -1110,49 +3282,123 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        period_id: int | None,
+        scope_id: int | None,
     ) -> FacultyOverviewResponse:
+        selection = await self._resolve_selection_for_university(
+            university_id=user.university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+        )
+        if selection.rollup is not None:
+            return await self._build_rollup_overview_for_faculty_scope(
+                scope=await self._build_faculty_scope(user=user),
+                bundle=selection.rollup,
+                faculty_id=user.id,
+            )
+        resolved = selection.resolved
         return await self._build_overview_for_faculty_scope(
             scope=await self._build_faculty_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            period_id=int(resolved.period.id) if resolved.period is not None else period_id,
             faculty_id=user.id,
+            resolved=resolved,
         )
 
     async def get_department_overview(
         self,
         *,
         user: User,
-        period_id: int,
+        period_id: int | None,
+        scope_id: int | None,
         scope: AnalysisResultDepartmentScope,
     ) -> DepartmentOverviewResponse:
+        selection = await self._resolve_selection_for_university(
+            university_id=user.university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+        )
+        if selection.rollup is not None:
+            if scope is AnalysisResultDepartmentScope.SELF:
+                return await self._build_rollup_overview_for_faculty_scope(
+                    scope=await self._build_department_scope(user=user),
+                    bundle=selection.rollup,
+                    faculty_id=user.id,
+                )
+            return await self._build_rollup_overview_for_department_scope(
+                scope=await self._build_department_scope(user=user),
+                bundle=selection.rollup,
+                department_id=int(user.department_id),
+                self_available=(
+                    self._rollup_faculty_metric(
+                        bundle=selection.rollup,
+                        faculty_id=int(user.id),
+                    )
+                    is not None
+                ),
+            )
+        resolved = selection.resolved
         if scope is AnalysisResultDepartmentScope.SELF:
             return await self._build_overview_for_faculty_scope(
                 scope=await self._build_department_scope(user=user),
                 university_id=user.university_id,
-                period_id=period_id,
+                period_id=int(resolved.period.id) if resolved.period is not None else period_id,
                 faculty_id=user.id,
+                resolved=resolved,
             )
         return await self._build_overview_for_department_scope(
             scope=await self._build_department_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            period_id=int(resolved.period.id) if resolved.period is not None else period_id,
             department_id=int(user.department_id),
             self_available=await self._self_available(
                 university_id=user.university_id,
-                period_id=period_id,
+                period_id=int(resolved.period.id) if resolved.period is not None else period_id,
                 faculty_id=user.id,
             ),
+            resolved=resolved,
         )
 
     async def get_university_overview(
         self,
         *,
         user: User,
-        period_id: int,
+        period_id: int | None,
+        scope_id: int | None,
         scope: AnalysisResultUniversityScope,
         department_id: int | None,
     ) -> UniversityOverviewResponse | None:
+        selection = await self._resolve_selection_for_university(
+            university_id=user.university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+        )
+        if selection.rollup is not None:
+            if scope is AnalysisResultUniversityScope.DEPARTMENT:
+                if not await self._department_exists_in_university(
+                    university_id=user.university_id,
+                    department_id=int(department_id),
+                ):
+                    return None
+                department_name = await self.session.scalar(
+                    select(Department.name).where(Department.id == int(department_id))
+                )
+                return await self._build_rollup_overview_for_department_scope(
+                    scope=UniversityScopeMetadata(university_id=user.university_id),
+                    bundle=selection.rollup,
+                    department_id=int(department_id),
+                    available_departments=await self._department_options(user.university_id),
+                    scope_label=department_name or f'Department {department_id}',
+                )
+            return await self._build_rollup_overview_for_university_scope(
+                scope=UniversityScopeMetadata(university_id=user.university_id),
+                bundle=selection.rollup,
+                available_departments=await self._department_options(user.university_id),
+            )
+        resolved = selection.resolved
         if scope is AnalysisResultUniversityScope.DEPARTMENT:
             if not await self._department_exists_in_university(
                 university_id=user.university_id,
@@ -1162,74 +3408,153 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return await self._build_overview_for_department_scope(
                 scope=UniversityScopeMetadata(university_id=user.university_id),
                 university_id=user.university_id,
-                period_id=period_id,
+                period_id=int(resolved.period.id) if resolved.period is not None else period_id,
                 department_id=int(department_id),
                 available_departments=await self._department_options(user.university_id),
+                resolved=resolved,
             )
         return await self._build_overview_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
             university_id=user.university_id,
-            period_id=period_id,
+            period_id=int(resolved.period.id) if resolved.period is not None else period_id,
             available_departments=await self._department_options(user.university_id),
+            resolved=resolved,
         )
 
     async def get_faculty_template_detail(
         self,
         *,
         user: User,
-        period_id: int,
+        period_id: int | None,
+        scope_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
     ) -> FacultyTemplateDetailResponse:
+        selection = await self._resolve_selection_for_university(
+            university_id=user.university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
+        )
+        if selection.rollup is not None:
+            return await self._build_rollup_template_detail_for_faculty_scope(
+                scope=await self._build_faculty_scope(user=user),
+                bundle=selection.rollup,
+                faculty_id=user.id,
+                evaluator_source=evaluator_source,
+                subject_id=subject_id,
+            )
+        resolved = selection.resolved
         return await self._build_template_detail_for_faculty_scope(
             scope=await self._build_faculty_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            period_id=int(resolved.period.id) if resolved.period is not None else period_id,
             faculty_id=user.id,
             evaluator_source=evaluator_source,
             subject_id=subject_id,
+            resolved=resolved,
         )
 
     async def get_department_template_detail(
         self,
         *,
         user: User,
-        period_id: int,
+        period_id: int | None,
+        scope_id: int | None,
         scope: AnalysisResultDepartmentScope,
         evaluator_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
     ) -> DepartmentTemplateDetailResponse:
+        selection = await self._resolve_selection_for_university(
+            university_id=user.university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
+        )
+        if selection.rollup is not None:
+            if scope is AnalysisResultDepartmentScope.SELF:
+                return await self._build_rollup_template_detail_for_faculty_scope(
+                    scope=await self._build_department_scope(user=user),
+                    bundle=selection.rollup,
+                    faculty_id=user.id,
+                    evaluator_source=evaluator_source,
+                    subject_id=subject_id,
+                )
+            return await self._build_rollup_template_detail_for_department_scope(
+                scope=await self._build_department_scope(user=user),
+                bundle=selection.rollup,
+                department_id=int(user.department_id),
+                evaluator_source=evaluator_source,
+                self_available=(
+                    self._rollup_faculty_metric(
+                        bundle=selection.rollup,
+                        faculty_id=int(user.id),
+                    )
+                    is not None
+                ),
+            )
+        resolved = selection.resolved
         if scope is AnalysisResultDepartmentScope.SELF:
             return await self._build_template_detail_for_faculty_scope(
                 scope=await self._build_department_scope(user=user),
                 university_id=user.university_id,
-                period_id=period_id,
+                period_id=int(resolved.period.id) if resolved.period is not None else period_id,
                 faculty_id=user.id,
                 evaluator_source=evaluator_source,
                 subject_id=subject_id,
+                resolved=resolved,
             )
         return await self._build_template_detail_for_department_scope(
             scope=await self._build_department_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            period_id=int(resolved.period.id) if resolved.period is not None else period_id,
             department_id=int(user.department_id),
             evaluator_source=evaluator_source,
             self_available=await self._self_available(
                 university_id=user.university_id,
-                period_id=period_id,
+                period_id=int(resolved.period.id) if resolved.period is not None else period_id,
                 faculty_id=user.id,
             ),
+            resolved=resolved,
         )
 
     async def get_university_template_detail(
         self,
         *,
         user: User,
-        period_id: int,
+        period_id: int | None,
+        scope_id: int | None,
         scope: AnalysisResultUniversityScope,
         department_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> UniversityTemplateDetailResponse | None:
+        selection = await self._resolve_selection_for_university(
+            university_id=user.university_id,
+            period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=evaluator_source,
+        )
+        if selection.rollup is not None:
+            if scope is AnalysisResultUniversityScope.DEPARTMENT:
+                if not await self._department_exists_in_university(
+                    university_id=user.university_id,
+                    department_id=int(department_id),
+                ):
+                    return None
+                return await self._build_rollup_template_detail_for_department_scope(
+                    scope=UniversityScopeMetadata(university_id=user.university_id),
+                    bundle=selection.rollup,
+                    department_id=int(department_id),
+                    evaluator_source=evaluator_source,
+                    available_departments=await self._department_options(user.university_id),
+                )
+            return await self._build_rollup_template_detail_for_university_scope(
+                scope=UniversityScopeMetadata(university_id=user.university_id),
+                bundle=selection.rollup,
+                evaluator_source=evaluator_source,
+                available_departments=await self._department_options(user.university_id),
+            )
+        resolved = selection.resolved
         if scope is AnalysisResultUniversityScope.DEPARTMENT:
             if not await self._department_exists_in_university(
                 university_id=user.university_id,
@@ -1239,17 +3564,19 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return await self._build_template_detail_for_department_scope(
                 scope=UniversityScopeMetadata(university_id=user.university_id),
                 university_id=user.university_id,
-                period_id=period_id,
+                period_id=int(resolved.period.id) if resolved.period is not None else period_id,
                 department_id=int(department_id),
                 evaluator_source=evaluator_source,
                 available_departments=await self._department_options(user.university_id),
+                resolved=resolved,
             )
         return await self._build_template_detail_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
             university_id=user.university_id,
-            period_id=period_id,
+            period_id=int(resolved.period.id) if resolved.period is not None else period_id,
             evaluator_source=evaluator_source,
             available_departments=await self._department_options(user.university_id),
+            resolved=resolved,
         )
 
     async def _resolve_run_for_university(
@@ -1257,7 +3584,18 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         university_id: int,
         period_id: int | None,
+        scope_id: int | None = None,
     ) -> _ResolvedResultRun:
+        selected_scope: AnalysisScopeRef | None = None
+        resolved_period_id = period_id
+        if scope_id is not None:
+            selected_scope, resolved_period_id = await self._resolve_period_scope_selector(
+                university_id=university_id,
+                scope_id=scope_id,
+            )
+            if selected_scope is not None and resolved_period_id is None:
+                return _ResolvedResultRun(period=None, run=None, selected_scope=selected_scope)
+
         period_options = (
             selectinload(EvaluationPeriod.assignments)
             .selectinload(EvaluationPeriodTemplate.template)
@@ -1270,31 +3608,55 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             ),
             selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
         )
-        if period_id is not None:
+        if resolved_period_id is not None:
             period = await self.session.scalar(
                 select(EvaluationPeriod)
                 .options(*period_options)
                 .where(
-                    EvaluationPeriod.id == period_id,
+                    EvaluationPeriod.id == resolved_period_id,
                     EvaluationPeriod.university_id == university_id,
                 )
             )
             if period is None:
-                return _ResolvedResultRun(period=None, run=None)
+                return _ResolvedResultRun(period=None, run=None, selected_scope=selected_scope)
             run = await self.session.scalar(
                 select(EvaluationAnalysisRun)
                 .options(selectinload(EvaluationAnalysisRun.period))
                 .where(
-                    EvaluationAnalysisRun.period_id == period_id,
+                    EvaluationAnalysisRun.period_id == resolved_period_id,
                     EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
                 )
             )
-            return _ResolvedResultRun(period=period, run=run)
+            return _ResolvedResultRun(period=period, run=run, selected_scope=selected_scope)
 
         visible_runs = await self._list_visible_runs_for_university(university_id=university_id)
         if not visible_runs:
-            return _ResolvedResultRun(period=None, run=None)
+            return _ResolvedResultRun(period=None, run=None, selected_scope=selected_scope)
         return visible_runs[0]
+
+    async def _resolve_period_scope_selector(
+        self,
+        *,
+        university_id: int,
+        scope_id: int,
+    ) -> tuple[AnalysisScopeRef | None, int | None]:
+        scope_service = self._analysis_scope_service()
+        scope = await scope_service.resolve_scope(university_id=university_id, scope_id=scope_id)
+        if scope is None:
+            return (None, None)
+
+        scope_ref = scope_service.serialize_scope(scope=scope)
+        if scope.scope_level is not AnalysisScopeLevel.PERIOD:
+            return (scope_ref, None)
+
+        period_id = await self.session.scalar(
+            select(EvaluationAnalysisScopeSource.period_id).where(
+                EvaluationAnalysisScopeSource.scope_id == scope_id,
+                EvaluationAnalysisScopeSource.source_kind == AnalysisScopeSourceKind.LIVE_PERIOD,
+                EvaluationAnalysisScopeSource.period_id.is_not(None),
+            )
+        )
+        return (scope_ref, int(period_id) if period_id is not None else None)
 
     async def _list_visible_runs_for_university(
         self,
@@ -1383,6 +3745,21 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
         )
 
+    def _empty_state_for_missing_run(
+        self,
+        *,
+        resolved: _ResolvedResultRun,
+    ) -> AnalysisResultEmptyState:
+        if resolved.selected_scope is not None:
+            return AnalysisResultEmptyState(
+                is_empty=True,
+                reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+            )
+        return AnalysisResultEmptyState(
+            is_empty=True,
+            reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
+        )
+
     def _build_record_period_metadata(
         self,
         *,
@@ -1390,6 +3767,21 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> AnalysisResultPeriodRecordMetadata:
         period_label, school_year_label, semester = _period_labels(resolved.period)
         return AnalysisResultPeriodRecordMetadata(
+            scope_id=(
+                int(resolved.selected_scope.scope_id)
+                if resolved.selected_scope is not None
+                else None
+            ),
+            scope_level=(
+                resolved.selected_scope.scope_level.value
+                if resolved.selected_scope is not None
+                else ('period' if resolved.period is not None else None)
+            ),
+            scope_label=(
+                resolved.selected_scope.scope_label
+                if resolved.selected_scope is not None
+                else (period_label if resolved.period is not None else None)
+            ),
             period_id=int(resolved.period.id) if resolved.period is not None else None,
             run_id=int(resolved.run.id) if resolved.run is not None else None,
             period_label=period_label if resolved.period is not None else None,
@@ -1402,6 +3794,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 resolved.period.assessment_period if resolved.period is not None else None
             ),
             run_status=resolved.run.status if resolved.run is not None else None,
+            details_available=self._period_details_available(resolved=resolved),
+            details_unavailable_reason=self._period_details_unavailable_reason(resolved=resolved),
         )
 
     def _dashboard_response(
@@ -1502,9 +3896,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         faculty_id: int,
     ) -> bool:
+        if period_id is None:
+            return False
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
             period_id=period_id,
@@ -1588,7 +3984,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _build_scope_sentiment_distribution(
         self,
-        qualitative_rows: list[EvaluationAnalysisQualitativeResponse],
+        qualitative_rows: list[
+            EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse
+        ],
     ) -> list[SentimentDistributionItem]:
         analyzed_rows = [
             row for row in qualitative_rows if not row.skipped and row.sentiment_label is not None
@@ -1601,7 +3999,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _build_scope_keyword_summary(
         self,
-        qualitative_rows: list[EvaluationAnalysisQualitativeResponse],
+        qualitative_rows: list[
+            EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse
+        ],
     ) -> list[KeywordSummaryItem]:
         analyzed_rows = [row for row in qualitative_rows if not row.skipped]
         keyword_rows = self._aggregation_helper()._build_top_keywords(analyzed_rows=analyzed_rows)
@@ -1609,21 +4009,29 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _build_text_response_item(
         self,
-        row: EvaluationAnalysisQualitativeResponse,
+        row: EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse,
         *,
         current_user_id: int | None = None,
     ) -> AnalysisTextResponseItem | None:
-        text_value = getattr(row.submission_item, 'text_value', None)
+        submission_item = getattr(row, 'submission_item', None)
+        open_response = getattr(row, 'open_response', None)
+        text_value = getattr(submission_item, 'text_value', None) or getattr(
+            open_response,
+            'response_text',
+            None,
+        )
         if text_value is None:
             return None
         return AnalysisTextResponseItem(
             analysis_response_id=int(row.id),
             template_question_id=row.template_question_id,
-            prompt=getattr(row.submission_item, 'question_prompt', None),
+            prompt=getattr(submission_item, 'question_prompt', None)
+            or getattr(open_response, 'question_prompt_snapshot', None),
             evaluator_role=row.evaluator_role,
             authored_by_current_user=bool(
                 current_user_id is not None
-                and getattr(row.submission, 'evaluator_id', None) == current_user_id
+                and getattr(getattr(row, 'submission', None), 'evaluator_id', None)
+                == current_user_id
             ),
             text=text_value,
             sentiment_label=row.sentiment_label,
@@ -1645,7 +4053,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _bucket_feedback(
         self,
-        rows: list[EvaluationAnalysisQualitativeResponse],
+        rows: list[EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse],
         *,
         current_user_id: int | None = None,
     ) -> AnalysisFeedbackBuckets:
@@ -1668,7 +4076,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _remark_items(
         self,
-        rows: list[EvaluationAnalysisQualitativeResponse],
+        rows: list[EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse],
         *,
         current_user_id: int | None = None,
     ) -> list[AnalysisTextResponseItem]:
@@ -1959,11 +4367,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
     ) -> DepartmentDashboardResponse:
         return await self._build_dashboard_for_faculty_scope(
             scope=await self._build_department_scope(user=user),
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
             faculty_id=user.id,
         )
 
@@ -1973,13 +4383,115 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         scope: FacultyScopeMetadata | DepartmentScopeMetadata,
         university_id: int,
         period_id: int | None,
+        scope_id: int | None,
         faculty_id: int,
         self_available: bool | None = None,
     ) -> FacultyDashboardResponse | DepartmentDashboardResponse:
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
         )
+        if selection.rollup is not None:
+            faculty_metric = self._rollup_faculty_metric(
+                bundle=selection.rollup,
+                faculty_id=int(faculty_id),
+            )
+            if self_available is None and isinstance(scope, DepartmentScopeMetadata):
+                self_available = faculty_metric is not None
+            if faculty_metric is None or faculty_metric.overall_score is None:
+                return self._dashboard_response(
+                    scope=scope,
+                    period=selection.rollup.records_period,
+                    warning=self._build_warning_state(run=None),
+                    empty_state=AnalysisResultEmptyState(
+                        is_empty=True,
+                        reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+                    ),
+                    summary=AnalysisDashboardSummary(),
+                    collections=AnalysisDashboardCollections(),
+                    self_available=self_available,
+                )
+
+            scoped_metrics = self._rollup_scope_source_metrics_for_faculty(
+                bundle=selection.rollup,
+                faculty_id=faculty_id,
+            )
+            criterion_scores = (
+                self._criterion_score_items(
+                    faculty_metric.criterion_averages,
+                    criterion_titles=self._criterion_titles_from_rollup_bundle(
+                        selection.rollup.detail_bundle
+                    ),
+                )
+                if selection.rollup.detail_bundle is not None
+                else []
+            )
+            trend_points = await self._build_rollup_trend_points(
+                university_id=university_id,
+                anchor_scope=selection.rollup.scope,
+                score_resolver=lambda bundle: (
+                    metric.overall_score
+                    if (
+                        metric := self._rollup_faculty_metric(
+                            bundle=bundle,
+                            faculty_id=int(faculty_id),
+                        )
+                    )
+                    is not None
+                    else None
+                ),
+            )
+            previous_score = trend_points[-2].overall_score if len(trend_points) >= 2 else None
+            department_id = None
+            if isinstance(scope, FacultyScopeMetadata):
+                department_id = scope.department_id
+            elif isinstance(scope, DepartmentScopeMetadata):
+                department_id = scope.department_id
+            qualitative_rows = self._rollup_scope_qualitative_rows(
+                metrics=scoped_metrics,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            return self._dashboard_response(
+                scope=scope,
+                period=selection.rollup.records_period,
+                warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=AnalysisDashboardSummary(
+                    overall_score=faculty_metric.overall_score,
+                    response_count=self._rollup_scope_response_count(
+                        metrics=scoped_metrics,
+                        evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                    ),
+                    previous_term_overall_score=previous_score,
+                    has_previous_term=previous_score is not None,
+                ),
+                collections=AnalysisDashboardCollections(
+                    trend_points=trend_points,
+                    sentiment_distribution=self._build_scope_sentiment_distribution(
+                        qualitative_rows
+                    ),
+                    criterion_scores=criterion_scores,
+                    strengths=self._top_criterion_scores(
+                        criterion_scores=criterion_scores,
+                        reverse=True,
+                    ),
+                    concerns=self._top_criterion_scores(
+                        criterion_scores=criterion_scores,
+                        reverse=False,
+                    ),
+                    keyword_summary=self._build_scope_keyword_summary(qualitative_rows),
+                    comparison_chart=await self._build_rollup_faculty_comparison_chart(
+                        bundle=selection.rollup,
+                        faculty_id=faculty_id,
+                        department_id=department_id,
+                    ),
+                ),
+                self_available=self_available,
+            )
+
+        resolved = selection.resolved
         if resolved.run is None:
             if self_available is None and isinstance(scope, DepartmentScopeMetadata):
                 self_available = False
@@ -1987,10 +4499,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisDashboardSummary(),
                 collections=AnalysisDashboardCollections(),
                 self_available=self_available,
@@ -2077,34 +4586,153 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         user: User,
         period_id: int | None,
+        scope_id: int | None,
         department_id: int,
         scope_metadata: DepartmentScopeMetadata | UniversityScopeMetadata,
         available_departments: list[AnalysisDepartmentOption] | None = None,
         scope_label: str | None = None,
         include_self_available: bool,
     ) -> DepartmentDashboardResponse | UniversityDashboardResponse:
-        resolved = await self._resolve_run_for_university(
+        selection = await self._resolve_selection_for_university(
             university_id=user.university_id,
             period_id=period_id,
+            scope_id=scope_id,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
         )
-        self_available = (
-            await self._self_available(
-                university_id=user.university_id,
-                period_id=int(period_id),
-                faculty_id=user.id,
+        resolved = selection.resolved
+        if include_self_available and selection.rollup is not None:
+            self_available = (
+                self._rollup_faculty_metric(
+                    bundle=selection.rollup,
+                    faculty_id=int(user.id),
+                )
+                is not None
             )
-            if include_self_available and period_id is not None
-            else None
-        )
+        else:
+            self_available = (
+                await self._self_available(
+                    university_id=user.university_id,
+                    period_id=(
+                        int(resolved.period.id) if resolved.period is not None else period_id
+                    ),
+                    faculty_id=user.id,
+                )
+                if include_self_available
+                else None
+            )
+        if selection.rollup is not None:
+            scoped_metrics = self._rollup_scope_source_metrics_for_department(
+                bundle=selection.rollup,
+                department_id=department_id,
+            )
+            department_result = next(
+                (
+                    row
+                    for row in selection.rollup.department_results
+                    if int(row.department_id) == int(department_id)
+                ),
+                None,
+            )
+            if department_result is None or department_result.dept_overall_score is None:
+                return self._dashboard_response(
+                    scope=scope_metadata,
+                    period=selection.rollup.records_period,
+                    warning=self._build_warning_state(run=None),
+                    empty_state=AnalysisResultEmptyState(
+                        is_empty=True,
+                        reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+                    ),
+                    summary=AnalysisDashboardSummary(),
+                    collections=AnalysisDashboardCollections(),
+                    available_departments=available_departments,
+                    self_available=self_available,
+                )
+            criterion_scores = (
+                self._criterion_score_items(
+                    department_result.criterion_averages,
+                    criterion_titles=self._criterion_titles_from_rollup_bundle(
+                        selection.rollup.detail_bundle
+                    ),
+                )
+                if selection.rollup.detail_bundle is not None
+                else []
+            )
+            trend_points = await self._build_rollup_trend_points(
+                university_id=user.university_id,
+                anchor_scope=selection.rollup.scope,
+                score_resolver=lambda bundle: self._as_float(
+                    next(
+                        (
+                            row.dept_overall_score
+                            for row in bundle.department_results
+                            if int(row.department_id) == int(department_id)
+                        ),
+                        None,
+                    )
+                ),
+            )
+            previous_score = trend_points[-2].overall_score if len(trend_points) >= 2 else None
+            qualitative_rows = self._rollup_scope_qualitative_rows(
+                metrics=scoped_metrics,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            return self._dashboard_response(
+                scope=scope_metadata,
+                period=selection.rollup.records_period,
+                warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+                summary=AnalysisDashboardSummary(
+                    overall_score=self._as_float(department_result.dept_overall_score),
+                    response_count=self._rollup_scope_response_count(
+                        metrics=scoped_metrics,
+                        evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                    ),
+                    previous_term_overall_score=previous_score,
+                    has_previous_term=previous_score is not None,
+                ),
+                collections=AnalysisDashboardCollections(
+                    trend_points=trend_points,
+                    sentiment_distribution=self._build_scope_sentiment_distribution(
+                        qualitative_rows
+                    ),
+                    criterion_scores=criterion_scores,
+                    strengths=self._top_criterion_scores(
+                        criterion_scores=criterion_scores,
+                        reverse=True,
+                    ),
+                    concerns=self._top_criterion_scores(
+                        criterion_scores=criterion_scores,
+                        reverse=False,
+                    ),
+                    keyword_summary=self._build_scope_keyword_summary(qualitative_rows),
+                    comparison_chart=AnalysisDashboardComparison(
+                        title='Department vs University Average',
+                        items=[
+                            AnalysisDashboardComparisonItem(
+                                label=scope_label or 'Department',
+                                overall_score=self._as_float(department_result.dept_overall_score),
+                                highlighted=True,
+                            ),
+                            AnalysisDashboardComparisonItem(
+                                label='University Average',
+                                overall_score=self._as_float(
+                                    selection.rollup.university_result.university_overall_score
+                                ),
+                                highlighted=False,
+                            ),
+                        ],
+                        is_single_member_scope=False,
+                    ),
+                ),
+                available_departments=available_departments,
+                self_available=self_available,
+            )
         if resolved.run is None:
             return self._dashboard_response(
                 scope=scope_metadata,
                 period=self._build_period_metadata(resolved=resolved),
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisDashboardSummary(),
                 collections=AnalysisDashboardCollections(),
                 available_departments=available_departments,
@@ -2272,19 +4900,1205 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             else [],
         )
 
+    async def _build_rollup_overview_for_faculty_scope(
+        self,
+        *,
+        scope: FacultyScopeMetadata | DepartmentScopeMetadata,
+        bundle: _RollupScopeBundle,
+        faculty_id: int,
+        self_available: bool | None = None,
+    ) -> FacultyOverviewResponse | DepartmentOverviewResponse:
+        faculty_metric = self._rollup_faculty_metric(
+            bundle=bundle,
+            faculty_id=int(faculty_id),
+        )
+        if self_available is None and isinstance(scope, DepartmentScopeMetadata):
+            self_available = faculty_metric is not None
+        if faculty_metric is None or faculty_metric.overall_score is None:
+            return self._overview_response(
+                scope=scope,
+                period=bundle.records_period,
+                warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+                ),
+                summary=AnalysisOverviewSummary(),
+                collections=AnalysisOverviewCollections(),
+                self_available=self_available,
+            )
+
+        scoped_metrics = self._rollup_scope_source_metrics_for_faculty(
+            bundle=bundle,
+            faculty_id=faculty_id,
+        )
+        student_criterion_map = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        )[1]
+        department_head_criterion_map = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+        )[1]
+        criterion_titles = self._criterion_titles_from_rollup_bundle(bundle.detail_bundle)
+        student_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        )
+        department_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+        )
+        department_id = (
+            scope.department_id
+            if isinstance(scope, (FacultyScopeMetadata, DepartmentScopeMetadata))
+            else None
+        )
+        return self._overview_response(
+            scope=scope,
+            period=bundle.records_period,
+            warning=self._build_warning_state(run=None),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            summary=AnalysisOverviewSummary(
+                academic_term_label=self._rollup_academic_term_label(bundle=bundle),
+                respondents_count=self._rollup_scope_response_count(
+                    metrics=scoped_metrics,
+                    evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                ),
+                overall_score=faculty_metric.overall_score,
+            ),
+            collections=AnalysisOverviewCollections(
+                comparison_chart=await self._build_rollup_faculty_comparison_chart(
+                    bundle=bundle,
+                    faculty_id=faculty_id,
+                    department_id=department_id,
+                ),
+                criteria_breakdown=self._build_overview_criteria_breakdown_for_template_mode(
+                    template_mode=(bundle.detail_bundle.mode if bundle.detail_bundle else None),
+                    combined_criteria=(
+                        self._criterion_score_items(
+                            faculty_metric.criterion_averages,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                    student_criteria=(
+                        self._criterion_score_items(
+                            student_criterion_map,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                    department_head_criteria=(
+                        self._criterion_score_items(
+                            department_head_criterion_map,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                ),
+                student_feedback=self._bucket_feedback(
+                    student_rows,
+                    current_user_id=faculty_id,
+                ),
+                department_head_remarks=self._remark_items(
+                    department_rows,
+                    current_user_id=faculty_id,
+                ),
+            ),
+            self_available=self_available,
+        )
+
+    async def _build_rollup_overview_for_department_scope(
+        self,
+        *,
+        scope: DepartmentScopeMetadata | UniversityScopeMetadata,
+        bundle: _RollupScopeBundle,
+        department_id: int,
+        available_departments: list[AnalysisDepartmentOption] | None = None,
+        self_available: bool | None = None,
+        scope_label: str | None = None,
+    ) -> DepartmentOverviewResponse | UniversityOverviewResponse:
+        department_result = next(
+            (
+                row
+                for row in bundle.department_results
+                if int(row.department_id) == int(department_id)
+            ),
+            None,
+        )
+        if department_result is None or department_result.dept_overall_score is None:
+            return self._overview_response(
+                scope=scope,
+                period=bundle.records_period,
+                warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+                ),
+                summary=AnalysisOverviewSummary(),
+                collections=AnalysisOverviewCollections(),
+                available_departments=available_departments,
+                self_available=self_available,
+            )
+
+        scoped_metrics = self._rollup_scope_source_metrics_for_department(
+            bundle=bundle,
+            department_id=department_id,
+        )
+        student_criterion_map = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        )[1]
+        department_head_criterion_map = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+        )[1]
+        criterion_titles = self._criterion_titles_from_rollup_bundle(bundle.detail_bundle)
+        student_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        )
+        department_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+        )
+        return self._overview_response(
+            scope=scope,
+            period=bundle.records_period,
+            warning=self._build_warning_state(run=None),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            summary=AnalysisOverviewSummary(
+                academic_term_label=self._rollup_academic_term_label(bundle=bundle),
+                respondents_count=self._rollup_scope_response_count(
+                    metrics=scoped_metrics,
+                    evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                ),
+                overall_score=self._as_float(department_result.dept_overall_score),
+            ),
+            collections=AnalysisOverviewCollections(
+                comparison_chart=AnalysisDashboardComparison(
+                    title='Department vs University Average',
+                    items=[
+                        AnalysisDashboardComparisonItem(
+                            label=scope_label or 'Department',
+                            overall_score=self._as_float(department_result.dept_overall_score),
+                            highlighted=True,
+                        ),
+                        AnalysisDashboardComparisonItem(
+                            label='University Average',
+                            overall_score=self._as_float(
+                                bundle.university_result.university_overall_score
+                            ),
+                            highlighted=False,
+                        ),
+                    ],
+                ),
+                criteria_breakdown=self._build_overview_criteria_breakdown_for_template_mode(
+                    template_mode=(bundle.detail_bundle.mode if bundle.detail_bundle else None),
+                    combined_criteria=(
+                        self._criterion_score_items(
+                            department_result.criterion_averages,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                    student_criteria=(
+                        self._criterion_score_items(
+                            student_criterion_map,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                    department_head_criteria=(
+                        self._criterion_score_items(
+                            department_head_criterion_map,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                ),
+                student_feedback=self._bucket_feedback(student_rows),
+                department_head_remarks=self._remark_items(department_rows),
+            ),
+            available_departments=available_departments,
+            self_available=self_available,
+        )
+
+    async def _build_rollup_overview_for_university_scope(
+        self,
+        *,
+        scope: UniversityScopeMetadata,
+        bundle: _RollupScopeBundle,
+        available_departments: list[AnalysisDepartmentOption] | None = None,
+    ) -> UniversityOverviewResponse:
+        if bundle.university_result.university_overall_score is None:
+            return self._overview_response(
+                scope=scope,
+                period=bundle.records_period,
+                warning=self._build_warning_state(run=None),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
+                ),
+                summary=AnalysisOverviewSummary(),
+                collections=AnalysisOverviewCollections(),
+                available_departments=available_departments,
+            )
+
+        scoped_metrics = list(bundle.source_metrics)
+        criterion_titles = self._criterion_titles_from_rollup_bundle(bundle.detail_bundle)
+        student_criterion_map = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        )[1]
+        department_head_criterion_map = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+        )[1]
+        qualitative_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+        )
+        return self._overview_response(
+            scope=scope,
+            period=bundle.records_period,
+            warning=self._build_warning_state(run=None),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            summary=AnalysisOverviewSummary(
+                academic_term_label=self._rollup_academic_term_label(bundle=bundle),
+                respondents_count=self._rollup_scope_response_count(
+                    metrics=scoped_metrics,
+                    evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                ),
+                overall_score=self._as_float(bundle.university_result.university_overall_score),
+            ),
+            collections=AnalysisOverviewCollections(
+                comparison_chart=AnalysisDashboardComparison(
+                    title='Department Scores',
+                    items=[
+                        AnalysisDashboardComparisonItem(
+                            label=item.department_name,
+                            overall_score=item.overall_score,
+                        )
+                        for item in await self._university_rollup_department_items(
+                            department_results=bundle.department_results,
+                            preview_limit=None,
+                        )
+                    ],
+                ),
+                criteria_breakdown=self._build_overview_criteria_breakdown_for_template_mode(
+                    template_mode=(bundle.detail_bundle.mode if bundle.detail_bundle else None),
+                    combined_criteria=(
+                        self._criterion_score_items(
+                            bundle.university_result.criterion_averages,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                    student_criteria=(
+                        self._criterion_score_items(
+                            student_criterion_map,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                    department_head_criteria=(
+                        self._criterion_score_items(
+                            department_head_criterion_map,
+                            criterion_titles=criterion_titles,
+                        )
+                        if bundle.detail_bundle is not None
+                        else []
+                    ),
+                ),
+                feedback=self._bucket_feedback(qualitative_rows),
+            ),
+            available_departments=available_departments,
+        )
+
+    async def _rollup_subject_options_for_faculty_metric(
+        self,
+        *,
+        faculty_metric: _RollupFacultyMetric,
+    ) -> list[AnalysisSubjectOption]:
+        subject_map = await self._subject_map(
+            [item.subject_id for item in faculty_metric.subject_scores]
+        )
+        options = [
+            AnalysisSubjectOption(
+                subject_id=item.subject_id,
+                subject_code=subject_map.get(int(item.subject_id), {}).get('code'),
+                subject_name=subject_map.get(int(item.subject_id), {}).get(
+                    'name', f'Subject {item.subject_id}'
+                ),
+            )
+            for item in faculty_metric.subject_scores
+        ]
+        options.sort(
+            key=lambda item: (
+                (item.subject_code or item.subject_name).lower(),
+                item.subject_id,
+            )
+        )
+        return options
+
+    async def _build_rollup_template_detail_for_faculty_scope(
+        self,
+        *,
+        scope: FacultyScopeMetadata | DepartmentScopeMetadata,
+        bundle: _RollupScopeBundle,
+        faculty_id: int,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None,
+        self_available: bool | None = None,
+    ) -> FacultyTemplateDetailResponse | DepartmentTemplateDetailResponse:
+        faculty_metric = self._rollup_faculty_metric(
+            bundle=bundle,
+            faculty_id=int(faculty_id),
+        )
+        if self_available is None and isinstance(scope, DepartmentScopeMetadata):
+            self_available = faculty_metric is not None
+        if faculty_metric is None or faculty_metric.overall_score is None:
+            return self._template_detail_response(
+                scope=scope,
+                period=bundle.records_period,
+                evaluator_source=evaluator_source,
+                warning=self._build_warning_state(run=None),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                summary=AnalysisTemplateDetailSummary(),
+                collections=AnalysisTemplateDetailCollections(),
+                self_available=self_available,
+                subject_options=[],
+                selected_subject_id=None,
+            )
+
+        subject_allowed = evaluator_source in (
+            AnalysisResultEvaluatorSource.COMBINED,
+            AnalysisResultEvaluatorSource.STUDENT,
+        )
+        subject_options = (
+            await self._rollup_subject_options_for_faculty_metric(faculty_metric=faculty_metric)
+            if subject_allowed and bundle.detail_bundle is not None
+            else []
+        )
+        valid_subject_ids = {option.subject_id for option in subject_options}
+        selected_subject_id = subject_id if subject_id in valid_subject_ids else None
+        scoped_metrics = self._rollup_scope_source_metrics_for_faculty(
+            bundle=bundle,
+            faculty_id=faculty_id,
+        )
+        qualitative_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=evaluator_source,
+        )
+        qualitative_score, sentiment_distribution, dominant_sentiment = self._qualitative_summary(
+            qualitative_rows
+        )
+        overall_numerical_score = (
+            self._rollup_quantitative_values(
+                metrics=scoped_metrics,
+                detail_bundle=bundle.detail_bundle,
+                evaluator_source=evaluator_source,
+                subject_id=selected_subject_id,
+            )[2]
+            if bundle.detail_bundle is not None
+            else faculty_metric.quantitative_score_normalized
+        )
+        overall_evaluation_score = faculty_metric.overall_score
+        if selected_subject_id is not None:
+            subject_result = next(
+                (
+                    row
+                    for row in faculty_metric.subject_scores
+                    if int(row.subject_id) == int(selected_subject_id)
+                ),
+                None,
+            )
+            if subject_result is not None:
+                overall_evaluation_score = subject_result.overall_score
+
+        return self._template_detail_response(
+            scope=scope,
+            period=bundle.records_period,
+            evaluator_source=evaluator_source,
+            warning=self._build_warning_state(run=None),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            summary=AnalysisTemplateDetailSummary(
+                template_mode=bundle.detail_bundle.mode.value if bundle.detail_bundle else None,
+                respondents_count=self._rollup_scope_response_count(
+                    metrics=scoped_metrics,
+                    evaluator_source=evaluator_source,
+                    subject_id=selected_subject_id,
+                ),
+                numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
+                qualitative_weight=float(QUALITATIVE_SCORE_WEIGHT),
+                overall_numerical_score=overall_numerical_score,
+                overall_numerical_score_context=(
+                    AnalysisResultContextLabel.SELECTED_SUBJECT
+                    if selected_subject_id is not None
+                    else AnalysisResultContextLabel.OVERALL
+                ),
+                qualitative_score=qualitative_score,
+                qualitative_score_context=AnalysisResultContextLabel.OVERALL,
+                dominant_sentiment=dominant_sentiment,
+                sentiment_distribution=sentiment_distribution,
+                overall_evaluation_score=overall_evaluation_score,
+                overall_evaluation_score_context=AnalysisResultContextLabel.OVERALL,
+            ),
+            collections=AnalysisTemplateDetailCollections(
+                sections=(
+                    self._build_rollup_template_sections(
+                        detail_bundle=bundle.detail_bundle,
+                        metrics=scoped_metrics,
+                        evaluator_source=evaluator_source,
+                        subject_id=selected_subject_id,
+                    )
+                    if bundle.detail_bundle is not None
+                    else []
+                )
+            ),
+            self_available=self_available,
+            subject_options=subject_options,
+            selected_subject_id=selected_subject_id,
+        )
+
+    async def _build_rollup_template_detail_for_department_scope(
+        self,
+        *,
+        scope: DepartmentScopeMetadata | UniversityScopeMetadata,
+        bundle: _RollupScopeBundle,
+        department_id: int,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        available_departments: list[AnalysisDepartmentOption] | None = None,
+        self_available: bool | None = None,
+    ) -> DepartmentTemplateDetailResponse | UniversityTemplateDetailResponse:
+        department_result = next(
+            (
+                row
+                for row in bundle.department_results
+                if int(row.department_id) == int(department_id)
+            ),
+            None,
+        )
+        if department_result is None or department_result.dept_overall_score is None:
+            return self._template_detail_response(
+                scope=scope,
+                period=bundle.records_period,
+                evaluator_source=evaluator_source,
+                warning=self._build_warning_state(run=None),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                summary=AnalysisTemplateDetailSummary(),
+                collections=AnalysisTemplateDetailCollections(),
+                available_departments=available_departments,
+                self_available=self_available,
+            )
+
+        scoped_metrics = self._rollup_scope_source_metrics_for_department(
+            bundle=bundle,
+            department_id=department_id,
+        )
+        qualitative_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=evaluator_source,
+        )
+        qualitative_score, sentiment_distribution, dominant_sentiment = self._qualitative_summary(
+            qualitative_rows
+        )
+        overall_numerical_score = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=evaluator_source,
+        )[2]
+        return self._template_detail_response(
+            scope=scope,
+            period=bundle.records_period,
+            evaluator_source=evaluator_source,
+            warning=self._build_warning_state(run=None),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            summary=AnalysisTemplateDetailSummary(
+                template_mode=bundle.detail_bundle.mode.value if bundle.detail_bundle else None,
+                respondents_count=self._rollup_scope_response_count(
+                    metrics=scoped_metrics,
+                    evaluator_source=evaluator_source,
+                ),
+                numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
+                qualitative_weight=float(QUALITATIVE_SCORE_WEIGHT),
+                overall_numerical_score=overall_numerical_score,
+                qualitative_score=qualitative_score,
+                dominant_sentiment=dominant_sentiment,
+                sentiment_distribution=sentiment_distribution,
+                overall_evaluation_score=self._as_float(department_result.dept_overall_score),
+            ),
+            collections=AnalysisTemplateDetailCollections(
+                sections=(
+                    self._build_rollup_template_sections(
+                        detail_bundle=bundle.detail_bundle,
+                        metrics=scoped_metrics,
+                        evaluator_source=evaluator_source,
+                    )
+                    if bundle.detail_bundle is not None
+                    else []
+                )
+            ),
+            available_departments=available_departments,
+            self_available=self_available,
+        )
+
+    async def _build_rollup_template_detail_for_university_scope(
+        self,
+        *,
+        scope: UniversityScopeMetadata,
+        bundle: _RollupScopeBundle,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        available_departments: list[AnalysisDepartmentOption] | None = None,
+    ) -> UniversityTemplateDetailResponse:
+        if bundle.university_result.university_overall_score is None:
+            return self._template_detail_response(
+                scope=scope,
+                period=bundle.records_period,
+                evaluator_source=evaluator_source,
+                warning=self._build_warning_state(run=None),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+                summary=AnalysisTemplateDetailSummary(),
+                collections=AnalysisTemplateDetailCollections(),
+                available_departments=available_departments,
+            )
+
+        scoped_metrics = list(bundle.source_metrics)
+        qualitative_rows = self._rollup_scope_qualitative_rows(
+            metrics=scoped_metrics,
+            evaluator_source=evaluator_source,
+        )
+        qualitative_score, sentiment_distribution, dominant_sentiment = self._qualitative_summary(
+            qualitative_rows
+        )
+        overall_numerical_score = self._rollup_quantitative_values(
+            metrics=scoped_metrics,
+            detail_bundle=bundle.detail_bundle,
+            evaluator_source=evaluator_source,
+        )[2]
+        return self._template_detail_response(
+            scope=scope,
+            period=bundle.records_period,
+            evaluator_source=evaluator_source,
+            warning=self._build_warning_state(run=None),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+            summary=AnalysisTemplateDetailSummary(
+                template_mode=bundle.detail_bundle.mode.value if bundle.detail_bundle else None,
+                respondents_count=self._rollup_scope_response_count(
+                    metrics=scoped_metrics,
+                    evaluator_source=evaluator_source,
+                ),
+                numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
+                qualitative_weight=float(QUALITATIVE_SCORE_WEIGHT),
+                overall_numerical_score=overall_numerical_score,
+                qualitative_score=qualitative_score,
+                dominant_sentiment=dominant_sentiment,
+                sentiment_distribution=sentiment_distribution,
+                overall_evaluation_score=self._as_float(
+                    bundle.university_result.university_overall_score
+                ),
+            ),
+            collections=AnalysisTemplateDetailCollections(
+                sections=(
+                    self._build_rollup_template_sections(
+                        detail_bundle=bundle.detail_bundle,
+                        metrics=scoped_metrics,
+                        evaluator_source=evaluator_source,
+                    )
+                    if bundle.detail_bundle is not None
+                    else []
+                )
+            ),
+            available_departments=available_departments,
+        )
+
+    def _build_overview_criteria_breakdown_for_template_mode(
+        self,
+        *,
+        template_mode: TemplateMode | None,
+        combined_criteria: list[CriterionScoreItem],
+        student_criteria: list[CriterionScoreItem],
+        department_head_criteria: list[CriterionScoreItem],
+    ) -> AnalysisOverviewCriteriaBreakdown:
+        template_mode_value = template_mode.value if template_mode is not None else None
+        combined_sections: list[AnalysisOverviewCriteriaSection] = []
+        if template_mode is TemplateMode.SEPARATE:
+            if student_criteria:
+                combined_sections.append(
+                    AnalysisOverviewCriteriaSection(
+                        label='Student Evaluation',
+                        evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+                        criteria=student_criteria,
+                    )
+                )
+            if department_head_criteria:
+                combined_sections.append(
+                    AnalysisOverviewCriteriaSection(
+                        label='Department Head Evaluation',
+                        evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+                        criteria=department_head_criteria,
+                    )
+                )
+        elif combined_criteria:
+            combined_sections.append(
+                AnalysisOverviewCriteriaSection(
+                    label='Combined',
+                    evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+                    criteria=combined_criteria,
+                )
+            )
+        return AnalysisOverviewCriteriaBreakdown(
+            template_mode=template_mode_value,
+            combined_sections=combined_sections,
+            student_sections=[
+                AnalysisOverviewCriteriaSection(
+                    label='Students',
+                    evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+                    criteria=student_criteria,
+                )
+            ]
+            if student_criteria
+            else [],
+            department_head_sections=[
+                AnalysisOverviewCriteriaSection(
+                    label='Department Head',
+                    evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+                    criteria=department_head_criteria,
+                )
+            ]
+            if department_head_criteria
+            else [],
+        )
+
+    def _rollup_evaluator_roles(
+        self,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> tuple[AnalysisEvaluatorRole, ...]:
+        if evaluator_source is AnalysisResultEvaluatorSource.STUDENT:
+            return (AnalysisEvaluatorRole.STUDENT,)
+        if evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+            return (AnalysisEvaluatorRole.DEPARTMENT_HEAD,)
+        return (
+            AnalysisEvaluatorRole.STUDENT,
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+        )
+
+    def _rollup_scope_source_metrics_for_faculty(
+        self,
+        *,
+        bundle: _RollupScopeBundle,
+        faculty_id: int,
+    ) -> list[_RollupFacultySourceMetric]:
+        return [
+            metric
+            for metric in bundle.source_metrics
+            if int(metric.faculty_key) == int(faculty_id)
+            or (
+                metric.linked_faculty_id is not None
+                and int(metric.linked_faculty_id) == int(faculty_id)
+            )
+        ]
+
+    def _rollup_faculty_metric(
+        self,
+        *,
+        bundle: _RollupScopeBundle,
+        faculty_id: int,
+    ) -> _RollupFacultyMetric | None:
+        direct_metric = bundle.faculty_metrics.get(int(faculty_id))
+        if direct_metric is not None:
+            return direct_metric
+        return next(
+            (
+                metric
+                for metric in bundle.faculty_metrics.values()
+                if metric.linked_faculty_id is not None
+                and int(metric.linked_faculty_id) == int(faculty_id)
+            ),
+            None,
+        )
+
+    def _rollup_scope_source_metrics_for_department(
+        self,
+        *,
+        bundle: _RollupScopeBundle,
+        department_id: int,
+    ) -> list[_RollupFacultySourceMetric]:
+        return [
+            metric
+            for metric in bundle.source_metrics
+            if metric.department_id is not None and int(metric.department_id) == int(department_id)
+        ]
+
+    def _rollup_scope_qualitative_rows(
+        self,
+        *,
+        metrics: list[_RollupFacultySourceMetric],
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None = None,
+    ) -> list[EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse]:
+        roles = set(self._rollup_evaluator_roles(evaluator_source))
+        rows: list[
+            EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse
+        ] = []
+        for metric in metrics:
+            for row in metric.qualitative_rows:
+                if getattr(row, 'evaluator_role', None) not in roles:
+                    continue
+                if subject_id is not None and int(getattr(row, 'subject_id', 0) or 0) != int(
+                    subject_id
+                ):
+                    continue
+                rows.append(row)
+        return rows
+
+    def _rollup_scope_response_count(
+        self,
+        *,
+        metrics: list[_RollupFacultySourceMetric],
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None = None,
+    ) -> int:
+        qualitative_rows = self._rollup_scope_qualitative_rows(
+            metrics=metrics,
+            evaluator_source=evaluator_source,
+            subject_id=subject_id,
+        )
+        qualitative_count = len(
+            {
+                int(getattr(row, 'response_id', getattr(row, 'record_id', row.id)))
+                for row in qualitative_rows
+            }
+        )
+        quantitative_count = 0
+        for metric in metrics:
+            for role in self._rollup_evaluator_roles(evaluator_source):
+                if subject_id is not None:
+                    scoped_rows = [
+                        row
+                        for row in metric.subject_rows
+                        if row.evaluator_role is role and int(row.subject_id) == int(subject_id)
+                    ]
+                else:
+                    scoped_rows = list(metric.question_rows_by_role.get(role, []))
+                quantitative_count += max(
+                    (int(row.response_count) for row in scoped_rows),
+                    default=0,
+                )
+        return max(qualitative_count, quantitative_count)
+
+    def _build_rollup_template_section(
+        self,
+        *,
+        binding: _RollupTemplateBinding,
+        label: str,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        quantitative_rows: list[_RollupQuestionAccumulator | _RollupSubjectQuestionAccumulator],
+        qualitative_rows: list[
+            EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse
+        ],
+        context_label: AnalysisResultContextLabel,
+    ) -> AnalysisTemplateDetailSection:
+        question_metrics = self._question_metric_map(quantitative_rows)
+        criteria: list[AnalysisTemplateCriterionMetric] = []
+        for criterion in binding.criteria:
+            criterion_questions = [
+                question
+                for question in binding.questions
+                if question.question_type == QuestionType.LIKERT.value
+                and question.criterion_id is not None
+                and int(question.criterion_id) == int(criterion.criterion_id)
+            ]
+            question_items = [
+                AnalysisTemplateQuestionMetric(
+                    template_question_id=int(question.template_question_id),
+                    prompt=question.prompt,
+                    question_type=question.question_type,
+                    average_score=question_metrics.get(int(question.template_question_id), {}).get(
+                        'average_score'
+                    ),
+                    response_count=int(
+                        question_metrics.get(int(question.template_question_id), {}).get(
+                            'response_count'
+                        )
+                        or 0
+                    ),
+                )
+                for question in criterion_questions
+            ]
+            averages = [
+                question.average_score
+                for question in question_items
+                if question.average_score is not None
+            ]
+            criteria.append(
+                AnalysisTemplateCriterionMetric(
+                    criterion_id=int(criterion.criterion_id),
+                    title=criterion.title,
+                    description=criterion.description,
+                    weight_pct=self._as_float(criterion.weight_pct),
+                    average_score=mean(averages) if averages else None,
+                    questions=question_items,
+                )
+            )
+
+        text_items_by_question: dict[int, list[AnalysisTextResponseItem]] = defaultdict(list)
+        score_by_question: dict[int, list[float]] = defaultdict(list)
+        for row in qualitative_rows:
+            item = self._build_text_response_item(row)
+            if item is None or row.template_question_id is None:
+                continue
+            text_items_by_question[int(row.template_question_id)].append(item)
+            if row.qualitative_score is not None:
+                score_by_question[int(row.template_question_id)].append(
+                    float(row.qualitative_score)
+                )
+
+        open_ended_questions = [
+            AnalysisTemplateOpenEndedQuestion(
+                template_question_id=int(question.template_question_id),
+                prompt=question.prompt,
+                average_qualitative_score=(
+                    mean(score_by_question.get(int(question.template_question_id), []))
+                    if score_by_question.get(int(question.template_question_id), [])
+                    else None
+                ),
+                responses=text_items_by_question.get(int(question.template_question_id), []),
+            )
+            for question in binding.questions
+            if question.question_type == QuestionType.OPEN_ENDED.value
+        ]
+        return AnalysisTemplateDetailSection(
+            label=label,
+            evaluator_source=evaluator_source,
+            template_id=binding.template_id,
+            template_name=binding.template_name,
+            scale_max=binding.scale_max,
+            context_label=context_label,
+            criteria=criteria,
+            open_ended_questions=open_ended_questions,
+        )
+
+    def _rollup_academic_term_label(self, *, bundle: _RollupScopeBundle) -> str | None:
+        return (
+            bundle.records_period.scope_label
+            or bundle.records_period.period_label
+            or bundle.records_period.school_year_label
+        )
+
+    def _rollup_template_quantitative_rows(
+        self,
+        *,
+        metrics: list[_RollupFacultySourceMetric],
+        evaluator_role: AnalysisEvaluatorRole,
+        subject_id: int | None = None,
+    ) -> list[_RollupQuestionAccumulator | _RollupSubjectQuestionAccumulator]:
+        if subject_id is not None:
+            return [
+                row
+                for metric in metrics
+                for row in metric.subject_rows
+                if row.evaluator_role is evaluator_role and int(row.subject_id) == int(subject_id)
+            ]
+        return [
+            row
+            for metric in metrics
+            for row in metric.question_rows_by_role.get(evaluator_role, [])
+        ]
+
+    def _rollup_quantitative_values(
+        self,
+        *,
+        metrics: list[_RollupFacultySourceMetric],
+        detail_bundle: _RollupTemplateBundle | None,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None = None,
+    ) -> tuple[dict[str, float], dict[str, float], float | None]:
+        if detail_bundle is None:
+            return ({}, {}, None)
+        helper = self._aggregation_helper()
+        if subject_id is not None:
+            if evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+                return ({}, {}, None)
+            student_binding = detail_bundle.bindings_by_role.get(AnalysisEvaluatorRole.STUDENT)
+            if student_binding is None:
+                return ({}, {}, None)
+            subject_rows = self._rollup_template_quantitative_rows(
+                metrics=metrics,
+                evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                subject_id=subject_id,
+            )
+            if not subject_rows:
+                return ({}, {}, None)
+            question_averages, criterion_averages, _quantitative_score, normalized_score = (
+                helper._build_shared_quantitative_values(
+                    question_rows=subject_rows,
+                    context=self._role_context_from_rollup_binding(binding=student_binding),
+                )
+            )
+            return (question_averages, criterion_averages, self._as_float(normalized_score))
+
+        student_rows = self._rollup_template_quantitative_rows(
+            metrics=metrics,
+            evaluator_role=AnalysisEvaluatorRole.STUDENT,
+        )
+        department_head_rows = self._rollup_template_quantitative_rows(
+            metrics=metrics,
+            evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+        )
+        student_criterion_rows = [
+            row
+            for metric in metrics
+            for row in metric.criterion_rows_by_role.get(AnalysisEvaluatorRole.STUDENT, [])
+        ]
+        department_head_criterion_rows = [
+            row
+            for metric in metrics
+            for row in metric.criterion_rows_by_role.get(AnalysisEvaluatorRole.DEPARTMENT_HEAD, [])
+        ]
+        if (
+            detail_bundle.mode is TemplateMode.SEPARATE
+            and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+        ):
+            if (
+                not student_rows
+                and not department_head_rows
+                and not student_criterion_rows
+                and not department_head_criterion_rows
+            ):
+                return ({}, {}, None)
+            (
+                question_averages,
+                criterion_averages,
+                _quantitative_score,
+                normalized_score,
+                _score_composition,
+            ) = helper._build_separate_quantitative_values(
+                student_question_rows=student_rows,
+                department_question_rows=department_head_rows,
+                student_criterion_rows=student_criterion_rows,
+                department_criterion_rows=department_head_criterion_rows,
+                student_context=self._role_context_from_rollup_binding(
+                    binding=detail_bundle.bindings_by_role[AnalysisEvaluatorRole.STUDENT]
+                ),
+                department_context=self._role_context_from_rollup_binding(
+                    binding=detail_bundle.bindings_by_role[AnalysisEvaluatorRole.DEPARTMENT_HEAD]
+                ),
+                base_score_composition=AnalysisScoreComposition.COMPOSITE,
+            )
+            return (question_averages, criterion_averages, self._as_float(normalized_score))
+
+        if evaluator_source is AnalysisResultEvaluatorSource.COMBINED:
+            scoped_rows = student_rows + department_head_rows
+            evaluator_role = (
+                AnalysisEvaluatorRole.STUDENT
+                if AnalysisEvaluatorRole.STUDENT in detail_bundle.bindings_by_role
+                else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+            )
+        else:
+            evaluator_role = (
+                AnalysisEvaluatorRole.STUDENT
+                if evaluator_source is not AnalysisResultEvaluatorSource.DEPARTMENT_HEAD
+                else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+            )
+            scoped_rows = (
+                student_rows
+                if evaluator_role is AnalysisEvaluatorRole.STUDENT
+                else department_head_rows
+            )
+        scoped_binding = detail_bundle.bindings_by_role.get(evaluator_role)
+        if scoped_binding is None or not scoped_rows:
+            return ({}, {}, None)
+        question_averages, criterion_averages, _quantitative_score, normalized_score = (
+            helper._build_shared_quantitative_values(
+                question_rows=scoped_rows,
+                context=self._role_context_from_rollup_binding(binding=scoped_binding),
+            )
+        )
+        return (question_averages, criterion_averages, self._as_float(normalized_score))
+
+    def _build_rollup_template_sections(
+        self,
+        *,
+        detail_bundle: _RollupTemplateBundle,
+        metrics: list[_RollupFacultySourceMetric],
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None = None,
+    ) -> list[AnalysisTemplateDetailSection]:
+        sections: list[AnalysisTemplateDetailSection] = []
+        context_label = (
+            AnalysisResultContextLabel.SELECTED_SUBJECT
+            if subject_id is not None
+            else AnalysisResultContextLabel.OVERALL
+        )
+        if (
+            detail_bundle.mode is TemplateMode.SEPARATE
+            and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+        ):
+            role_specs = (
+                (
+                    AnalysisEvaluatorRole.STUDENT,
+                    'Student Evaluation',
+                    AnalysisResultEvaluatorSource.STUDENT,
+                    context_label,
+                ),
+                (
+                    AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                    'Department Head Evaluation',
+                    AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+                    AnalysisResultContextLabel.OVERALL,
+                ),
+            )
+        else:
+            evaluator_role = (
+                AnalysisEvaluatorRole.STUDENT
+                if evaluator_source is not AnalysisResultEvaluatorSource.DEPARTMENT_HEAD
+                else AnalysisEvaluatorRole.DEPARTMENT_HEAD
+            )
+            role_specs = (
+                (
+                    evaluator_role,
+                    'Combined'
+                    if evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+                    else (
+                        'Student Evaluation'
+                        if evaluator_source is AnalysisResultEvaluatorSource.STUDENT
+                        else 'Department Head Evaluation'
+                    ),
+                    evaluator_source,
+                    context_label
+                    if evaluator_role is AnalysisEvaluatorRole.STUDENT
+                    else AnalysisResultContextLabel.OVERALL,
+                ),
+            )
+
+        for evaluator_role, label, role_source, role_context_label in role_specs:
+            binding = detail_bundle.bindings_by_role.get(evaluator_role)
+            if binding is None:
+                continue
+            quantitative_rows = (
+                self._rollup_template_quantitative_rows(
+                    metrics=metrics,
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    subject_id=subject_id,
+                )
+                + self._rollup_template_quantitative_rows(
+                    metrics=metrics,
+                    evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                )
+                if detail_bundle.mode is TemplateMode.SHARED
+                and role_source is AnalysisResultEvaluatorSource.COMBINED
+                else self._rollup_template_quantitative_rows(
+                    metrics=metrics,
+                    evaluator_role=evaluator_role,
+                    subject_id=(
+                        subject_id if evaluator_role is AnalysisEvaluatorRole.STUDENT else None
+                    ),
+                )
+            )
+            qualitative_rows = self._rollup_scope_qualitative_rows(
+                metrics=metrics,
+                evaluator_source=role_source,
+                subject_id=subject_id if evaluator_role is AnalysisEvaluatorRole.STUDENT else None,
+            )
+            sections.append(
+                self._build_rollup_template_section(
+                    binding=binding,
+                    label=label,
+                    evaluator_source=role_source,
+                    quantitative_rows=quantitative_rows,
+                    qualitative_rows=qualitative_rows,
+                    context_label=role_context_label,
+                )
+            )
+        return sections
+
+    async def _build_rollup_faculty_comparison_chart(
+        self,
+        *,
+        bundle: _RollupScopeBundle,
+        faculty_id: int,
+        department_id: int | None,
+    ) -> AnalysisDashboardComparison:
+        faculty_metric = self._rollup_faculty_metric(
+            bundle=bundle,
+            faculty_id=int(faculty_id),
+        )
+        department_result = (
+            None
+            if department_id is None
+            else next(
+                (
+                    row
+                    for row in bundle.department_results
+                    if int(row.department_id) == int(department_id)
+                ),
+                None,
+            )
+        )
+        department_items = (
+            []
+            if department_id is None
+            else await self._department_rollup_faculty_items(
+                faculty_metrics=bundle.faculty_metrics,
+                department_id=int(department_id),
+                preview_limit=None,
+            )
+        )
+        return AnalysisDashboardComparison(
+            title='Your Score vs Department Average',
+            items=[
+                AnalysisDashboardComparisonItem(
+                    label='Your Score',
+                    overall_score=(
+                        faculty_metric.overall_score if faculty_metric is not None else None
+                    ),
+                    highlighted=True,
+                ),
+                AnalysisDashboardComparisonItem(
+                    label='Department Average',
+                    overall_score=(
+                        self._as_float(department_result.dept_overall_score)
+                        if department_result is not None
+                        else None
+                    ),
+                    highlighted=False,
+                ),
+            ],
+            is_single_member_scope=len(department_items) <= 1,
+        )
+
     async def _build_overview_for_faculty_scope(
         self,
         *,
         scope: FacultyScopeMetadata | DepartmentScopeMetadata,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         faculty_id: int,
         self_available: bool | None = None,
+        resolved: _ResolvedResultRun | None = None,
     ) -> FacultyOverviewResponse | DepartmentOverviewResponse:
-        resolved = await self._resolve_run_for_university(
-            university_id=university_id,
-            period_id=period_id,
-        )
+        if resolved is None:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
         if resolved.run is None:
             if self_available is None and isinstance(scope, DepartmentScopeMetadata):
                 self_available = False
@@ -2292,10 +6106,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisOverviewSummary(),
                 collections=AnalysisOverviewCollections(),
                 self_available=self_available,
@@ -2410,24 +6221,23 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: DepartmentScopeMetadata | UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         department_id: int,
         available_departments: list[AnalysisDepartmentOption] | None = None,
         self_available: bool | None = None,
+        resolved: _ResolvedResultRun | None = None,
     ) -> DepartmentOverviewResponse | UniversityOverviewResponse:
-        resolved = await self._resolve_run_for_university(
-            university_id=university_id,
-            period_id=period_id,
-        )
+        if resolved is None:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
         if resolved.run is None:
             return self._overview_response(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisOverviewSummary(),
                 collections=AnalysisOverviewCollections(),
                 available_departments=available_departments,
@@ -2554,22 +6364,21 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         available_departments: list[AnalysisDepartmentOption] | None = None,
+        resolved: _ResolvedResultRun | None = None,
     ) -> UniversityOverviewResponse:
-        resolved = await self._resolve_run_for_university(
-            university_id=university_id,
-            period_id=period_id,
-        )
+        if resolved is None:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
         if resolved.run is None:
             return self._overview_response(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisOverviewSummary(),
                 collections=AnalysisOverviewCollections(),
                 available_departments=available_departments,
@@ -2723,6 +6532,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         rows: list[
             EvaluationAnalysisQuantitativeAccumulator
             | EvaluationAnalysisSubjectQuantitativeAccumulator
+            | _RollupQuestionAccumulator
+            | _RollupSubjectQuestionAccumulator
         ],
     ) -> dict[int, dict[str, float | int | None]]:
         totals: dict[int, dict[str, float | int | None]] = {}
@@ -2754,7 +6565,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _qualitative_summary(
         self,
-        rows: list[EvaluationAnalysisQualitativeResponse],
+        rows: list[EvaluationAnalysisQualitativeResponse | HistoricalEvaluationAnalysisResponse],
     ) -> tuple[float | None, list[SentimentDistributionItem], str | None]:
         qualitative_scores = [
             float(row.qualitative_score) for row in rows if row.qualitative_score is not None
@@ -2955,19 +6766,26 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: FacultyScopeMetadata | DepartmentScopeMetadata,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         faculty_id: int,
         evaluator_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
         self_available: bool | None = None,
+        resolved: _ResolvedResultRun | None = None,
     ) -> FacultyTemplateDetailResponse | DepartmentTemplateDetailResponse:
-        resolved = await self._resolve_run_for_university(
-            university_id=university_id,
-            period_id=period_id,
-        )
-        subject_options = await self._subject_options_for_faculty_period(
-            faculty_id=faculty_id,
-            period_id=period_id,
+        if resolved is None:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
+        resolved_period_id = int(resolved.period.id) if resolved.period is not None else period_id
+        subject_options = (
+            await self._subject_options_for_faculty_period(
+                faculty_id=faculty_id,
+                period_id=resolved_period_id,
+            )
+            if resolved_period_id is not None
+            else []
         )
         subject_allowed = evaluator_source in (
             AnalysisResultEvaluatorSource.COMBINED,
@@ -2982,10 +6800,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=evaluator_source,
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisTemplateDetailSummary(),
                 collections=AnalysisTemplateDetailCollections(),
                 self_available=self_available,
@@ -3192,26 +7007,25 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: DepartmentScopeMetadata | UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         department_id: int,
         evaluator_source: AnalysisResultEvaluatorSource,
         available_departments: list[AnalysisDepartmentOption] | None = None,
         self_available: bool | None = None,
+        resolved: _ResolvedResultRun | None = None,
     ) -> DepartmentTemplateDetailResponse | UniversityTemplateDetailResponse:
-        resolved = await self._resolve_run_for_university(
-            university_id=university_id,
-            period_id=period_id,
-        )
+        if resolved is None:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
         if resolved.run is None:
             return self._template_detail_response(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=evaluator_source,
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisTemplateDetailSummary(),
                 collections=AnalysisTemplateDetailCollections(),
                 available_departments=available_departments,
@@ -3344,24 +7158,23 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        period_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
         available_departments: list[AnalysisDepartmentOption] | None = None,
+        resolved: _ResolvedResultRun | None = None,
     ) -> UniversityTemplateDetailResponse:
-        resolved = await self._resolve_run_for_university(
-            university_id=university_id,
-            period_id=period_id,
-        )
+        if resolved is None:
+            resolved = await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
         if resolved.run is None:
             return self._template_detail_response(
                 scope=scope,
                 period=self._build_period_metadata(resolved=resolved),
                 evaluator_source=evaluator_source,
                 warning=self._build_warning_state(run=None),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                empty_state=self._empty_state_for_missing_run(resolved=resolved),
                 summary=AnalysisTemplateDetailSummary(),
                 collections=AnalysisTemplateDetailCollections(),
                 available_departments=available_departments,
@@ -3610,6 +7423,40 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return items[:preview_limit]
         return items
 
+    async def _department_rollup_faculty_items(
+        self,
+        *,
+        faculty_metrics: dict[int, _RollupFacultyMetric],
+        department_id: int,
+        preview_limit: int | None,
+    ) -> list[DepartmentFacultyResultItem]:
+        items = [
+            DepartmentFacultyResultItem(
+                faculty_id=metric.linked_faculty_id or metric.faculty_key,
+                faculty_name=metric.display_name,
+                overall_score=metric.overall_score,
+                quantitative_score_normalized=metric.quantitative_score_normalized,
+                qualitative_score=metric.qualitative_score,
+                dominant_sentiment=metric.dominant_sentiment,
+                score_composition=metric.score_composition or AnalysisScoreComposition.COMPOSITE,
+                low_confidence_response_count=metric.low_confidence_response_count,
+                partial_fallback=metric.partial_fallback,
+            )
+            for metric in faculty_metrics.values()
+            if int(metric.department_id or 0) == int(department_id)
+            and metric.overall_score is not None
+        ]
+        items.sort(
+            key=lambda item: (
+                item.overall_score is None,
+                -(item.overall_score or 0.0),
+                item.faculty_name.lower(),
+            )
+        )
+        if preview_limit is not None:
+            return items[:preview_limit]
+        return items
+
     async def _university_department_items(
         self,
         *,
@@ -3631,6 +7478,41 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 score_composition=row.score_composition,
             )
             for row in aggregation.department_results
+            if row.dept_overall_score is not None
+        ]
+        items.sort(
+            key=lambda item: (
+                item.overall_score is None,
+                -(item.overall_score or 0.0),
+                item.department_name.lower(),
+            )
+        )
+        if preview_limit is not None:
+            return items[:preview_limit]
+        return items
+
+    async def _university_rollup_department_items(
+        self,
+        *,
+        department_results: tuple[AggregatedDepartmentResult, ...],
+        preview_limit: int | None,
+    ) -> list[UniversityDepartmentResultItem]:
+        department_names = await self._department_name_map(
+            [int(row.department_id) for row in department_results]
+        )
+        items = [
+            UniversityDepartmentResultItem(
+                department_id=int(row.department_id),
+                department_name=department_names.get(
+                    int(row.department_id), f'Department {row.department_id}'
+                ),
+                overall_score=self._as_float(row.dept_overall_score),
+                faculty_evaluated_count=row.faculty_evaluated_count,
+                faculty_total_count=row.faculty_total_count,
+                dominant_sentiment=row.dominant_sentiment,
+                score_composition=row.score_composition,
+            )
+            for row in department_results
             if row.dept_overall_score is not None
         ]
         items.sort(
@@ -3761,6 +7643,21 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> AnalysisResultPeriodMetadata:
         period_label, school_year_label, semester = _period_labels(resolved.period)
         return AnalysisResultPeriodMetadata(
+            scope_id=(
+                int(resolved.selected_scope.scope_id)
+                if resolved.selected_scope is not None
+                else None
+            ),
+            scope_level=(
+                resolved.selected_scope.scope_level.value
+                if resolved.selected_scope is not None
+                else ('period' if resolved.period is not None else None)
+            ),
+            scope_label=(
+                resolved.selected_scope.scope_label
+                if resolved.selected_scope is not None
+                else (period_label if resolved.period is not None else None)
+            ),
             period_id=int(resolved.period.id) if resolved.period is not None else None,
             run_id=int(resolved.run.id) if resolved.run is not None else None,
             period_label=period_label if resolved.period is not None else None,
@@ -3770,7 +7667,33 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 resolved.period.assessment_period if resolved.period is not None else None
             ),
             run_status=resolved.run.status if resolved.run is not None else None,
+            details_available=self._period_details_available(resolved=resolved),
+            details_unavailable_reason=self._period_details_unavailable_reason(resolved=resolved),
         )
+
+    def _period_details_available(
+        self,
+        *,
+        resolved: _ResolvedResultRun,
+    ) -> bool:
+        if resolved.selected_scope is None:
+            return True
+        if resolved.selected_scope.scope_level is not AnalysisScopeLevel.PERIOD:
+            return False
+        return resolved.run is not None
+
+    def _period_details_unavailable_reason(
+        self,
+        *,
+        resolved: _ResolvedResultRun,
+    ) -> str | None:
+        if resolved.selected_scope is None:
+            return None
+        if resolved.selected_scope.scope_level is not AnalysisScopeLevel.PERIOD:
+            return _DETAILS_UNAVAILABLE_FOR_ROLLUP_SCOPE_REASON
+        if resolved.run is None:
+            return _UNMATERIALIZED_SCOPE_REASON
+        return None
 
     def _build_evaluator_source_state(
         self,

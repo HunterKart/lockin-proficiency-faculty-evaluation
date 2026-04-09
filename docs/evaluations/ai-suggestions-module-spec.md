@@ -51,17 +51,19 @@ turning the module into another dashboard.
 
 Inherited from the Dashboard pattern:
 
-- Current Period vs Select Period mode
-- Academic Year
-- Semester
-- Assessment Period
+- Current Period vs Select Scope mode
+- canonical analysis scope selection via `scope_id`
+- scope grains:
+  - `period` = Academic Year + Semester + Assessment Period
+  - `semester` = Academic Year + Semester
+  - `academic_year` = Academic Year only
 
 Role-specific additions already present in the current UI:
 
 - Department Head scope toggle between self and department
 - subject selection where the self-oriented flow needs it
 
-The Dashboard module is the canonical reference for filter behavior and state
+The Dashboard module is the canonical reference for scope behavior and state
 handling. AI Suggestions should reuse that pattern and extend it only where prompt
 inputs genuinely require extra parameters.
 
@@ -98,6 +100,9 @@ Current implementation state:
   wiring starts.
 - The module should consume Analysis Pipeline output rather than re-deriving
   sentiment, keywords, or scoring in a separate path.
+- Future request, cache, and stored-output contracts should carry `scope_id`,
+  `scope_level`, and a scope snapshot rather than any period-only field such as a
+  dedicated assessment-period context id.
 
 ## Deferred Items & Open Questions
 

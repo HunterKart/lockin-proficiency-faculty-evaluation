@@ -89,6 +89,9 @@ export type AnalysisRunActionResponse = {
 }
 
 export type AnalysisResultPeriodMetadata = {
+  scope_id: number | null
+  scope_level: 'period' | 'semester' | 'academic_year' | null
+  scope_label: string | null
   period_id: number | null
   run_id: number | null
   period_label: string | null
@@ -96,6 +99,8 @@ export type AnalysisResultPeriodMetadata = {
   semester: string | null
   assessment_period: string | null
   run_status: AnalysisRunStatus | null
+  details_available: boolean
+  details_unavailable_reason: string | null
 }
 
 export type AnalysisResultPeriodRecordMetadata = AnalysisResultPeriodMetadata & {
@@ -572,39 +577,46 @@ export type AnalysisRunListParams = {
 
 export type AnalysisResultParams = {
   period_id?: number
+  scope_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
 export type FacultyOverviewParams = {
-  period_id: number
+  period_id?: number
+  scope_id?: number
 }
 
 export type DepartmentOverviewParams = {
-  period_id: number
+  period_id?: number
+  scope_id?: number
   scope?: AnalysisResultDepartmentScope
 }
 
 export type UniversityOverviewParams = {
-  period_id: number
+  period_id?: number
+  scope_id?: number
   scope?: AnalysisResultUniversityScope
   department_id?: number
 }
 
 export type FacultyTemplateDetailParams = {
-  period_id: number
+  period_id?: number
+  scope_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
   subject_id?: number
 }
 
 export type DepartmentTemplateDetailParams = {
-  period_id: number
+  period_id?: number
+  scope_id?: number
   scope?: AnalysisResultDepartmentScope
   evaluator_source?: AnalysisResultEvaluatorSource
   subject_id?: number
 }
 
 export type UniversityTemplateDetailParams = {
-  period_id: number
+  period_id?: number
+  scope_id?: number
   scope?: AnalysisResultUniversityScope
   department_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
@@ -612,11 +624,13 @@ export type UniversityTemplateDetailParams = {
 
 export type DepartmentDashboardParams = {
   period_id?: number
+  scope_id?: number
   scope?: AnalysisResultDepartmentScope
 }
 
 export type UniversityDashboardParams = {
   period_id?: number
+  scope_id?: number
   scope?: AnalysisResultUniversityScope
   department_id?: number
 }
@@ -626,6 +640,10 @@ function buildResultParams(params: AnalysisResultParams = {}): Record<string, st
 
   if (typeof params.period_id === 'number') {
     query.period_id = String(params.period_id)
+  }
+
+  if (typeof params.scope_id === 'number') {
+    query.scope_id = String(params.scope_id)
   }
 
   if (params.evaluator_source) {
@@ -791,7 +809,7 @@ export async function getUniversityAnalysisRecords(): Promise<UniversityRecordsR
 }
 
 export async function getFacultyAnalysisDashboard(
-  params: Pick<AnalysisResultParams, 'period_id'> = {},
+  params: Pick<AnalysisResultParams, 'period_id' | 'scope_id'> = {},
 ): Promise<FacultyDashboardResponse> {
   const response = await apiClient.get<FacultyDashboardResponse>(
     '/api/v1/evaluations/analysis/results/faculty/dashboard',
@@ -808,7 +826,7 @@ export async function getFacultyAnalysisOverview(
   const response = await apiClient.get<FacultyOverviewResponse>(
     '/api/v1/evaluations/analysis/results/faculty/overview',
     {
-      params,
+      params: buildResultParams(params),
     },
   )
   return response.data
@@ -817,10 +835,14 @@ export async function getFacultyAnalysisOverview(
 export async function getDepartmentAnalysisOverview(
   params: DepartmentOverviewParams,
 ): Promise<DepartmentOverviewResponse> {
+  const query = buildResultParams(params)
+  if (params.scope) {
+    query.scope = params.scope
+  }
   const response = await apiClient.get<DepartmentOverviewResponse>(
     '/api/v1/evaluations/analysis/results/department/overview',
     {
-      params,
+      params: query,
     },
   )
   return response.data
@@ -829,10 +851,17 @@ export async function getDepartmentAnalysisOverview(
 export async function getUniversityAnalysisOverview(
   params: UniversityOverviewParams,
 ): Promise<UniversityOverviewResponse> {
+  const query = buildResultParams(params)
+  if (params.scope) {
+    query.scope = params.scope
+  }
+  if (typeof params.department_id === 'number') {
+    query.department_id = String(params.department_id)
+  }
   const response = await apiClient.get<UniversityOverviewResponse>(
     '/api/v1/evaluations/analysis/results/university/overview',
     {
-      params,
+      params: query,
     },
   )
   return response.data
@@ -841,10 +870,14 @@ export async function getUniversityAnalysisOverview(
 export async function getFacultyAnalysisTemplateDetail(
   params: FacultyTemplateDetailParams,
 ): Promise<FacultyTemplateDetailResponse> {
+  const query = buildResultParams(params)
+  if (typeof params.subject_id === 'number') {
+    query.subject_id = String(params.subject_id)
+  }
   const response = await apiClient.get<FacultyTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/faculty/template-detail',
     {
-      params,
+      params: query,
     },
   )
   return response.data
@@ -853,10 +886,17 @@ export async function getFacultyAnalysisTemplateDetail(
 export async function getDepartmentAnalysisTemplateDetail(
   params: DepartmentTemplateDetailParams,
 ): Promise<DepartmentTemplateDetailResponse> {
+  const query = buildResultParams(params)
+  if (params.scope) {
+    query.scope = params.scope
+  }
+  if (typeof params.subject_id === 'number') {
+    query.subject_id = String(params.subject_id)
+  }
   const response = await apiClient.get<DepartmentTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/department/template-detail',
     {
-      params,
+      params: query,
     },
   )
   return response.data
@@ -865,10 +905,17 @@ export async function getDepartmentAnalysisTemplateDetail(
 export async function getUniversityAnalysisTemplateDetail(
   params: UniversityTemplateDetailParams,
 ): Promise<UniversityTemplateDetailResponse> {
+  const query = buildResultParams(params)
+  if (params.scope) {
+    query.scope = params.scope
+  }
+  if (typeof params.department_id === 'number') {
+    query.department_id = String(params.department_id)
+  }
   const response = await apiClient.get<UniversityTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/university/template-detail',
     {
-      params,
+      params: query,
     },
   )
   return response.data
@@ -877,10 +924,14 @@ export async function getUniversityAnalysisTemplateDetail(
 export async function getDepartmentAnalysisDashboard(
   params: DepartmentDashboardParams = {},
 ): Promise<DepartmentDashboardResponse> {
+  const query = buildResultParams(params)
+  if (params.scope) {
+    query.scope = params.scope
+  }
   const response = await apiClient.get<DepartmentDashboardResponse>(
     '/api/v1/evaluations/analysis/results/department/dashboard',
     {
-      params,
+      params: query,
     },
   )
   return response.data
@@ -889,10 +940,17 @@ export async function getDepartmentAnalysisDashboard(
 export async function getUniversityAnalysisDashboard(
   params: UniversityDashboardParams = {},
 ): Promise<UniversityDashboardResponse> {
+  const query = buildResultParams(params)
+  if (params.scope) {
+    query.scope = params.scope
+  }
+  if (typeof params.department_id === 'number') {
+    query.department_id = String(params.department_id)
+  }
   const response = await apiClient.get<UniversityDashboardResponse>(
     '/api/v1/evaluations/analysis/results/university/dashboard',
     {
-      params,
+      params: query,
     },
   )
   return response.data

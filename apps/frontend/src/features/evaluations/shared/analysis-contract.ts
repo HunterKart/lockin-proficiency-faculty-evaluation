@@ -119,16 +119,18 @@ export function formatAnalysisTimestamp(value: string | null | undefined): strin
 }
 
 export function formatAnalysisPeriodLine(period: AnalysisResultPeriodMetadata): string {
-  const segments = [
-    period.period_label,
-    period.school_year_label,
-    period.semester,
-    period.assessment_period,
-  ]
-    .filter(
-      (segment): segment is string => typeof segment === 'string' && segment.trim().length > 0,
-    )
-    .map((segment) => segment.trim())
+  if (period.scope_label) {
+    return period.scope_label
+  }
+  const segments = Array.from(
+    new Set(
+      [period.period_label, period.school_year_label, period.semester, period.assessment_period]
+        .filter(
+          (segment): segment is string => typeof segment === 'string' && segment.trim().length > 0,
+        )
+        .map((segment) => segment.trim()),
+    ),
+  )
 
   return segments.length > 0 ? segments.join(' · ') : 'Latest visible analysis run'
 }

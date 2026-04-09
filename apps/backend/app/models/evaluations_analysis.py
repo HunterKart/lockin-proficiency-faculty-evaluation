@@ -86,6 +86,137 @@ class AnalysisKeyphraseSentimentSource(str, Enum):
     ANALYZED = 'analyzed'
 
 
+class AnalysisScopeLevel(str, Enum):
+    PERIOD = 'period'
+    SEMESTER = 'semester'
+    ACADEMIC_YEAR = 'academic_year'
+
+
+class AnalysisScopeSourceKind(str, Enum):
+    LIVE_PERIOD = 'live_period'
+    HISTORICAL_ARCHIVE = 'historical_archive'
+
+
+class EvaluationAnalysisScope(Base):
+    __tablename__ = 'evaluation_analysis_scopes'
+    __table_args__ = (
+        UniqueConstraint(
+            'university_id',
+            'scope_level',
+            'academic_year_label',
+            'semester_label',
+            'assessment_period',
+            name='uq_eval_analysis_scopes_scope',
+        ),
+        CheckConstraint(
+            "(scope_level = 'period' AND semester_label <> '' AND assessment_period <> '') "
+            "OR (scope_level = 'semester' AND semester_label <> '' AND assessment_period = '') "
+            "OR (scope_level = 'academic_year' AND semester_label = '' AND assessment_period = '')",
+            name='ck_eval_analysis_scopes_fields',
+        ),
+        Index(
+            'ix_eval_analysis_scopes_university_lookup',
+            'university_id',
+            'scope_level',
+            'academic_year_label',
+            'semester_label',
+            'assessment_period',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    university_id: Mapped[int] = mapped_column(
+        ForeignKey('universities.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    scope_level: Mapped[AnalysisScopeLevel] = mapped_column(
+        SAEnum(
+            AnalysisScopeLevel,
+            name='evaluation_analysis_scope_level',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
+    semester_label: Mapped[str] = mapped_column(String(32), nullable=False, server_default='')
+    assessment_period: Mapped[str] = mapped_column(String(32), nullable=False, server_default='')
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    sources: Mapped[list[EvaluationAnalysisScopeSource]] = relationship(
+        back_populates='scope',
+        cascade='all, delete-orphan',
+    )
+
+
+class EvaluationAnalysisScopeSource(Base):
+    __tablename__ = 'evaluation_analysis_scope_sources'
+    __table_args__ = (
+        UniqueConstraint(
+            'scope_id',
+            'period_id',
+            name='uq_eval_analysis_scope_sources_period',
+        ),
+        UniqueConstraint(
+            'scope_id',
+            'historical_archive_id',
+            name='uq_eval_analysis_scope_sources_archive',
+        ),
+        CheckConstraint(
+            (
+                "((source_kind = 'live_period' AND period_id IS NOT NULL "
+                'AND historical_archive_id IS NULL) '
+                "OR (source_kind = 'historical_archive' AND period_id IS NULL "
+                'AND historical_archive_id IS NOT NULL))'
+            ),
+            name='ck_eval_analysis_scope_sources_kind',
+        ),
+        Index('ix_eval_analysis_scope_sources_scope_id', 'scope_id'),
+        Index('ix_eval_analysis_scope_sources_period_id', 'period_id'),
+        Index('ix_eval_analysis_scope_sources_archive_id', 'historical_archive_id'),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    scope_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_analysis_scopes.id', ondelete='CASCADE'),
+        nullable=False,
+    )
+    source_kind: Mapped[AnalysisScopeSourceKind] = mapped_column(
+        SAEnum(
+            AnalysisScopeSourceKind,
+            name='evaluation_analysis_scope_source_kind',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    period_id: Mapped[int | None] = mapped_column(
+        ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
+        nullable=True,
+    )
+    historical_archive_id: Mapped[int | None] = mapped_column(
+        ForeignKey('historical_evaluation_archives.id', ondelete='CASCADE'),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    scope: Mapped[EvaluationAnalysisScope] = relationship(back_populates='sources')
+    period: Mapped[EvaluationPeriod | None] = relationship(foreign_keys=[period_id])
+
+
 class EvaluationAnalysisRun(Base):
     __tablename__ = 'evaluation_analysis_runs'
     __table_args__ = (
@@ -811,8 +942,12 @@ __all__ = [
     'AnalysisBatchStatus',
     'AnalysisKeyphraseSentimentSource',
     'AnalysisRunStatus',
+    'AnalysisScopeLevel',
     'AnalysisScoreComposition',
+    'AnalysisScopeSourceKind',
     'AnalysisSource',
+    'EvaluationAnalysisScope',
+    'EvaluationAnalysisScopeSource',
     'EvaluationAnalysisBatch',
     'EvaluationAnalysisKeyphrase',
     'EvaluationAnalysisQualitativeResponse',

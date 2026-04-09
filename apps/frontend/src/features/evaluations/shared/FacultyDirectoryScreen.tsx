@@ -5,6 +5,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Eye, Search } from 'lucide-react'
 
 import type { AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
+import type {
+  FacultyDirectoryDetailResponse,
+  FacultyDirectoryListPeriod,
+  FacultyDirectoryScopeOption,
+} from '@/api/evaluations/faculty-directory'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
@@ -51,9 +56,9 @@ type FacultyDirectoryRole = 'department_head' | 'university_admin'
 type ViewMode = 'directory' | 'detail'
 
 type DetailFilters = {
-  academicYearId: string
-  semesterId: string
-  periodId: string
+  academicYearLabel: string
+  semesterLabel: string
+  periodScopeId: string
   evaluationSource: AnalysisResultUiEvaluatorSource
   subjectId: string
 }
@@ -82,9 +87,9 @@ function navigateToRedirectUrl(url: string): void {
 
 function createDefaultDetailFilters(): DetailFilters {
   return {
-    academicYearId: '',
-    semesterId: '',
-    periodId: '',
+    academicYearLabel: '',
+    semesterLabel: '',
+    periodScopeId: '',
     evaluationSource: 'combined',
     subjectId: OVERALL_SUBJECT_VALUE,
   }
@@ -92,12 +97,169 @@ function createDefaultDetailFilters(): DetailFilters {
 
 function shallowEqualFilters(left: DetailFilters, right: DetailFilters): boolean {
   return (
-    left.academicYearId === right.academicYearId &&
-    left.semesterId === right.semesterId &&
-    left.periodId === right.periodId &&
+    left.academicYearLabel === right.academicYearLabel &&
+    left.semesterLabel === right.semesterLabel &&
+    left.periodScopeId === right.periodScopeId &&
     left.evaluationSource === right.evaluationSource &&
     left.subjectId === right.subjectId
   )
+}
+
+function scopeRollupLabel(scopeLevel: FacultyDirectoryScopeOption['scope_level']): string {
+  if (scopeLevel === 'academic_year') {
+    return 'Academic Year Rollup'
+  }
+  if (scopeLevel === 'semester') {
+    return 'Semester Rollup'
+  }
+  return 'Period'
+}
+
+function formatFacultyDirectoryScopeLabel(period: FacultyDirectoryListPeriod): string {
+  if (period.scope_label) {
+    return period.scope_label
+  }
+  return [period.academic_year_label, period.semester_label, period.assessment_period_label]
+    .filter(Boolean)
+    .join(' • ')
+}
+
+function getFacultyDirectoryScopeOptions(
+  detail: FacultyDirectoryDetailResponse | undefined,
+): FacultyDirectoryScopeOption[] {
+  if (!detail) {
+    return []
+  }
+  if (detail.filter_options.scopes && detail.filter_options.scopes.length > 0) {
+    return detail.filter_options.scopes
+  }
+
+  const academicYearsById = new Map<number | null, string>(
+    detail.filter_options.academic_years.map((item) => [item.id, item.label] as const),
+  )
+  const scopes: FacultyDirectoryScopeOption[] = []
+
+  detail.filter_options.periods.forEach((item): void => {
+    const scopeLabel = [item.academic_year_label, item.semester_label, item.assessment_period_label]
+      .filter(Boolean)
+      .join(' • ')
+    scopes.push({
+      scope_id: item.scope_id ?? item.period_id,
+      scope_level: 'period',
+      scope_label: scopeLabel,
+      period_id: item.period_id,
+      run_id: null,
+      period_label: scopeLabel,
+      school_year_label: item.academic_year_label,
+      semester: item.semester_label,
+      assessment_period: item.assessment_period,
+      assessment_period_label: item.assessment_period_label,
+      run_status: null,
+      details_available: true,
+      details_unavailable_reason: null,
+      academic_year_id: item.academic_year_id,
+      semester_id: item.semester_id,
+    })
+  })
+
+  detail.filter_options.semesters.forEach((item): void => {
+    const schoolYearLabel = academicYearsById.get(item.academic_year_id) ?? ''
+    const scopeLabel = [schoolYearLabel, item.label].filter(Boolean).join(' • ')
+    scopes.push({
+      scope_id: item.scope_id ?? item.id,
+      scope_level: 'semester',
+      scope_label: scopeLabel,
+      period_id: null,
+      run_id: null,
+      period_label: scopeLabel,
+      school_year_label: schoolYearLabel,
+      semester: item.label,
+      assessment_period: null,
+      assessment_period_label: null,
+      run_status: null,
+      details_available: false,
+      details_unavailable_reason: null,
+      academic_year_id: item.academic_year_id,
+      semester_id: item.id,
+    })
+  })
+
+  detail.filter_options.academic_years.forEach((item): void => {
+    scopes.push({
+      scope_id: item.scope_id ?? item.id,
+      scope_level: 'academic_year',
+      scope_label: item.label,
+      period_id: null,
+      run_id: null,
+      period_label: item.label,
+      school_year_label: item.label,
+      semester: null,
+      assessment_period: null,
+      assessment_period_label: null,
+      run_status: null,
+      details_available: false,
+      details_unavailable_reason: null,
+      academic_year_id: item.id,
+      semester_id: null,
+    })
+  })
+
+  return scopes
+}
+
+function resolveSelectedScopeOption(
+  scopes: FacultyDirectoryScopeOption[],
+  filters: DetailFilters,
+): FacultyDirectoryScopeOption | null {
+  if (filters.periodScopeId.length > 0) {
+    return scopes.find((scope) => String(scope.scope_id) === filters.periodScopeId) ?? null
+  }
+  if (filters.semesterLabel.length > 0) {
+    return (
+      scopes.find(
+        (scope) =>
+          scope.scope_level === 'semester' &&
+          scope.school_year_label === filters.academicYearLabel &&
+          scope.semester === filters.semesterLabel,
+      ) ?? null
+    )
+  }
+  if (filters.academicYearLabel.length > 0) {
+    return (
+      scopes.find(
+        (scope) =>
+          scope.scope_level === 'academic_year' &&
+          scope.school_year_label === filters.academicYearLabel,
+      ) ?? null
+    )
+  }
+  return null
+}
+
+function areScopeOptionsEqual(
+  left: FacultyDirectoryScopeOption[],
+  right: FacultyDirectoryScopeOption[],
+): boolean {
+  if (left.length !== right.length) {
+    return false
+  }
+
+  return left.every((item, index) => {
+    const other = right[index]
+    return (
+      item.scope_id === other.scope_id &&
+      item.scope_level === other.scope_level &&
+      item.scope_label === other.scope_label &&
+      item.period_id === other.period_id &&
+      item.school_year_label === other.school_year_label &&
+      item.semester === other.semester &&
+      item.assessment_period === other.assessment_period &&
+      item.details_available === other.details_available &&
+      item.details_unavailable_reason === other.details_unavailable_reason &&
+      item.academic_year_id === other.academic_year_id &&
+      item.semester_id === other.semester_id
+    )
+  })
 }
 
 export default function FacultyDirectoryScreen({
@@ -116,6 +278,7 @@ export default function FacultyDirectoryScreen({
   const [legendExpanded, setLegendExpanded] = useState(true)
   const [detailSectionPage, setDetailSectionPage] = useState(0)
   const [detailFilters, setDetailFilters] = useState<DetailFilters>(createDefaultDetailFilters())
+  const [availableScopes, setAvailableScopes] = useState<FacultyDirectoryScopeOption[]>([])
 
   const deferredSearch = useDeferredValue(search)
   const session = queryClient.getQueryData<SessionResponse>(SESSION_QUERY_KEY)
@@ -126,6 +289,7 @@ export default function FacultyDirectoryScreen({
   const effectiveEvaluationSource = isDepartmentHeadSelfDetail
     ? 'students'
     : detailFilters.evaluationSource
+  const selectedScope = resolveSelectedScopeOption(availableScopes, detailFilters)
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -152,10 +316,7 @@ export default function FacultyDirectoryScreen({
   })
 
   const detailQuery = useFacultyDirectoryDetail(selectedFacultyUserId, {
-    academic_year_id:
-      detailFilters.academicYearId.length > 0 ? Number(detailFilters.academicYearId) : undefined,
-    semester_id: detailFilters.semesterId.length > 0 ? Number(detailFilters.semesterId) : undefined,
-    period_id: detailFilters.periodId.length > 0 ? Number(detailFilters.periodId) : undefined,
+    scope_id: selectedScope?.scope_id ?? undefined,
     evaluation_source: toAnalysisApiEvaluatorSource(effectiveEvaluationSource),
     subject_id:
       detailFilters.subjectId.length > 0 && detailFilters.subjectId !== OVERALL_SUBJECT_VALUE
@@ -170,49 +331,91 @@ export default function FacultyDirectoryScreen({
       return
     }
 
+    const scopes = getFacultyDirectoryScopeOptions(detail)
+    if (!areScopeOptionsEqual(availableScopes, scopes)) {
+      setAvailableScopes(scopes)
+    }
+    const fallbackScope =
+      (detail.default_values.scope_id != null
+        ? scopes.find((item) => item.scope_id === detail.default_values.scope_id)
+        : null) ??
+      (detail.default_values.period_id != null
+        ? scopes.find((item) => item.period_id === detail.default_values.period_id)
+        : null) ??
+      (detail.default_values.semester_id != null
+        ? scopes.find(
+            (item) =>
+              item.scope_level === 'semester' &&
+              item.semester_id === detail.default_values.semester_id,
+          )
+        : null) ??
+      (detail.default_values.academic_year_id != null
+        ? scopes.find(
+            (item) =>
+              item.scope_level === 'academic_year' &&
+              item.academic_year_id === detail.default_values.academic_year_id,
+          )
+        : null) ??
+      (detail.report.period.scope_id != null
+        ? scopes.find((item) => item.scope_id === detail.report.period.scope_id)
+        : null) ??
+      (detail.report.period.period_id != null
+        ? scopes.find((item) => item.period_id === detail.report.period.period_id)
+        : null) ??
+      null
     const nextFilters = { ...detailFilters }
-    const academicYearIds = new Set(
-      detail.filter_options.academic_years.map((item) => String(item.id)),
+    const academicYearLabels = new Set(scopes.map((item) => item.school_year_label ?? ''))
+    const fallbackAcademicYearLabel =
+      fallbackScope?.school_year_label ??
+      detail.report.period.school_year_label ??
+      scopes[0]?.school_year_label ??
+      ''
+    if (!nextFilters.academicYearLabel || !academicYearLabels.has(nextFilters.academicYearLabel)) {
+      nextFilters.academicYearLabel = fallbackAcademicYearLabel
+    }
+
+    const semesterOptions = scopes.filter(
+      (item) =>
+        item.scope_level === 'semester' &&
+        (nextFilters.academicYearLabel.length === 0 ||
+          item.school_year_label === nextFilters.academicYearLabel),
     )
-    const fallbackAcademicYearId =
-      detail.default_values.academic_year_id != null
-        ? String(detail.default_values.academic_year_id)
+    const semesterLabels = new Set(semesterOptions.map((item) => item.semester ?? ''))
+    const fallbackSemesterLabel =
+      fallbackScope == null || fallbackScope.scope_level === 'academic_year'
+        ? ''
+        : (fallbackScope.semester ?? detail.report.period.semester ?? '')
+    if (nextFilters.semesterLabel.length > 0 && !semesterLabels.has(nextFilters.semesterLabel)) {
+      nextFilters.semesterLabel = fallbackSemesterLabel
+    }
+    if (!nextFilters.semesterLabel && fallbackSemesterLabel) {
+      nextFilters.semesterLabel = fallbackSemesterLabel
+    }
+
+    const periodOptions = scopes.filter(
+      (item) =>
+        item.scope_level === 'period' &&
+        (nextFilters.academicYearLabel.length === 0 ||
+          item.school_year_label === nextFilters.academicYearLabel) &&
+        (nextFilters.semesterLabel.length === 0 || item.semester === nextFilters.semesterLabel),
+    )
+    const periodScopeIds = new Set(periodOptions.map((item) => String(item.scope_id)))
+    const fallbackPeriodScopeId =
+      fallbackScope?.scope_level === 'period' && fallbackScope.scope_id != null
+        ? String(fallbackScope.scope_id)
         : ''
-    if (!nextFilters.academicYearId || !academicYearIds.has(nextFilters.academicYearId)) {
-      nextFilters.academicYearId = fallbackAcademicYearId
+    if (nextFilters.periodScopeId.length > 0 && !periodScopeIds.has(nextFilters.periodScopeId)) {
+      nextFilters.periodScopeId = fallbackPeriodScopeId
     }
-
-    const semesterOptions = detail.filter_options.semesters.filter(
-      (item) =>
-        nextFilters.academicYearId.length === 0 ||
-        String(item.academic_year_id) === nextFilters.academicYearId,
-    )
-    const semesterIds = new Set(semesterOptions.map((item) => String(item.id)))
-    const fallbackSemesterId =
-      detail.default_values.semester_id != null ? String(detail.default_values.semester_id) : ''
-    if (!nextFilters.semesterId || !semesterIds.has(nextFilters.semesterId)) {
-      nextFilters.semesterId = fallbackSemesterId
-    }
-
-    const periodOptions = detail.filter_options.periods.filter(
-      (item) =>
-        (nextFilters.academicYearId.length === 0 ||
-          String(item.academic_year_id) === nextFilters.academicYearId) &&
-        (nextFilters.semesterId.length === 0 ||
-          String(item.semester_id) === nextFilters.semesterId),
-    )
-    const periodIds = new Set(periodOptions.map((item) => String(item.period_id)))
-    const fallbackPeriodId =
-      detail.default_values.period_id != null ? String(detail.default_values.period_id) : ''
-    if (!nextFilters.periodId || !periodIds.has(nextFilters.periodId)) {
-      nextFilters.periodId = fallbackPeriodId
+    if (!nextFilters.periodScopeId && fallbackPeriodScopeId) {
+      nextFilters.periodScopeId = fallbackPeriodScopeId
     }
 
     if (!isSubjectVisible(nextFilters.evaluationSource)) {
       nextFilters.subjectId = OVERALL_SUBJECT_VALUE
     } else {
       const subjectIds = new Set(
-        detail.filter_options.subjects.map((item) => String(item.subject_id)),
+        detail.report.subject_options.map((item) => String(item.subject_id)),
       )
       const fallbackSubjectId =
         detail.report.selected_subject_id != null
@@ -232,21 +435,22 @@ export default function FacultyDirectoryScreen({
     if (!shallowEqualFilters(detailFilters, nextFilters)) {
       setDetailFilters(nextFilters)
     }
-  }, [detailFilters, detailQuery.data])
+  }, [availableScopes, detailFilters, detailQuery.data])
 
   useEffect(() => {
     setDetailSectionPage(0)
   }, [
     selectedFacultyUserId,
-    detailFilters.academicYearId,
-    detailFilters.semesterId,
-    detailFilters.periodId,
+    detailFilters.academicYearLabel,
+    detailFilters.semesterLabel,
+    detailFilters.periodScopeId,
     detailFilters.evaluationSource,
     detailFilters.subjectId,
   ])
 
   function openFacultyDetail(facultyUserId: number): void {
     setSelectedFacultyUserId(facultyUserId)
+    setAvailableScopes([])
     setDetailFilters(createDefaultDetailFilters())
     setDetailSectionPage(0)
     setLegendExpanded(true)
@@ -258,19 +462,14 @@ export default function FacultyDirectoryScreen({
   }
 
   function handleGenerateReport(): void {
-    if (selectedFacultyUserId == null) {
+    if (selectedFacultyUserId == null || selectedScope == null) {
       return
     }
 
     generateReportContext.mutate(
       {
-        academic_year_id:
-          detailFilters.academicYearId.length > 0
-            ? Number(detailFilters.academicYearId)
-            : undefined,
-        semester_id:
-          detailFilters.semesterId.length > 0 ? Number(detailFilters.semesterId) : undefined,
-        period_id: detailFilters.periodId.length > 0 ? Number(detailFilters.periodId) : undefined,
+        scope_id: selectedScope.scope_id ?? undefined,
+        scope_level: selectedScope.scope_level ?? undefined,
         evaluation_source: toAnalysisApiEvaluatorSource(effectiveEvaluationSource),
         subject_id:
           detailFilters.subjectId.length > 0 && detailFilters.subjectId !== OVERALL_SUBJECT_VALUE
@@ -357,7 +556,7 @@ export default function FacultyDirectoryScreen({
                     <TableHead className="px-5 py-4 text-primary">Department</TableHead>
                   ) : null}
                   <TableHead className="px-5 py-4 text-primary">Latest Evaluation Score</TableHead>
-                  <TableHead className="px-5 py-4 text-primary">Latest Evaluation Period</TableHead>
+                  <TableHead className="px-5 py-4 text-primary">Latest Evaluation Scope</TableHead>
                   <TableHead className="px-5 py-4 text-right text-primary">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -413,11 +612,11 @@ export default function FacultyDirectoryScreen({
                         {item.latest_evaluation_period ? (
                           <div className="space-y-0.5">
                             <p className="text-sm font-semibold text-foreground">
-                              {item.latest_evaluation_period.academic_year_label} •{' '}
-                              {item.latest_evaluation_period.semester_label}
+                              {formatFacultyDirectoryScopeLabel(item.latest_evaluation_period)}
                             </p>
                             <p className="text-sm text-muted-foreground">
-                              {item.latest_evaluation_period.assessment_period_label}
+                              {item.latest_evaluation_period.assessment_period_label ??
+                                scopeRollupLabel(item.latest_evaluation_period.scope_level)}
                             </p>
                           </div>
                         ) : (
@@ -500,37 +699,45 @@ export default function FacultyDirectoryScreen({
       return renderDirectory()
     }
 
-    const academicYearOptions: SelectFieldOption[] = detail.filter_options.academic_years.map(
-      (item) => ({
-        value: String(item.id),
-        label: item.label,
-      }),
-    )
-    const semesterOptions: SelectFieldOption[] = detail.filter_options.semesters
+    const scopeOptions = getFacultyDirectoryScopeOptions(detail)
+    const academicYearOptions: SelectFieldOption[] = Array.from(
+      new Set(scopeOptions.map((item) => item.school_year_label ?? '').filter(Boolean)),
+    ).map((label) => ({
+      value: label,
+      label,
+    }))
+    const semesterOptions: SelectFieldOption[] = Array.from(
+      new Set(
+        scopeOptions
+          .filter(
+            (item) =>
+              item.scope_level === 'semester' &&
+              (detailFilters.academicYearLabel.length === 0 ||
+                item.school_year_label === detailFilters.academicYearLabel),
+          )
+          .map((item) => item.semester ?? '')
+          .filter(Boolean),
+      ),
+    ).map((label) => ({
+      value: label,
+      label,
+    }))
+    const periodOptions: SelectFieldOption[] = scopeOptions
       .filter(
         (item) =>
-          detailFilters.academicYearId.length === 0 ||
-          String(item.academic_year_id) === detailFilters.academicYearId,
+          item.scope_level === 'period' &&
+          (detailFilters.academicYearLabel.length === 0 ||
+            item.school_year_label === detailFilters.academicYearLabel) &&
+          (detailFilters.semesterLabel.length === 0 ||
+            item.semester === detailFilters.semesterLabel),
       )
       .map((item) => ({
-        value: String(item.id),
-        label: item.label,
-      }))
-    const periodOptions: SelectFieldOption[] = detail.filter_options.periods
-      .filter(
-        (item) =>
-          (detailFilters.academicYearId.length === 0 ||
-            String(item.academic_year_id) === detailFilters.academicYearId) &&
-          (detailFilters.semesterId.length === 0 ||
-            String(item.semester_id) === detailFilters.semesterId),
-      )
-      .map((item) => ({
-        value: String(item.period_id),
-        label: item.assessment_period_label,
+        value: String(item.scope_id),
+        label: item.assessment_period_label ?? item.scope_label ?? 'Period',
       }))
     const subjectOptions: SelectFieldOption[] = [
       { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
-      ...detail.filter_options.subjects.map((item) => ({
+      ...detail.report.subject_options.map((item) => ({
         value: String(item.subject_id),
         label: item.subject_code || item.subject_name,
       })),
@@ -543,6 +750,7 @@ export default function FacultyDirectoryScreen({
             .includes(option.value),
         )
     const canShowSubject = isSubjectVisible(effectiveEvaluationSource)
+    const detailUnavailable = detail.report.period.details_available === false
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">
@@ -581,13 +789,13 @@ export default function FacultyDirectoryScreen({
             <SelectField
               id={`${role}-faculty-directory-academic-year`}
               label="Academic Year"
-              value={detailFilters.academicYearId}
+              value={detailFilters.academicYearLabel}
               onValueChange={(value) =>
                 setDetailFilters((current) => ({
                   ...current,
-                  academicYearId: value,
-                  semesterId: '',
-                  periodId: '',
+                  academicYearLabel: value,
+                  semesterLabel: '',
+                  periodScopeId: '',
                   subjectId: OVERALL_SUBJECT_VALUE,
                 }))
               }
@@ -598,12 +806,12 @@ export default function FacultyDirectoryScreen({
             <SelectField
               id={`${role}-faculty-directory-semester`}
               label="Semester"
-              value={detailFilters.semesterId}
+              value={detailFilters.semesterLabel}
               onValueChange={(value) =>
                 setDetailFilters((current) => ({
                   ...current,
-                  semesterId: value,
-                  periodId: '',
+                  semesterLabel: value,
+                  periodScopeId: '',
                   subjectId: OVERALL_SUBJECT_VALUE,
                 }))
               }
@@ -614,11 +822,11 @@ export default function FacultyDirectoryScreen({
             <SelectField
               id={`${role}-faculty-directory-period`}
               label="Period"
-              value={detailFilters.periodId}
+              value={detailFilters.periodScopeId}
               onValueChange={(value) =>
                 setDetailFilters((current) => ({
                   ...current,
-                  periodId: value,
+                  periodScopeId: value,
                   subjectId: OVERALL_SUBJECT_VALUE,
                 }))
               }
@@ -658,6 +866,21 @@ export default function FacultyDirectoryScreen({
                 description="Choose another academic year, semester, period, or evaluation source to continue."
               />
             </div>
+          ) : detailUnavailable ? (
+            <>
+              <div className="mt-8">
+                <AnalysisSurfaceState
+                  title="Template-based detail is unavailable for this scope"
+                  description={
+                    detail.report.period.details_unavailable_reason ??
+                    'This rollup can only show summary metrics because its contributing evaluation forms do not share one compatible template.'
+                  }
+                />
+              </div>
+              <div className="mt-6">
+                <ResultsTemplateSummaryFooter summary={detail.report.summary} />
+              </div>
+            </>
           ) : (
             <>
               <div className="mt-4">
@@ -692,7 +915,12 @@ export default function FacultyDirectoryScreen({
             <Button
               type="button"
               onClick={handleGenerateReport}
-              disabled={generateReportContext.isPending || detailQuery.isFetching}
+              disabled={
+                generateReportContext.isPending ||
+                detailQuery.isFetching ||
+                detailUnavailable ||
+                selectedScope == null
+              }
               className="h-11 rounded-lg px-6"
             >
               {generateReportContext.isPending ? 'Generating...' : 'Generate Report'}

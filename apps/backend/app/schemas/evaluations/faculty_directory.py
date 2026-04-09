@@ -1,37 +1,49 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.evaluations.analysis_results import (
     AnalysisDepartmentOption,
     AnalysisResultEvaluatorSource,
+    AnalysisResultPeriodRecordMetadata,
     AnalysisSubjectOption,
     FacultyTemplateDetailResponse,
 )
 
 
 class FacultyDirectoryAcademicYearOption(BaseModel):
-    id: int
+    id: int | None = None
+    scope_id: int | None = None
     label: str
 
 
 class FacultyDirectorySemesterOption(BaseModel):
-    id: int
-    academic_year_id: int
+    id: int | None = None
+    scope_id: int | None = None
+    academic_year_id: int | None = None
     label: str
 
 
 class FacultyDirectoryPeriodOption(BaseModel):
-    period_id: int
-    academic_year_id: int
-    semester_id: int
+    period_id: int | None = None
+    scope_id: int | None = None
+    academic_year_id: int | None = None
+    semester_id: int | None = None
     academic_year_label: str
-    semester_label: str
-    assessment_period: str
-    assessment_period_label: str
+    semester_label: str | None = None
+    assessment_period: str | None = None
+    assessment_period_label: str | None = None
+
+
+class FacultyDirectoryScopeOption(AnalysisResultPeriodRecordMetadata):
+    academic_year_id: int | None = None
+    semester_id: int | None = None
 
 
 class FacultyDirectoryFilterOptions(BaseModel):
+    scopes: list[FacultyDirectoryScopeOption] = Field(default_factory=list)
     academic_years: list[FacultyDirectoryAcademicYearOption] = Field(default_factory=list)
     semesters: list[FacultyDirectorySemesterOption] = Field(default_factory=list)
     periods: list[FacultyDirectoryPeriodOption] = Field(default_factory=list)
@@ -42,6 +54,8 @@ class FacultyDirectoryFilterOptions(BaseModel):
 
 
 class FacultyDirectoryDefaultValues(BaseModel):
+    scope_id: int | None = None
+    scope_level: Literal['period', 'semester', 'academic_year'] | None = None
     academic_year_id: int | None = None
     semester_id: int | None = None
     period_id: int | None = None
@@ -65,13 +79,18 @@ class FacultyDirectoryRatingLegendItem(BaseModel):
 
 
 class FacultyDirectoryListPeriod(BaseModel):
-    period_id: int
-    academic_year_id: int
-    semester_id: int
+    scope_id: int | None = None
+    scope_level: Literal['period', 'semester', 'academic_year'] | None = None
+    scope_label: str | None = None
+    period_id: int | None = None
+    academic_year_id: int | None = None
+    semester_id: int | None = None
     academic_year_label: str
-    semester_label: str
-    assessment_period: str
-    assessment_period_label: str
+    semester_label: str | None = None
+    assessment_period: str | None = None
+    assessment_period_label: str | None = None
+    details_available: bool = True
+    details_unavailable_reason: str | None = None
 
 
 class FacultyDirectoryListItem(BaseModel):
@@ -106,6 +125,8 @@ class FacultyDirectoryDetailResponse(BaseModel):
 
 
 class FacultyDirectoryGenerateReportContextRequest(BaseModel):
+    scope_id: int | None = Field(default=None, ge=1)
+    scope_level: Literal['period', 'semester', 'academic_year'] | None = None
     academic_year_id: int | None = Field(default=None, ge=1)
     semester_id: int | None = Field(default=None, ge=1)
     period_id: int | None = Field(default=None, ge=1)
@@ -123,6 +144,9 @@ class FacultyDirectoryGenerateReportContextResponse(BaseModel):
 class FacultyDirectoryResolvedReportContext(BaseModel):
     report_type: str = 'summary'
     scope: str = 'self'
+    scope_id: int | None = None
+    scope_level: Literal['period', 'semester', 'academic_year'] | None = None
+    scope_label: str | None = None
     academic_year: str
     semester: str
     period: str

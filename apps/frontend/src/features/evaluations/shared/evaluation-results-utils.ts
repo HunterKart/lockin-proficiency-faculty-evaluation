@@ -2,6 +2,10 @@ import type {
   AnalysisResultPeriodMetadata,
   AnalysisResultPeriodRecordMetadata,
 } from '@/api/evaluations/analysis'
+import {
+  toReportCenterPeriod,
+  toReportCenterSemester,
+} from '@/features/evaluations/shared/report-center-prefill'
 import { formatDisplayedDashboardScore } from '@/features/evaluations/shared/analysis-dashboard-visuals'
 
 export type ResultsFeedbackTabValue = 'all' | 'positive' | 'neutral' | 'negative'
@@ -223,6 +227,9 @@ export function getResultsVerdictLabelForNormalizedScore(
 }
 
 export function formatResultsPeriodTerm(period: AnalysisResultPeriodRecordMetadata): string {
+  if (period.scope_label) {
+    return period.scope_label
+  }
   return compactJoin([
     period.school_year_label,
     period.semester,
@@ -231,6 +238,9 @@ export function formatResultsPeriodTerm(period: AnalysisResultPeriodRecordMetada
 }
 
 export function formatResultsOverviewTerm(period: AnalysisResultPeriodMetadata): string {
+  if (period.scope_label) {
+    return period.scope_label
+  }
   return compactJoin([
     period.school_year_label,
     period.semester,
@@ -239,11 +249,34 @@ export function formatResultsOverviewTerm(period: AnalysisResultPeriodMetadata):
 }
 
 export function buildResultsSearchText(period: AnalysisResultPeriodRecordMetadata): string {
-  return compactJoin([
-    period.school_year_label,
-    period.semester,
-    period.assessment_period_label,
-    formatResultsAssessmentPeriodLabel(period.assessment_period),
-    period.period_label,
-  ]).toLowerCase()
+  return compactJoin(
+    Array.from(
+      new Set([
+        period.scope_label,
+        period.school_year_label,
+        period.semester,
+        period.assessment_period_label,
+        formatResultsAssessmentPeriodLabel(period.assessment_period),
+        period.period_label,
+      ]),
+    ),
+  ).toLowerCase()
+}
+
+export function toReportCenterSemesterFromAnalysisPeriod(
+  period: AnalysisResultPeriodMetadata | AnalysisResultPeriodRecordMetadata,
+): string {
+  if (period.scope_level === 'academic_year') {
+    return 'all-semester'
+  }
+  return toReportCenterSemester(period.semester ?? '')
+}
+
+export function toReportCenterPeriodFromAnalysisPeriod(
+  period: AnalysisResultPeriodMetadata | AnalysisResultPeriodRecordMetadata,
+): string {
+  if (period.scope_level === 'academic_year' || period.scope_level === 'semester') {
+    return 'all-period'
+  }
+  return toReportCenterPeriod(period.assessment_period ?? '')
 }

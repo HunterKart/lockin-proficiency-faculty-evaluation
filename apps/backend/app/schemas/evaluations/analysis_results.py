@@ -28,6 +28,9 @@ class AnalysisResultEmptyReason(str, Enum):
 
 
 class AnalysisResultPeriodMetadata(BaseModel):
+    scope_id: int | None = None
+    scope_level: Literal['period', 'semester', 'academic_year'] | None = None
+    scope_label: str | None = None
     period_id: int | None = None
     run_id: int | None = None
     period_label: str | None = None
@@ -35,6 +38,8 @@ class AnalysisResultPeriodMetadata(BaseModel):
     semester: str | None = None
     assessment_period: str | None = None
     run_status: AnalysisRunStatus | None = None
+    details_available: bool = True
+    details_unavailable_reason: str | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 
@@ -305,6 +310,9 @@ class AnalysisResultContextLabel(str, Enum):
 
 
 class AnalysisResultPeriodRecordMetadata(BaseModel):
+    scope_id: int | None = None
+    scope_level: Literal['period', 'semester', 'academic_year'] | None = None
+    scope_label: str | None = None
     period_id: int | None = None
     run_id: int | None = None
     period_label: str | None = None
@@ -313,6 +321,8 @@ class AnalysisResultPeriodRecordMetadata(BaseModel):
     assessment_period: str | None = None
     assessment_period_label: str | None = None
     run_status: AnalysisRunStatus | None = None
+    details_available: bool = True
+    details_unavailable_reason: str | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 

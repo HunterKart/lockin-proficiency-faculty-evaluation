@@ -11,6 +11,10 @@ import {
   buildDashboardAcademicYearOptions,
   buildDashboardAssessmentOptions,
   buildDashboardSemesterOptions,
+  getAnalysisRecordSelector,
+  getCurrentDashboardRecord,
+  normalizeDashboardAssessmentFilterValue,
+  normalizeDashboardSemesterFilterValue,
   resolveDashboardPeriodRecord,
 } from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
@@ -53,7 +57,7 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
 
   const recordsQuery = useUniversityAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
-  const currentRecord = records[0] ?? null
+  const currentRecord = getCurrentDashboardRecord(records)
 
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
@@ -83,10 +87,7 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
 
   const dashboardQuery = useQuery({
     ...universityAnalysisDashboardQueryOptions({
-      periodId:
-        periodMode === 'select_period'
-          ? (selectedRecord?.period.period_id ?? undefined)
-          : undefined,
+      ...(periodMode === 'select_period' ? getAnalysisRecordSelector(selectedRecord?.period) : {}),
       scope,
       departmentId:
         scope === 'department' && selectedDepartmentId ? Number(selectedDepartmentId) : undefined,
@@ -257,7 +258,7 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
         onSemesterChange: (value) =>
           setSelectedPeriod((current) => ({
             ...current,
-            semester: value,
+            semester: normalizeDashboardSemesterFilterValue(value),
             period: '',
           })),
         periodValue:
@@ -268,7 +269,7 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
         onPeriodChange: (value) =>
           setSelectedPeriod((current) => ({
             ...current,
-            period: value,
+            period: normalizeDashboardAssessmentFilterValue(value),
           })),
       }}
       warningAction={

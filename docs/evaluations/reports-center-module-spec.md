@@ -62,9 +62,11 @@ Navigation flow:
 
 Inherited or aligned with Dashboard:
 
-- Academic Year
-- Semester
-- Assessment Period
+- canonical analysis scope selection via `scope_id`
+- scope grains:
+  - `period` = Academic Year + Semester + Assessment Period
+  - `semester` = Academic Year + Semester
+  - `academic_year` = Academic Year only
 - Department selector where applicable
 - role-based scope behavior
 
@@ -75,9 +77,16 @@ Module-specific controls already present in the current UI:
 - subject
 - output format
 
-The dashboard filter implementation is the canonical behavioral reference for period
-and scope controls. Reports Center layers report-oriented controls on top of that
-pattern.
+The dashboard filter implementation is the canonical behavioral reference for scope
+controls. Reports Center layers report-oriented controls on top of that pattern.
+
+Compatibility note:
+
+- until the shared scope rollup migration is fully consumed by Reports Center, existing
+  prefill sources may still send `academic_year`, `semester`, and `period` display
+  fields
+- future-ready report contexts must also carry canonical `scope_id`, `scope_level`,
+  and `scope_label`
 
 ## Data Sources & API Dependencies
 
@@ -85,6 +94,9 @@ Current implementation state:
 
 - the UI exists with local or demo data and prefill handling
 - the shared prefill contract lives in the report-center prefill helper
+- faculty-directory report-context tokens are being extended to carry canonical scope
+  metadata alongside the legacy display fields so this module can merge later without
+  another contract break
 
 Expected long-term dependencies:
 

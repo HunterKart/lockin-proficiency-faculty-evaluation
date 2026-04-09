@@ -52,50 +52,59 @@ type AnalysisRunListQueryParams = {
 
 type AnalysisResultQueryInput = {
   periodId?: number
+  scopeId?: number
   evaluatorSource?: AnalysisResultEvaluatorSource
 }
 
 type DepartmentDashboardQueryInput = {
   periodId?: number
+  scopeId?: number
   scope?: AnalysisResultDepartmentScope
 }
 
 type UniversityDashboardQueryInput = {
   periodId?: number
+  scopeId?: number
   scope?: AnalysisResultUniversityScope
   departmentId?: number
 }
 
 type FacultyOverviewQueryInput = {
-  periodId: number
+  periodId?: number
+  scopeId?: number
 }
 
 type DepartmentOverviewQueryInput = {
-  periodId: number
+  periodId?: number
+  scopeId?: number
   scope?: AnalysisResultDepartmentScope
 }
 
 type UniversityOverviewQueryInput = {
-  periodId: number
+  periodId?: number
+  scopeId?: number
   scope?: AnalysisResultUniversityScope
   departmentId?: number
 }
 
 type FacultyTemplateDetailQueryInput = {
-  periodId: number
+  periodId?: number
+  scopeId?: number
   evaluatorSource?: AnalysisResultEvaluatorSource
   subjectId?: number
 }
 
 type DepartmentTemplateDetailQueryInput = {
-  periodId: number
+  periodId?: number
+  scopeId?: number
   scope?: AnalysisResultDepartmentScope
   evaluatorSource?: AnalysisResultEvaluatorSource
   subjectId?: number
 }
 
 type UniversityTemplateDetailQueryInput = {
-  periodId: number
+  periodId?: number
+  scopeId?: number
   scope?: AnalysisResultUniversityScope
   departmentId?: number
   evaluatorSource?: AnalysisResultEvaluatorSource
@@ -104,6 +113,7 @@ type UniversityTemplateDetailQueryInput = {
 function toAnalysisResultParams(params: AnalysisResultQueryInput = {}): AnalysisResultParams {
   return {
     period_id: params.periodId,
+    scope_id: params.scopeId,
     evaluator_source: params.evaluatorSource,
   }
 }
@@ -149,13 +159,14 @@ export const facultyAnalysisRecordsQueryOptions = () =>
   })
 
 export const facultyAnalysisDashboardQueryOptions = (
-  params: Pick<AnalysisResultQueryInput, 'periodId'> = {},
+  params: Pick<AnalysisResultQueryInput, 'periodId' | 'scopeId'> = {},
 ) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'dashboard', params] as const,
     queryFn: () =>
       getFacultyAnalysisDashboard({
         period_id: params.periodId,
+        scope_id: params.scopeId,
       }),
     placeholderData: keepPreviousData,
   })
@@ -186,6 +197,7 @@ export const departmentAnalysisDashboardQueryOptions = (
     queryFn: () =>
       getDepartmentAnalysisDashboard({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         scope: params.scope,
       }),
     placeholderData: keepPreviousData,
@@ -217,6 +229,7 @@ export const universityAnalysisDashboardQueryOptions = (
     queryFn: () =>
       getUniversityAnalysisDashboard({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         scope: params.scope,
         department_id: params.departmentId,
       }),
@@ -229,6 +242,7 @@ export const facultyAnalysisOverviewQueryOptions = (params: FacultyOverviewQuery
     queryFn: () =>
       getFacultyAnalysisOverview({
         period_id: params.periodId,
+        scope_id: params.scopeId,
       }),
     placeholderData: keepPreviousData,
   })
@@ -239,6 +253,7 @@ export const departmentAnalysisOverviewQueryOptions = (params: DepartmentOvervie
     queryFn: () =>
       getDepartmentAnalysisOverview({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         scope: params.scope,
       }),
     placeholderData: keepPreviousData,
@@ -250,6 +265,7 @@ export const universityAnalysisOverviewQueryOptions = (params: UniversityOvervie
     queryFn: () =>
       getUniversityAnalysisOverview({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         scope: params.scope,
         department_id: params.departmentId,
       }),
@@ -264,6 +280,7 @@ export const facultyAnalysisTemplateDetailQueryOptions = (
     queryFn: () =>
       getFacultyAnalysisTemplateDetail({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         evaluator_source: params.evaluatorSource,
         subject_id: params.subjectId,
       }),
@@ -278,6 +295,7 @@ export const departmentAnalysisTemplateDetailQueryOptions = (
     queryFn: () =>
       getDepartmentAnalysisTemplateDetail({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         scope: params.scope,
         evaluator_source: params.evaluatorSource,
         subject_id: params.subjectId,
@@ -293,6 +311,7 @@ export const universityAnalysisTemplateDetailQueryOptions = (
     queryFn: () =>
       getUniversityAnalysisTemplateDetail({
         period_id: params.periodId,
+        scope_id: params.scopeId,
         scope: params.scope,
         department_id: params.departmentId,
         evaluator_source: params.evaluatorSource,
@@ -324,7 +343,7 @@ export function useFacultyAnalysisRecords() {
 }
 
 export function useFacultyAnalysisDashboard(
-  params: Pick<AnalysisResultQueryInput, 'periodId'> = {},
+  params: Pick<AnalysisResultQueryInput, 'periodId' | 'scopeId'> = {},
 ) {
   return useQuery(facultyAnalysisDashboardQueryOptions(params))
 }

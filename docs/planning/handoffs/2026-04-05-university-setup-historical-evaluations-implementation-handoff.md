@@ -4,6 +4,14 @@ Date: 2026-04-05
 Status: Implemented on `university-setup`
 Scope: Historical-evaluations contract alignment, template-driven validation, backend/frontend wiring, and supporting migration/tests/docs
 
+Later follow-up:
+`docs/planning/handoffs/2026-04-10-analysis-scope-rollups-and-historical-analysis-handoff.md`
+
+Use that later handoff for the current scope-aware archive metadata, overlap blocking,
+background historical-analysis queueing, relinking triggers, and phase-6 live execution
+deferral notes. This April 5 companion still describes the earlier import/list/download
+implementation accurately, but it is no longer the latest change in this area.
+
 ## Why This Companion Exists
 
 The earlier April 5 handoff explained the storage foundation only.

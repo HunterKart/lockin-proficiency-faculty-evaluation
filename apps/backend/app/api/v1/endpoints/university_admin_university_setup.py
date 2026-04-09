@@ -241,10 +241,12 @@ async def analyze_historical_evaluations_import(
     source_label: Annotated[str, Form()],
     education_level: Annotated[str, Form()],
     academic_year_label: Annotated[str, Form()],
-    semester_label: Annotated[str, Form()],
     template_id: Annotated[int, Form()],
     template_version_number: Annotated[int, Form()],
     file: Annotated[UploadFile, File(...)],
+    scope_level: Annotated[str, Form()] = 'semester',
+    semester_label: Annotated[str | None, Form()] = None,
+    assessment_period_label: Annotated[str | None, Form()] = None,
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> HistoricalEvaluationsImportAnalyzeResponse | Response:
     denied = await _ensure_university_admin(request=request, session=session, user=user)
@@ -255,8 +257,10 @@ async def analyze_historical_evaluations_import(
         metadata = HistoricalEvaluationsImportMetadata(
             source_label=source_label,
             education_level=education_level,
+            scope_level=scope_level,
             academic_year_label=academic_year_label,
             semester_label=semester_label,
+            assessment_period_label=assessment_period_label,
             template_id=template_id,
             template_version_number=template_version_number,
         )

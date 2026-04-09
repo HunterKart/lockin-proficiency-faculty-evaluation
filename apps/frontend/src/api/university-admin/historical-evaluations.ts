@@ -6,8 +6,10 @@ export type HistoricalEvaluationArchive = {
   sourceKind: 'imported_file' | 'auto_archived_submission'
   sourceLabel: string
   educationLevel: 'basic_ed' | 'senior_high' | 'college'
+  scopeLevel: 'period' | 'semester' | 'academic_year'
   academicYearLabel: string
-  semesterLabel: string
+  semesterLabel: string | null
+  assessmentPeriodLabel: string | null
   templateId: number
   templateVersionId: number | null
   templateVersionNumber: number
@@ -17,6 +19,16 @@ export type HistoricalEvaluationArchive = {
   rowCount: number
   warningCount: number
   errorCount: number
+  analysisStatus: 'stored' | 'analyzing' | 'analyzed' | 'failed'
+  linkageStatus: 'unlinked' | 'partially_linked' | 'fully_linked'
+  unmatchedStudentCount: number
+  unmatchedFacultyCount: number
+  unmatchedSubjectOfferingCount: number
+  availableResultScopes: Array<{
+    scopeId: number
+    scopeLevel: 'period' | 'semester' | 'academic_year'
+    scopeLabel: string
+  }>
   createdAt: string
   downloadAvailable: boolean
 }
@@ -86,8 +98,10 @@ export type HistoricalEvaluationsImportAnalyzeResponse = {
 export type HistoricalEvaluationsImportAnalyzeMetadata = {
   sourceLabel: string
   educationLevel: 'basic_ed' | 'senior_high' | 'college'
+  scopeLevel?: 'period' | 'semester' | 'academic_year'
   academicYearLabel: string
-  semesterLabel: string
+  semesterLabel?: string
+  assessmentPeriodLabel?: string
   templateId: number
   templateVersionNumber: number
 }
@@ -104,6 +118,7 @@ export type HistoricalEvaluationsImportApplyResponse = {
   errorCount: number
   recordsCreated: number
   sectionsCreated: number
+  analysisStatus: 'stored' | 'analyzing' | 'analyzed' | 'failed'
 }
 
 export async function listHistoricalEvaluationArchives(): Promise<HistoricalEvaluationArchivesResponse> {
@@ -121,7 +136,15 @@ export async function analyzeHistoricalEvaluationsImport(
   formData.append('source_label', metadata.sourceLabel)
   formData.append('education_level', metadata.educationLevel)
   formData.append('academic_year_label', metadata.academicYearLabel)
-  formData.append('semester_label', metadata.semesterLabel)
+  if (metadata.scopeLevel) {
+    formData.append('scope_level', metadata.scopeLevel)
+  }
+  if (metadata.semesterLabel) {
+    formData.append('semester_label', metadata.semesterLabel)
+  }
+  if (metadata.assessmentPeriodLabel) {
+    formData.append('assessment_period_label', metadata.assessmentPeriodLabel)
+  }
   formData.append('template_id', String(metadata.templateId))
   formData.append('template_version_number', String(metadata.templateVersionNumber))
   formData.append('file', file)

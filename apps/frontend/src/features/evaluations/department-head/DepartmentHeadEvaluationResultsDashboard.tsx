@@ -11,6 +11,10 @@ import {
   buildDashboardAcademicYearOptions,
   buildDashboardAssessmentOptions,
   buildDashboardSemesterOptions,
+  getAnalysisRecordSelector,
+  getCurrentDashboardRecord,
+  normalizeDashboardAssessmentFilterValue,
+  normalizeDashboardSemesterFilterValue,
   resolveDashboardPeriodRecord,
 } from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
@@ -44,7 +48,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
 
   const recordsQuery = useDepartmentAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
-  const currentRecord = records[0] ?? null
+  const currentRecord = getCurrentDashboardRecord(records)
 
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
@@ -74,10 +78,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
 
   const dashboardQuery = useQuery({
     ...departmentAnalysisDashboardQueryOptions({
-      periodId:
-        periodMode === 'select_period'
-          ? (selectedRecord?.period.period_id ?? undefined)
-          : undefined,
+      ...(periodMode === 'select_period' ? getAnalysisRecordSelector(selectedRecord?.period) : {}),
       scope,
     }),
     enabled: periodMode === 'current_period' || selectedRecord != null,
@@ -154,7 +155,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
         onSemesterChange: (value) =>
           setSelectedPeriod((current) => ({
             ...current,
-            semester: value,
+            semester: normalizeDashboardSemesterFilterValue(value),
             period: '',
           })),
         periodValue:
@@ -165,7 +166,7 @@ export default function DepartmentHeadEvaluationResultsDashboard(): JSX.Element 
         onPeriodChange: (value) =>
           setSelectedPeriod((current) => ({
             ...current,
-            period: value,
+            period: normalizeDashboardAssessmentFilterValue(value),
           })),
       }}
       dividerTestId="department-head-insights-divider"

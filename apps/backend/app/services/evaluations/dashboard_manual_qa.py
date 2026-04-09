@@ -261,6 +261,14 @@ class DashboardManualQaSurfaceVerificationSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class _DashboardManualQaExpectedRecordCounts:
+    total: int
+    period: int
+    semester: int
+    academic_year: int
+
+
+@dataclass(frozen=True, slots=True)
 class DashboardManualQaSummary:
     alembic_head_revision: str
     university_id: int
@@ -537,7 +545,7 @@ async def run_dashboard_manual_qa(
         qa_settings=qa_settings,
         admin=admin,
         departments=departments,
-        expected_record_count=len(period_plans),
+        expected_record_counts=_expected_record_counts(periods=period_summaries),
         expected_department_count=len(departments),
     )
 
@@ -1681,16 +1689,83 @@ def _assert_record_metadata_complete(*, records: list[object], owner_label: str)
         period = getattr(record, 'period', None)
         if period is None:
             raise RuntimeError(f'{owner_label} record {index + 1} is missing period metadata.')
+        scope_level = getattr(period, 'scope_level', None)
         if not getattr(period, 'school_year_label', None):
             raise RuntimeError(
                 f'{owner_label} record {index + 1} is missing school_year_label metadata.'
             )
-        if not getattr(period, 'semester', None):
+        if scope_level in {'period', 'semester', None} and not getattr(period, 'semester', None):
             raise RuntimeError(f'{owner_label} record {index + 1} is missing semester metadata.')
-        if not getattr(period, 'assessment_period_label', None):
+        if scope_level == 'period' and not getattr(period, 'assessment_period_label', None):
             raise RuntimeError(
                 f'{owner_label} record {index + 1} is missing assessment_period_label metadata.'
             )
+        if scope_level in {'semester', 'academic_year'}:
+            if getattr(period, 'scope_id', None) is None:
+                raise RuntimeError(f'{owner_label} record {index + 1} is missing scope_id.')
+            if not getattr(period, 'scope_label', None):
+                raise RuntimeError(f'{owner_label} record {index + 1} is missing scope_label.')
+
+
+def _expected_record_counts(
+    *,
+    periods: list[DashboardManualQaPeriodSummary],
+) -> _DashboardManualQaExpectedRecordCounts:
+    period_count = len({int(period.period_id) for period in periods})
+    semester_count = len(
+        {
+            (period.school_year_label.strip(), period.semester.strip())
+            for period in periods
+            if period.school_year_label and period.semester
+        }
+    )
+    academic_year_count = len(
+        {period.school_year_label.strip() for period in periods if period.school_year_label}
+    )
+    return _DashboardManualQaExpectedRecordCounts(
+        total=period_count + semester_count + academic_year_count,
+        period=period_count,
+        semester=semester_count,
+        academic_year=academic_year_count,
+    )
+
+
+def _assert_expected_record_mix(
+    *,
+    records: list[object],
+    expected: _DashboardManualQaExpectedRecordCounts,
+    owner_label: str,
+) -> None:
+    scope_counts = {'period': 0, 'semester': 0, 'academic_year': 0}
+    for index, record in enumerate(records):
+        period = getattr(record, 'period', None)
+        scope_level = getattr(period, 'scope_level', None) if period is not None else None
+        if scope_level not in scope_counts:
+            raise RuntimeError(
+                f'{owner_label} record {index + 1} has unexpected scope_level {scope_level!r}.'
+            )
+        scope_counts[scope_level] += 1
+
+    if len(records) != expected.total:
+        raise RuntimeError(
+            f'{owner_label} records expected {expected.total} total entries but found '
+            f'{len(records)}.'
+        )
+    if scope_counts['period'] != expected.period:
+        raise RuntimeError(
+            f'{owner_label} records expected {expected.period} period entries but found '
+            f'{scope_counts["period"]}.'
+        )
+    if scope_counts['semester'] != expected.semester:
+        raise RuntimeError(
+            f'{owner_label} records expected {expected.semester} semester entries but found '
+            f'{scope_counts["semester"]}.'
+        )
+    if scope_counts['academic_year'] != expected.academic_year:
+        raise RuntimeError(
+            f'{owner_label} records expected {expected.academic_year} academic-year entries '
+            f'but found {scope_counts["academic_year"]}.'
+        )
 
 
 async def _verify_results_visibility(
@@ -1699,7 +1774,7 @@ async def _verify_results_visibility(
     qa_settings: Settings,
     admin: User,
     departments: list[_DepartmentSeed],
-    expected_record_count: int,
+    expected_record_counts: _DashboardManualQaExpectedRecordCounts,
     expected_department_count: int,
 ) -> tuple[
     DashboardManualQaScopeVerificationSummary,
@@ -1708,11 +1783,13 @@ async def _verify_results_visibility(
     results_service = EvaluationAnalysisResultsService(session=session, settings=qa_settings)
 
     university_records = await results_service.get_university_records(user=admin)
-    if (
-        university_records.empty_state.is_empty
-        or len(university_records.records) != expected_record_count
-    ):
+    if university_records.empty_state.is_empty:
         raise RuntimeError('Dashboard QA university records are not fully available.')
+    _assert_expected_record_mix(
+        records=university_records.records,
+        expected=expected_record_counts,
+        owner_label='Dashboard QA university',
+    )
     _assert_record_metadata_complete(
         records=university_records.records,
         owner_label='Dashboard QA university',
@@ -1721,6 +1798,7 @@ async def _verify_results_visibility(
     university_dashboard = await results_service.get_university_dashboard(
         user=admin,
         period_id=None,
+        scope_id=None,
         scope=AnalysisResultUniversityScope.UNIVERSITY,
         department_id=None,
     )
@@ -1741,14 +1819,16 @@ async def _verify_results_visibility(
 
     for department_seed in departments:
         department_records = await results_service.get_department_records(user=department_seed.head)
-        if (
-            department_records.empty_state.is_empty
-            or len(department_records.records) != expected_record_count
-        ):
+        if department_records.empty_state.is_empty:
             raise RuntimeError(
                 f'Dashboard QA department records are unavailable for '
                 f'{department_seed.department.name}.'
             )
+        _assert_expected_record_mix(
+            records=department_records.records,
+            expected=expected_record_counts,
+            owner_label=f'Dashboard QA department {department_seed.department.name}',
+        )
         _assert_record_metadata_complete(
             records=department_records.records,
             owner_label=f'Dashboard QA department {department_seed.department.name}',
@@ -1756,6 +1836,7 @@ async def _verify_results_visibility(
         department_dashboard = await results_service.get_department_dashboard(
             user=department_seed.head,
             period_id=None,
+            scope_id=None,
             scope=AnalysisResultDepartmentScope.DEPARTMENT,
         )
         if department_dashboard.empty_state.is_empty:
@@ -1772,6 +1853,7 @@ async def _verify_results_visibility(
         department_self_dashboard = await results_service.get_department_dashboard(
             user=department_seed.head,
             period_id=None,
+            scope_id=None,
             scope=AnalysisResultDepartmentScope.SELF,
         )
         if department_self_dashboard.empty_state.is_empty:
@@ -1802,6 +1884,7 @@ async def _verify_results_visibility(
         admin_department_dashboard = await results_service.get_university_dashboard(
             user=admin,
             period_id=None,
+            scope_id=None,
             scope=AnalysisResultUniversityScope.DEPARTMENT,
             department_id=department_seed.department.id,
         )
@@ -1815,6 +1898,7 @@ async def _verify_results_visibility(
         department_overview = await results_service.get_department_overview(
             user=department_seed.head,
             period_id=department_records.records[0].period.period_id,
+            scope_id=None,
             scope=AnalysisResultDepartmentScope.DEPARTMENT,
         )
         if department_overview.empty_state.is_empty:
@@ -1830,6 +1914,7 @@ async def _verify_results_visibility(
         department_template_detail = await results_service.get_department_template_detail(
             user=department_seed.head,
             period_id=department_records.records[0].period.period_id,
+            scope_id=None,
             scope=AnalysisResultDepartmentScope.DEPARTMENT,
             evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
             subject_id=None,
@@ -1848,6 +1933,7 @@ async def _verify_results_visibility(
         department_self_overview = await results_service.get_department_overview(
             user=department_seed.head,
             period_id=department_records.records[0].period.period_id,
+            scope_id=None,
             scope=AnalysisResultDepartmentScope.SELF,
         )
         if department_self_overview.empty_state.is_empty:
@@ -1864,6 +1950,7 @@ async def _verify_results_visibility(
         department_self_template_detail = await results_service.get_department_template_detail(
             user=department_seed.head,
             period_id=department_records.records[0].period.period_id,
+            scope_id=None,
             scope=AnalysisResultDepartmentScope.SELF,
             evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
             subject_id=None,
@@ -1887,6 +1974,7 @@ async def _verify_results_visibility(
         admin_department_overview = await results_service.get_university_overview(
             user=admin,
             period_id=department_records.records[0].period.period_id,
+            scope_id=None,
             scope=AnalysisResultUniversityScope.DEPARTMENT,
             department_id=department_seed.department.id,
         )
@@ -1904,6 +1992,7 @@ async def _verify_results_visibility(
         admin_department_template_detail = await results_service.get_university_template_detail(
             user=admin,
             period_id=department_records.records[0].period.period_id,
+            scope_id=None,
             scope=AnalysisResultUniversityScope.DEPARTMENT,
             department_id=department_seed.department.id,
             evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
@@ -1924,13 +2013,15 @@ async def _verify_results_visibility(
 
         for faculty in department_seed.faculty:
             faculty_records = await results_service.get_faculty_records(user=faculty)
-            if (
-                faculty_records.empty_state.is_empty
-                or len(faculty_records.records) != expected_record_count
-            ):
+            if faculty_records.empty_state.is_empty:
                 raise RuntimeError(
                     f'Dashboard QA faculty records are unavailable for {_display_name(faculty)}.'
                 )
+            _assert_expected_record_mix(
+                records=faculty_records.records,
+                expected=expected_record_counts,
+                owner_label=f'Dashboard QA faculty {_display_name(faculty)}',
+            )
             _assert_record_metadata_complete(
                 records=faculty_records.records,
                 owner_label=f'Dashboard QA faculty {_display_name(faculty)}',
@@ -1938,6 +2029,7 @@ async def _verify_results_visibility(
             faculty_dashboard = await results_service.get_faculty_dashboard(
                 user=faculty,
                 period_id=None,
+                scope_id=None,
             )
             if faculty_dashboard.empty_state.is_empty:
                 raise RuntimeError(
@@ -1953,6 +2045,7 @@ async def _verify_results_visibility(
             faculty_overview = await results_service.get_faculty_overview(
                 user=faculty,
                 period_id=faculty_records.records[0].period.period_id,
+                scope_id=None,
             )
             if faculty_overview.empty_state.is_empty:
                 raise RuntimeError(
@@ -1972,6 +2065,7 @@ async def _verify_results_visibility(
             faculty_template_detail = await results_service.get_faculty_template_detail(
                 user=faculty,
                 period_id=faculty_records.records[0].period.period_id,
+                scope_id=None,
                 evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
                 subject_id=None,
             )
@@ -1996,6 +2090,7 @@ async def _verify_results_visibility(
     university_overview = await results_service.get_university_overview(
         user=admin,
         period_id=university_latest_period_id,
+        scope_id=None,
         scope=AnalysisResultUniversityScope.UNIVERSITY,
         department_id=None,
     )
@@ -2007,6 +2102,7 @@ async def _verify_results_visibility(
     university_template_detail = await results_service.get_university_template_detail(
         user=admin,
         period_id=university_latest_period_id,
+        scope_id=None,
         scope=AnalysisResultUniversityScope.UNIVERSITY,
         department_id=None,
         evaluator_source=AnalysisResultEvaluatorSource.COMBINED,

@@ -10,6 +10,7 @@ import { server } from '@/test/msw/server'
 import {
   API_BASE_URL,
   createDepartmentTemplateDetailResponse,
+  createFacultyRecordsResponse,
   createFacultyOverviewResponse,
   createUniversityOverviewResponse,
   createUniversityTemplateDetailResponse,
@@ -143,6 +144,105 @@ describe('evaluation results records and overview flow', () => {
     expect(
       within(feedbackCard as HTMLElement).getByText('Positive feedback page 2 - item 3'),
     ).toBeInTheDocument()
+  })
+
+  it('lets the faculty records filters broaden back from period to semester and academic year', async () => {
+    installAnalysisResultsHandlers({
+      facultyRecords: createFacultyRecordsResponse({
+        records: [
+          {
+            period: {
+              scope_id: 700,
+              scope_level: 'academic_year',
+              scope_label: 'AY 2025-2026',
+              period_id: null,
+              run_id: null,
+              period_label: 'AY 2025-2026',
+              school_year_label: 'AY 2025-2026',
+              semester: null,
+              assessment_period: null,
+              assessment_period_label: null,
+              run_status: 'completed',
+              details_available: false,
+              details_unavailable_reason: null,
+            },
+            student_overall_score: 0.788,
+            department_head_overall_score: null,
+            overall_score: 0.788,
+          },
+          {
+            period: {
+              scope_id: 701,
+              scope_level: 'semester',
+              scope_label: 'AY 2025-2026 • 1st Semester',
+              period_id: null,
+              run_id: null,
+              period_label: 'AY 2025-2026 • 1st Semester',
+              school_year_label: 'AY 2025-2026',
+              semester: '1st Semester',
+              assessment_period: null,
+              assessment_period_label: null,
+              run_status: 'completed',
+              details_available: false,
+              details_unavailable_reason: null,
+            },
+            student_overall_score: 0.809,
+            department_head_overall_score: null,
+            overall_score: 0.809,
+          },
+          {
+            period: {
+              scope_id: 702,
+              scope_level: 'period',
+              scope_label: 'AY 2025-2026 • 1st Semester • Midterm',
+              period_id: 299,
+              run_id: 900,
+              period_label: 'AY 2025-2026 • 1st Semester • Midterm',
+              school_year_label: 'AY 2025-2026',
+              semester: '1st Semester',
+              assessment_period: 'midterm',
+              assessment_period_label: 'Midterm',
+              run_status: 'completed_partial',
+              details_available: true,
+              details_unavailable_reason: null,
+            },
+            student_overall_score: 0.801,
+            department_head_overall_score: null,
+            overall_score: 0.801,
+          },
+        ],
+      }),
+    })
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<FacultyEvaluationInsightsPage />)
+
+    expect(await screen.findAllByRole('button', { name: /View details for/i })).toHaveLength(3)
+
+    await user.click(screen.getByRole('combobox', { name: 'Academic Year' }))
+    await user.click(screen.getByRole('option', { name: 'AY 2025-2026' }))
+    await user.click(screen.getByRole('combobox', { name: 'Semester' }))
+    await user.click(screen.getByRole('option', { name: '1st Semester' }))
+    await user.click(screen.getByRole('combobox', { name: 'Assessment Period' }))
+    await user.click(screen.getByRole('option', { name: 'Midterm' }))
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /View details for/i })).toHaveLength(1)
+    })
+
+    await user.click(screen.getByRole('combobox', { name: 'Assessment Period' }))
+    await user.click(screen.getByRole('option', { name: 'All periods' }))
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /View details for/i })).toHaveLength(2)
+    })
+
+    await user.click(screen.getByRole('combobox', { name: 'Semester' }))
+    await user.click(screen.getByRole('option', { name: 'All semesters' }))
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: /View details for/i })).toHaveLength(3)
+    })
   })
 
   it('maps university screen 2 department selections onto the overview contract request', async () => {

@@ -130,8 +130,10 @@ describe('HistoricalDataPage', () => {
           sourceKind: 'imported_file',
           sourceLabel: 'College.xlsx',
           educationLevel: 'college',
+          scopeLevel: 'semester',
           academicYearLabel: '2024-2025',
           semesterLabel: '1st Semester',
+          assessmentPeriodLabel: null,
           templateId: 101,
           templateVersionId: 303,
           templateVersionNumber: 3,
@@ -141,6 +143,18 @@ describe('HistoricalDataPage', () => {
           rowCount: 25,
           warningCount: 1,
           errorCount: 0,
+          analysisStatus: 'analyzed',
+          linkageStatus: 'partially_linked',
+          unmatchedStudentCount: 0,
+          unmatchedFacultyCount: 1,
+          unmatchedSubjectOfferingCount: 2,
+          availableResultScopes: [
+            {
+              scopeId: 501,
+              scopeLevel: 'semester',
+              scopeLabel: 'AY 2024-2025 · 1st Semester',
+            },
+          ],
           createdAt: '2026-04-05T08:00:00.000Z',
           downloadAvailable: true,
         },
@@ -199,8 +213,12 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    expect(await screen.findByText(/2024-2025/i)).toBeVisible()
+    expect(await screen.findByText(/^College\.xlsx$/i)).toBeVisible()
     expect(screen.getByText(/College\.xlsx/i)).toBeVisible()
+    expect(screen.getByText(/^Semester$/i)).toBeVisible()
+    expect(screen.getByText(/Analyzed/i)).toBeVisible()
+    expect(screen.getByText(/Partially Linked/i)).toBeVisible()
+    expect(screen.getByText(/AY 2024-2025 · 1st Semester/i)).toBeVisible()
 
     await user.click(
       screen.getByRole('button', {
@@ -211,7 +229,7 @@ describe('HistoricalDataPage', () => {
     expect(downloadArchiveMock).toHaveBeenCalledWith(88)
   })
 
-  it('uses academic year, semester, and student template dropdowns in the import dialog', async () => {
+  it('uses scope-aware metadata fields and student template dropdowns in the import dialog', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<HistoricalDataPage />)
@@ -221,8 +239,17 @@ describe('HistoricalDataPage', () => {
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
     expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
 
+    await selectOptionByLabel(user, /Scope/i, /^Academic Year Rollup$/i, dialog)
+    expect(within(dialog).queryByLabelText(/^Semester$/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/^Assessment Period$/i)).not.toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/Academic-year rollups use the selected academic year only\./i),
+    ).toBeVisible()
+
+    await selectOptionByLabel(user, /Scope/i, /^Assessment Period$/i, dialog)
     await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
     await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+    await selectOptionByLabel(user, /Assessment Period/i, /^Midterm$/i, dialog)
     await selectOptionByLabel(
       user,
       /Evaluation Form Template/i,
@@ -256,6 +283,30 @@ describe('HistoricalDataPage', () => {
     await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 
     expect(within(dialog).getByText(/Evaluation form template is required\./i)).toBeVisible()
+  })
+
+  it('requires an assessment period when the import scope is period-based', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
+
+    await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
+    await selectOptionByLabel(user, /Scope/i, /^Assessment Period$/i, dialog)
+    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
+    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+    await selectOptionByLabel(
+      user,
+      /Evaluation Form Template/i,
+      /Student Faculty Evaluation · Active · v3/i,
+      dialog,
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
+
+    expect(within(dialog).getByText(/Assessment period is required\./i)).toBeVisible()
   })
 
   it('opens the evaluation form recovery chooser when no student templates are available', async () => {
@@ -324,6 +375,7 @@ describe('HistoricalDataPage', () => {
       {
         sourceLabel: 'BasicEd.xlsx',
         educationLevel: 'basic_ed',
+        scopeLevel: 'semester',
         academicYearLabel: '2026-2027',
         semesterLabel: '1st Semester',
         templateId: 101,
@@ -337,6 +389,7 @@ describe('HistoricalDataPage', () => {
     expect(applyImportMock).toHaveBeenCalledWith({
       sourceLabel: 'BasicEd.xlsx',
       educationLevel: 'basic_ed',
+      scopeLevel: 'semester',
       academicYearLabel: '2026-2027',
       semesterLabel: '1st Semester',
       templateId: 101,

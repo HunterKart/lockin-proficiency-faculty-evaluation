@@ -26,6 +26,9 @@ class FacultyDirectoryReportContextPayload:
     faculty_school_id: str
     faculty_name: str
     department_name: str | None
+    scope_id: int | None
+    scope_level: str | None
+    scope_label: str | None
     academic_year: str
     semester: str
     period: str
@@ -42,6 +45,9 @@ def create_faculty_directory_report_context_token(
     faculty_school_id: str,
     faculty_name: str,
     department_name: str | None,
+    scope_id: int | None,
+    scope_level: str | None,
+    scope_label: str | None,
     academic_year: str,
     semester: str,
     period: str,
@@ -56,6 +62,9 @@ def create_faculty_directory_report_context_token(
         'fsid': faculty_school_id,
         'fname': faculty_name,
         'dept': department_name,
+        'sid': scope_id,
+        'slv': scope_level,
+        'slb': scope_label,
         'ay': academic_year,
         'sem': semester,
         'prd': period,
@@ -86,6 +95,9 @@ def decode_faculty_directory_report_context_token(
         faculty_school_id = str(data['fsid'])
         faculty_name = str(data['fname'])
         department_name = str(data['dept']) if data.get('dept') else None
+        scope_id = int(data['sid']) if data.get('sid') is not None else None
+        scope_level = str(data['slv']) if data.get('slv') else None
+        scope_label = str(data['slb']) if data.get('slb') else None
         academic_year = str(data['ay'])
         semester = str(data['sem'])
         period = str(data['prd'])
@@ -102,6 +114,9 @@ def decode_faculty_directory_report_context_token(
         faculty_school_id=faculty_school_id,
         faculty_name=faculty_name,
         department_name=department_name,
+        scope_id=scope_id,
+        scope_level=scope_level,
+        scope_label=scope_label,
         academic_year=academic_year,
         semester=semester,
         period=period,

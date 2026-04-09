@@ -96,13 +96,19 @@ export function createFacultySummaryResponse(
       department_name: 'College of Computer Studies',
     },
     period: {
+      scope_id: null,
+      scope_level: 'period',
+      scope_label: 'AY 2025-2026 • 2nd Semester • Finals',
       period_id: 300,
       run_id: 901,
       period_label: 'AY 2025-2026 • 2nd Semester • Final',
       school_year_label: 'AY 2025-2026',
       semester: '2nd Semester',
       assessment_period: 'final',
+      assessment_period_label: 'Finals',
       run_status: 'completed',
+      details_available: true,
+      details_unavailable_reason: null,
     },
     evaluator_source: {
       selected: 'combined',
@@ -369,6 +375,9 @@ export function createFacultyRecordsResponse(
     records: [
       {
         period: {
+          scope_id: null,
+          scope_level: 'period',
+          scope_label: 'AY 2025-2026 • 2nd Semester • Finals',
           period_id: 300,
           run_id: 901,
           period_label: 'AY 2025-2026 • 2nd Semester • Finals',
@@ -384,6 +393,9 @@ export function createFacultyRecordsResponse(
       },
       {
         period: {
+          scope_id: null,
+          scope_level: 'period',
+          scope_label: 'AY 2025-2026 • 1st Semester • Midterm',
           period_id: 299,
           run_id: 900,
           period_label: 'AY 2025-2026 • 1st Semester • Midterm',
@@ -399,6 +411,9 @@ export function createFacultyRecordsResponse(
       },
       {
         period: {
+          scope_id: null,
+          scope_level: 'period',
+          scope_label: 'AY 2024-2025 • 2nd Semester • Finals',
           period_id: 298,
           run_id: 899,
           period_label: 'AY 2024-2025 • 2nd Semester • Finals',

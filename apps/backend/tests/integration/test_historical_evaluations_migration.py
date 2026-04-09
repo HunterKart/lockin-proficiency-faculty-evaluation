@@ -237,3 +237,76 @@ def test_historical_evaluation_contract_alignment_migration_declares_matching_co
         type(created_tables['historical_evaluation_open_responses']['template_question_id'].type)
         is sa.BigInteger
     )
+
+
+def test_analysis_scope_rollup_migration_declares_matching_column_types(monkeypatch) -> None:
+    migration = import_module('apps.backend.alembic.versions.0040_analysis_scope_rollups')
+    engine = sa.create_engine('sqlite://')
+
+    created_tables: dict[str, dict[str, sa.Column]] = {}
+    added_archive_columns: dict[str, sa.Column] = {}
+
+    def capture_create_table(name: str, *columns, **kwargs) -> None:
+        created_tables[name] = {
+            column.name: column for column in columns if isinstance(column, sa.Column)
+        }
+
+    class _BatchAlter:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def add_column(self, column: sa.Column, *args, **kwargs) -> None:
+            added_archive_columns[column.name] = column
+
+        def alter_column(self, *args, **kwargs) -> None:
+            return None
+
+    monkeypatch.setattr(migration.op, 'create_table', capture_create_table)
+    monkeypatch.setattr(migration.op, 'create_index', lambda *args, **kwargs: None)
+    monkeypatch.setattr(migration.op, 'drop_index', lambda *args, **kwargs: None)
+    monkeypatch.setattr(migration.op, 'batch_alter_table', lambda *args, **kwargs: _BatchAlter())
+    monkeypatch.setattr(migration, '_backfill_analysis_scopes', lambda: None)
+
+    with engine.begin() as connection:
+        context = MigrationContext.configure(connection=connection)
+        op_obj = Operations(context)
+        op_obj._install_proxy()
+        try:
+            migration.upgrade()
+        finally:
+            op_obj._remove_proxy()
+
+    assert {
+        'evaluation_analysis_scopes',
+        'evaluation_analysis_scope_sources',
+        'historical_evaluation_analysis_responses',
+        'historical_evaluation_analysis_keyphrases',
+    }.issubset(created_tables)
+    assert type(created_tables['evaluation_analysis_scopes']['id'].type) is sa.BigInteger
+    assert type(created_tables['evaluation_analysis_scopes']['university_id'].type) is sa.Integer
+    assert (
+        type(created_tables['evaluation_analysis_scope_sources']['scope_id'].type) is sa.BigInteger
+    )
+    assert (
+        type(created_tables['evaluation_analysis_scope_sources']['period_id'].type) is sa.BigInteger
+    )
+    assert (
+        type(created_tables['historical_evaluation_analysis_responses']['archive_id'].type)
+        is sa.BigInteger
+    )
+    assert (
+        type(created_tables['historical_evaluation_analysis_responses']['faculty_user_id'].type)
+        is sa.Integer
+    )
+    assert (
+        type(
+            created_tables['historical_evaluation_analysis_keyphrases']['analysis_response_id'].type
+        )
+        is sa.BigInteger
+    )
+    assert type(added_archive_columns['assessment_period_label'].type) is sa.String
+    assert type(added_archive_columns['unmatched_student_count'].type) is sa.Integer
+    assert type(added_archive_columns['analysis_error_summary'].type) is sa.JSON
