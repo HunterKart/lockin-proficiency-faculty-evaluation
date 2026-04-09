@@ -59,6 +59,24 @@ export function formatAnalysisRunStatus(status: AnalysisRunStatus | null | undef
     .join(' ')
 }
 
+export function formatAnalysisAssessmentPeriodLabel(
+  value: string | null | undefined,
+): string {
+  if (!value) {
+    return ''
+  }
+
+  const normalized = value.trim().toLowerCase()
+  if (normalized === 'final' || normalized === 'finals') {
+    return 'Finals'
+  }
+  if (normalized === 'midterm') {
+    return 'Midterm'
+  }
+
+  return value.trim()
+}
+
 export function formatAnalysisScore(value: number | null | undefined): string {
   if (typeof value !== 'number') {
     return '—'
@@ -123,7 +141,7 @@ export function formatAnalysisPeriodLine(period: AnalysisResultPeriodMetadata): 
     period.period_label,
     period.school_year_label,
     period.semester,
-    period.assessment_period,
+    formatAnalysisAssessmentPeriodLabel(period.assessment_period),
   ]
     .filter(
       (segment): segment is string => typeof segment === 'string' && segment.trim().length > 0,
