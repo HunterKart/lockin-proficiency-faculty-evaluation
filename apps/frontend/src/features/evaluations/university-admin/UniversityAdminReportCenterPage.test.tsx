@@ -81,7 +81,9 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByText('Rating Scale Legend')).toBeInTheDocument()
     expect(screen.getByText('Open-Ended Questions')).toBeInTheDocument()
     expect(screen.getByText('Evaluation Result')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /View Detailed Comments/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/^Output Format$/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Back' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Generate Report' }))
 
     expect(await screen.findByText('Report Ready')).toBeInTheDocument()
@@ -138,10 +140,31 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.queryByText(/^Scope$/)).not.toBeInTheDocument()
     expect(await screen.findByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
     expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+    expect(screen.getByText('Subject')).toBeInTheDocument()
     expect(screen.getByText(/CS-401/)).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Evaluation Source/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Subject/i })).not.toBeInTheDocument()
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('view')).toBe('reports_center')
+      expect(params.get('report_context_token')).toBeNull()
+    })
   })
 
-  it('refetches the summary preview when step-3 source and subject filters change', async () => {
+  it('falls back to a clean report center entry when the faculty-directory token is invalid', async () => {
+    window.history.replaceState({}, '', '/?view=reports_center&report_context_token=expired-token')
+
+    render(<UniversityAdminReportCenterPage />)
+
+    expect(await screen.findByText('Choose Report Type')).toBeInTheDocument()
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('view')).toBe('reports_center')
+      expect(params.get('report_context_token')).toBeNull()
+    })
+  })
+
+  it('keeps the summary preview filters static and preserves the selected subject', async () => {
     const user = userEvent.setup()
     const requests: Array<{ source?: string; subjects?: string[] }> = []
 
@@ -165,23 +188,25 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Self' }))
     await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
+    await chooseSelectOption(user, /Subject/i, 'CS-450 · Software Architecture')
     await user.click(screen.getByRole('button', { name: 'Review' }))
 
-    expect(await screen.findByText('Preview combined all')).toBeInTheDocument()
-
-    await chooseSelectOption(user, /Evaluation Source/i, 'Students')
-    expect(await screen.findByText('Preview students all')).toBeInTheDocument()
-
-    await chooseSelectOption(user, /Subject/i, 'CS-450 · Software Architecture')
-    expect(await screen.findByText('Preview students CS-450')).toBeInTheDocument()
+    expect(await screen.findByText('Preview combined CS-450')).toBeInTheDocument()
+    expect(screen.getByText('CS-450')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('combobox', { name: /Evaluation Source/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /Subject/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /View Detailed Comments/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Show next template section/i }),
+    ).not.toBeInTheDocument()
 
     await waitFor(() => {
       const signatures = requests.map(
         (request) => `${request.source}:${request.subjects?.[0] ?? 'all'}`,
       )
-      expect(signatures).toContain('combined:all')
-      expect(signatures).toContain('students:all')
-      expect(signatures).toContain('students:CS-450')
+      expect(signatures).toContain('combined:CS-450')
     })
   })
 
@@ -211,12 +236,12 @@ describe('UniversityAdminReportCenterPage', () => {
     await user.click(screen.getByRole('radio', { name: 'Combined' }))
     await user.click(screen.getByRole('button', { name: 'Review' }))
 
-    expect(await screen.findByText('Period 1 of 2')).toBeInTheDocument()
+    expect(await screen.findByText('Template 1 of 2')).toBeInTheDocument()
     expect(screen.getByText('2025 - 2026 · 2nd Semester · Final')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Show next report period/i }))
 
-    expect(await screen.findByText('Period 2 of 2')).toBeInTheDocument()
+    expect(await screen.findByText('Template 2 of 2')).toBeInTheDocument()
     expect(screen.getByText('2025 - 2026 · 1st Semester · Midterm')).toBeInTheDocument()
   })
 

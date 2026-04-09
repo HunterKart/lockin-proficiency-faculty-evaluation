@@ -832,6 +832,7 @@ export function ResultsReportHeader({
   termLine,
   backButtonLabel,
   onBack,
+  showBackButton = true,
   identityLabel,
   identityValue,
   identitySubtext,
@@ -839,8 +840,9 @@ export function ResultsReportHeader({
 }: {
   universityName: string
   termLine: string
-  backButtonLabel: string
-  onBack: () => void
+  backButtonLabel?: string
+  onBack?: () => void
+  showBackButton?: boolean
   identityLabel: string
   identityValue: string
   identitySubtext?: string
@@ -851,18 +853,20 @@ export function ResultsReportHeader({
   return (
     <header className="space-y-8">
       <div className="flex flex-col gap-5 sm:relative sm:items-center sm:justify-center">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={backButtonLabel}
-          onClick={onBack}
-          className="size-14 self-start rounded-full border-primary/20 text-primary hover:bg-primary/5 sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2"
-        >
-          <ArrowLeft className="size-7" />
-        </Button>
+        {showBackButton && backButtonLabel && onBack ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={backButtonLabel}
+            onClick={onBack}
+            className="size-14 self-start rounded-full border-primary/20 text-primary hover:bg-primary/5 sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2"
+          >
+            <ArrowLeft className="size-7" />
+          </Button>
+        ) : null}
 
-        <div className="space-y-3 text-center sm:px-16 lg:px-12">
+        <div className={cn('space-y-3 text-center', showBackButton && 'sm:px-16 lg:px-12')}>
           <h2 className="text-[2.15rem] font-semibold leading-[1.05] tracking-[-0.04em] text-primary sm:text-[2.35rem] lg:whitespace-nowrap lg:text-[2.55rem]">
             {universityName.toUpperCase()}
           </h2>
@@ -901,10 +905,12 @@ export function ResultsReportControls({
   children,
   className,
   contentClassName,
+  footer,
 }: {
   children: ReactNode
   className?: string
   contentClassName?: string
+  footer?: ReactNode
 }): JSX.Element {
   return (
     <section
@@ -916,6 +922,7 @@ export function ResultsReportControls({
       <div className={cn('flex flex-wrap items-end justify-start gap-4', contentClassName)}>
         {children}
       </div>
+      {footer ? <div className="mt-4 border-t border-border pt-3">{footer}</div> : null}
     </section>
   )
 }
@@ -923,25 +930,35 @@ export function ResultsReportControls({
 export function ResultsLegendCard({
   expanded,
   onToggle,
+  collapsible = true,
 }: {
   expanded: boolean
-  onToggle: () => void
+  onToggle?: () => void
+  collapsible?: boolean
 }): JSX.Element {
   return (
     <section className="overflow-hidden rounded-[1.25rem] border border-border bg-card shadow-sm">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-4 bg-primary/8 px-5 py-4 text-left"
-      >
-        <span className="text-xl font-semibold tracking-tight text-foreground">
-          Rating Scale Legend
-        </span>
-        <ChevronRight
-          className={cn('size-5 text-foreground transition-transform', expanded && 'rotate-90')}
-        />
-      </button>
+      {collapsible && onToggle ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex w-full items-center justify-between gap-4 bg-primary/8 px-5 py-4 text-left"
+        >
+          <span className="text-xl font-semibold tracking-tight text-foreground">
+            Rating Scale Legend
+          </span>
+          <ChevronRight
+            className={cn('size-5 text-foreground transition-transform', expanded && 'rotate-90')}
+          />
+        </button>
+      ) : (
+        <div className="bg-primary/8 px-5 py-4">
+          <span className="text-xl font-semibold tracking-tight text-foreground">
+            Rating Scale Legend
+          </span>
+        </div>
+      )}
       {expanded ? (
         <div className="grid gap-4 px-5 py-5 sm:grid-cols-2 xl:grid-cols-5">
           {RESULTS_RATING_SCALE_LEGEND_ITEMS.map((item) => (
@@ -991,15 +1008,26 @@ export function ResultsTemplateSections({
   pageIndex,
   onPageChange,
   overallQualitativeScore,
+  paginateSeparateSections = true,
+  showSectionBadges = true,
+  showTemplateName = true,
+  showDetailedCommentsAction = true,
+  showOpenEndedTemplateLabels = true,
 }: {
   sections: AnalysisTemplateDetailSection[]
   templateMode: 'shared' | 'separate' | null
   pageIndex: number
   onPageChange: (pageIndex: number) => void
   overallQualitativeScore: number | null
+  paginateSeparateSections?: boolean
+  showSectionBadges?: boolean
+  showTemplateName?: boolean
+  showDetailedCommentsAction?: boolean
+  showOpenEndedTemplateLabels?: boolean
 }): JSX.Element {
   const [openDetailedComments, setOpenDetailedComments] = useState(false)
-  const usesSectionPager = templateMode === 'separate' && sections.length > 1
+  const usesSectionPager =
+    paginateSeparateSections && templateMode === 'separate' && sections.length > 1
   const normalizedPage =
     sections.length === 0 ? 0 : Math.min(Math.max(pageIndex, 0), sections.length - 1)
   const visibleSections = usesSectionPager
@@ -1059,20 +1087,24 @@ export function ResultsTemplateSections({
                     <h3 className="text-xl font-semibold tracking-tight text-foreground">
                       {section.label}
                     </h3>
-                    <Badge
-                      variant="outline"
-                      className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                    >
-                      {formatApiEvaluatorSourceLabel(section.evaluator_source)}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                    >
-                      {contextLabel(section.context_label)}
-                    </Badge>
+                    {showSectionBadges ? (
+                      <>
+                        <Badge
+                          variant="outline"
+                          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          {formatApiEvaluatorSourceLabel(section.evaluator_source)}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          {contextLabel(section.context_label)}
+                        </Badge>
+                      </>
+                    ) : null}
                   </div>
-                  {section.template_name ? (
+                  {showTemplateName && section.template_name ? (
                     <p className="text-sm leading-6 text-muted-foreground">
                       {section.template_name}
                     </p>
@@ -1217,17 +1249,19 @@ export function ResultsTemplateSections({
             <h4 className="text-xl font-semibold tracking-tight text-foreground">
               Open-Ended Questions
             </h4>
-            <Button
-              type="button"
-              variant="ghost"
-              size="md"
-              onClick={() => setOpenDetailedComments(true)}
-              disabled={totalOpenEndedResponses === 0}
-              className="justify-start px-0 text-primary hover:bg-transparent hover:text-primary/90 disabled:bg-transparent"
-            >
-              View Detailed Comments
-              <ChevronRight className="ml-1 size-4" />
-            </Button>
+            {showDetailedCommentsAction ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                onClick={() => setOpenDetailedComments(true)}
+                disabled={totalOpenEndedResponses === 0}
+                className="justify-start px-0 text-primary hover:bg-transparent hover:text-primary/90 disabled:bg-transparent"
+              >
+                View Detailed Comments
+                <ChevronRight className="ml-1 size-4" />
+              </Button>
+            ) : null}
           </div>
 
           {openEndedQuestions.length === 0 ? (
@@ -1273,7 +1307,7 @@ export function ResultsTemplateSections({
                       >
                         <td className="px-5 py-4 text-sm leading-7 text-foreground">
                           <div className="space-y-1.5">
-                            {showTemplateLabel ? (
+                            {showTemplateLabel && showOpenEndedTemplateLabels ? (
                               <p className="text-xs font-medium text-muted-foreground">
                                 Template: {question.sectionLabel}
                               </p>
@@ -1336,7 +1370,7 @@ export function ResultsTemplateSections({
         </section>
       </div>
 
-      {openDetailedComments ? (
+      {showDetailedCommentsAction && openDetailedComments ? (
         <ResultsOpenEndedResponsesModal
           open={openDetailedComments}
           onOpenChange={setOpenDetailedComments}

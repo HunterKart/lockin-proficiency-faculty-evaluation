@@ -47,6 +47,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { REPORT_CENTER_ENTRY_SEARCH_KEYS } from '@/features/evaluations/shared/report-center-prefill'
 import { getFooterItemsForRole, getMenuForRole, type RoleMenuItem } from '@/routes/role-menu'
 import { publicPaths } from '@/routes/paths'
 import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
@@ -120,6 +121,9 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
   const { openOverlay } = useNotificationsOverlay()
   const buildViewSearch = (view: string) => {
     const next: Record<string, unknown> = { ...currentSearch, view }
+    REPORT_CENTER_ENTRY_SEARCH_KEYS.forEach((key) => {
+      delete next[key]
+    })
     delete next.templateMode
     delete next.templateId
     delete next.templateStatus

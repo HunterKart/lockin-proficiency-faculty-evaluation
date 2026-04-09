@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react'
+import { type JSX, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 import type {
@@ -20,10 +20,22 @@ import {
   ResultsTemplateSummaryFooter,
   ResultsWarningBanner,
 } from '@/features/evaluations/shared/evaluation-results-components'
+import { formatResultsAssessmentPeriodLabel } from '@/features/evaluations/shared/evaluation-results-utils'
 
 function getWarningDescription(runStatus: string | null | undefined): string {
   const statusLabel = formatAnalysisRunStatus(runStatus as never)
   return `The selected period's analysis run is ${statusLabel.toLowerCase()}. Treat this report preview as advisory until the run is fully reviewed.`
+}
+
+function getPreviewTermLine(period: ReportSummaryPreviewPeriod): string {
+  const metadata = period.template_detail.period
+  return [
+    metadata.school_year_label,
+    metadata.semester,
+    formatResultsAssessmentPeriodLabel(metadata.assessment_period),
+  ]
+    .filter((segment): segment is string => typeof segment === 'string' && segment.trim().length > 0)
+    .join(' - ')
 }
 
 export default function ReportCenterSummaryPreview({
@@ -33,8 +45,6 @@ export default function ReportCenterSummaryPreview({
   activePeriodIndex,
   onActivePeriodChange,
   controls,
-  onBack,
-  backButtonLabel,
 }: {
   universityName: string
   identity: ReportSummaryPreviewIdentity
@@ -42,19 +52,10 @@ export default function ReportCenterSummaryPreview({
   activePeriodIndex: number
   onActivePeriodChange: (nextIndex: number) => void
   controls?: ReactNode
-  onBack: () => void
-  backButtonLabel: string
 }): JSX.Element {
-  const [legendExpanded, setLegendExpanded] = useState(true)
-  const [sectionPage, setSectionPage] = useState(0)
-
   const normalizedPeriodIndex =
     periods.length === 0 ? 0 : Math.min(Math.max(activePeriodIndex, 0), periods.length - 1)
   const activePeriod = periods[normalizedPeriodIndex] ?? null
-
-  useEffect(() => {
-    setSectionPage(0)
-  }, [normalizedPeriodIndex])
 
   if (!activePeriod) {
     return (
@@ -77,24 +78,11 @@ export default function ReportCenterSummaryPreview({
   }
 
   const detail = activePeriod.template_detail
-
-  return (
-    <div className="space-y-6 rounded-[1.5rem] border border-primary/20 bg-background p-5 shadow-sm sm:p-6">
-      <ResultsReportHeader
-        universityName={universityName}
-        termLine={activePeriod.title}
-        backButtonLabel={backButtonLabel}
-        onBack={onBack}
-        identityLabel={identity.label}
-        identityValue={identity.value}
-        identitySubtext={identity.subtext ?? undefined}
-        action={<ResultsRespondentsMeta count={detail.summary.respondents_count} />}
-      />
-
-      {controls ? <ResultsReportControls>{controls}</ResultsReportControls> : null}
-
-      {periods.length > 1 ? (
-        <div className="flex flex-wrap items-center justify-end gap-3 rounded-[1.25rem] border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-sm">
+  const controlsFooter =
+    periods.length > 1 ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+        <p>{activePeriod.title}</p>
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -107,7 +95,7 @@ export default function ReportCenterSummaryPreview({
             <ChevronLeft className="size-4" />
           </Button>
           <span>
-            Period {normalizedPeriodIndex + 1} of {periods.length}
+            Template {normalizedPeriodIndex + 1} of {periods.length}
           </span>
           <Button
             type="button"
@@ -121,6 +109,25 @@ export default function ReportCenterSummaryPreview({
             <ChevronRight className="size-4" />
           </Button>
         </div>
+      </div>
+    ) : null
+
+  return (
+    <div className="space-y-6 rounded-[1.5rem] border border-primary/20 bg-background p-5 shadow-sm sm:p-6">
+      <ResultsReportHeader
+        universityName={universityName}
+        termLine={getPreviewTermLine(activePeriod)}
+        showBackButton={false}
+        identityLabel={identity.label}
+        identityValue={identity.value}
+        identitySubtext={identity.subtext ?? undefined}
+        action={<ResultsRespondentsMeta count={detail.summary.respondents_count} />}
+      />
+
+      {controls ? (
+        <ResultsReportControls contentClassName="w-full" footer={controlsFooter}>
+          {controls}
+        </ResultsReportControls>
       ) : null}
 
       {detail.incomplete_result_warning.has_warning ? (
@@ -130,16 +137,21 @@ export default function ReportCenterSummaryPreview({
       ) : null}
 
       <ResultsLegendCard
-        expanded={legendExpanded}
-        onToggle={() => setLegendExpanded((current) => !current)}
+        expanded
+        collapsible={false}
       />
 
       <ResultsTemplateSections
         sections={detail.collections.sections}
         templateMode={detail.summary.template_mode}
-        pageIndex={sectionPage}
-        onPageChange={setSectionPage}
+        pageIndex={0}
+        onPageChange={() => {}}
         overallQualitativeScore={detail.summary.qualitative_score}
+        paginateSeparateSections={false}
+        showSectionBadges={false}
+        showTemplateName={false}
+        showDetailedCommentsAction={false}
+        showOpenEndedTemplateLabels={false}
       />
 
       <ResultsTemplateSummaryFooter summary={detail.summary} />

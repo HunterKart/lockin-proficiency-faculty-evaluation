@@ -51,6 +51,7 @@ import {
 } from '@/features/evaluations/shared/DepartmentFilterDropdown'
 import {
   parseReportCenterPrefill,
+  REPORT_CENTER_ENTRY_SEARCH_KEYS,
   type ReportCenterPrefill,
 } from '@/features/evaluations/shared/report-center-prefill'
 import { facultyDirectoryReportContextQueryOptions } from '@/hooks/useFacultyDirectory'
@@ -249,6 +250,27 @@ function getReportContextToken(
   const params = new URLSearchParams(search)
   const token = params.get('report_context_token')
   return token && token.trim().length > 0 ? token.trim() : null
+}
+
+function stripReportCenterEntrySearch(
+  search = typeof window === 'undefined' ? '' : window.location.search,
+): string {
+  const params = new URLSearchParams(search)
+  let changed = false
+
+  REPORT_CENTER_ENTRY_SEARCH_KEYS.forEach((key) => {
+    if (params.has(key)) {
+      params.delete(key)
+      changed = true
+    }
+  })
+
+  if (!changed) {
+    return search
+  }
+
+  const nextQuery = params.toString()
+  return nextQuery.length > 0 ? `?${nextQuery}` : ''
 }
 
 function facultyDirectoryContextToPrefill(
@@ -885,6 +907,25 @@ function ReviewRow({ label, value }: { label: string; value: string }): JSX.Elem
   )
 }
 
+function PreviewFilterField({
+  label,
+  value,
+  className,
+}: {
+  label: string
+  value: string
+  className?: string
+}): JSX.Element {
+  return (
+    <div className={cn('w-full min-w-0 space-y-2', className)}>
+      <p className="text-sm font-semibold text-foreground">{label}</p>
+      <div className="flex h-11 items-center rounded-lg border border-border bg-background px-4 text-sm text-foreground shadow-none">
+        <span className="truncate">{value}</span>
+      </div>
+    </div>
+  )
+}
+
 function GenerationProgress({ currentStageIndex }: { currentStageIndex: number }): JSX.Element {
   const progressValue = ((currentStageIndex + 1) / GENERATION_STAGES.length) * 100
 
@@ -991,8 +1032,11 @@ export default function UniversityAdminReportCenterPage({
   const tokenPrefilledState = reportContextQuery.data
     ? sanitizeReportCenterPrefill(facultyDirectoryContextToPrefill(reportContextQuery.data), role)
     : null
-  const prefilledState =
+  const incomingPrefilledState =
     tokenPrefilledState ?? (reportContextToken === null ? staticPrefilledState : null)
+  const [prefilledState, setPrefilledState] = useState<SanitizedReportCenterPrefill | null>(
+    incomingPrefilledState,
+  )
   const lockedFacultyUserId =
     prefilledState?.origin === 'faculty_directory' && prefilledState.facultyId
       ? Number(prefilledState.facultyId)
@@ -1014,7 +1058,7 @@ export default function UniversityAdminReportCenterPage({
   )
   const [subject, setSubject] = useState(prefilledState?.subject ?? '')
   const [appliedPrefillKey, setAppliedPrefillKey] = useState<string | null>(
-    prefilledState ? buildPrefillStateKey(prefilledState) : null,
+    incomingPrefilledState ? buildPrefillStateKey(incomingPrefilledState) : null,
   )
   const [generationState, setGenerationState] = useState<GenerationState>('review')
   const [generatedReport, setGeneratedReport] = useState<GeneratedReportResult | null>(null)
@@ -1039,33 +1083,68 @@ export default function UniversityAdminReportCenterPage({
   }, [])
 
   useEffect(() => {
-    if (!prefilledState) {
+    if (!incomingPrefilledState) {
       return
     }
 
-    const nextKey = buildPrefillStateKey(prefilledState)
+    const nextKey = buildPrefillStateKey(incomingPrefilledState)
     if (appliedPrefillKey === nextKey) {
       return
     }
 
+    setPrefilledState(incomingPrefilledState)
     setCurrentStep(3)
-    setReportType(prefilledState.reportType)
+    setReportType(incomingPrefilledState.reportType)
     setScope(
-      prefilledState.origin === 'faculty_directory' && prefilledState.facultyId
+      incomingPrefilledState.origin === 'faculty_directory' && incomingPrefilledState.facultyId
         ? 'self'
-        : prefilledState.scope,
+        : incomingPrefilledState.scope,
     )
-    setDepartment(prefilledState.department)
-    setAcademicYear(prefilledState.academicYear)
-    setSemester(prefilledState.semester)
-    setPeriod(prefilledState.period)
-    setEvaluationSource(prefilledState.evaluationSource)
-    setSubject(prefilledState.subject)
+    setDepartment(incomingPrefilledState.department)
+    setAcademicYear(incomingPrefilledState.academicYear)
+    setSemester(incomingPrefilledState.semester)
+    setPeriod(incomingPrefilledState.period)
+    setEvaluationSource(incomingPrefilledState.evaluationSource)
+    setSubject(incomingPrefilledState.subject)
     setGenerationState('review')
     setGeneratedReport(null)
     setGenerationError(null)
     setAppliedPrefillKey(nextKey)
-  }, [appliedPrefillKey, prefilledState])
+  }, [appliedPrefillKey, incomingPrefilledState])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    const shouldClearReportEntrySearch =
+      staticPrefilledState !== null ||
+      (reportContextToken !== null && reportContextQuery.isSuccess) ||
+      (reportContextToken !== null && reportContextQuery.isError)
+
+    if (!shouldClearReportEntrySearch) {
+      return
+    }
+
+    const nextSearch = stripReportCenterEntrySearch(locationSearch)
+    if (nextSearch === locationSearch) {
+      return
+    }
+
+    const currentUrl = new URL(window.location.href)
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${currentUrl.pathname}${nextSearch}${currentUrl.hash}`,
+    )
+    setLocationSearch(window.location.search)
+  }, [
+    locationSearch,
+    reportContextQuery.isError,
+    reportContextQuery.isSuccess,
+    reportContextToken,
+    staticPrefilledState,
+  ])
 
   useEffect(() => {
     if (generationState !== 'generating') {
@@ -1386,18 +1465,6 @@ export default function UniversityAdminReportCenterPage({
   }, [effectiveScope, evaluationSource])
 
   useEffect(() => {
-    if (!subject || subject === ALL_SUBJECTS_VALUE) {
-      return
-    }
-    if (!subjectsQuery.data) {
-      return
-    }
-    if (!hasSelectOptionValue(subjectOptions, subject)) {
-      setSubject('')
-    }
-  }, [subject, subjectOptions, subjectsQuery.data])
-
-  useEffect(() => {
     setPreviewPeriodIndex(0)
   }, [summaryPreviewPayload])
 
@@ -1463,16 +1530,6 @@ export default function UniversityAdminReportCenterPage({
           subject,
         })
       : []
-  const summaryPreviewSourceOptions = useMemo<SelectFieldOption[]>(
-    () =>
-      sourceOptions.map((option) => ({
-        value: option.value,
-        label: option.label,
-        disabled: option.disabled,
-        disabledReason: option.disabledReason,
-      })),
-    [sourceOptions],
-  )
   const summaryPreviewData = summaryPreviewQuery.data
   const summaryPreviewPeriods = summaryPreviewData?.periods ?? []
   const summaryPreviewReady = summaryPreviewPeriods.length > 0
@@ -1483,42 +1540,27 @@ export default function UniversityAdminReportCenterPage({
     summaryPreviewQuery.isFetching ||
     summaryPreviewQuery.isError ||
     !summaryPreviewReady
-  const summaryPreviewBackButtonLabel = isDirectContextEntry
-    ? 'Back to previous page'
-    : 'Back to report configuration'
+  const summaryPreviewSourceLabel = evaluationSource ? SOURCE_LABELS[evaluationSource] : 'Combined'
+  const summaryPreviewSubjectLabel = getSubjectDisplayLabel(subject) ?? 'Overall'
   const summaryPreviewControls = (
-    <>
-      <div className="w-full min-w-0 space-y-2 sm:w-[14rem]">
-        <SelectField
-          id="report-center-preview-source"
-          label="Evaluation Source"
-          value={evaluationSource ?? ''}
-          options={summaryPreviewSourceOptions}
-          onValueChange={(value) => handleEvaluationSourceChange(value as ReportEvaluationSource)}
-          placeholder="Select Source"
-          containerClassName="space-y-2"
-          labelClassName="text-sm font-semibold text-foreground"
-          triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
-        />
-      </div>
+    <div
+      className={cn(
+        'grid w-full gap-4',
+        showSubjectSection ? 'sm:grid-cols-2' : 'sm:grid-cols-1',
+      )}
+    >
+      <PreviewFilterField
+        label="Evaluation Source"
+        value={summaryPreviewSourceLabel}
+      />
 
       {showSubjectSection ? (
-        <div className="w-full min-w-0 space-y-2 sm:w-[18rem]">
-          <SelectField
-            id="report-center-preview-subject"
-            label="Subject"
-            value={subject || ALL_SUBJECTS_VALUE}
-            options={subjectOptions}
-            onValueChange={handleSubjectChange}
-            placeholder="All or Select Subject"
-            disabled={subjectsQuery.isPending && !subjectsQuery.data}
-            containerClassName="space-y-2"
-            labelClassName="text-sm font-semibold text-foreground"
-            triggerClassName="h-11 rounded-lg border-border bg-background px-4 shadow-none"
-          />
-        </div>
+        <PreviewFilterField
+          label="Subject"
+          value={summaryPreviewSubjectLabel}
+        />
       ) : null}
-    </>
+    </div>
   )
 
   const landingQueries = [
@@ -1555,6 +1597,8 @@ export default function UniversityAdminReportCenterPage({
   })()
 
   function resetWizard(): void {
+    setPrefilledState(null)
+    setAppliedPrefillKey(null)
     setCurrentStep(1)
     setReportType(null)
     setScope(lockedFacultyUserId ? 'self' : defaultScope)
@@ -1735,24 +1779,6 @@ export default function UniversityAdminReportCenterPage({
         <ReportCenterFrame>
           <WizardPageIntro />
           <AnalysisLoadingState label="Loading report context." />
-        </ReportCenterFrame>
-      </WizardBody>
-    )
-  }
-
-  if (reportContextToken !== null && reportContextQuery.isError) {
-    return (
-      <WizardBody>
-        <ReportCenterFrame>
-          <WizardPageIntro />
-          <AnalysisSurfaceState
-            title="We couldn’t load the requested report context"
-            description={resolveAnalysisErrorMessage(
-              reportContextQuery.error,
-              'Try again from Faculty Directory after confirming the report-context endpoint is reachable.',
-            )}
-            tone="error"
-          />
         </ReportCenterFrame>
       </WizardBody>
     )
@@ -2109,8 +2135,6 @@ export default function UniversityAdminReportCenterPage({
                         activePeriodIndex={previewPeriodIndex}
                         onActivePeriodChange={setPreviewPeriodIndex}
                         controls={summaryPreviewControls}
-                        onBack={handleBackFromReview}
-                        backButtonLabel={summaryPreviewBackButtonLabel}
                       />
                     ) : (
                       <AnalysisSurfaceState
@@ -2158,20 +2182,14 @@ export default function UniversityAdminReportCenterPage({
               generationState === 'review' ? (
                 reportType === 'summary' ? (
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    {!summaryPreviewReady ||
-                    isSummaryPreviewLoading ||
-                    summaryPreviewQuery.isError ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={handleBackFromReview}
-                        className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
-                      >
-                        Back
-                      </Button>
-                    ) : (
-                      <div />
-                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={handleBackFromReview}
+                      className="justify-start rounded-lg px-2 text-base text-muted-foreground hover:text-foreground"
+                    >
+                      Back
+                    </Button>
 
                     <Button
                       type="button"

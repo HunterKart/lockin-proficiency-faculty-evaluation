@@ -1508,12 +1508,7 @@ class EvaluationReportsService(FacultyDirectoryService):
         """
 
     def _summary_pdf_controls_markup(self, payload: ReportGenerateRequest) -> str:
-        selected_subjects = self._effective_subject_filters(payload)
-        subject_label = (
-            ', '.join(selected_subjects)
-            if self._enum_matches(payload.scope, ReportScope.SELF) and selected_subjects
-            else 'Overall'
-        )
+        subject_label = self._report_subject_label(payload)
         return f"""
 <div class="controls-grid">
   <div class="control-field">
@@ -2108,6 +2103,12 @@ class EvaluationReportsService(FacultyDirectoryService):
         if self._enum_matches(source, ReportEvaluationSource.DEPARTMENT_HEAD):
             return 'Department Head'
         return 'Combined'
+
+    def _report_subject_label(self, payload: ReportGenerateRequest) -> str:
+        selected_subjects = self._effective_subject_filters(payload)
+        if self._enum_matches(payload.scope, ReportScope.SELF) and selected_subjects:
+            return ', '.join(selected_subjects)
+        return 'Overall'
 
     def _analysis_source(self, source: ReportEvaluationSource) -> AnalysisResultEvaluatorSource:
         if self._enum_matches(source, ReportEvaluationSource.STUDENTS):
