@@ -33,6 +33,7 @@ from app.models.evaluations import (
     EvaluationSubmission,
     EvaluationSubmissionFlag,
     EvaluationTask,
+    EvaluationTaskDraft,
     EvaluationTemplate,
     EvaluationTemplateVersion,
     IntendedEvaluator,
@@ -46,10 +47,12 @@ from app.models.evaluations import (
     TemplateQuestion,
     TemplateStatus,
 )
+from app.models.major_department import MajorDepartment
 from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.execution import EvaluationSubmitRequest
 from app.services.evaluations.execution import EvaluationExecutionService
+from app.services.evaluations.submission_validation import acknowledged_warning_codes
 from app.services.evaluations.tasks import AssignmentTaskService
 
 UCLM_ACRONYM: Final = 'UCLM'
@@ -343,6 +346,23 @@ async def _ensure_department(
     university_id: int,
     users: dict[str, User],
 ) -> Department:
+    major_department = (
+        await session.execute(
+            select(MajorDepartment).where(
+                MajorDepartment.university_id == university_id,
+                MajorDepartment.code == 'COL',
+            )
+        )
+    ).scalar_one_or_none()
+    if major_department is None:
+        major_department = MajorDepartment(
+            university_id=university_id,
+            name='College',
+            code='COL',
+        )
+        session.add(major_department)
+        await session.flush()
+
     department = (
         await session.execute(
             select(Department).where(
@@ -354,6 +374,7 @@ async def _ensure_department(
     if department is None:
         department = Department(
             university_id=university_id,
+            major_department_id=major_department.id,
             name=QA_DEPARTMENT_NAME,
             short_name=QA_DEPARTMENT_SHORT_NAME,
             head_user_id=users['department_head'].id,
@@ -361,6 +382,7 @@ async def _ensure_department(
         session.add(department)
         await session.flush()
     else:
+        department.major_department_id = major_department.id
         department.short_name = QA_DEPARTMENT_SHORT_NAME
         department.head_user_id = users['department_head'].id
 
@@ -754,31 +776,56 @@ async def _ensure_period_binding(
 
 
 async def _reset_seeded_execution_state(session: AsyncSession, *, period_id: int) -> None:
-    tasks = (
+    task_ids = tuple(
         (
             await session.execute(
-                select(EvaluationTask)
-                .options(
-                    selectinload(EvaluationTask.draft),
-                    selectinload(EvaluationTask.submission).selectinload(
-                        EvaluationSubmission.items
-                    ),
-                    selectinload(EvaluationTask.submission).selectinload(
-                        EvaluationSubmission.flags
-                    ),
-                )
-                .where(EvaluationTask.period_id == period_id)
+                select(EvaluationTask.id).where(EvaluationTask.period_id == period_id)
             )
         )
         .scalars()
         .all()
     )
+    if not task_ids:
+        return
+
+    # Task-side foreign keys are RESTRICT, so tear down child execution records
+    # explicitly before removing the seeded tasks themselves.
+    submissions = (
+        (
+            await session.execute(
+                select(EvaluationSubmission)
+                .options(
+                    selectinload(EvaluationSubmission.items),
+                    selectinload(EvaluationSubmission.flags),
+                )
+                .where(EvaluationSubmission.task_id.in_(task_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for submission in submissions:
+        await session.delete(submission)
+
+    drafts = (
+        (
+            await session.execute(
+                select(EvaluationTaskDraft).where(EvaluationTaskDraft.task_id.in_(task_ids))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for draft in drafts:
+        await session.delete(draft)
+    await session.flush()
+
+    tasks = (
+        (await session.execute(select(EvaluationTask).where(EvaluationTask.id.in_(task_ids))))
+        .scalars()
+        .all()
+    )
     for task in tasks:
-        if task.submission is not None:
-            await session.delete(task.submission)
-        if task.draft is not None:
-            await session.delete(task.draft)
-        await session.flush()
         await session.delete(task)
     await session.flush()
 
@@ -822,15 +869,33 @@ async def _submit_seed_history(
     open_ended_text: str,
     add_flags: bool,
 ) -> EvaluationSubmission:
+    submit_payload = EvaluationSubmitRequest(
+        responses=_build_submission_payload(task=task, open_ended_text=open_ended_text),
+    )
     result = await service.submit(
         university_id=university_id,
         evaluator_id=evaluator.id,
         evaluator_role=task.evaluator_role,
         evaluation_id=task.id,
-        payload=EvaluationSubmitRequest(
-            responses=_build_submission_payload(task=task, open_ended_text=open_ended_text),
-        ),
+        payload=submit_payload,
     )
+    if result.outcome == 'warn':
+        result = await service.submit(
+            university_id=university_id,
+            evaluator_id=evaluator.id,
+            evaluator_role=task.evaluator_role,
+            evaluation_id=task.id,
+            payload=EvaluationSubmitRequest(
+                responses=submit_payload.responses,
+                acknowledged_warning_codes=acknowledged_warning_codes(result.validation),
+            ),
+        )
+    if result.outcome != 'submitted':
+        raise RuntimeError(
+            'QA seed submission did not complete. '
+            f'Outcome: {result.outcome}. Triggered rules: '
+            f'{[rule.code for rule in result.validation.triggered_rules]}'
+        )
     submission = await session.get(EvaluationSubmission, result.submission_id)
     if submission is None:
         raise RuntimeError('Expected QA seed submission to exist after submit.')
@@ -841,8 +906,21 @@ async def _submit_seed_history(
             'seed_key': QA_SEED_KEY,
         }
         submission.nudges_triggered = {
-            'identical_scores': True,
-            'fast_completion': True,
+            'version': 1,
+            'codes': ['fast_completion', 'identical_ratings'],
+            'details': {
+                'fast_completion': {
+                    'elapsed_seconds': 12,
+                    'threshold_seconds': 17,
+                },
+                'identical_ratings': {
+                    'answered_likert_count': 6,
+                    'distinct_rating_count': 1,
+                    'dominant_share': 1.0,
+                    'trigger_reason': 'uniform_sections',
+                    'uniform_section_keys': ['criterion-1', 'criterion-2'],
+                },
+            },
         }
         session.add(
             EvaluationSubmissionFlag(

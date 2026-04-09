@@ -32,7 +32,7 @@ describe('TemplateWizard question step validation', () => {
     const nextButton = screen.getByRole('button', { name: /^next$/i })
     expect(nextButton).toBeDisabled()
 
-    const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
+    const addButtons = screen.getAllByRole('button', { name: /^\+?add questions$/i })
     await user.click(addButtons[0])
     await fillLikertPrompts(user)
     await waitFor(() => {
@@ -211,16 +211,16 @@ describe('TemplateWizard preview rendering', () => {
     expect(prompt).toBeVisible()
 
     const scaleLabelsByExpected = {
-      4: ['Strongly disagree', 'Disagree', 'Agree', 'Strongly agree'],
-      5: ['Strongly disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly agree'],
+      4: ['Strongly Disagree', 'Disagree', 'Agree', 'Strongly Agree'],
+      5: ['Strongly Disagree', 'Disagree', 'Neutral', 'Agree', 'Strongly Agree'],
       7: [
-        'Strongly disagree',
+        'Strongly Disagree',
         'Disagree',
-        'Somewhat disagree',
+        'Somewhat Disagree',
         'Neutral',
-        'Somewhat agree',
+        'Somewhat Agree',
         'Agree',
-        'Strongly agree',
+        'Strongly Agree',
       ],
     } as const
 
@@ -285,7 +285,7 @@ describe('TemplateWizard preview rendering', () => {
 
     await user.click(criteriaButton)
     expect(
-      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Criteria/i }),
+      screen.getByRole('heading', { name: /Create Template\s+—\s+Criteria/i }),
     ).toBeInTheDocument()
   })
 })
@@ -359,7 +359,7 @@ describe('TemplateWizard backend validation handling', () => {
     const messages = await screen.findAllByText(/Criterion weights must total 100%/i)
     expect(messages.length).toBeGreaterThan(0)
     expect(
-      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Criteria/i }),
+      screen.getByRole('heading', { name: /Create Template\s+—\s+Criteria/i }),
     ).toBeInTheDocument()
   })
 
@@ -380,7 +380,7 @@ describe('TemplateWizard backend validation handling', () => {
     const messages = await screen.findAllByText(/Question prompt is required/i)
     expect(messages.length).toBeGreaterThan(0)
     expect(
-      screen.getByRole('heading', { name: /Create evaluation template\s+—\s+Likert Questions/i }),
+      screen.getByRole('heading', { name: /Create Template\s+—\s+Likert Questions/i }),
     ).toBeInTheDocument()
   })
 

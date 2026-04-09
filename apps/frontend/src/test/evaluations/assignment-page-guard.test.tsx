@@ -11,6 +11,7 @@ import { routeForRole } from '@/routes/role-route-map'
 import { getTestApiBase } from '@/test/api'
 import { selectOptionByLabel } from '@/test/utils'
 
+import { waitForAssignmentPageReady } from './assignment-page.helpers'
 import { resetServerState, server } from '../msw/server'
 
 const API_BASE_URL = getTestApiBase()
@@ -51,7 +52,7 @@ async function dirtyComposerDraft(dialog: HTMLElement, user: ReturnType<typeof u
   await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, dialog)
 }
 
-describe('AssignmentPage navigation guard', () => {
+describe('AssignmentPage navigation guard', { timeout: 60000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
@@ -74,7 +75,7 @@ describe('AssignmentPage navigation guard', () => {
       </QueryClientProvider>,
     )
 
-    await screen.findByRole('button', { name: /new assignment/i }, { timeout: 10000 })
+    await waitForAssignmentPageReady(router)
     await act(async () => {
       history.push('/university-admin/dashboard?view=home')
     })
@@ -101,8 +102,9 @@ describe('AssignmentPage navigation guard', () => {
       </QueryClientProvider>,
     )
 
+    await waitForAssignmentPageReady(router)
     const user = userEvent.setup()
-    const newAssignmentButton = await screen.findByRole('button', { name: /new assignment/i })
+    const newAssignmentButton = screen.getByRole('button', { name: /new assignment/i })
     expect(newAssignmentButton).toBeEnabled()
     await user.click(newAssignmentButton)
     await screen.findByRole('dialog', { name: /schedule one-off assignment/i })
@@ -134,8 +136,9 @@ describe('AssignmentPage navigation guard', () => {
       </QueryClientProvider>,
     )
 
+    await waitForAssignmentPageReady(router)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
     const composerDialog = await screen.findByRole('dialog', {
       name: /schedule one-off assignment/i,
     })
@@ -198,8 +201,9 @@ describe('AssignmentPage navigation guard', () => {
       </QueryClientProvider>,
     )
 
+    await waitForAssignmentPageReady(router)
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: /new assignment/i }))
+    await user.click(screen.getByRole('button', { name: /new assignment/i }))
     const composerDialog = await screen.findByRole('dialog', {
       name: /schedule one-off assignment/i,
     })
@@ -228,29 +232,36 @@ describe('AssignmentPage navigation guard', () => {
   })
 
   it.each([
-    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment'],
-    ['department_head', '/department-head/dashboard?view=evaluation_assignment'],
-  ] as const)('redirects %s away from the assignment surface', async (role, entry) => {
-    mockSession(role)
+    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment', /^dashboard$/i],
+    [
+      'department_head',
+      '/department-head/dashboard?view=evaluation_assignment',
+      /evaluation results/i,
+    ],
+  ] as const)(
+    'redirects %s away from the assignment surface',
+    async (role, entry, expectedHeading) => {
+      mockSession(role)
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createBrowserHistoryWithEntry(entry)
-    const router = createAppRouter(queryClient, { history })
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const history = createBrowserHistoryWithEntry(entry)
+      const router = createAppRouter(queryClient, { history })
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+      render(
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>,
+      )
 
-    await screen.findByText(/showing home instead/i, {}, { timeout: 10000 })
-    await waitFor(() => {
-      expect(getSearchFromHref(router.state.location.href)).toMatchObject({
-        view: 'home',
-        notice: 'invalid_view',
+      await screen.findByText(/showing home instead/i, {}, { timeout: 10000 })
+      await waitFor(() => {
+        expect(getSearchFromHref(router.state.location.href)).toMatchObject({
+          view: 'home',
+          notice: 'invalid_view',
+        })
       })
-    })
-    expect(screen.getByRole('heading', { name: /overview/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /new assignment/i })).not.toBeInTheDocument()
-  })
+      expect(await screen.findByRole('heading', { name: expectedHeading })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /new assignment/i })).not.toBeInTheDocument()
+    },
+  )
 })

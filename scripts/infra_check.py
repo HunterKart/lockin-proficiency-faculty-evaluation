@@ -78,6 +78,54 @@ def run_compose_config(label: str, *args: str) -> list[str]:
     return [f'{label}: {message}']
 
 
+def render_compose_config(label: str, *args: str) -> tuple[str | None, list[str]]:
+    command = ['docker', 'compose', *args, 'config']
+    result = subprocess.run(
+        command,
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode == 0:
+        return result.stdout, []
+    message = result.stderr.strip() or result.stdout.strip() or f'{label} failed'
+    return None, [f'{label}: {message}']
+
+
+def service_block(compose_output: str, service_name: str) -> str | None:
+    pattern = re.compile(
+        rf'(?ms)^  {re.escape(service_name)}:\n(?P<body>(?:    .*\n|    \n)*)'
+    )
+    match = pattern.search(compose_output)
+    if match is None:
+        return None
+    return match.group('body')
+
+
+def validate_worker_topology(label: str, compose_output: str) -> list[str]:
+    expected_service_patterns = {
+        'worker': (r'run_rq_worker\.py.*--with-scheduler.*email default',),
+        'analysis-worker': (r'run_rq_worker\.py.*\banalysis\b',),
+        'analysis-ml-worker': (
+            r'run_rq_worker\.py.*--verify-analysis-ml-assets.*analysis-ml',
+        ),
+    }
+
+    errors: list[str] = []
+    for service_name, patterns in expected_service_patterns.items():
+        body = service_block(compose_output, service_name)
+        if body is None:
+            errors.append(f'{label}: missing required service `{service_name}` in rendered compose')
+            continue
+        for pattern in patterns:
+            if re.search(pattern, body, re.S) is None:
+                errors.append(
+                    f'{label}: service `{service_name}` does not match expected topology pattern `{pattern}`'
+                )
+    return errors
+
+
 def main() -> int:
     if shutil.which('docker') is None:
         print('docker is required for infra-check', file=sys.stderr)
@@ -212,25 +260,46 @@ def main() -> int:
         production_env.write_text(merge_env_files(project_example, production_example))
         staging_env.write_text(merge_env_files(project_example, staging_example))
 
-        errors.extend(run_compose_config('infra/docker-compose.dev.yml', '-f', 'infra/docker-compose.dev.yml'))
-        errors.extend(
-            run_compose_config(
-                'infra/docker-compose.dokploy.yml (production)',
-                '-f',
-                'infra/docker-compose.dokploy.yml',
-                '--env-file',
-                str(production_env),
-            )
+        dev_config, dev_errors = render_compose_config(
+            'infra/docker-compose.dev.yml',
+            '-f',
+            'infra/docker-compose.dev.yml',
         )
-        errors.extend(
-            run_compose_config(
-                'infra/docker-compose.dokploy.yml (staging)',
-                '-f',
-                'infra/docker-compose.dokploy.yml',
-                '--env-file',
-                str(staging_env),
-            )
+        errors.extend(dev_errors)
+        if dev_config is not None:
+            errors.extend(validate_worker_topology('infra/docker-compose.dev.yml', dev_config))
+
+        production_config, production_errors = render_compose_config(
+            'infra/docker-compose.dokploy.yml (production)',
+            '-f',
+            'infra/docker-compose.dokploy.yml',
+            '--env-file',
+            str(production_env),
         )
+        errors.extend(production_errors)
+        if production_config is not None:
+            errors.extend(
+                validate_worker_topology(
+                    'infra/docker-compose.dokploy.yml (production)',
+                    production_config,
+                )
+            )
+
+        staging_config, staging_errors = render_compose_config(
+            'infra/docker-compose.dokploy.yml (staging)',
+            '-f',
+            'infra/docker-compose.dokploy.yml',
+            '--env-file',
+            str(staging_env),
+        )
+        errors.extend(staging_errors)
+        if staging_config is not None:
+            errors.extend(
+                validate_worker_topology(
+                    'infra/docker-compose.dokploy.yml (staging)',
+                    staging_config,
+                )
+            )
 
     if errors:
         for error in errors:

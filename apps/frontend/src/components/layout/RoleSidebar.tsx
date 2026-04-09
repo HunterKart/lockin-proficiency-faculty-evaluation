@@ -5,17 +5,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Home,
   History,
-  TrendingUp,
   Bot,
   FileText,
-  Flag,
   Users,
+  Building,
   Building2,
+  ClipboardCheck,
   Settings as SettingsIcon,
   ScrollText,
   User as UserIcon,
   Inbox,
-  Ticket,
   BarChart3,
   ChevronRight,
   MoreVertical,
@@ -38,6 +37,7 @@ import {
   SidebarMenuSubButton,
   SidebarMenuSubItem,
 } from '@/components/ui/sidebar'
+import { useSidebar } from '@/components/ui/use-sidebar'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   DropdownMenu,
@@ -72,24 +72,29 @@ function iconForView(view: string) {
   if (view === 'home') return Home
   if (view === 'evaluation_history') return History
   if (view === 'evaluation_insights') return BarChart3
-  if (view === 'performance_trends') return TrendingUp
+  if (view === 'faculty_directory') return Users
   if (view === 'ai_suggestions') return Bot
   if (view === 'reports_center') return ScrollText
   if (view === 'evaluate_faculty') return Users
   if (view === 'evaluation_form') return FileText
   if (view === 'evaluation_assignment') return FileText
-  if (view === 'flagged_evaluations') return Flag
+  if (view === 'analysis_runs') return BarChart3
   if (view === 'university_setup') return SettingsIcon
   if (view === 'registration_management') return KeySquareIconFallback
-  if (view === 'university_registration_requests') return Inbox
-  if (view === 'user_management') return Users
-  if (view === 'system_logs') return ScrollText
-  if (view === 'tickets') return Ticket
+  if (view === 'university_registration_requests') return ClipboardCheck
+  if (view === 'university_directory') return Building
   if (view === 'profile') return UserIcon
   if (view === 'users') return Users
   if (view === 'departments') return Building2
   if (view === 'settings') return SettingsIcon
   if (view === 'audit') return ScrollText
+  return ScrollText
+}
+
+function iconForGroupLabel(label: string) {
+  if (label === 'Evaluation Results') return BarChart3
+  if (label === 'Evaluation Management') return FileText
+  if (label === 'University Setup') return SettingsIcon
   return ScrollText
 }
 
@@ -100,6 +105,7 @@ function KeySquareIconFallback() {
 
 export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.Element {
   const navigate = useNavigate()
+  const { state: sidebarState } = useSidebar()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const searchStr = useRouterState({
     select: (s) => s.location.searchStr,
@@ -119,6 +125,14 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     delete next.templateStatus
     delete next.templateSearch
     delete next.registrationMode
+    delete next.onboardingHistory
+    delete next.analysisRunSearch
+    delete next.analysisRunSchoolYear
+    delete next.analysisRunSemester
+    delete next.analysisRunAssessmentPeriod
+    delete next.analysisRunStatus
+    delete next.analysisRunPage
+    delete next.analysisRunPageSize
     return next
   }
 
@@ -179,8 +193,15 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
       )
     }
     // group with Collapsible
-    const isGroupActive = item.children.some((c) => c.view === activeView)
+    const isGroupActive =
+      item.children.some((c) => c.view === activeView) ||
+      (item.label === 'University Setup' && activeView === 'university_setup')
+    const shouldHighlightGroupTrigger =
+      sidebarState === 'collapsed'
+        ? isGroupActive
+        : item.label === 'University Setup' && activeView === 'university_setup'
     const open = groupState[item.label] ?? isGroupActive
+    const GroupIcon = iconForGroupLabel(item.label)
     return (
       <SidebarMenuItem key={item.label}>
         <Collapsible
@@ -199,10 +220,17 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
             <SidebarMenuButton
               tooltip={item.label}
               size="lg"
-              isActive={false}
+              isActive={shouldHighlightGroupTrigger}
               className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
+              onClick={() => {
+                if (item.label !== 'University Setup') return
+                navigate({
+                  to: pathname,
+                  search: buildViewSearch('university_setup'),
+                } as { to: string; search: Record<string, unknown> })
+              }}
             >
-              <ScrollText />
+              <GroupIcon />
               <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>
               <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[collapsible=icon]:hidden" />
             </SidebarMenuButton>

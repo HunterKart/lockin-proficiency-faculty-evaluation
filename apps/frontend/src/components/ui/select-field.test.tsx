@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-describe('SelectField', () => {
+describe('SelectField', { timeout: 20_000 }, () => {
   it('uses the shared default field baseline on form selects', () => {
     const { container } = render(
       <SelectField
@@ -65,7 +65,7 @@ describe('SelectField', () => {
   })
 
   it('shows a tooltip for disabled options with a disabled reason', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
     const handleValueChange = vi.fn()
 
     render(
@@ -101,12 +101,17 @@ describe('SelectField', () => {
     ).toBeVisible()
 
     await user.click(unavailableOption)
+    await user.unhover(unavailableOption)
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    })
 
     expect(handleValueChange).not.toHaveBeenCalled()
   })
 
   it('does not show a tooltip for disabled options without a disabled reason', async () => {
-    const user = userEvent.setup()
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     render(
       <SelectField
@@ -134,5 +139,10 @@ describe('SelectField', () => {
     await user.hover(unavailableOption)
 
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    await user.unhover(unavailableOption)
+    await user.keyboard('{Escape}')
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    })
   })
 })

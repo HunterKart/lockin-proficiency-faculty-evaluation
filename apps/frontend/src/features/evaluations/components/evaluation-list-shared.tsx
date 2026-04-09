@@ -1,14 +1,5 @@
 import type { ReactNode } from 'react'
-import {
-  CalendarDays,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  LayoutGrid,
-  List,
-  Search,
-} from 'lucide-react'
+import { CalendarDays, ChevronDown, Eye, LayoutGrid, List, Search } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -43,6 +34,7 @@ type EvaluationPageHeaderProps = {
   subtitle: string
   completedCount: number
   totalRequired: number
+  showProgress?: boolean
 }
 
 export function EvaluationPageHeader({
@@ -50,6 +42,7 @@ export function EvaluationPageHeader({
   subtitle,
   completedCount,
   totalRequired,
+  showProgress = true,
 }: EvaluationPageHeaderProps) {
   const progressPercentage =
     totalRequired > 0 ? Math.round((completedCount / totalRequired) * 100) : 0
@@ -57,19 +50,23 @@ export function EvaluationPageHeader({
   return (
     <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
       <div className="min-w-0">
-        <h1 className="text-3xl font-bold tracking-tight text-foreground">{title}</h1>
-        <p className="mt-1 truncate text-sm text-muted-foreground sm:text-base">{subtitle}</p>
+        <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
+          {title}
+        </h1>
+        <p className="max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg">{subtitle}</p>
       </div>
 
-      <div className="w-full shrink-0 rounded-xl border border-border bg-background px-4 py-2.5 shadow-sm md:w-64">
-        <div className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider">
-          <span className="text-muted-foreground">Evaluations Completed</span>
-          <span className="text-[13px] font-bold text-primary">
-            {completedCount}/{totalRequired}
-          </span>
+      {showProgress ? (
+        <div className="w-full shrink-0 rounded-xl border border-border bg-background px-4 py-2.5 shadow-sm md:w-64">
+          <div className="mb-2 flex items-center justify-between text-[12px] font-semibold uppercase tracking-wider">
+            <span className="text-muted-foreground">Evaluations Completed</span>
+            <span className="text-[13px] font-bold text-primary">
+              {completedCount}/{totalRequired}
+            </span>
+          </div>
+          <Progress value={progressPercentage} className="mb-0.5 h-2 bg-muted" />
         </div>
-        <Progress value={progressPercentage} className="h-2 bg-muted mb-0.5" />
-      </div>
+      ) : null}
     </div>
   )
 }
@@ -316,76 +313,5 @@ export function EvaluationAction({
         <p>View Evaluation</p>
       </TooltipContent>
     </Tooltip>
-  )
-}
-
-type EvaluationResultsFooterProps = {
-  from: number
-  to: number
-  total: number
-  currentPage?: number
-  totalPages?: number
-  onPageChange?: (page: number) => void
-  onPreviousPage?: () => void
-  onNextPage?: () => void
-}
-
-export function EvaluationResultsFooter({
-  from,
-  to,
-  total,
-  currentPage = 1,
-  totalPages = 1,
-  onPageChange,
-  onPreviousPage,
-  onNextPage,
-}: EvaluationResultsFooterProps) {
-  const pageTokens = Array.from(
-    { length: Math.min(Math.max(totalPages, 1), 3) },
-    (_, index) => index + 1,
-  )
-
-  return (
-    <div className="flex items-center justify-between border-t border-border/50 px-2 py-4">
-      <p className="text-sm text-muted-foreground">
-        Showing {from} to {to} of {total} results
-      </p>
-      <nav aria-label="Pagination controls" className="flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          disabled={currentPage <= 1}
-          aria-label="Previous page"
-          onClick={onPreviousPage}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-
-        {pageTokens.map((token) => (
-          <Button
-            key={token}
-            variant={token === currentPage ? 'default' : 'outline'}
-            size="sm"
-            className="h-8 w-8 p-0"
-            aria-label={`Page ${token}`}
-            onClick={() => onPageChange?.(token)}
-          >
-            {token}
-          </Button>
-        ))}
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          disabled={currentPage >= totalPages}
-          aria-label="Next page"
-          onClick={onNextPage}
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </nav>
-    </div>
   )
 }

@@ -30,6 +30,7 @@ from app.models.evaluations import (
     PeriodState,
     TemplateStatus,
 )
+from app.models.major_department import MajorDepartment
 from app.models.role import RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
@@ -40,7 +41,7 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 password_helper = PasswordHelper()
 ADMIN_PIN = '123456'
@@ -164,8 +165,17 @@ async def seed_assignment_lifecycle_roster(
     roles: dict[RoleName, object],
     user_factory,
 ) -> AssignmentLifecycleRoster:
+    major_department = MajorDepartment(
+        university_id=workflow.university.id,
+        name='College',
+        code='COL',
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+
     department = Department(
         university_id=workflow.university.id,
+        major_department_id=major_department.id,
         name='Assignment Lifecycle Department',
         short_name='ALD',
     )
@@ -1148,6 +1158,123 @@ async def test_assignment_activation_materializes_tasks_and_end_job_is_replay_sa
         reference_time=end_at + timedelta(minutes=20),
     )
     assert replay_end_result.action == 'noop'
+
+
+@pytest.mark.asyncio
+async def test_overdue_end_job_does_not_materialize_tasks_for_scheduled_periods(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    roles: dict[RoleName, object],
+    user_factory,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    await seed_assignment_lifecycle_roster(
+        db_session,
+        workflow=evaluation_assignment_workflow,
+        roles=roles,
+        user_factory=user_factory,
+    )
+    start_at = now() + timedelta(days=2)
+    end_at = start_at + timedelta(days=6)
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            start_at=start_at,
+            end_at=end_at,
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    assignment_id = create_response.json()['id']
+
+    end_result = await run_end_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=end_at + timedelta(minutes=10),
+    )
+
+    assert end_result.action == 'activated_and_ended'
+    assert (
+        await db_session.scalar(
+            select(func.count(EvaluationTask.id)).where(EvaluationTask.period_id == assignment_id)
+        )
+        == 0
+    )
+
+    ended_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert ended_period is not None
+    assert ended_period.state is PeriodState.ENDED
+
+
+@pytest.mark.asyncio
+async def test_overdue_end_job_does_not_materialize_tasks_for_active_periods(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    evaluation_assignment_workflow: AssignmentWorkflowContext,
+    roles: dict[RoleName, object],
+    user_factory,
+) -> None:
+    await login_assignment_admin(
+        api_client,
+        identifier=(
+            evaluation_assignment_workflow.admin_user.email
+            or evaluation_assignment_workflow.admin_user.username
+        ),
+        password=evaluation_assignment_workflow.password,
+        pin=evaluation_assignment_workflow.pin,
+    )
+
+    await seed_assignment_lifecycle_roster(
+        db_session,
+        workflow=evaluation_assignment_workflow,
+        roles=roles,
+        user_factory=user_factory,
+    )
+    start_at = now() + timedelta(days=2)
+    end_at = start_at + timedelta(days=6)
+    create_response = await api_client.post(
+        '/api/v1/evaluations/periods',
+        json=build_assignment_create_payload(
+            evaluation_assignment_workflow,
+            start_at=start_at,
+            end_at=end_at,
+        ),
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED
+    assignment_id = create_response.json()['id']
+
+    period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert period is not None
+    period.state = PeriodState.ACTIVE
+    await db_session.commit()
+
+    end_result = await run_end_job(
+        session=db_session,
+        period_id=assignment_id,
+        reference_time=end_at + timedelta(minutes=10),
+    )
+
+    assert end_result.action == 'ended'
+    assert (
+        await db_session.scalar(
+            select(func.count(EvaluationTask.id)).where(EvaluationTask.period_id == assignment_id)
+        )
+        == 0
+    )
+
+    ended_period = await db_session.get(EvaluationPeriod, assignment_id)
+    assert ended_period is not None
+    assert ended_period.state is PeriodState.ENDED
 
 
 @pytest.mark.asyncio

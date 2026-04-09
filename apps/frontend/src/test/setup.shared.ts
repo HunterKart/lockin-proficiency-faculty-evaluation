@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest'
 
 import httpAdapter from 'axios/lib/adapters/http.js'
 import { cleanup } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest'
 
 import { apiClient } from '@/api/client'
 import { disposeTrackedTestQueryClients } from '@/test/utils'
@@ -55,16 +55,22 @@ function clearBrowserStorage() {
   }
 }
 
+function resetBrowserHistory() {
+  window.history.replaceState({}, '', '/')
+}
+
 export function installCommonJsdomTestSetup({
   beforeAllHook,
   afterEachHook,
   afterAllHook,
 }: SetupHooks = {}) {
-  let consoleErrorSpy: ReturnType<typeof vi.spyOn> | null = null
-
   beforeAll(() => {
+    beforeAllHook?.()
+  })
+
+  beforeEach(() => {
     const originalConsoleError = console.error
-    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation((...args) => {
+    vi.spyOn(console, 'error').mockImplementation((...args) => {
       const message = args.map(String).join(' ')
       if (actWarningPattern.test(message)) {
         originalConsoleError(...args)
@@ -74,8 +80,6 @@ export function installCommonJsdomTestSetup({
       }
       originalConsoleError(...args)
     })
-
-    beforeAllHook?.()
   })
 
   afterEach(() => {
@@ -88,11 +92,12 @@ export function installCommonJsdomTestSetup({
     vi.unstubAllEnvs()
     clearBrowserStorage()
     clearThemeTransitionArtifacts()
+    resetBrowserHistory()
+    vi.restoreAllMocks()
   })
 
   afterAll(() => {
     afterAllHook?.()
-    consoleErrorSpy?.mockRestore()
   })
 }
 

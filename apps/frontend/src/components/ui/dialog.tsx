@@ -47,15 +47,23 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlayClassName,
+  dismissOnInteractOutside = true,
+  dismissOnEscapeKeyDown = true,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
   overlayClassName?: string
+  dismissOnInteractOutside?: boolean
+  dismissOnEscapeKeyDown?: boolean
 }) {
-  const { ['aria-describedby']: ariaDescribedByProp, ...contentProps } =
-    props as React.ComponentProps<typeof DialogPrimitive.Content> & {
-      'aria-describedby'?: string
-    }
+  const {
+    ['aria-describedby']: ariaDescribedByProp,
+    onInteractOutside,
+    onEscapeKeyDown,
+    ...contentProps
+  } = props as React.ComponentProps<typeof DialogPrimitive.Content> & {
+    'aria-describedby'?: string
+  }
   const explicitDescriptionId =
     typeof ariaDescribedByProp === 'string' ? ariaDescribedByProp : undefined
   const [generatedDescriptionId, setGeneratedDescriptionId] = React.useState<string | undefined>(
@@ -92,6 +100,18 @@ function DialogContent({
             className,
           )}
           aria-describedby={ariaDescribedBy}
+          onInteractOutside={(event) => {
+            onInteractOutside?.(event)
+            if (!dismissOnInteractOutside) {
+              event.preventDefault()
+            }
+          }}
+          onEscapeKeyDown={(event) => {
+            onEscapeKeyDown?.(event)
+            if (!dismissOnEscapeKeyDown) {
+              event.preventDefault()
+            }
+          }}
           {...contentProps}
         >
           {children}

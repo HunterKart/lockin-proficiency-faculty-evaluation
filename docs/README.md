@@ -14,7 +14,11 @@ This repository has a few “core” docs that define how the project is built a
 - **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
 - **Repo worktree / workspace / secret hygiene runbook:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 
-For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, search/filter, and action-pattern rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
+Secret-scan note:
+
+- `make secret-scan` treats explicit placeholders such as `<your-gemini-developer-api-key>` as safe examples, including shell-doc snippets that use a trailing line-continuation `\`.
+
+For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, search/filter, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
 
 ## Authority & intent (to prevent drift)
 
@@ -40,12 +44,19 @@ Guide ownership rule:
 ## Key reference docs
 
 - **Evaluations:** `docs/evaluations/README.md`
+- **Evaluation Results module spec:** `docs/evaluations/evaluation-results-module-spec.md`
+- **Reports Center module spec:** `docs/evaluations/reports-center-module-spec.md`
+- **Faculty Directory module spec:** `docs/evaluations/faculty-directory-module-spec.md`
+- **AI Suggestions module spec:** `docs/evaluations/ai-suggestions-module-spec.md`
+- **Historical evaluations implementation handoffs:** `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-data-model-handoff.md`, `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-implementation-handoff.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
-- **Storage and imports:** `docs/storage-and-imports.md`
+- **Staged sentiment model + planned runtime note:** `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
+- **Analysis-pipeline implementation prompt package:** `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-prompt.md`
 - **Database schema notes:** `docs/database-schema.md`
-- **Manual QA:** `docs/manual-qa/`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
-- **Security audit report:** `docs/security-audit-report.md`
+- **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
+- **Dashboard end-to-end seed + checklist:** `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
+- **Analysis-pipeline manual QA checklists:** `docs/manual-qa/analysis-pipeline/`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

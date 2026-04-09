@@ -17,6 +17,9 @@ def import_all_models() -> None:
     import app.models.department  # noqa: F401
     import app.models.document  # noqa: F401
     import app.models.evaluations  # noqa: F401
+    import app.models.evaluations_analysis  # noqa: F401
+    import app.models.historical_evaluations  # noqa: F401
+    import app.models.major_department  # noqa: F401
     import app.models.notification  # noqa: F401
     import app.models.program  # noqa: F401
     import app.models.registration_code  # noqa: F401

@@ -18,7 +18,6 @@ import {
   HelpCircle,
   Info,
   Loader2,
-  Plus,
   Trash2,
   X,
 } from 'lucide-react'
@@ -994,7 +993,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const steps = useMemo(
       () =>
         isImportMode
-          ? ['Upload', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review']
+          ? ['Upload File', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review']
           : ['Details', 'Criteria', 'Likert Questions', 'Open-Ended Questions', 'Review'],
       [isImportMode],
     )
@@ -1006,6 +1005,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
     const [analysisProgress, setAnalysisProgress] = useState(0)
     const [analysisStepLabel, setAnalysisStepLabel] = useState<string | null>(null)
     const analysisAbortRef = useRef<AbortController | null>(null)
+    const metadataPromiseRef = useRef<Promise<void> | null>(null)
     const metadataRequestIdRef = useRef(0)
     const [name, setName] = useState('')
     const [intendedEvaluator, setIntendedEvaluator] = useState<
@@ -1330,7 +1330,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         if (onImportMetadata) {
           const requestId = metadataRequestIdRef.current + 1
           metadataRequestIdRef.current = requestId
-          void (async () => {
+          const metadataPromise = (async () => {
             try {
               const response = await onImportMetadata({ file })
               if (metadataRequestIdRef.current !== requestId) return
@@ -1349,6 +1349,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
               logger.error({ error, context: 'TemplateWizard:importMetadata' })
             }
           })()
+          metadataPromiseRef.current = metadataPromise
         }
       },
       [markPreviewStale, onImportMetadata, setInlineImportError, updateName],
@@ -1356,6 +1357,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const handleRemoveImportFile = useCallback(() => {
       metadataRequestIdRef.current += 1
+      metadataPromiseRef.current = null
       if (analysisAbortRef.current) {
         analysisAbortRef.current.abort()
         analysisAbortRef.current = null
@@ -1533,6 +1535,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
     const isStep1Analyzing = isImportMode && step1Status === 'analyzing'
     const isStep1Editable = isImportMode && step1Status === 'analyzed'
+    const shouldShowStep1Verification = isImportMode && step1Status === 'analyzed'
 
     function mapPreviewToDrafts(preview: TemplateImportPreviewResponse['data']) {
       const mappedCriteria = preview.criteria.map((criterion, index) => {
@@ -1577,6 +1580,12 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
         setInlineImportError('Choose a file to import before generating a preview.')
         return
       }
+
+      const pendingMetadata = metadataPromiseRef.current
+      if (pendingMetadata) {
+        await pendingMetadata
+      }
+
       if (analysisAbortRef.current) {
         analysisAbortRef.current.abort()
       }
@@ -2232,39 +2241,29 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
       isPreviewing || isImporting || isAutoRenaming || nameCheckStatus === 'checking'
     const nextButtonLabel = isStep1NameConflictBlocked ? 'Resolve' : 'Next'
     const totalStepsLabel = steps.length
+    const stepTitle = useMemo(() => {
+      if (isImportMode) {
+        if (stepIndex === 0) return 'Import Template — Upload File'
+        if (stepIndex === 1) return 'Import Template — Criteria'
+        if (stepIndex === 2) return 'Import Template — Likert Questions'
+        if (stepIndex === 3) return 'Import Template — Open-Ended Questions'
+        if (stepIndex === reviewStepIndex) return 'Import Template — Review'
+        return 'Import Template'
+      }
+
+      const templateAction = mode === 'create' ? 'Create Template' : 'Edit Template'
+      return `${templateAction} — ${currentStep}`
+    }, [currentStep, isImportMode, mode, reviewStepIndex, stepIndex])
+
     return (
       <div className="space-y-6">
         <div className="rounded-2xl border bg-card p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-medium leading-5 text-muted-foreground">
-                Step {stepIndex + 1} of {totalStepsLabel}
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                STEP {stepIndex + 1} OF {totalStepsLabel}
               </p>
-              <h2 className="text-3xl font-semibold tracking-tight">
-                {mode === 'import' && stepIndex === 0
-                  ? 'Upload Template'
-                  : mode === 'import' && stepIndex === 1
-                    ? 'Modify Criteria'
-                    : mode === 'import' && stepIndex === 2
-                      ? 'Modify Likert Questions'
-                      : mode === 'import' && stepIndex === 3
-                        ? 'Modify Open-Ended Questions'
-                        : mode === 'import' && stepIndex === reviewStepIndex
-                          ? 'Preview of Evaluation Form'
-                          : mode === 'create'
-                            ? 'Create evaluation template'
-                            : mode === 'import'
-                              ? 'Import Evaluation Template'
-                              : 'Edit template'}
-                {mode === 'import' &&
-                (stepIndex === 0 ||
-                  stepIndex === 1 ||
-                  stepIndex === 2 ||
-                  stepIndex === 3 ||
-                  stepIndex === reviewStepIndex) ? null : (
-                  <> — {currentStep}</>
-                )}
-              </h2>
+              <h2 className="text-3xl font-semibold tracking-tight">{stepTitle}</h2>
               <p className="text-sm text-muted-foreground">
                 {isImportMode
                   ? 'Upload a file to generate a preview, then adjust criteria and questions before saving.'
@@ -2561,7 +2560,7 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </PopoverContent>
                     </Popover>
 
-                    {isStep1Editable ? (
+                    {shouldShowStep1Verification ? (
                       <div className="rounded-lg bg-muted/10 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
                           <h3 className="text-xl font-bold">Verify & Adjust</h3>
@@ -2648,76 +2647,83 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                   </>
                 ) : (
                   <>
-                    <div>
-                      <Label htmlFor="template-name">Template name</Label>
-                      <Input
-                        id="template-name"
-                        value={name}
-                        ref={nameInputRef}
-                        onChange={(event) => updateName(event.target.value)}
-                        placeholder="e.g., Student Faculty Evaluation"
-                        className={cn(
-                          'mt-2',
-                          nameError ? 'border-destructive focus-visible:ring-destructive' : '',
-                        )}
-                        aria-invalid={Boolean(nameError)}
-                      />
-                      {nameError ? (
-                        <p className="mt-2 text-sm leading-5 text-destructive">{nameError}</p>
-                      ) : null}
-                    </div>
-                    {hasReviewWarnings ? (
-                      <ImportWarningPanel
-                        summary={reviewWarningSummary}
-                        warnings={reviewWarningDetails}
-                        heading={reviewPanelHeading}
-                        description={step1ReviewDescription}
-                        listId={nameWarningListId}
-                        ariaLive="polite"
-                      />
-                    ) : null}
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <SelectField
-                          id="intended-evaluator"
-                          label="Intended evaluator"
-                          value={intendedEvaluator}
-                          onValueChange={(value) =>
-                            setIntendedEvaluator(value as typeof intendedEvaluator)
-                          }
-                          disabled={isAssignedTemplate}
-                          options={[
-                            { value: 'student', label: 'Students' },
-                            { value: 'department_head', label: 'Department Heads' },
-                            { value: 'shared', label: 'Shared' },
-                          ]}
-                          placeholder="Select an evaluator"
-                        />
-                        {isAssignedTemplate ? (
-                          <p className="mt-2 text-sm leading-5 text-muted-foreground">
-                            Audience can&apos;t be changed after this template is assigned.
-                          </p>
-                        ) : null}
+                    <div className="rounded-xl border border-border/70 bg-muted/20 p-4 sm:p-5">
+                      <div className="border-b border-border/60 pb-3">
+                        <h3 className="text-3xl font-semibold tracking-tight">Template Details</h3>
                       </div>
-                      <div>
-                        <SelectField
-                          id="likert-scale"
-                          label="Likert scale"
-                          value={likertScale}
-                          onValueChange={(value) => setLikertScale(value as typeof likertScale)}
-                          disabled={isAssignedTemplate}
-                          options={[
-                            { value: '4_point', label: '4-point' },
-                            { value: '5_point', label: '5-point' },
-                            { value: '7_point', label: '7-point' },
-                          ]}
-                          placeholder="Select a scale"
-                        />
-                        {isAssignedTemplate ? (
-                          <p className="mt-2 text-sm leading-5 text-muted-foreground">
-                            {assignedLikertLockMessage}
-                          </p>
+                      <div className="mt-4 space-y-4">
+                        <div>
+                          <Label htmlFor="template-name">Template name</Label>
+                          <Input
+                            id="template-name"
+                            value={name}
+                            ref={nameInputRef}
+                            onChange={(event) => updateName(event.target.value)}
+                            placeholder="e.g., Student Faculty Evaluation"
+                            className={cn(
+                              'mt-2',
+                              nameError ? 'border-destructive focus-visible:ring-destructive' : '',
+                            )}
+                            aria-invalid={Boolean(nameError)}
+                          />
+                          {nameError ? (
+                            <p className="mt-2 text-sm leading-5 text-destructive">{nameError}</p>
+                          ) : null}
+                        </div>
+                        {hasReviewWarnings ? (
+                          <ImportWarningPanel
+                            summary={reviewWarningSummary}
+                            warnings={reviewWarningDetails}
+                            heading={reviewPanelHeading}
+                            description={step1ReviewDescription}
+                            listId={nameWarningListId}
+                            ariaLive="polite"
+                          />
                         ) : null}
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div>
+                            <SelectField
+                              id="intended-evaluator"
+                              label="Intended evaluator"
+                              value={intendedEvaluator}
+                              onValueChange={(value) =>
+                                setIntendedEvaluator(value as typeof intendedEvaluator)
+                              }
+                              disabled={isAssignedTemplate}
+                              options={[
+                                { value: 'student', label: 'Students' },
+                                { value: 'department_head', label: 'Department Heads' },
+                                { value: 'shared', label: 'Shared' },
+                              ]}
+                              placeholder="Select an evaluator"
+                            />
+                            {isAssignedTemplate ? (
+                              <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                                Audience can&apos;t be changed after this template is assigned.
+                              </p>
+                            ) : null}
+                          </div>
+                          <div>
+                            <SelectField
+                              id="likert-scale"
+                              label="Likert scale"
+                              value={likertScale}
+                              onValueChange={(value) => setLikertScale(value as typeof likertScale)}
+                              disabled={isAssignedTemplate}
+                              options={[
+                                { value: '4_point', label: '4-point' },
+                                { value: '5_point', label: '5-point' },
+                                { value: '7_point', label: '7-point' },
+                              ]}
+                              placeholder="Select a scale"
+                            />
+                            {isAssignedTemplate ? (
+                              <p className="mt-2 text-sm leading-5 text-muted-foreground">
+                                {assignedLikertLockMessage}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </>
@@ -2727,108 +2733,108 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
 
             {stepIndex === criteriaStepIndex && (
               <section className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-base font-semibold">Criteria ({criteriaCount})</h3>
-                    <p className="text-sm text-muted-foreground">
-                      Define between {MIN_CRITERIA} and {MAX_CRITERIA} criteria. Weights must total
-                      100%.
-                    </p>
+                <div className="overflow-hidden rounded-xl border border-border/70 bg-muted/20">
+                  <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h3 className="text-2xl font-semibold tracking-tight">
+                        Criteria ({criteriaCount})
+                      </h3>
+                      <p className="text-sm text-muted-foreground">
+                        Define between {MIN_CRITERIA} and {MAX_CRITERIA} criteria. Weights must
+                        total 100%.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={addCriterion}
+                      disabled={criteriaCount >= MAX_CRITERIA}
+                      className="h-auto p-0 text-sm font-semibold text-primary hover:bg-transparent hover:text-primary/90 disabled:text-muted-foreground"
+                    >
+                      +Add Criterion
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    onClick={addCriterion}
-                    disabled={criteriaCount >= MAX_CRITERIA}
-                  >
-                    Add Criterion
-                  </Button>
-                </div>
-                {criteriaCount >= MAX_CRITERIA ? (
-                  <p className="text-sm leading-5 text-muted-foreground">
-                    Maximum of {MAX_CRITERIA} criteria reached.
-                  </p>
-                ) : null}
-                <div className="space-y-4">
-                  {criteria.map((criterion, index) => {
-                    const showLowWeightWarning =
-                      Number.isFinite(criterion.weight) &&
-                      criterion.weight > 0 &&
-                      criterion.weight < MIN_CRITERION_WEIGHT_WARNING
-                    return (
-                      <div
-                        key={criterion.key}
-                        className="rounded-lg border border-border/70 bg-muted/20 p-4"
-                      >
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="flex-1 space-y-4">
-                            <div className="grid gap-4 md:grid-cols-[1fr_180px]">
-                              <div>
-                                <Label htmlFor={`${criterion.key}-title`}>
-                                  Criterion {index + 1}
-                                </Label>
-                                <Input
-                                  id={`${criterion.key}-title`}
-                                  value={criterion.title}
-                                  onChange={(event) =>
-                                    updateCriterion(index, { title: event.target.value })
-                                  }
-                                  className="mt-2"
-                                  placeholder={DEFAULT_CRITERION_TITLE_PLACEHOLDER}
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
-                                <Input
-                                  id={`${criterion.key}-weight`}
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={criterion.weight}
-                                  onChange={(event) =>
-                                    updateCriterion(index, { weight: Number(event.target.value) })
-                                  }
-                                  className="mt-2"
-                                />
-                                {showLowWeightWarning ? (
-                                  <p className="mt-2 text-sm leading-5 text-amber-700">
-                                    Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
-                                    still allowed.
-                                  </p>
-                                ) : null}
-                              </div>
-                            </div>
-
+                  {criteriaCount >= MAX_CRITERIA ? (
+                    <p className="border-b border-border/60 px-4 py-2 text-sm leading-5 text-muted-foreground">
+                      Maximum of {MAX_CRITERIA} criteria reached.
+                    </p>
+                  ) : null}
+                  <div className="divide-y">
+                    {criteria.map((criterion, index) => {
+                      const showLowWeightWarning =
+                        Number.isFinite(criterion.weight) &&
+                        criterion.weight > 0 &&
+                        criterion.weight < MIN_CRITERION_WEIGHT_WARNING
+                      return (
+                        <div key={criterion.key} className="px-4 py-4">
+                          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_170px_2rem] md:items-start">
                             <div>
-                              <Label htmlFor={`${criterion.key}-description`}>Description</Label>
-                              <Textarea
-                                id={`${criterion.key}-description`}
-                                value={criterion.description}
+                              <Label htmlFor={`${criterion.key}-title`}>
+                                Criterion {index + 1}
+                              </Label>
+                              <Input
+                                id={`${criterion.key}-title`}
+                                value={criterion.title}
                                 onChange={(event) =>
-                                  updateCriterion(index, { description: event.target.value })
+                                  updateCriterion(index, { title: event.target.value })
                                 }
                                 className="mt-2"
-                                placeholder="Add context or examples evaluators should consider"
+                                placeholder={DEFAULT_CRITERION_TITLE_PLACEHOLDER}
                               />
+                            </div>
+                            <div>
+                              <Label htmlFor={`${criterion.key}-weight`}>Weight %</Label>
+                              <Input
+                                id={`${criterion.key}-weight`}
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={criterion.weight}
+                                onChange={(event) =>
+                                  updateCriterion(index, { weight: Number(event.target.value) })
+                                }
+                                className="mt-2"
+                              />
+                              {showLowWeightWarning ? (
+                                <p className="mt-2 text-sm leading-5 text-amber-700">
+                                  Weights below {MIN_CRITERION_WEIGHT_WARNING}% are uncommon, but
+                                  still allowed.
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="flex h-full items-start justify-end pt-7">
+                              {criteriaCount > MIN_CRITERIA ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                  onClick={() => promptCriterionRemoval(criterion.key)}
+                                  aria-label="Remove"
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden />
+                                  <span className="sr-only">Remove</span>
+                                </Button>
+                              ) : null}
                             </div>
                           </div>
 
-                          {criteriaCount > MIN_CRITERIA ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                              onClick={() => promptCriterionRemoval(criterion.key)}
-                              aria-label="Remove"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden />
-                              <span className="sr-only">Remove</span>
-                            </Button>
-                          ) : null}
+                          <div className="mt-3">
+                            <Label htmlFor={`${criterion.key}-description`}>Description</Label>
+                            <Textarea
+                              id={`${criterion.key}-description`}
+                              value={criterion.description}
+                              onChange={(event) =>
+                                updateCriterion(index, { description: event.target.value })
+                              }
+                              className="mt-2"
+                              placeholder="Add context or examples evaluators should consider"
+                            />
+                          </div>
                         </div>
-                      </div>
-                    )
-                  })}
+                      )
+                    })}
+                  </div>
                 </div>
 
                 <div className="space-y-3 border-t pt-4">
@@ -2886,27 +2892,37 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ))}
                     </ul>
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Provide at least two rating questions per criterion (maximum of{' '}
-                    {MAX_LIKERT_QUESTIONS} each). You’ll add optional open-ended prompts in the next
-                    step.
-                  </p>
-                )}
+                ) : null}
                 <div className="space-y-4">
-                  {criteria.map((criterion) => {
+                  {criteria.map((criterion, criterionIndex) => {
                     const criterionQuestions = likertQuestionsByCriterion.get(criterion.key) ?? []
                     const likertLimitReached = criterionQuestions.length >= MAX_LIKERT_QUESTIONS
                     const criterionLabel = criterion.title.trim() || 'Untitled criterion'
+                    const romanNumerals = [
+                      'I',
+                      'II',
+                      'III',
+                      'IV',
+                      'V',
+                      'VI',
+                      'VII',
+                      'VIII',
+                      'IX',
+                      'X',
+                    ]
+                    const sectionOrdinal =
+                      romanNumerals[criterionIndex] ?? String(criterionIndex + 1)
                     return (
                       <div
                         key={criterion.key}
-                        className="rounded-lg border border-border/70 bg-muted/20 p-3"
+                        className="overflow-hidden rounded-xl border border-border/70 bg-muted/20"
                       >
-                        <div className="flex flex-col gap-2 border-b border-border/60 pb-2 sm:flex-row sm:items-start sm:justify-between">
-                          <div>
-                            <h4 className="text-xl font-bold leading-tight">{criterionLabel}</h4>
-                          </div>
+                        <div className="flex flex-col gap-2 border-b border-border/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                          <h4 className="text-xl font-bold leading-tight">
+                            <span>{sectionOrdinal}. </span>
+                            <span>{criterionLabel}</span>
+                            <span> ({criterion.weight}%)</span>
+                          </h4>
                           <div className="flex flex-col items-start gap-1 sm:items-end">
                             <Button
                               variant="ghost"
@@ -2914,9 +2930,9 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                               type="button"
                               onClick={() => addLikertQuestion(criterion.key)}
                               disabled={likertLimitReached}
+                              className="h-auto p-0 font-semibold text-primary hover:bg-transparent hover:text-primary/90 disabled:text-muted-foreground"
                             >
-                              <Plus className="mr-2 h-4 w-4" aria-hidden />
-                              Add Questions
+                              +Add Questions
                             </Button>
                             {likertLimitReached ? (
                               <p className="text-sm leading-5 text-muted-foreground">
@@ -2926,62 +2942,70 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                           </div>
                         </div>
 
-                        <div className="mt-2 divide-y">
+                        <div className="divide-y">
                           {criterionQuestions.map((question, index) => {
                             const promptHasError =
                               touchedPromptKeys.has(question.key) &&
                               missingLikertPromptKeys.has(question.key)
                             return (
-                              <div key={question.key} className="py-2">
-                                <div className="flex items-start justify-between gap-3">
-                                  <Label htmlFor={`${question.key}-prompt`} className="text-sm">
-                                    Likert question {index + 1}
-                                  </Label>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                                    onClick={() => removeQuestion(question.key)}
-                                    aria-label="Remove question"
-                                  >
-                                    <Trash2 className="h-4 w-4" aria-hidden />
-                                    <span className="sr-only">Remove question</span>
-                                  </Button>
-                                </div>
-                                <Textarea
-                                  id={`${question.key}-prompt`}
-                                  value={question.prompt}
-                                  onChange={(event) =>
-                                    updateQuestion(
-                                      questions.findIndex((item) => item.key === question.key),
-                                      { prompt: event.target.value },
-                                    )
-                                  }
-                                  onBlur={() => markPromptTouched(question.key)}
-                                  className="mt-1"
-                                  placeholder={DEFAULT_LIKERT_PROMPT_PLACEHOLDER}
-                                  aria-invalid={promptHasError}
-                                />
-                                {promptHasError ? (
-                                  <p className="mt-1 text-sm leading-5 text-destructive">
-                                    Question prompt is required.
+                              <div key={question.key} className="px-4 py-3">
+                                <div className="grid items-start gap-3 md:grid-cols-[1.5rem_minmax(0,1fr)_7.75rem]">
+                                  <p className="pt-2 text-xl font-semibold leading-none text-foreground">
+                                    {index + 1}.
                                   </p>
-                                ) : null}
-                                <div className="mt-1 flex items-center gap-2">
-                                  <Switch
-                                    id={`${question.key}-required`}
-                                    checked={question.isRequired}
-                                    onCheckedChange={(checked) =>
-                                      updateQuestion(
-                                        questions.findIndex((item) => item.key === question.key),
-                                        { isRequired: checked },
-                                      )
-                                    }
-                                  />
-                                  <Label htmlFor={`${question.key}-required`} className="text-sm">
-                                    Required
-                                  </Label>
+                                  <div>
+                                    <Label htmlFor={`${question.key}-prompt`} className="sr-only">
+                                      Likert question {index + 1}
+                                    </Label>
+                                    <Textarea
+                                      id={`${question.key}-prompt`}
+                                      value={question.prompt}
+                                      onChange={(event) =>
+                                        updateQuestion(
+                                          questions.findIndex((item) => item.key === question.key),
+                                          { prompt: event.target.value },
+                                        )
+                                      }
+                                      onBlur={() => markPromptTouched(question.key)}
+                                      className="min-h-[52px] resize-y"
+                                      placeholder={DEFAULT_LIKERT_PROMPT_PLACEHOLDER}
+                                      aria-invalid={promptHasError}
+                                    />
+                                    {promptHasError ? (
+                                      <p className="mt-1 text-sm leading-5 text-destructive">
+                                        Question prompt is required.
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                  <div className="flex h-full items-center justify-end gap-2 pt-2 md:pt-0">
+                                    <Label
+                                      htmlFor={`${question.key}-required`}
+                                      className="text-sm text-muted-foreground"
+                                    >
+                                      Required
+                                    </Label>
+                                    <Switch
+                                      id={`${question.key}-required`}
+                                      checked={question.isRequired}
+                                      onCheckedChange={(checked) =>
+                                        updateQuestion(
+                                          questions.findIndex((item) => item.key === question.key),
+                                          { isRequired: checked },
+                                        )
+                                      }
+                                    />
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                      onClick={() => removeQuestion(question.key)}
+                                      aria-label="Remove question"
+                                    >
+                                      <Trash2 className="h-4 w-4" aria-hidden />
+                                      <span className="sr-only">Remove question</span>
+                                    </Button>
+                                  </div>
                                 </div>
                               </div>
                             )
@@ -3005,30 +3029,23 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       ))}
                     </ul>
                   </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">
-                    Open-ended questions are optional. Add up to {MAX_OPEN_ENDED} prompts.
-                  </p>
-                )}
+                ) : null}
 
                 <section className="space-y-4">
-                  <div className="overflow-hidden rounded-lg border border-border/70 bg-muted/20">
-                    <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/30 px-4 py-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div>
-                        <h3 className="text-base font-semibold">Open-ended questions</h3>
-                        <p className="text-sm leading-5 text-muted-foreground">
-                          Optional follow-up prompts
-                        </p>
-                      </div>
+                  <div className="overflow-hidden rounded-xl border border-border/70 bg-muted/20">
+                    <div className="flex flex-col gap-3 border-b border-border/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <h3 className="text-2xl font-semibold tracking-tight">
+                        Open-Ended Questions
+                      </h3>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         onClick={addOpenEndedQuestion}
                         disabled={openEndedLimitReached}
+                        className="h-auto p-0 font-semibold text-primary hover:bg-transparent hover:text-primary/90 disabled:text-muted-foreground"
                       >
-                        <Plus className="mr-2 h-4 w-4" aria-hidden />
-                        Add Questions
+                        +Add Questions
                       </Button>
                     </div>
 
@@ -3038,58 +3055,65 @@ export const TemplateWizard = forwardRef<TemplateWizardHandle, TemplateWizardPro
                       </p>
                     ) : null}
 
-                    {openEndedQuestions.map((question, index) => {
-                      return (
-                        <div
-                          key={question.key}
-                          className={cn('p-4', index === 0 ? '' : 'border-t border-border/60')}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <Label htmlFor={`${question.key}-prompt`} className="text-sm">
-                              Open question {index + 1}
-                            </Label>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-9 w-9 text-muted-foreground hover:text-destructive"
-                              onClick={() => removeQuestion(question.key)}
-                              aria-label="Remove question"
-                            >
-                              <Trash2 className="h-4 w-4" aria-hidden />
-                              <span className="sr-only">Remove question</span>
-                            </Button>
+                    <div className="divide-y">
+                      {openEndedQuestions.map((question, index) => {
+                        return (
+                          <div key={question.key} className="px-4 py-3">
+                            <div className="grid items-start gap-3 md:grid-cols-[1.5rem_minmax(0,1fr)_7.75rem]">
+                              <p className="pt-2 text-lg font-semibold leading-none text-foreground">
+                                {index + 1}.
+                              </p>
+                              <div>
+                                <Label htmlFor={`${question.key}-prompt`} className="sr-only">
+                                  Open-ended question {index + 1}
+                                </Label>
+                                <Textarea
+                                  id={`${question.key}-prompt`}
+                                  value={question.prompt}
+                                  onChange={(event) =>
+                                    updateQuestion(
+                                      questions.findIndex((item) => item.key === question.key),
+                                      { prompt: event.target.value },
+                                    )
+                                  }
+                                  className="min-h-[48px] resize-y"
+                                  placeholder={DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER}
+                                />
+                              </div>
+                              <div className="flex h-full items-center justify-end gap-2 pt-2 md:pt-0">
+                                <Label
+                                  htmlFor={`${question.key}-required`}
+                                  className="text-sm text-muted-foreground"
+                                >
+                                  Required
+                                </Label>
+                                <Switch
+                                  id={`${question.key}-required`}
+                                  checked={question.isRequired}
+                                  onCheckedChange={(checked) =>
+                                    updateQuestion(
+                                      questions.findIndex((item) => item.key === question.key),
+                                      { isRequired: checked },
+                                    )
+                                  }
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                  onClick={() => removeQuestion(question.key)}
+                                  aria-label="Remove question"
+                                >
+                                  <Trash2 className="h-4 w-4" aria-hidden />
+                                  <span className="sr-only">Remove question</span>
+                                </Button>
+                              </div>
+                            </div>
                           </div>
-                          <Textarea
-                            id={`${question.key}-prompt`}
-                            value={question.prompt}
-                            onChange={(event) =>
-                              updateQuestion(
-                                questions.findIndex((item) => item.key === question.key),
-                                { prompt: event.target.value },
-                              )
-                            }
-                            className="mt-2"
-                            placeholder={DEFAULT_OPEN_ENDED_PROMPT_PLACEHOLDER}
-                          />
-                          <div className="mt-2 flex items-center gap-2">
-                            <Switch
-                              id={`${question.key}-required`}
-                              checked={question.isRequired}
-                              onCheckedChange={(checked) =>
-                                updateQuestion(
-                                  questions.findIndex((item) => item.key === question.key),
-                                  { isRequired: checked },
-                                )
-                              }
-                            />
-                            <Label htmlFor={`${question.key}-required`} className="text-sm">
-                              Required
-                            </Label>
-                          </div>
-                        </div>
-                      )
-                    })}
+                        )
+                      })}
+                    </div>
                   </div>
                 </section>
               </section>

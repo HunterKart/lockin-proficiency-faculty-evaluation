@@ -54,8 +54,8 @@ describe('Account footer dropdown and role label placement', () => {
 
     setupRouter('/super-admin/dashboard?view=home')
 
-    // Page loads dashboard home card (new UI shows Overview card instead of role-labeled header)
-    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
+    // Page loads the platform dashboard home view.
+    await screen.findByRole('heading', { name: /^Dashboard$/i }, { timeout: 5000 })
 
     const user = userEvent.setup()
 

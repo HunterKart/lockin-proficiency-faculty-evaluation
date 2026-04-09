@@ -27,6 +27,7 @@ from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from tests.evaluation_assignment_workflow_support import (
     ARCHIVE_ASSIGNMENT_CONFIRMATION_PHRASE,
     AssignmentWorkflowContext,
@@ -35,7 +36,7 @@ from tests.evaluation_assignment_workflow_support import (
     seed_assignment_lifecycle_roster,
 )
 
-pytestmark = pytest.mark.anyio('asyncio')
+pytestmark = pytest.mark.asyncio
 
 
 async def _load_period(db_session: AsyncSession, *, period_id: int) -> EvaluationPeriod:

@@ -8,8 +8,11 @@ import type {
   EvaluationDraftUpsertRequest,
   EvaluationExecutionRole,
   EvaluationQuestionSnapshot,
+  EvaluationSubmitResult,
   EvaluationSubmitRequest,
   EvaluationTemplateSnapshot,
+  EvaluationTriggeredRule,
+  EvaluationValidationSummary,
 } from '@/api/evaluations/execution'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -30,13 +33,6 @@ import {
 } from '@/features/evaluations/components/EvaluationLikertMatrix'
 import { EvaluationReviewSummaryBar } from '@/features/evaluations/components/EvaluationReviewSummaryBar'
 import { OpenEndedCharacterCounter } from '@/features/evaluations/components/OpenEndedCharacterCounter'
-import {
-  detectEvaluationIntegrityIssues,
-  getPrimaryIntegrityTarget,
-  type EvaluationIntegrityIssue,
-  type EvaluationIntegrityIssueCode,
-  type EvaluationIntegrityTarget,
-} from '@/features/evaluations/components/evaluation-integrity'
 import { formatEvaluationExecutionError } from '@/features/evaluations/components/execution-error'
 import { getLikertScaleOptions } from '@/features/evaluations/components/likert-options'
 import { useAutosaveStatus } from '@/features/evaluations/components/useAutosaveStatus'
@@ -58,7 +54,7 @@ type FacultyEvaluationFormProps = {
   onBack: () => void
   onSubmitSuccess: () => void
   onSaveDraft: (payload: EvaluationDraftUpsertRequest) => Promise<EvaluationDraftState>
-  onSubmitEvaluation: (payload: EvaluationSubmitRequest) => Promise<void>
+  onSubmitEvaluation: (payload: EvaluationSubmitRequest) => Promise<EvaluationSubmitResult>
   onPendingChangesChange?: (hasPendingChanges: boolean) => void
 }
 
@@ -72,6 +68,93 @@ type LikertQuestionGroup = {
 
 const MIN_REQUIRED_OPEN_ENDED_CHARACTERS = 30
 const MAX_OPEN_ENDED_CHARACTERS = 2000
+const PROFANITY_SYMBOL_REPLACEMENTS: Record<string, string> = {
+  '@': 'a',
+  '0': 'o',
+  $: 's',
+  '1': 'i',
+}
+const PROFANITY_AMBIGUOUS_AT_SYMBOL_REPLACEMENTS: Record<string, string> = {
+  ...PROFANITY_SYMBOL_REPLACEMENTS,
+  '@': 'u',
+}
+const LOCAL_VALIDATION_KEYBOARD_PATTERNS = [
+  'qwerty',
+  'asdf',
+  'asdfgh',
+  'zxcv',
+  'zxcvbn',
+  'qwer',
+  'poiuy',
+  'lkjh',
+]
+const LOCAL_VALIDATION_TOKEN_PATTERN = /[a-z]+(?:'[a-z]+)?/g
+const LOCAL_VALIDATION_REPEATED_CHARACTER_PATTERN = /(.)\1{3,}/
+const LOCAL_PROFANITY_NON_LETTER_PATTERN = /[^a-z]+/g
+const LOCAL_VALIDATION_COMMON_WORDS = new Set([
+  'a',
+  'and',
+  'approachable',
+  'answers',
+  'but',
+  'class',
+  'classes',
+  'clear',
+  'clearly',
+  'detail',
+  'details',
+  'effective',
+  'effectively',
+  'example',
+  'examples',
+  'explains',
+  'feedback',
+  'fine',
+  'good',
+  'great',
+  'helpful',
+  'instructor',
+  'is',
+  'nice',
+  'ok',
+  'okay',
+  'organized',
+  'questions',
+  'teacher',
+  'the',
+  'well',
+])
+const LOCAL_GENERIC_FEEDBACK_TOKENS = new Set([
+  'and',
+  'class',
+  'classes',
+  'explains',
+  'fine',
+  'good',
+  'great',
+  'instructor',
+  'is',
+  'nice',
+  'ok',
+  'okay',
+  'teacher',
+  'the',
+  'well',
+])
+
+type LocalTextVariants = {
+  generalText: string
+  profanityText: string
+  tokens: string[]
+  alphabeticCharacterCount: number
+  nonSpaceCharacterCount: number
+  symbolCharacterCount: number
+  digitCharacterCount: number
+  dictionaryRatio: number
+  repeatedPatterns: boolean
+  keyboardPatterns: boolean
+  noSentenceStructure: boolean
+}
 
 function getOpenEndedValidationIssue(
   question: EvaluationQuestionSnapshot,
@@ -96,13 +179,16 @@ function getOpenEndedValidationIssue(
   return null
 }
 
-function haveSameIssueCodes(
-  left: EvaluationIntegrityIssue[],
-  right: EvaluationIntegrityIssue[],
-): boolean {
-  return (
-    left.length === right.length && left.every((issue, index) => issue.code === right[index]?.code)
-  )
+function getOpenEndedValidationErrorText(issue: OpenEndedValidationIssue | null): string | null {
+  if (issue === 'maximum_characters') {
+    return `Maximum ${MAX_OPEN_ENDED_CHARACTERS} characters exceeded`
+  }
+
+  if (issue === 'required' || issue === 'minimum_characters') {
+    return `Minimum ${MIN_REQUIRED_OPEN_ENDED_CHARACTERS} characters required`
+  }
+
+  return null
 }
 
 function buildLikertGroups(template: EvaluationTemplateSnapshot): LikertQuestionGroup[] {
@@ -133,12 +219,436 @@ function buildLikertGroups(template: EvaluationTemplateSnapshot): LikertQuestion
   return Array.from(groups.values())
 }
 
+function toRomanNumeral(value: number): string {
+  const numerals: Array<[number, string]> = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ]
+
+  let remaining = value
+  let result = ''
+
+  numerals.forEach(([numericValue, numeral]) => {
+    while (remaining >= numericValue) {
+      result += numeral
+      remaining -= numericValue
+    }
+  })
+
+  return result || String(value)
+}
+
 function getDraftTimestamp(value?: string | null): number | null {
   if (!value) {
     return null
   }
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+type ValidationIssueTarget =
+  | { kind: 'header' }
+  | { kind: 'ratings'; firstQuestionId?: number | null }
+  | { kind: 'open_ended'; questionId: number }
+
+function getWarnAcknowledgementCodes(validation: EvaluationValidationSummary | null): string[] {
+  if (!validation) {
+    return []
+  }
+  return validation.triggered_rules
+    .filter((rule) => rule.action === 'warn' && rule.acknowledgement_code)
+    .map((rule) => rule.acknowledgement_code as string)
+}
+
+function getDisplayableValidationRules(
+  validation: EvaluationValidationSummary | null,
+): EvaluationTriggeredRule[] {
+  if (!validation) {
+    return []
+  }
+  return validation.triggered_rules.filter((rule) => rule.action !== 'log')
+}
+
+function normalizeProfanityText(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[@0$1]/g, (character) => PROFANITY_SYMBOL_REPLACEMENTS[character] ?? character)
+}
+
+function getProfanityTextCandidates(value: string): string[] {
+  const normalizedValue = value.toLowerCase()
+  return [
+    normalizeProfanityText(normalizedValue),
+    normalizedValue.replace(
+      /[@0$1]/g,
+      (character) => PROFANITY_AMBIGUOUS_AT_SYMBOL_REPLACEMENTS[character] ?? character,
+    ),
+  ]
+}
+
+function containsMaskedProfanityLocal(text: string, term: string): boolean {
+  const normalizedTerm = term.toLowerCase().replace(LOCAL_PROFANITY_NON_LETTER_PATTERN, '')
+  if (normalizedTerm.length < 3) {
+    return false
+  }
+
+  const patterns = [buildProfanityPatternLocal(normalizedTerm)]
+  if (normalizedTerm.length >= 4) {
+    for (let index = 1; index < normalizedTerm.length - 1; index += 1) {
+      patterns.push(
+        buildProfanityPatternLocal(
+          normalizedTerm.slice(0, index) + normalizedTerm.slice(index + 1),
+        ),
+      )
+    }
+  }
+
+  return patterns.some((pattern) => pattern.test(text))
+}
+
+function buildProfanityPatternLocal(normalizedTerm: string): RegExp {
+  const escapedCharacters = Array.from(normalizedTerm).map((character) =>
+    character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+  )
+  return new RegExp(escapedCharacters.join('[\\W_]*'))
+}
+
+function normalizeLocalValidationText(value: string): LocalTextVariants {
+  const generalText = value.toLowerCase().trim().replace(/\s+/g, ' ')
+  const profanityText = normalizeProfanityText(generalText)
+  const tokens = generalText.match(LOCAL_VALIDATION_TOKEN_PATTERN) ?? []
+  const nonSpaceCharacters = Array.from(generalText).filter(
+    (character) => character.trim().length > 0,
+  )
+  const alphabeticCharacterCount = Array.from(generalText).filter((character) =>
+    /[a-z]/i.test(character),
+  ).length
+  const digitCharacterCount = nonSpaceCharacters.filter((character) => /\d/.test(character)).length
+  const symbolCharacterCount = nonSpaceCharacters.filter(
+    (character) => !/[a-z]/i.test(character) && !/\d/.test(character),
+  ).length
+  const dictionaryMatches = tokens.filter((token) =>
+    LOCAL_VALIDATION_COMMON_WORDS.has(token),
+  ).length
+  const dictionaryRatio = tokens.length > 0 ? dictionaryMatches / tokens.length : 0
+  const repeatedPatterns =
+    LOCAL_VALIDATION_REPEATED_CHARACTER_PATTERN.test(generalText) ||
+    hasNoisyTokenLocal(tokens) ||
+    new Set(tokens).size < tokens.length / 2
+  const keyboardPatterns = LOCAL_VALIDATION_KEYBOARD_PATTERNS.some((pattern) =>
+    profanityText.includes(pattern),
+  )
+  const noSentenceStructure =
+    tokens.length >= 4 && !['.', '!', '?'].some((punctuation) => generalText.includes(punctuation))
+
+  return {
+    generalText,
+    profanityText,
+    tokens,
+    alphabeticCharacterCount,
+    nonSpaceCharacterCount: nonSpaceCharacters.length,
+    symbolCharacterCount,
+    digitCharacterCount,
+    dictionaryRatio,
+    repeatedPatterns,
+    keyboardPatterns,
+    noSentenceStructure,
+  }
+}
+
+function hasNoisyTokenLocal(tokens: string[]): boolean {
+  return tokens.some((token) => token.length >= 10 && new Set(token).size / token.length <= 0.45)
+}
+
+function hasRepeatedSentenceLocal(generalText: string): boolean {
+  const sentences = generalText
+    .split(/[.!?]+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean)
+
+  return sentences.length >= 2 && new Set(sentences).size === 1
+}
+
+function isGenericFeedbackLocal(tokens: string[], dictionaryRatio: number): boolean {
+  if (tokens.length < 4 || tokens.length > 10 || dictionaryRatio < 0.6) {
+    return false
+  }
+
+  return tokens.every((token) => LOCAL_GENERIC_FEEDBACK_TOKENS.has(token))
+}
+
+function getLocalSymbolRatio(textVariants: LocalTextVariants): number {
+  if (textVariants.nonSpaceCharacterCount === 0) {
+    return 0
+  }
+
+  return (
+    (textVariants.symbolCharacterCount + textVariants.digitCharacterCount) /
+    textVariants.nonSpaceCharacterCount
+  )
+}
+
+function classifyLocalGibberish(text: string): 'block' | 'warn' | null {
+  const textVariants = normalizeLocalValidationText(text)
+  const symbolRatio = getLocalSymbolRatio(textVariants)
+  const lowDictionaryRatio = textVariants.dictionaryRatio < 0.35
+  const noisyTokenPresent = hasNoisyTokenLocal(textVariants.tokens)
+  const mixedQualityContent =
+    noisyTokenPresent && textVariants.tokens.length >= 4 && textVariants.dictionaryRatio >= 0.4
+  const symbolHeavyNoise =
+    textVariants.alphabeticCharacterCount > 0 &&
+    symbolRatio >= 0.3 &&
+    lowDictionaryRatio &&
+    (textVariants.repeatedPatterns ||
+      textVariants.tokens.length <= 2 ||
+      textVariants.keyboardPatterns)
+  const unreadableText =
+    textVariants.keyboardPatterns ||
+    (lowDictionaryRatio && textVariants.repeatedPatterns) ||
+    (lowDictionaryRatio && textVariants.noSentenceStructure) ||
+    symbolHeavyNoise
+
+  if (unreadableText && !mixedQualityContent) {
+    return 'block'
+  }
+
+  if (mixedQualityContent) {
+    return 'warn'
+  }
+
+  return null
+}
+
+function isLowInformationLocal(text: string): boolean {
+  const textVariants = normalizeLocalValidationText(text)
+  const tokenCounts = textVariants.tokens.reduce<Record<string, number>>((counts, token) => {
+    counts[token] = (counts[token] ?? 0) + 1
+    return counts
+  }, {})
+  const uniqueTokenCount = new Set(textVariants.tokens).size
+  const repeatedShortToken = Object.entries(tokenCounts).some(
+    ([token, count]) =>
+      count >= 3 && token.length <= 3 && !LOCAL_VALIDATION_COMMON_WORDS.has(token),
+  )
+  const repetitiveTokenPattern =
+    textVariants.tokens.length >= 6 &&
+    (uniqueTokenCount <= Math.max(2, Math.floor(textVariants.tokens.length / 4)) ||
+      Math.max(...Object.values(tokenCounts), 0) / textVariants.tokens.length >= 0.5)
+
+  return (
+    ['good', 'great', 'n/a', 'na', 'nice', 'no comment', 'ok', 'ok ok ok'].includes(
+      textVariants.generalText,
+    ) ||
+    (textVariants.tokens.length >= 3 && uniqueTokenCount <= 2) ||
+    repeatedShortToken ||
+    repetitiveTokenPattern ||
+    hasRepeatedSentenceLocal(textVariants.generalText) ||
+    isGenericFeedbackLocal(textVariants.tokens, textVariants.dictionaryRatio)
+  )
+}
+
+function getLikertSectionKey(question: EvaluationQuestionSnapshot, index: number): string {
+  if (question.criterion_id != null) {
+    return `criterion-${question.criterion_id}`
+  }
+
+  return `group-${question.id}-${index + 1}`
+}
+
+function getStraightLiningDominanceThreshold(answeredCount: number): number {
+  if (answeredCount <= 9) {
+    return 0.9
+  }
+
+  if (answeredCount <= 19) {
+    return 0.85
+  }
+
+  return 0.8
+}
+
+function hasStraightLiningPattern(
+  likertQuestions: EvaluationQuestionSnapshot[],
+  likertAnswers: Record<number, number>,
+): boolean {
+  const answeredLikert = likertQuestions
+    .map((question) => ({
+      question,
+      value: likertAnswers[question.id],
+    }))
+    .filter(
+      (
+        entry,
+      ): entry is {
+        question: EvaluationQuestionSnapshot
+        value: number
+      } => typeof entry.value === 'number',
+    )
+
+  const answeredValues = answeredLikert.map((entry) => entry.value)
+  const answeredCount = answeredValues.length
+  if (answeredCount < 4) {
+    return false
+  }
+
+  const distinctRatingCount = new Set(answeredValues).size
+  const ratingFrequency = answeredValues.reduce<Record<number, number>>((counts, value) => {
+    counts[value] = (counts[value] ?? 0) + 1
+    return counts
+  }, {})
+  const dominantFrequency = Math.max(...Object.values(ratingFrequency))
+  const dominantShare = dominantFrequency / answeredCount
+
+  const sectionValues = new Map<string, number[]>()
+  likertQuestions.forEach((question, index) => {
+    const value = likertAnswers[question.id]
+    if (typeof value !== 'number') {
+      return
+    }
+
+    const sectionKey = getLikertSectionKey(question, index)
+    const values = sectionValues.get(sectionKey) ?? []
+    values.push(value)
+    sectionValues.set(sectionKey, values)
+  })
+
+  const uniformSectionCount = Array.from(sectionValues.values()).filter(
+    (sectionValues) => sectionValues.length >= 3 && new Set(sectionValues).size === 1,
+  ).length
+
+  return (
+    distinctRatingCount === 1 ||
+    uniformSectionCount >= 2 ||
+    (distinctRatingCount <= 2 &&
+      dominantShare >= getStraightLiningDominanceThreshold(answeredCount))
+  )
+}
+
+function isPinnedBlockRuleResolved(
+  rule: EvaluationTriggeredRule,
+  openEndedQuestions: EvaluationQuestionSnapshot[],
+  openResponses: Record<number, string>,
+): boolean {
+  if (rule.action !== 'block') {
+    return true
+  }
+
+  if (typeof rule.question_id !== 'number') {
+    return false
+  }
+
+  const currentText = (openResponses[rule.question_id] ?? '').trim()
+  if (!currentText) {
+    return false
+  }
+
+  const question = openEndedQuestions.find((entry) => entry.id === rule.question_id)
+  if (!question) {
+    return false
+  }
+
+  if (getOpenEndedValidationIssue(question, currentText) !== null) {
+    return false
+  }
+
+  if (rule.code === 'symbols_only') {
+    return /[a-z]/i.test(currentText)
+  }
+
+  if (rule.code === 'profanity') {
+    const profanityTextCandidates = getProfanityTextCandidates(currentText)
+    const matches = Array.isArray(rule.metadata.matches)
+      ? rule.metadata.matches.filter((match): match is string => typeof match === 'string')
+      : []
+
+    if (matches.length === 0) {
+      return false
+    }
+
+    return matches.every((term) =>
+      profanityTextCandidates.every((text) => !containsMaskedProfanityLocal(text, term)),
+    )
+  }
+
+  if (rule.code === 'gibberish') {
+    return classifyLocalGibberish(currentText) !== 'block'
+  }
+
+  return false
+}
+
+function isPinnedReviewRuleResolved(
+  rule: EvaluationTriggeredRule,
+  likertQuestions: EvaluationQuestionSnapshot[],
+  likertAnswers: Record<number, number>,
+  openEndedQuestions: EvaluationQuestionSnapshot[],
+  openResponses: Record<number, string>,
+): boolean {
+  if (rule.action === 'block') {
+    return isPinnedBlockRuleResolved(rule, openEndedQuestions, openResponses)
+  }
+
+  if (rule.code === 'straight_lining') {
+    return !hasStraightLiningPattern(likertQuestions, likertAnswers)
+  }
+
+  if (typeof rule.question_id !== 'number') {
+    return false
+  }
+
+  const currentText = (openResponses[rule.question_id] ?? '').trim()
+  if (!currentText) {
+    return false
+  }
+
+  const question = openEndedQuestions.find((entry) => entry.id === rule.question_id)
+  if (!question) {
+    return false
+  }
+
+  if (getOpenEndedValidationIssue(question, currentText) !== null) {
+    return false
+  }
+
+  if (rule.code === 'gibberish') {
+    return classifyLocalGibberish(currentText) !== 'warn'
+  }
+
+  if (rule.code === 'low_information') {
+    return !isLowInformationLocal(currentText)
+  }
+
+  return false
+}
+
+function getTriggeredRuleTarget(
+  rule: EvaluationTriggeredRule,
+  likertQuestionIds: number[],
+): ValidationIssueTarget {
+  if (rule.code === 'too_fast_completion') {
+    return { kind: 'header' }
+  }
+
+  if (rule.code === 'straight_lining') {
+    return { kind: 'ratings', firstQuestionId: likertQuestionIds[0] ?? null }
+  }
+
+  if (typeof rule.question_id === 'number') {
+    return { kind: 'open_ended', questionId: rule.question_id }
+  }
+
+  return { kind: 'header' }
 }
 
 export function FacultyEvaluationForm({
@@ -162,6 +672,10 @@ export function FacultyEvaluationForm({
         .filter((question) => question.type === 'likert')
         .sort((left, right) => left.order_index - right.order_index),
     [template],
+  )
+  const likertQuestionIds = useMemo(
+    () => likertQuestions.map((question) => question.id),
+    [likertQuestions],
   )
   const openEndedQuestions = useMemo(
     () =>
@@ -210,16 +724,13 @@ export function FacultyEvaluationForm({
   const [showIntegrityWarningModal, setShowIntegrityWarningModal] = useState(false)
   const [showWarningBanner, setShowWarningBanner] = useState(false)
   const [hasAttemptedRatingsNext, setHasAttemptedRatingsNext] = useState(false)
-  const [integrityIssues, setIntegrityIssues] = useState<EvaluationIntegrityIssue[]>([])
+  const [serverValidation, setServerValidation] = useState<EvaluationValidationSummary | null>(null)
   const [openEndedErrors, setOpenEndedErrors] = useState<
     Record<number, OpenEndedValidationIssue | null>
   >({})
   const [touchedOpenEndedIds, setTouchedOpenEndedIds] = useState<Record<number, boolean>>({})
   const [hasAttemptedOpenEndedSubmit, setHasAttemptedOpenEndedSubmit] = useState(false)
-  const [acknowledgedIssueCodes, setAcknowledgedIssueCodes] = useState<
-    EvaluationIntegrityIssueCode[]
-  >([])
-  const [reviewIssueCodes, setReviewIssueCodes] = useState<EvaluationIntegrityIssueCode[]>([])
+  const [reviewBannerRules, setReviewBannerRules] = useState<EvaluationTriggeredRule[]>([])
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [countdown, setCountdown] = useState(3)
 
@@ -227,7 +738,7 @@ export function FacultyEvaluationForm({
   const headerRef = useRef<HTMLDivElement | null>(null)
   const ratingsSectionRef = useRef<HTMLDivElement | null>(null)
   const commentsSectionRef = useRef<HTMLDivElement | null>(null)
-  const pendingScrollTargetRef = useRef<EvaluationIntegrityTarget | null>(null)
+  const pendingScrollTargetRef = useRef<ValidationIssueTarget | null>(null)
   const criterionCardRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const openEndedTextareaRefs = useRef<Record<number, HTMLTextAreaElement | null>>({})
   const likertAnswersRef = useRef<Record<number, number>>({})
@@ -274,11 +785,10 @@ export function FacultyEvaluationForm({
     setShowIntegrityWarningModal(false)
     setShowWarningBanner(false)
     setHasAttemptedRatingsNext(false)
-    setIntegrityIssues([])
+    setServerValidation(null)
     setTouchedOpenEndedIds({})
     setHasAttemptedOpenEndedSubmit(false)
-    setAcknowledgedIssueCodes([])
-    setReviewIssueCodes([])
+    setReviewBannerRules([])
     setIsSubmitted(false)
     setCountdown(3)
     setOpenEndedErrors(
@@ -290,9 +800,8 @@ export function FacultyEvaluationForm({
       ),
     )
 
-    evaluationStartedAtRef.current = nextHydratedDraft.startedAt
-      ? Date.parse(nextHydratedDraft.startedAt)
-      : null
+    const parsedStartedAt = getDraftTimestamp(nextHydratedDraft.startedAt)
+    evaluationStartedAtRef.current = parsedStartedAt ?? Date.now()
     shadowSyncKeyRef.current = null
   }, [evaluationId])
 
@@ -334,11 +843,35 @@ export function FacultyEvaluationForm({
         ? 'sm:grid-cols-2'
         : 'sm:grid-cols-1'
 
-  const activeReviewIssues = integrityIssues.filter((issue) =>
-    reviewIssueCodes.includes(issue.code),
+  const displayableValidationRules = useMemo(
+    () => getDisplayableValidationRules(serverValidation),
+    [serverValidation],
   )
-  const hasIdenticalRatingsReview = reviewIssueCodes.includes('identical_ratings')
-  const hasRatingCommentMismatchReview = reviewIssueCodes.includes('rating_comment_mismatch')
+  const activeReviewRules = useMemo(
+    () =>
+      reviewBannerRules.filter(
+        (rule) =>
+          !isPinnedReviewRuleResolved(
+            rule,
+            likertQuestions,
+            likertAnswers,
+            openEndedQuestions,
+            openResponses,
+          ),
+      ),
+    [likertAnswers, likertQuestions, openEndedQuestions, openResponses, reviewBannerRules],
+  )
+  const isReviewBannerDismissDisabled = useMemo(
+    () => activeReviewRules.some((rule) => rule.action === 'block'),
+    [activeReviewRules],
+  )
+  const questionIssueMap = useMemo(
+    () => serverValidation?.question_issues ?? {},
+    [serverValidation],
+  )
+  const hasRatingsValidationReview = activeReviewRules.some(
+    (rule) => rule.code === 'straight_lining',
+  )
 
   const missingRequiredLikertIds = requiredLikertIds.filter(
     (questionId) => typeof likertAnswers[questionId] !== 'number',
@@ -484,23 +1017,10 @@ export function FacultyEvaluationForm({
     }
   }, [countdown, onSubmitSuccess, showSuccessModal])
 
-  const collectCurrentIntegrityIssues = useCallback(() => {
-    const sectionRatings = likertGroups.map((group) =>
-      group.questions
-        .map((question) => likertAnswers[question.id])
-        .filter((value): value is number => typeof value === 'number'),
-    )
-
-    return detectEvaluationIntegrityIssues({
-      startedAtMs: evaluationStartedAtRef.current ?? Date.now(),
-      submittedAtMs: Date.now(),
-      ratings: Object.values(likertAnswers),
-      sectionRatings,
-      comments: openEndedQuestions.map((question) => openResponses[question.id] ?? ''),
-      ratingQuestionCount: likertQuestions.length,
-      openQuestionCount: openEndedQuestions.length,
-    })
-  }, [likertAnswers, likertGroups, likertQuestions.length, openEndedQuestions, openResponses])
+  const clearServerValidationState = useCallback(() => {
+    setServerValidation(null)
+    setShowIntegrityWarningModal(false)
+  }, [])
 
   const markEvaluationStarted = useCallback(() => {
     if (evaluationStartedAtRef.current !== null) {
@@ -509,11 +1029,6 @@ export function FacultyEvaluationForm({
 
     evaluationStartedAtRef.current = Date.now()
   }, [])
-
-  const getUndismissedIntegrityIssues = useCallback(() => {
-    const dismissedCodes = new Set(acknowledgedIssueCodes)
-    return collectCurrentIntegrityIssues().filter((issue) => !dismissedCodes.has(issue.code))
-  }, [acknowledgedIssueCodes, collectCurrentIntegrityIssues])
 
   const validateOpenEndedQuestions = useCallback(() => {
     const nextErrors: Record<number, OpenEndedValidationIssue | null> = {}
@@ -545,34 +1060,48 @@ export function FacultyEvaluationForm({
     requestAnimationFrame(() => textarea?.focus())
   }, [openEndedQuestions])
 
-  const runScrollToTarget = useCallback((target: EvaluationIntegrityTarget) => {
-    const targetElement =
-      target === 'ratings'
-        ? ratingsSectionRef.current
-        : target === 'comments'
-          ? commentsSectionRef.current
-          : headerRef.current
+  const runScrollToValidationIssue = useCallback((target: ValidationIssueTarget) => {
+    if (target.kind === 'header') {
+      headerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
 
-    targetElement?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (target.kind === 'ratings') {
+      const targetElement =
+        (target.firstQuestionId != null
+          ? criterionCardRefs.current[String(target.firstQuestionId)]
+          : null) ?? ratingsSectionRef.current
+      targetElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
+
+    const textarea = openEndedTextareaRefs.current[target.questionId]
+    if (textarea) {
+      textarea.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      requestAnimationFrame(() => textarea.focus())
+      return
+    }
+
+    commentsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [])
 
-  const scrollToIssueTarget = useCallback(
-    (target: EvaluationIntegrityTarget) => {
-      if (target === 'ratings' && step !== 1) {
+  const scrollToValidationIssue = useCallback(
+    (target: ValidationIssueTarget) => {
+      if (target.kind === 'ratings' && step !== 1) {
         pendingScrollTargetRef.current = target
         setStep(1)
         return
       }
 
-      if (target === 'comments' && step !== 2) {
+      if (target.kind === 'open_ended' && step !== 2) {
         pendingScrollTargetRef.current = target
         setStep(2)
         return
       }
 
-      requestAnimationFrame(() => runScrollToTarget(target))
+      requestAnimationFrame(() => runScrollToValidationIssue(target))
     },
-    [runScrollToTarget, step],
+    [runScrollToValidationIssue, step],
   )
 
   useEffect(() => {
@@ -582,39 +1111,15 @@ export function FacultyEvaluationForm({
     }
 
     if (
-      (pendingTarget === 'ratings' && step !== 1) ||
-      (pendingTarget === 'comments' && step !== 2)
+      (pendingTarget.kind === 'ratings' && step !== 1) ||
+      (pendingTarget.kind === 'open_ended' && step !== 2)
     ) {
       return
     }
 
     pendingScrollTargetRef.current = null
-    requestAnimationFrame(() => runScrollToTarget(pendingTarget))
-  }, [runScrollToTarget, step])
-
-  useEffect(() => {
-    if (!showWarningBanner && reviewIssueCodes.length === 0) {
-      return
-    }
-
-    const currentIssues = getUndismissedIntegrityIssues()
-    if (!haveSameIssueCodes(currentIssues, integrityIssues)) {
-      setIntegrityIssues(currentIssues)
-    }
-
-    const currentIssueCodes = new Set(currentIssues.map((issue) => issue.code))
-    const remainingCodes = reviewIssueCodes.filter((code) => currentIssueCodes.has(code))
-    if (remainingCodes.length !== reviewIssueCodes.length) {
-      setReviewIssueCodes(remainingCodes)
-    }
-
-    if (currentIssues.length === 0) {
-      setShowWarningBanner(false)
-      if (reviewIssueCodes.length > 0) {
-        setReviewIssueCodes([])
-      }
-    }
-  }, [getUndismissedIntegrityIssues, integrityIssues, reviewIssueCodes, showWarningBanner])
+    requestAnimationFrame(() => runScrollToValidationIssue(pendingTarget))
+  }, [runScrollToValidationIssue, step])
 
   const handleLikertSelect = useCallback(
     (questionId: string, value: number) => {
@@ -631,9 +1136,10 @@ export function FacultyEvaluationForm({
         openMap: openResponsesRef.current,
         savedAt: new Date().toISOString(),
       })
+      clearServerValidationState()
       markDirty()
     },
-    [markDirty, markEvaluationStarted, persistShadow],
+    [clearServerValidationState, markDirty, markEvaluationStarted, persistShadow],
   )
 
   function handleOpenResponseChange(question: EvaluationQuestionSnapshot, value: string) {
@@ -649,6 +1155,7 @@ export function FacultyEvaluationForm({
       openMap: nextOpen,
       savedAt: new Date().toISOString(),
     })
+    clearServerValidationState()
     markDirty()
 
     setOpenEndedErrors((previous) => {
@@ -670,7 +1177,7 @@ export function FacultyEvaluationForm({
     }))
   }
 
-  async function submitEvaluation() {
+  async function submitEvaluation(acknowledgedWarningCodes?: string[]) {
     const didSave = await flushSave()
     if (!didSave) {
       toast.error('Draft sync failed. Retry saving before submitting.')
@@ -687,20 +1194,35 @@ export function FacultyEvaluationForm({
         openMap: openResponsesRef.current,
       }),
     }
+    if (acknowledgedWarningCodes && acknowledgedWarningCodes.length > 0) {
+      payload.acknowledged_warning_codes = acknowledgedWarningCodes
+    }
 
     try {
-      await onSubmitEvaluation(payload)
+      const result = await onSubmitEvaluation(payload)
+      if (result.outcome === 'warn') {
+        setServerValidation(result.validation)
+        setShowWarningBanner(false)
+        setReviewBannerRules([])
+        setShowIntegrityWarningModal(true)
+        return
+      }
+
+      if (result.outcome === 'block') {
+        setServerValidation(result.validation)
+        setShowWarningBanner(false)
+        setReviewBannerRules([])
+        setShowIntegrityWarningModal(true)
+        return
+      }
+
       clearDraftShadow(evaluatorRole, evaluationId)
       setCountdown(3)
-      setShowWarningBanner(false)
-      setShowIntegrityWarningModal(false)
+      clearServerValidationState()
       setHasAttemptedRatingsNext(false)
       setOpenEndedErrors({})
       setTouchedOpenEndedIds({})
       setHasAttemptedOpenEndedSubmit(false)
-      setAcknowledgedIssueCodes([])
-      setReviewIssueCodes([])
-      setIntegrityIssues([])
       setIsSubmitted(true)
       setShowSuccessModal(true)
     } catch (error) {
@@ -733,14 +1255,6 @@ export function FacultyEvaluationForm({
       return
     }
 
-    const detectedIssues = getUndismissedIntegrityIssues()
-    if (detectedIssues.length > 0) {
-      setIntegrityIssues(detectedIssues)
-      setShowIntegrityWarningModal(true)
-      setShowWarningBanner(false)
-      return
-    }
-
     await submitEvaluation()
   }
 
@@ -754,43 +1268,32 @@ export function FacultyEvaluationForm({
   }
 
   async function handleSubmitAnyway() {
-    await submitEvaluation()
+    await submitEvaluation(getWarnAcknowledgementCodes(serverValidation))
   }
 
   function handleReviewAnswers() {
-    if (integrityIssues.length === 0) {
+    if (displayableValidationRules.length === 0) {
       return
     }
 
-    pendingScrollTargetRef.current = 'ratings'
-    setStep(1)
     setShowIntegrityWarningModal(false)
     setShowWarningBanner(true)
-    setReviewIssueCodes(integrityIssues.map((issue) => issue.code))
+    setReviewBannerRules(displayableValidationRules)
+    setStep(1)
+    scrollToValidationIssue({ kind: 'header' })
   }
 
-  function handleReviewQuestions() {
-    if (reviewIssueCodes.length === 0) {
+  function handleJumpToRule(rule: EvaluationTriggeredRule) {
+    if (reviewBannerRules.length === 0) {
       return
     }
 
-    scrollToIssueTarget(getPrimaryIntegrityTarget(integrityIssues))
+    scrollToValidationIssue(getTriggeredRuleTarget(rule, likertQuestionIds))
   }
 
-  function handleDismissWarning() {
-    setShowIntegrityWarningModal(false)
-    const issueCodes = integrityIssues.map((issue) => issue.code)
-    if (issueCodes.length > 0) {
-      setAcknowledgedIssueCodes((previousCodes) => {
-        const nextCodes = new Set(previousCodes)
-        issueCodes.forEach((code) => nextCodes.add(code))
-        return Array.from(nextCodes)
-      })
-    }
-
+  function handleDismissBanner() {
     setShowWarningBanner(false)
-    setReviewIssueCodes([])
-    setIntegrityIssues([])
+    setReviewBannerRules([])
   }
 
   function handleBack() {
@@ -811,11 +1314,11 @@ export function FacultyEvaluationForm({
         ref={headerRef}
         className="flex scroll-mt-28 flex-col gap-4 border-b border-border/70 pb-4 pt-2 sm:flex-row sm:items-center sm:justify-between"
       >
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+        <div className="space-y-1.5">
+          <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Faculty Evaluation
           </h1>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+          <p className="max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg">
             Evaluate your faculty&apos;s performance for the current term.
           </p>
         </div>
@@ -831,7 +1334,9 @@ export function FacultyEvaluationForm({
       <Card className="border-sky-200/60 bg-sky-50/40 py-0 shadow-none dark:border-sky-900/40 dark:bg-sky-900/20">
         <CardContent className="p-4">
           <div className="border-b border-sky-200/50 pb-3 dark:border-sky-900/50">
-            <p className="text-sm font-medium text-sky-900 dark:text-sky-100">Evaluation For</p>
+            <p className="text-sm font-semibold uppercase tracking-[0.08em] text-sky-900 dark:text-sky-100">
+              Evaluation For
+            </p>
           </div>
           <div className={cn('grid grid-cols-1 gap-4 pt-4', profileGridColumnsClass)}>
             {profileFields.map((field) => (
@@ -844,11 +1349,12 @@ export function FacultyEvaluationForm({
         </CardContent>
       </Card>
 
-      {showWarningBanner ? (
+      {showWarningBanner && activeReviewRules.length > 0 ? (
         <EvaluationReviewSummaryBar
-          issues={activeReviewIssues}
-          onReviewQuestions={handleReviewQuestions}
-          onDismiss={handleDismissWarning}
+          rules={activeReviewRules}
+          onJumpToRule={handleJumpToRule}
+          onDismiss={handleDismissBanner}
+          dismissDisabled={isReviewBannerDismissDisabled}
         />
       ) : null}
 
@@ -865,26 +1371,20 @@ export function FacultyEvaluationForm({
 
             <div className="space-y-5">
               {likertGroups.map((group, groupIndex) => {
-                const sectionRatings = group.questions
-                  .map((question) => likertAnswers[question.id])
-                  .filter((value): value is number => typeof value === 'number')
-                const hasSectionIdenticalRatings =
-                  sectionRatings.length > 1 && new Set(sectionRatings).size === 1
-                const shouldHighlightSectionReview =
-                  hasIdenticalRatingsReview && hasSectionIdenticalRatings
-
                 return (
                   <section
                     key={group.key}
                     className={cn(
                       'overflow-hidden rounded-xl border border-border/70 bg-card',
-                      shouldHighlightSectionReview && 'border-amber-300/90 bg-amber-50/20',
+                      showWarningBanner &&
+                        hasRatingsValidationReview &&
+                        'border-amber-300/90 bg-amber-50/20',
                     )}
                     aria-label={group.title}
                   >
                     <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
                       <h2 className="text-sm font-semibold text-foreground">
-                        {groupIndex + 1}. {group.title}
+                        {toRomanNumeral(groupIndex + 1)}. {group.title}
                       </h2>
                       <div aria-hidden="true" className="hidden sm:block" />
                       <EvaluationLikertScaleHeader options={likertScaleOptions} />
@@ -942,14 +1442,14 @@ export function FacultyEvaluationForm({
           ref={commentsSectionRef}
           className={cn(
             'scroll-mt-28 overflow-hidden rounded-xl border border-border/70 bg-card shadow-sm',
-            hasRatingCommentMismatchReview && 'border-amber-300/90 bg-amber-50/20',
+            Object.keys(questionIssueMap).length > 0 && 'border-amber-300/90 bg-amber-50/10',
           )}
         >
           <div className="border-b border-border/50 bg-muted/20 px-4 py-3">
             <h2 className="text-sm font-semibold text-foreground">Open-Ended Questions</h2>
-            {hasRatingCommentMismatchReview ? (
+            {Object.keys(questionIssueMap).length > 0 ? (
               <p className="mt-1 text-xs font-medium text-amber-800">
-                These responses may not align with the selected ratings.
+                Some written responses need review before submission.
               </p>
             ) : null}
           </div>
@@ -957,11 +1457,24 @@ export function FacultyEvaluationForm({
           <div className="space-y-6 p-4">
             {openEndedQuestions.map((question) => {
               const openEndedError = openEndedErrors[question.id]
+              const serverQuestionIssues = questionIssueMap[question.id] ?? []
+              const hasBlockingServerIssue = serverQuestionIssues.some(
+                (issue) => issue.severity === 'block',
+              )
+              const hasWarningServerIssue = serverQuestionIssues.some(
+                (issue) => issue.severity === 'warn',
+              )
               const shouldShowBlockingError =
                 Boolean(openEndedError) &&
                 (openEndedError === 'maximum_characters' ||
                   hasAttemptedOpenEndedSubmit ||
                   touchedOpenEndedIds[question.id])
+              const ariaDescribedBy = [
+                `open-question-status-${question.id}`,
+                shouldShowBlockingError ? `open-question-error-${question.id}` : null,
+              ]
+                .filter(Boolean)
+                .join(' ')
 
               return (
                 <div key={question.id} className="space-y-3">
@@ -986,38 +1499,53 @@ export function FacultyEvaluationForm({
                       {question.is_required ? 'Required' : 'Optional'}
                     </span>
                   </div>
-                  <Textarea
-                    id={`open-question-${question.id}`}
-                    ref={(element) => {
-                      openEndedTextareaRefs.current[question.id] = element
-                    }}
-                    value={openResponses[question.id] ?? ''}
-                    onChange={(event) => handleOpenResponseChange(question, event.target.value)}
-                    onBlur={() => handleOpenResponseBlur(question)}
-                    placeholder={question.placeholder ?? 'Share your feedback.'}
-                    aria-invalid={shouldShowBlockingError ? true : undefined}
-                    aria-describedby={
-                      shouldShowBlockingError
-                        ? `open-question-status-${question.id} open-question-error-${question.id}`
-                        : `open-question-status-${question.id}`
-                    }
-                    className={cn(
-                      'min-h-[120px] w-full resize-none shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
-                      shouldShowBlockingError &&
-                        'border-destructive focus-visible:ring-destructive',
-                      !shouldShowBlockingError &&
-                        hasRatingCommentMismatchReview &&
-                        'border-amber-300/80 bg-amber-50/20 focus-visible:ring-amber-500/70',
-                    )}
-                  />
-                  <OpenEndedCharacterCounter
-                    value={openResponses[question.id] ?? ''}
-                    minCharacters={question.is_required ? MIN_REQUIRED_OPEN_ENDED_CHARACTERS : 0}
-                    maxCharacters={MAX_OPEN_ENDED_CHARACTERS}
-                    statusId={`open-question-status-${question.id}`}
-                    errorId={`open-question-error-${question.id}`}
-                    showBlockingError={shouldShowBlockingError}
-                  />
+                  <div className="relative">
+                    <div className="relative">
+                      <Textarea
+                        id={`open-question-${question.id}`}
+                        ref={(element) => {
+                          openEndedTextareaRefs.current[question.id] = element
+                        }}
+                        value={openResponses[question.id] ?? ''}
+                        onChange={(event) => handleOpenResponseChange(question, event.target.value)}
+                        onBlur={() => handleOpenResponseBlur(question)}
+                        placeholder={question.placeholder ?? 'Share your feedback.'}
+                        aria-invalid={
+                          shouldShowBlockingError || hasBlockingServerIssue ? true : undefined
+                        }
+                        aria-describedby={ariaDescribedBy}
+                        className={cn(
+                          'min-h-[120px] w-full resize-none pb-12 pr-16 shadow-sm transition-colors duration-200 placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary',
+                          shouldShowBlockingError &&
+                            'border-destructive focus-visible:ring-destructive',
+                          !shouldShowBlockingError &&
+                            hasBlockingServerIssue &&
+                            'border-destructive bg-destructive/5 focus-visible:ring-destructive',
+                          !shouldShowBlockingError &&
+                            !hasBlockingServerIssue &&
+                            hasWarningServerIssue &&
+                            'border-amber-300/80 bg-amber-50/20 focus-visible:ring-amber-500/70',
+                        )}
+                      />
+                      <OpenEndedCharacterCounter
+                        value={openResponses[question.id] ?? ''}
+                        minCharacters={
+                          question.is_required ? MIN_REQUIRED_OPEN_ENDED_CHARACTERS : 0
+                        }
+                        maxCharacters={MAX_OPEN_ENDED_CHARACTERS}
+                        statusId={`open-question-status-${question.id}`}
+                        inlineInField
+                      />
+                    </div>
+                    {shouldShowBlockingError ? (
+                      <p
+                        id={`open-question-error-${question.id}`}
+                        className="text-xs font-medium text-destructive"
+                      >
+                        {getOpenEndedValidationErrorText(openEndedError)}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
               )
             })}
@@ -1063,30 +1591,36 @@ export function FacultyEvaluationForm({
       <Dialog open={showSuccessModal}>
         <DialogContent
           showCloseButton={false}
-          className="flex flex-col items-center justify-center gap-0 p-6 text-center shadow-xl sm:max-w-[440px] sm:p-7"
-          onInteractOutside={(event) => event.preventDefault()}
-          onEscapeKeyDown={(event) => event.preventDefault()}
+          className="gap-0 overflow-hidden p-0 text-center shadow-xl sm:max-w-[440px]"
+          dismissOnInteractOutside={false}
+          dismissOnEscapeKeyDown={false}
         >
-          <div className="mb-4 mt-1 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
-            <Check className="h-7 w-7" strokeWidth={3} />
+          <div className="flex flex-col items-center border-b border-border/70 px-6 py-5">
+            <div className="mb-4 mt-1 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+              <Check className="h-7 w-7" strokeWidth={3} />
+            </div>
+            <DialogTitle className="text-[19px] font-semibold tracking-tight text-foreground">
+              Evaluation Submitted Successfully
+            </DialogTitle>
           </div>
-          <DialogTitle className="mb-3 text-[19px] font-semibold tracking-tight text-foreground">
-            Evaluation Submitted Successfully
-          </DialogTitle>
-          <DialogDescription className="mx-auto mb-5 max-w-[330px] text-center text-[14.5px] leading-relaxed text-muted-foreground">
-            Your feedback for <span className="font-medium text-foreground">{facultyName}</span> has
-            been recorded. Thank you for helping us improve our academic standards.
-          </DialogDescription>
-          <Button type="button" onClick={onSubmitSuccess} className="min-w-[240px] gap-2">
-            <LayoutDashboard className="h-4 w-4" />
-            <span>Go to Dashboard ({countdown}s)</span>
-          </Button>
+          <div className="px-6 py-5">
+            <DialogDescription className="mx-auto max-w-[330px] text-center text-[14.5px] leading-relaxed text-muted-foreground">
+              Your feedback for <span className="font-medium text-foreground">{facultyName}</span>{' '}
+              has been recorded. Thank you for helping us improve our academic standards.
+            </DialogDescription>
+          </div>
+          <div className="flex justify-center border-t border-border/70 px-6 py-4">
+            <Button type="button" onClick={onSubmitSuccess} className="min-w-[240px] gap-2">
+              <LayoutDashboard className="h-4 w-4" />
+              <span>Go to Dashboard ({countdown}s)</span>
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
       <EvaluationIntegrityWarningDialog
         open={showIntegrityWarningModal}
-        issues={integrityIssues}
+        rules={displayableValidationRules}
         onOpenChange={setShowIntegrityWarningModal}
         onReview={handleReviewAnswers}
         onSubmitAnyway={() => {

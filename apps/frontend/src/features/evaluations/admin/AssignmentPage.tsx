@@ -37,6 +37,7 @@ import {
   KpiHiddenInlineNotice,
   KpiVisibilityToggleButton,
 } from '@/components/common/KpiVisibilityControls'
+import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
@@ -180,6 +181,7 @@ type ComposerPickerSurface = string | null
 
 type AssignmentRouteSearch = {
   view?: string
+  manageSchoolYears?: 'open'
   templateMode?: 'create' | 'edit' | 'import'
   templateId?: string
   assignmentStatus?: PeriodStatusFilter
@@ -401,40 +403,18 @@ function AssignmentKpiCard({
   onClick?: () => void
   ariaLabel?: string
 }) {
-  const cardContent = (
-    <>
-      <div className={cn('h-1 w-full', accentClass)} />
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <p className="text-xs font-medium text-muted-foreground">{label}</p>
-          <span
-            className={cn('inline-flex h-8 w-8 items-center justify-center rounded-md', iconClass)}
-          >
-            {icon}
-          </span>
-        </div>
-        <p className="mt-2 text-2xl font-semibold text-foreground">{value.toLocaleString()}</p>
-      </div>
-    </>
-  )
-
-  if (onClick == null) {
-    return (
-      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-        {cardContent}
-      </div>
-    )
-  }
-
   return (
-    <button
-      type="button"
+    <MetricCard
+      title={label}
+      value={value.toLocaleString()}
+      icon={icon}
+      accentClassName={accentClass}
+      iconContainerClassName={cn('size-10 rounded-md', iconClass)}
+      valueClassName="text-[2rem] sm:text-[2rem]"
+      interactive={onClick != null}
       onClick={onClick}
-      aria-label={ariaLabel ?? label}
-      className="w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-background text-left shadow-sm transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {cardContent}
-    </button>
+      ariaLabel={ariaLabel ?? label}
+    />
   )
 }
 
@@ -1332,10 +1312,10 @@ function TemplateRecoveryChoiceDialog({
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">
           <Button type="button" onClick={onImport}>
-            Import form
+            Import Form
           </Button>
           <Button type="button" variant="outline" onClick={onCreate}>
-            Create template
+            Create Template
           </Button>
         </div>
       </DialogContent>
@@ -1837,7 +1817,7 @@ function AssignmentTable({
   if (isLoading) {
     return (
       <Table className="table-fixed" aria-hidden="true">
-        <TableHeader className="bg-muted/35">
+        <TableHeader className="bg-muted/40">
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
             <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
@@ -1906,7 +1886,7 @@ function AssignmentTable({
 
   return (
     <Table className="table-fixed min-w-[1040px]" aria-label="Evaluation assignments">
-      <TableHeader className="bg-muted/35">
+      <TableHeader className="bg-muted/40">
         <TableRow className="hover:bg-transparent">
           <TableHead className="w-[25%] px-4 py-3">Academic Slice</TableHead>
           <TableHead className="w-[22%] px-4 py-3">Schedule Window</TableHead>
@@ -2145,7 +2125,7 @@ function SchoolYearManagerTable({
   if (isLoading) {
     return (
       <Table className="table-fixed" aria-hidden="true">
-        <TableHeader className="bg-muted/35">
+        <TableHeader className="bg-muted/40">
           <TableRow className="hover:bg-transparent">
             <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
             <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
@@ -2256,7 +2236,7 @@ function SchoolYearManagerTable({
 
       <div className="hidden md:block">
         <Table className="table-fixed min-w-[760px]" aria-label="School year manager">
-          <TableHeader className="bg-muted/35">
+          <TableHeader className="bg-muted/40">
             <TableRow className="hover:bg-transparent">
               <TableHead className="w-[34%] px-4 py-3">School year</TableHead>
               <TableHead className="w-[28%] px-4 py-3">Terms</TableHead>
@@ -3797,13 +3777,34 @@ export default function AssignmentPage() {
       setShowSchoolYearManager(open)
       if (!open) {
         setSchoolYearSearchInput('')
-        setRouteSearch((prev) => resetSchoolYearManagerSearchState(prev), {
-          replace: true,
-        })
+        setRouteSearch(
+          (prev) => ({
+            ...resetSchoolYearManagerSearchState(prev),
+            manageSchoolYears: undefined,
+          }),
+          {
+            replace: true,
+          },
+        )
       }
     },
     [setRouteSearch],
   )
+
+  useEffect(() => {
+    if (routeSearch.manageSchoolYears !== 'open') {
+      return
+    }
+
+    setShowSchoolYearManager(true)
+    setRouteSearch(
+      (prev) => ({
+        ...prev,
+        manageSchoolYears: undefined,
+      }),
+      { replace: true },
+    )
+  }, [routeSearch.manageSchoolYears, setRouteSearch])
 
   const openAssignmentTemplateFilter = (templateId: number) => {
     attemptComposerExit({ type: 'assignmentFilter', templateId })
@@ -5209,7 +5210,7 @@ export default function AssignmentPage() {
   return (
     <section className="space-y-6">
       <PageSectionIntro
-        eyebrow="Evaluations Management"
+        eyebrow="Evaluation Management"
         title="Evaluation Assignment"
         description="Schedule one-off evaluation assignments and keep the workspace synced with live backend data."
         actions={

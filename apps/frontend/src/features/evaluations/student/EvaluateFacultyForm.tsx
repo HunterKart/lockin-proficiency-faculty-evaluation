@@ -1,6 +1,7 @@
 import type {
   EvaluationDraftState,
   EvaluationPendingDetail,
+  EvaluationSubmitResult,
   EvaluationSubmitRequest,
 } from '@/api/evaluations/execution'
 import type { EvaluationDraftUpsertRequest } from '@/api/evaluations/execution'
@@ -11,7 +12,7 @@ type EvaluateFacultyFormProps = {
   onBack: () => void
   onSubmitSuccess: () => void
   onSaveDraft: (payload: EvaluationDraftUpsertRequest) => Promise<EvaluationDraftState>
-  onSubmitEvaluation: (payload: EvaluationSubmitRequest) => Promise<void>
+  onSubmitEvaluation: (payload: EvaluationSubmitRequest) => Promise<EvaluationSubmitResult>
   onPendingChangesChange?: (hasPendingChanges: boolean) => void
 }
 

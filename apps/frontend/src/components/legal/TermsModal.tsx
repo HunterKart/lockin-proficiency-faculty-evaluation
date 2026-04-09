@@ -20,7 +20,9 @@ export default function TermsModal({ open, onOpenChange }: TermsModalProps): JSX
       <DialogContent className="max-h-[80vh] overflow-y-auto border border-border bg-background/95 p-0 sm:max-w-3xl">
         <div className="flex h-full flex-col gap-6 px-5 py-6 sm:px-8">
           <DialogHeader className="space-y-3 text-left">
-            <p className="text-sm font-medium text-primary">Proficiency visitor terms</p>
+            <p className="text-sm font-semibold uppercase tracking-[0.08em] text-primary">
+              Proficiency visitor terms
+            </p>
             <DialogTitle className="text-2xl sm:text-3xl">Terms &amp; Conditions</DialogTitle>
             <DialogDescription className="text-sm sm:text-base">
               These guidelines explain how prospective institutions may explore the Proficiency

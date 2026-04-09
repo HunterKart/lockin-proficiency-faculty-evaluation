@@ -628,7 +628,7 @@ async def submit_registration(
         city_id=geo_selection.city_id,
         postal_code=postal_code,
         official_website=official_website,
-        status=RegistrationRequestStatus.SUBMITTED.value,
+        status=RegistrationRequestStatus.PENDING_REVIEW.value,
         details={
             'website': official_website,
             'street': cleaned_street,

@@ -360,6 +360,7 @@ async def test_auth_me_handles_users_without_email(
     assert payload['username'] == user.username
     assert payload['email'] is None
     assert payload['school_id'] == user.school_id
+    assert payload['university_name'] == university.name
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,87 @@
+import type { JSX } from 'react'
+
+import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
+import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
+import OverviewPage from '@/features/university-setup/pages/OverviewPage'
+import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
+import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
+import SubjectsPage from '@/features/university-setup/pages/SubjectsPage'
+import UsersPage from '@/features/university-setup/pages/UsersPage'
+
+type UniversitySetupViewId =
+  | 'university_setup'
+  | 'university_setup_departments_programs'
+  | 'university_setup_users'
+  | 'university_setup_subjects'
+  | 'university_setup_subject_offerings'
+  | 'university_setup_enrollments'
+  | 'university_setup_historical_data'
+
+type UniversitySetupViewConfig = {
+  title: string
+  description: string
+}
+
+const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetupViewConfig> = {
+  university_setup: {
+    title: 'University Setup',
+    description:
+      'Configure your university’s academic structure and foundational data used across the system.',
+  },
+  university_setup_departments_programs: {
+    title: 'Departments & Programs',
+    description:
+      'Define your academic structure by managing departments and their programs before evaluations and registrations run.',
+  },
+  university_setup_users: {
+    title: 'Users',
+    description:
+      'Manage students, faculty, and department heads. Roles and statuses here affect access and eligibility across modules.',
+  },
+  university_setup_subjects: {
+    title: 'Subjects',
+    description:
+      'Maintain your prospectus-style subject catalog (code, title, units) as the basis for offerings and historical imports.',
+  },
+  university_setup_subject_offerings: {
+    title: 'Subject Offerings',
+    description:
+      'Manage study load-style offerings (EDP, schedule, room, teacher) that link subjects to terms and programs.',
+  },
+  university_setup_enrollments: {
+    title: 'Enrollments',
+    description:
+      'Manage imported enrollment datasets that connect students to enrolled subjects for each academic term.',
+  },
+  university_setup_historical_data: {
+    title: 'Historical Evaluations',
+    description:
+      'Store and review imported historical evaluation files together with their mapped evaluation form templates.',
+  },
+}
+
+export function hasUniversitySetupView(view: string): view is UniversitySetupViewId {
+  return view in universitySetupViewRegistry
+}
+
+export function renderUniversitySetupView(view: UniversitySetupViewId): JSX.Element {
+  if (view === 'university_setup') {
+    return <OverviewPage />
+  }
+  if (view === 'university_setup_departments_programs') {
+    return <DepartmentsProgramsPage />
+  }
+  if (view === 'university_setup_users') {
+    return <UsersPage />
+  }
+  if (view === 'university_setup_subjects') {
+    return <SubjectsPage />
+  }
+  if (view === 'university_setup_subject_offerings') {
+    return <SubjectOfferingsPage />
+  }
+  if (view === 'university_setup_enrollments') {
+    return <EnrollmentsPage />
+  }
+  return <HistoricalDataPage />
+}

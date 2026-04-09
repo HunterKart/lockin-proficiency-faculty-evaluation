@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import time
+from datetime import datetime, time
 from functools import lru_cache
 from typing import Annotated, Any
 
@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     redis_password: str | None = None
     redis_db: int = 0
     redis_url: str | None = 'redis://localhost:6379/0'
+    rq_worker_redis_url: str | None = None
+    rq_worker_socket_timeout_seconds: int = Field(default=900, ge=1)
+    rq_worker_health_check_interval_seconds: int = Field(default=60, ge=1)
+    rq_worker_socket_keepalive: bool = True
     secret_key: str = 'change-me'
     access_token_expire_minutes: int = 60
     rate_limit: str = '100/minute'
@@ -163,9 +167,78 @@ class Settings(BaseSettings):
     evaluation_max_template_overlap: int = 3
     evaluation_template_lock_min_evaluators: int = 5
     evaluation_history_min_aggregation_count: int = 5
+    analysis_pipeline_enabled: bool = False
+    analysis_pipeline_queue_name: str = 'analysis'
+    analysis_pipeline_ml_queue_name: str = 'analysis-ml'
+    analysis_pipeline_batch_size: int = Field(default=100, ge=10, le=500)
+    analysis_pipeline_retry_limit: int = Field(default=3, ge=0)
+    analysis_pipeline_ml_job_timeout_seconds: int = Field(default=600, ge=120, le=1800)
+    # This threshold is analysis-pipeline-specific and must remain distinct from the
+    # existing evaluation_low_confidence_threshold submission heuristic.
+    analysis_pipeline_primary_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    analysis_pipeline_model_release_name: str = (
+        'hunterkart-proficiency-xlm-roberta-sentiment-analysis'
+    )
+    analysis_pipeline_model_root: str = 'models/sentiment/releases'
+    analysis_pipeline_gemini_enabled: bool = False
+    analysis_pipeline_gemini_model: str = 'gemini-2.5-flash-lite'
+    # Keyphrase runtime assets are bootstrap-cached locally. Runtime code must reuse the
+    # local Hugging Face cache and fail fast when KeyBERT or spaCy assets are unavailable.
+    analysis_pipeline_keybert_model_name: str = (
+        'sentence-transformers/paraphrase-xlm-r-multilingual-v1'
+    )
+    analysis_pipeline_keyphrase_top_k: int = Field(default=5, ge=1)
+    analysis_pipeline_spacy_model_name: str = 'en_core_web_sm'
+    analysis_pipeline_reconciliation_enabled: bool = False
+    analysis_pipeline_reconciliation_cutover_at: datetime | None = None
+    # Existing evaluator low-confidence detection is unrelated to analysis fallback routing.
     evaluation_low_confidence_threshold: float = 0.0
     evaluation_low_variance_threshold: float = 0.0
     evaluation_reused_text_min_similarity: float = 0.85
+    evaluation_validation_min_completion_seconds: int = Field(default=30, ge=1, le=300)
+    evaluation_validation_max_completion_seconds: int = Field(default=30, ge=1, le=300)
+    evaluation_validation_uniformity_threshold_short: float = Field(
+        default=0.9,
+        ge=0.0,
+        le=1.0,
+    )
+    evaluation_validation_uniformity_threshold_medium: float = Field(
+        default=0.85,
+        ge=0.0,
+        le=1.0,
+    )
+    evaluation_validation_uniformity_threshold_long: float = Field(
+        default=0.8,
+        ge=0.0,
+        le=1.0,
+    )
+    evaluation_validation_word_ratio_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
+    evaluation_validation_symbol_ratio_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    evaluation_validation_similarity_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
+    evaluation_validation_mild_profanity_terms: tuple[str, ...] = (
+        'annoying',
+        'dumb',
+        'idiot',
+        'stupid',
+        'trash',
+    )
+    evaluation_validation_severe_profanity_terms: tuple[str, ...] = (
+        'asshole',
+        'bitch',
+        'fuck',
+        'shit',
+        'whore',
+    )
+    evaluation_validation_low_information_phrases: tuple[str, ...] = (
+        'good',
+        'great',
+        'n/a',
+        'na',
+        'nice',
+        'no comment',
+        'ok',
+        'ok ok ok',
+    )
     evaluation_min_window_days: int = 3
     evaluation_max_window_days: int = 365
     evaluation_allowed_assessment_periods: tuple[str, ...] = ('midterm', 'final')
@@ -184,20 +257,28 @@ class Settings(BaseSettings):
     registration_activation_url_template: str = (
         'http://localhost:5173/signup/university-activation/{token}'
     )
+    university_admin_invitation_url_template: str = (
+        'http://localhost:5173/signup/university-admin-activation/{token}'
+    )
     registration_dashboard_poll_interval_seconds: int = 15
     registration_notifications_poll_interval_seconds: int = 15
     registration_workbench_poll_interval_seconds: int = 30
     registration_claim_heartbeat_interval_seconds: int = 60
     registration_claim_expiry_minutes: int = 15
-    registration_confirmation_subject: str = 'We received your university registration'
-    registration_approval_subject: str = 'Your university registration was approved'
-    registration_rejection_subject: str = 'Update on your university registration'
-    registration_activation_subject: str = 'Activate your Proficiency university account'
+    registration_confirmation_subject: str = 'We Received your University Registration Request'
+    registration_approval_subject: str = 'Your University Registration was Approved!'
+    registration_rejection_subject: str = 'Update on your University Registration'
+    registration_activation_subject: str = 'Activate your Proficiency University Admin Account'
+    university_admin_invitation_subject: str = (
+        'You have been invited! Activate your University Admin Account.'
+    )
 
     gemini_api_key: str | None = Field(
         default=None,
         validation_alias=AliasChoices('GEMINI_API_KEY', 'GOOGLE_GENAI_API_KEY'),
     )
+    gemini_api_keys_sentiment: Annotated[list[str], NoDecode()] = Field(default_factory=list)
+    gemini_api_keys_ai_suggestions: Annotated[list[str], NoDecode()] = Field(default_factory=list)
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
     environment: str = 'development'
     turnstile_enabled: bool = False
@@ -264,6 +345,32 @@ class Settings(BaseSettings):
             return [entry.strip() for entry in candidate.split(',') if entry.strip()]
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
 
+    @field_validator(
+        'gemini_api_keys_sentiment',
+        'gemini_api_keys_ai_suggestions',
+        mode='before',
+    )
+    @classmethod
+    def parse_gemini_api_key_pool(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, (list, tuple, set)):
+            return [str(entry).strip() for entry in value if str(entry).strip()]
+        if isinstance(value, str):
+            candidate = value.strip()
+            if not candidate:
+                return []
+            if candidate.startswith('['):
+                try:
+                    parsed = json.loads(candidate)
+                except json.JSONDecodeError as exc:
+                    raise ValueError('Gemini API key pools must be valid JSON arrays.') from exc
+                if not isinstance(parsed, list):
+                    raise TypeError('Gemini API key pools must be JSON arrays or comma-delimited.')
+                return [str(entry).strip() for entry in parsed if str(entry).strip()]
+            return [entry.strip() for entry in candidate.split(',') if entry.strip()]
+        raise TypeError('Gemini API key pools must be string or list-like.')
+
     @field_validator('evaluation_default_start_time', 'evaluation_default_end_time')
     @classmethod
     def normalize_evaluation_clock_time(cls, value: str) -> str:
@@ -275,6 +382,52 @@ class Settings(BaseSettings):
         if parsed.second != 0 or parsed.microsecond != 0:
             raise ValueError('evaluation schedule times must not include seconds')
         return parsed.strftime('%H:%M')
+
+    @field_validator(
+        'analysis_pipeline_queue_name',
+        'analysis_pipeline_ml_queue_name',
+        'analysis_pipeline_model_release_name',
+        'analysis_pipeline_model_root',
+        'analysis_pipeline_gemini_model',
+        'analysis_pipeline_keybert_model_name',
+        'analysis_pipeline_spacy_model_name',
+    )
+    @classmethod
+    def validate_non_empty_analysis_strings(cls, value: str) -> str:
+        candidate = value.strip()
+        if not candidate:
+            raise ValueError('analysis pipeline string settings must not be blank')
+        return candidate
+
+    @field_validator('rq_worker_redis_url')
+    @classmethod
+    def validate_rq_worker_redis_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        candidate = value.strip()
+        if not candidate:
+            raise ValueError('rq_worker_redis_url must not be blank')
+        return candidate
+
+    @field_validator('analysis_pipeline_reconciliation_cutover_at', mode='before')
+    @classmethod
+    def parse_analysis_pipeline_reconciliation_cutover_at(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator('analysis_pipeline_reconciliation_cutover_at')
+    @classmethod
+    def validate_analysis_pipeline_reconciliation_cutover_at(
+        cls, value: datetime | None
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(
+                'analysis_pipeline_reconciliation_cutover_at must include a timezone offset'
+            )
+        return value
 
     @field_validator(
         'auth_pin_verify_ladder_seconds',
@@ -326,6 +479,12 @@ class Settings(BaseSettings):
             return self.redis_url
         password_part = f':{self.redis_password}@' if self.redis_password else ''
         return f'redis://{password_part}{self.redis_host}:{self.redis_port}/{self.redis_db}'
+
+    @property
+    def rq_worker_redis_dsn(self) -> str:
+        if self.rq_worker_redis_url:
+            return self.rq_worker_redis_url
+        return self.redis_dsn
 
 
 @lru_cache(1)

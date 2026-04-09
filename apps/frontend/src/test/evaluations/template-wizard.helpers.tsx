@@ -109,7 +109,7 @@ export async function ensureImportLikertMinimums(user: ReturnType<(typeof userEv
   const nextButton = screen.getByRole('button', { name: /^next$/i })
   let attempts = 0
   while (nextButton.hasAttribute('disabled') && attempts < 4) {
-    const addButtons = screen.getAllByRole('button', { name: /^add questions$/i })
+    const addButtons = screen.getAllByRole('button', { name: /^\+?add questions$/i })
     await user.click(addButtons[0])
     await fillLikertPrompts(user)
     attempts += 1

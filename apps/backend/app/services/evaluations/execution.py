@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -12,11 +13,13 @@ from app.models.academic import SchoolTerm, Subject, SubjectOffering
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
+    EvaluationPeriodTemplate,
     EvaluationSubmission,
     EvaluationSubmissionItem,
     EvaluationTask,
     EvaluationTaskDraft,
     IntendedEvaluator,
+    PeriodState,
     QuestionType,
     TaskStatus,
 )
@@ -26,10 +29,12 @@ from app.schemas.evaluations.execution import (
     EvaluationDraftResponseInput,
     EvaluationDraftState,
     EvaluationDraftUpsertRequest,
+    EvaluationExecutionOverviewResult,
     EvaluationFacultyContext,
     EvaluationHistoryDetail,
     EvaluationHistoryListItem,
     EvaluationHistoryListResult,
+    EvaluationOverviewPeriod,
     EvaluationPagination,
     EvaluationPendingDetail,
     EvaluationPendingListItem,
@@ -39,12 +44,24 @@ from app.schemas.evaluations.execution import (
     EvaluationSubjectContext,
     EvaluationSubjectOfferingContext,
     EvaluationSubmissionItemRead,
+    EvaluationSubmitBlockResult,
     EvaluationSubmitRequest,
     EvaluationSubmitResult,
+    EvaluationSubmittedResult,
+    EvaluationSubmitWarnResult,
     EvaluationTemplateSnapshot,
+    EvaluationValidationSummary,
 )
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.base import BaseEvaluationService
+from app.services.evaluations.integrity import (
+    normalize_execution_datetime,
+    normalize_optional_execution_datetime,
+)
+from app.services.evaluations.submission_validation import (
+    SubmissionValidationService,
+    acknowledged_warning_codes,
+)
 
 OPEN_ENDED_MIN_LENGTH = 30
 OPEN_ENDED_MAX_LENGTH = 2000
@@ -53,6 +70,7 @@ LIKERT_SCALE_LIMITS = {
     '5_point': (1, 5),
     '7_point': (1, 7),
 }
+RECENTLY_ENDED_WINDOW_DAYS = 5
 
 
 class EvaluationExecutionError(RuntimeError):
@@ -111,6 +129,23 @@ def _likert_bounds(likert_scale: str) -> tuple[int, int]:
     return bounds
 
 
+def _coerce_execution_started_at(
+    current_value: datetime | None,
+    *,
+    incoming_value: datetime | None,
+    fallback_value: datetime,
+    allow_fallback: bool = True,
+) -> datetime | None:
+    normalized_current = normalize_optional_execution_datetime(current_value)
+    if normalized_current is not None:
+        return normalized_current
+    if incoming_value is not None:
+        return normalize_execution_datetime(incoming_value)
+    if allow_fallback:
+        return normalize_execution_datetime(fallback_value)
+    return None
+
+
 class EvaluationExecutionService(BaseEvaluationService):
     """Evaluator-owned pending, draft, submit, and history workflow service."""
 
@@ -150,6 +185,56 @@ class EvaluationExecutionService(BaseEvaluationService):
                 page=page,
                 page_size=page_size,
             ),
+        )
+
+    async def get_overview(
+        self,
+        *,
+        university_id: int,
+        evaluator_role: IntendedEvaluator | str,
+    ) -> EvaluationExecutionOverviewResult:
+        role = _normalize_role(evaluator_role)
+        current_time = now()
+        periods = await self._list_role_periods(
+            university_id=university_id,
+            evaluator_role=role,
+        )
+
+        active_periods = sorted(
+            (
+                self._build_overview_period(period)
+                for period in periods
+                if self._is_period_active_now(period, current_time=current_time)
+            ),
+            key=lambda item: (item.end_at, item.period_id),
+        )
+
+        recently_ended_candidates = [
+            self._build_overview_period(period)
+            for period in periods
+            if self._is_period_recently_ended(period, current_time=current_time)
+        ]
+        recently_ended_candidates.sort(
+            key=lambda item: (item.end_at, item.period_id),
+            reverse=True,
+        )
+
+        upcoming_periods = sorted(
+            (
+                self._build_overview_period(period)
+                for period in periods
+                if self._is_period_upcoming(period, current_time=current_time)
+            ),
+            key=lambda item: (item.start_at, item.period_id),
+        )[:3]
+
+        return EvaluationExecutionOverviewResult(
+            role=role,
+            active_periods=active_periods,
+            recently_ended_period=(
+                recently_ended_candidates[0] if recently_ended_candidates else None
+            ),
+            upcoming_periods=upcoming_periods,
         )
 
     async def get_pending_detail(
@@ -208,15 +293,19 @@ class EvaluationExecutionService(BaseEvaluationService):
             task=task,
             responses=payload.responses,
             require_complete=False,
+            validate_text_bounds=False,
         )
-        saved_at = now()
+        saved_at = normalize_execution_datetime(now())
         progress_pct = self._derive_progress_pct(task=task, responses=normalized_responses)
 
         if task.status is TaskStatus.PENDING:
             task.status = TaskStatus.STARTED
-            task.started_at = payload.started_at or saved_at
-        elif task.started_at is None:
-            task.started_at = payload.started_at or saved_at
+        task.started_at = _coerce_execution_started_at(
+            task.started_at,
+            incoming_value=payload.started_at,
+            fallback_value=saved_at,
+            allow_fallback=True,
+        )
 
         draft = task.draft
         if draft is None:
@@ -229,17 +318,15 @@ class EvaluationExecutionService(BaseEvaluationService):
                 subject_offering_id=task.subject_offering_id,
                 draft_payload={},
                 progress_pct=progress_pct,
-                started_at=task.started_at,
+                started_at=normalize_optional_execution_datetime(task.started_at),
                 last_saved_at=saved_at,
             )
             self.session.add(draft)
             task.draft = draft
 
-        draft.draft_payload = {
-            'responses': [response.model_dump() for response in normalized_responses],
-        }
+        draft.draft_payload = self._build_draft_payload(responses=normalized_responses)
         draft.progress_pct = progress_pct
-        draft.started_at = task.started_at
+        draft.started_at = normalize_optional_execution_datetime(task.started_at)
         draft.last_saved_at = saved_at
         await self.session.flush()
 
@@ -297,10 +384,56 @@ class EvaluationExecutionService(BaseEvaluationService):
             task=task,
             responses=payload.responses,
             require_complete=True,
+            validate_text_bounds=True,
         )
-        submitted_at = now()
-        if task.started_at is None:
-            task.started_at = payload.started_at or submitted_at
+        submitted_at = normalize_execution_datetime(now())
+        task.started_at = _coerce_execution_started_at(
+            task.started_at,
+            incoming_value=payload.started_at,
+            fallback_value=submitted_at,
+            allow_fallback=False,
+        )
+        template_snapshot = self._build_template_snapshot(task=task)
+        validation_service = SubmissionValidationService(
+            session=self.session,
+            settings=self.settings,
+        )
+        validation_artifacts = await validation_service.evaluate_submission(
+            task=task,
+            template=template_snapshot,
+            responses=normalized_responses,
+            started_at=task.started_at,
+            submitted_at=submitted_at,
+        )
+
+        if validation_artifacts.summary.outcome == 'block':
+            await self._persist_validation_state_on_draft(
+                task=task,
+                responses=normalized_responses,
+                validation=validation_artifacts.summary,
+            )
+            return EvaluationSubmitBlockResult(
+                outcome='block',
+                evaluation_id=task.id,
+                confirmation_required=False,
+                validation=validation_artifacts.summary,
+            )
+
+        if validation_artifacts.summary.outcome == 'warn' and not self._warning_codes_match(
+            payload.acknowledged_warning_codes,
+            validation_artifacts.summary,
+        ):
+            await self._persist_validation_state_on_draft(
+                task=task,
+                responses=normalized_responses,
+                validation=validation_artifacts.summary,
+            )
+            return EvaluationSubmitWarnResult(
+                outcome='warn',
+                evaluation_id=task.id,
+                confirmation_required=True,
+                validation=validation_artifacts.summary,
+            )
 
         submission = EvaluationSubmission(
             task_id=task.id,
@@ -312,10 +445,13 @@ class EvaluationExecutionService(BaseEvaluationService):
             subject_id=task.subject_id,
             subject_offering_id=task.subject_offering_id,
             overall_score=self._calculate_overall_score(normalized_responses),
+            nudges_triggered=validation_artifacts.legacy_nudges,
+            validation_summary=validation_artifacts.summary.model_dump(mode='json'),
             submitted_at=submitted_at,
         )
+        question_definitions = self._question_definitions_from_snapshot(template_snapshot)
         for response in normalized_responses:
-            question = self._question_definitions(task)[response.question_id]
+            question = question_definitions[response.question_id]
             submission.items.append(
                 EvaluationSubmissionItem(
                     template_question_id=response.question_id,
@@ -324,6 +460,9 @@ class EvaluationExecutionService(BaseEvaluationService):
                     response_type=QuestionType(question.type),
                     likert_value=response.likert_value,
                     text_value=response.text_value,
+                    validation_metadata=validation_artifacts.question_metadata.get(
+                        response.question_id
+                    ),
                 )
             )
 
@@ -335,11 +474,13 @@ class EvaluationExecutionService(BaseEvaluationService):
             task.draft = None
 
         await self.session.flush()
-        return EvaluationSubmitResult(
+        return EvaluationSubmittedResult(
+            outcome='submitted',
             submission_id=submission.id,
             evaluation_id=task.id,
             submitted_at=submitted_at,
             status='submitted',
+            validation=validation_artifacts.summary,
         )
 
     async def list_history(
@@ -433,11 +574,13 @@ class EvaluationExecutionService(BaseEvaluationService):
         evaluator_id: int,
         evaluator_role: IntendedEvaluator,
     ) -> list[EvaluationTask]:
+        current_time = now()
         stmt = (
             select(EvaluationTask)
             .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
             .where(
                 EvaluationPeriod.university_id == university_id,
+                EvaluationPeriod.state == PeriodState.ACTIVE,
                 EvaluationTask.evaluator_id == evaluator_id,
                 EvaluationTask.evaluator_role == evaluator_role,
                 EvaluationTask.status.in_((TaskStatus.PENDING, TaskStatus.STARTED)),
@@ -445,7 +588,32 @@ class EvaluationExecutionService(BaseEvaluationService):
             .order_by(EvaluationTask.due_at, EvaluationTask.id)
             .options(*self._task_load_options())
         )
-        return list((await self.session.execute(stmt)).scalars().all())
+        tasks = list((await self.session.execute(stmt)).scalars().all())
+        return [
+            task for task in tasks if self._is_task_actionable_now(task, current_time=current_time)
+        ]
+
+    async def _list_role_periods(
+        self,
+        *,
+        university_id: int,
+        evaluator_role: IntendedEvaluator,
+    ) -> list[EvaluationPeriod]:
+        stmt = (
+            select(EvaluationPeriod)
+            .join(
+                EvaluationPeriodTemplate,
+                EvaluationPeriodTemplate.period_id == EvaluationPeriod.id,
+            )
+            .where(
+                EvaluationPeriod.university_id == university_id,
+                EvaluationPeriodTemplate.evaluator_role == evaluator_role,
+                EvaluationPeriod.state != PeriodState.ARCHIVED,
+            )
+            .order_by(EvaluationPeriod.start_at, EvaluationPeriod.id)
+            .options(*self._period_load_options())
+        )
+        return list((await self.session.execute(stmt)).unique().scalars().all())
 
     async def _get_owned_task(
         self,
@@ -532,6 +700,12 @@ class EvaluationExecutionService(BaseEvaluationService):
             selectinload(EvaluationTask.submission),
         )
 
+    def _period_load_options(self) -> tuple[Any, ...]:
+        return (
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
+            selectinload(EvaluationPeriod.modality),
+        )
+
     def _submission_load_options(self) -> tuple[Any, ...]:
         return (
             selectinload(EvaluationSubmission.period)
@@ -616,7 +790,11 @@ class EvaluationExecutionService(BaseEvaluationService):
         subject_map: dict[int, EvaluationSubjectContext],
         offering_map: dict[int, EvaluationSubjectOfferingContext],
     ) -> EvaluationPendingListItem:
-        draft_saved_at = task.draft.last_saved_at if task.draft is not None else None
+        draft_saved_at = (
+            normalize_optional_execution_datetime(task.draft.last_saved_at)
+            if task.draft is not None
+            else None
+        )
         progress_pct = task.draft.progress_pct if task.draft is not None else 0
         return EvaluationPendingListItem(
             evaluation_id=task.id,
@@ -658,7 +836,7 @@ class EvaluationExecutionService(BaseEvaluationService):
                 if task.subject_offering_id is not None
                 else None
             ),
-            submitted_at=submission.submitted_at,
+            submitted_at=normalize_execution_datetime(submission.submitted_at),
         )
 
     def _build_period_context(
@@ -688,6 +866,39 @@ class EvaluationExecutionService(BaseEvaluationService):
             start_at=normalize_assignment_record_datetime(period.start_at),
             end_at=normalize_assignment_record_datetime(period.end_at),
             due_at=normalize_assignment_record_datetime(due_at),
+        )
+
+    def _build_overview_period(self, period: EvaluationPeriod) -> EvaluationOverviewPeriod:
+        school_year = period.term.school_year if period.term is not None else None
+        school_year_label = None
+        if school_year is not None:
+            school_year_label = f'AY {school_year.year_start} - {school_year.year_end}'
+
+        modality_label = None
+        if period.modality is not None:
+            modality_label = (
+                period.modality.name.value
+                if hasattr(period.modality.name, 'value')
+                else str(period.modality.name)
+            )
+
+        template_mode = (
+            period.template_mode.value
+            if hasattr(period.template_mode, 'value')
+            else str(period.template_mode)
+        )
+        state = period.state.value if hasattr(period.state, 'value') else str(period.state)
+
+        return EvaluationOverviewPeriod(
+            period_id=period.id,
+            school_year_label=school_year_label,
+            semester=period.term.semester.value if period.term is not None else 'Unknown',
+            assessment_period=period.assessment_period,
+            modality_label=modality_label,
+            template_mode=template_mode,
+            start_at=normalize_assignment_record_datetime(period.start_at),
+            end_at=normalize_assignment_record_datetime(period.end_at),
+            state=state,
         )
 
     def _build_template_snapshot(
@@ -741,8 +952,8 @@ class EvaluationExecutionService(BaseEvaluationService):
             task_id=draft.task_id,
             responses=responses,
             progress_pct=draft.progress_pct,
-            started_at=draft.started_at,
-            draft_saved_at=draft.last_saved_at,
+            started_at=normalize_optional_execution_datetime(draft.started_at),
+            draft_saved_at=normalize_execution_datetime(draft.last_saved_at),
         )
 
     def _can_submit(self, task: EvaluationTask) -> bool:
@@ -796,8 +1007,62 @@ class EvaluationExecutionService(BaseEvaluationService):
         if current_time > due_at:
             raise EvaluationConflictError('This evaluation is past due.')
 
+    def _is_task_actionable_now(
+        self,
+        task: EvaluationTask,
+        *,
+        current_time,
+    ) -> bool:
+        period_start = normalize_assignment_record_datetime(task.period.start_at)
+        period_end = normalize_assignment_record_datetime(task.period.end_at)
+        due_at = normalize_assignment_record_datetime(task.due_at)
+        return (
+            task.status in {TaskStatus.PENDING, TaskStatus.STARTED}
+            and task.period.state is PeriodState.ACTIVE
+            and period_start <= current_time <= period_end
+            and current_time <= due_at
+        )
+
+    def _is_period_active_now(
+        self,
+        period: EvaluationPeriod,
+        *,
+        current_time,
+    ) -> bool:
+        period_start = normalize_assignment_record_datetime(period.start_at)
+        period_end = normalize_assignment_record_datetime(period.end_at)
+        return period.state is PeriodState.ACTIVE and period_start <= current_time <= period_end
+
+    def _is_period_recently_ended(
+        self,
+        period: EvaluationPeriod,
+        *,
+        current_time,
+    ) -> bool:
+        period_end = normalize_assignment_record_datetime(period.end_at)
+        return (
+            period.state is not PeriodState.ARCHIVED
+            and period_end < current_time
+            and current_time - period_end <= timedelta(days=RECENTLY_ENDED_WINDOW_DAYS)
+        )
+
+    def _is_period_upcoming(
+        self,
+        period: EvaluationPeriod,
+        *,
+        current_time,
+    ) -> bool:
+        period_start = normalize_assignment_record_datetime(period.start_at)
+        return period.state is PeriodState.SCHEDULED and period_start > current_time
+
     def _question_definitions(self, task: EvaluationTask) -> dict[int, _QuestionDefinition]:
         snapshot = self._build_template_snapshot(task=task)
+        return self._question_definitions_from_snapshot(snapshot)
+
+    def _question_definitions_from_snapshot(
+        self,
+        snapshot: EvaluationTemplateSnapshot,
+    ) -> dict[int, _QuestionDefinition]:
         return {
             question.id: _QuestionDefinition(
                 question_id=question.id,
@@ -817,6 +1082,7 @@ class EvaluationExecutionService(BaseEvaluationService):
         task: EvaluationTask,
         responses: list[EvaluationDraftResponseInput],
         require_complete: bool,
+        validate_text_bounds: bool,
     ) -> list[EvaluationDraftResponseInput]:
         definitions = self._question_definitions(task)
         if not definitions:
@@ -838,6 +1104,7 @@ class EvaluationExecutionService(BaseEvaluationService):
                 definition=definition,
                 task=task,
                 require_value=require_complete and definition.is_required,
+                validate_text_bounds=validate_text_bounds,
             )
 
         if require_complete:
@@ -866,6 +1133,7 @@ class EvaluationExecutionService(BaseEvaluationService):
         definition: _QuestionDefinition,
         task: EvaluationTask,
         require_value: bool,
+        validate_text_bounds: bool,
     ) -> EvaluationDraftResponseInput:
         if definition.type == QuestionType.LIKERT.value:
             if response.text_value not in (None, ''):
@@ -904,7 +1172,9 @@ class EvaluationExecutionService(BaseEvaluationService):
                     f'Question {response.question_id} requires a text response.'
                 )
             return EvaluationDraftResponseInput(question_id=response.question_id, text_value=None)
-        if len(text_value) < OPEN_ENDED_MIN_LENGTH or len(text_value) > OPEN_ENDED_MAX_LENGTH:
+        if validate_text_bounds and (
+            len(text_value) < OPEN_ENDED_MIN_LENGTH or len(text_value) > OPEN_ENDED_MAX_LENGTH
+        ):
             raise EvaluationValidationError(
                 f'Open-ended response for question {response.question_id} must be between '
                 f'{OPEN_ENDED_MIN_LENGTH} and {OPEN_ENDED_MAX_LENGTH} characters.'
@@ -913,6 +1183,68 @@ class EvaluationExecutionService(BaseEvaluationService):
             question_id=response.question_id,
             text_value=text_value,
         )
+
+    def _build_draft_payload(
+        self,
+        *,
+        responses: list[EvaluationDraftResponseInput],
+        validation: EvaluationValidationSummary | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            'responses': [response.model_dump() for response in responses],
+        }
+        if validation is not None:
+            payload['validation_state'] = validation.model_dump(mode='json')
+            payload['last_validated_at'] = validation.validated_at.isoformat()
+        return payload
+
+    async def _persist_validation_state_on_draft(
+        self,
+        *,
+        task: EvaluationTask,
+        responses: list[EvaluationDraftResponseInput],
+        validation: EvaluationValidationSummary,
+    ) -> None:
+        progress_pct = self._derive_progress_pct(task=task, responses=responses)
+        if task.status is TaskStatus.PENDING:
+            task.status = TaskStatus.STARTED
+
+        draft = task.draft
+        if draft is None:
+            draft = EvaluationTaskDraft(
+                task_id=task.id,
+                evaluator_id=task.evaluator_id,
+                evaluator_role=task.evaluator_role,
+                faculty_id=task.faculty_id,
+                subject_id=task.subject_id,
+                subject_offering_id=task.subject_offering_id,
+                draft_payload={},
+                progress_pct=progress_pct,
+                started_at=normalize_optional_execution_datetime(task.started_at),
+                last_saved_at=validation.validated_at,
+            )
+            self.session.add(draft)
+            task.draft = draft
+
+        draft.draft_payload = self._build_draft_payload(
+            responses=responses,
+            validation=validation,
+        )
+        draft.progress_pct = progress_pct
+        draft.started_at = normalize_optional_execution_datetime(task.started_at)
+        draft.last_saved_at = validation.validated_at
+        await self.session.flush()
+
+    def _warning_codes_match(
+        self,
+        provided_codes: list[str] | None,
+        validation: EvaluationValidationSummary,
+    ) -> bool:
+        if validation.outcome != 'warn':
+            return True
+        expected_codes = acknowledged_warning_codes(validation)
+        received_codes = sorted(set(provided_codes or []))
+        return expected_codes == received_codes
 
     def _derive_progress_pct(
         self,

@@ -20,6 +20,7 @@ The project is **Linux‑first**. That means:
 Across all operating systems, you’ll need:
 
 - **Git** – for cloning and updating the repository.
+- **Git LFS** – for fetching the staged approved sentiment-model release payload tracked in the repository.
 - **Python 3.12.10** – for the backend (via `pyenv` or a system installer).
 - **Node.js 24.12.0** – for the frontend (via `nvm` or a system installer).
 - **Docker Desktop** – to run MySQL, Redis, backend, frontend, and worker in containers.
@@ -116,13 +117,20 @@ In the Ubuntu terminal:
    sudo apt update
    ```
 
-2. **Install Git, make, and build tools**
+2. **Install Git, Git LFS, make, and build tools**
 
    ```bash
-   sudo apt install -y git make build-essential curl
+   sudo apt install -y git git-lfs make build-essential curl
    ```
 
-3. **(Optional but recommended) Create a folder for your code**
+3. **Verify Git and Git LFS**
+
+   ```bash
+   git --version
+   git lfs version
+   ```
+
+4. **(Optional but recommended) Create a folder for your code**
    ```bash
    mkdir -p ~/code
    cd ~/code
@@ -242,10 +250,12 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
    ```
 
    - This will:
+     - Check whether `git-lfs` is installed, initialize Git LFS, and fetch the staged sentiment-model release payload automatically. `make bootstrap` is safe to rerun when you need to resync Git LFS assets, env files, or local dependencies; if an existing Git hook blocks repo-hook installation, bootstrap now falls back to `git lfs install --skip-repo` so setup can continue without overwriting the hook, and it points you to `git lfs update --manual` or `git lfs update --force` only if you later want Git LFS to manage hooks in that clone.
      - Create missing `.env` / `.env.docker` files for backend, frontend, and infra.
      - Fail early if this repo already contains an unexpected `.venv` outside `apps/backend/.venv`.
      - Create a Python virtualenv in `apps/backend/.venv`.
      - Install backend dependencies.
+     - Install the locked backend spaCy pipeline and cache the remaining keyphrase runtime assets used by `IP-6b`.
      - Install frontend dependencies from the committed `package-lock.json` via `npm ci`.
 
 4. **Start the Docker dev stack (databases + backend + optional frontend)**
@@ -283,9 +293,10 @@ Running the backend Python toolchain **directly** on Windows (outside of Docker)
 
    ```powershell
    git --version
+   git lfs version
    ```
 
-   - You should see a version number (e.g., `git version 2.x.y`).
+   - You should see version output for both commands.
 
 ### 4.2 Install Docker Desktop (Windows)
 
@@ -352,6 +363,15 @@ If you want Python locally (for small scripts, etc.):
    cd lockin-proficiency-faculty-evaluation
    ```
 
+If you later run `make bootstrap` from WSL2 or another POSIX environment, bootstrap will initialize Git LFS and fetch the staged model payload automatically after Git LFS is installed on that machine.
+
+If you stay on native Windows without `make` and you need the staged model files locally, run:
+
+```powershell
+git lfs install
+git lfs pull --include="apps/backend/models/sentiment/releases/**" --exclude=""
+```
+
 ### 4.6 Run the Backend and DB via Docker
 
 From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
@@ -363,8 +383,10 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
    ```
 
    - This will:
-     - Build and start MySQL, Redis, worker, backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
-     - Start the checked-in RQ worker with scheduler support (`rq worker --with-scheduler email default`), which is required for Evaluation Assignment lifecycle automation.
+     - Build and start MySQL, Redis, `worker`, `analysis-worker`, `analysis-ml-worker`, the backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+     - Start the checked-in lifecycle worker with scheduler support through `python scripts/run_rq_worker.py --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation.
+     - Start the dedicated `analysis` and `analysis-ml` workers used by the analysis pipeline through the same worker bootstrap script. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local KeyBERT/spaCy assets are unavailable.
+     - Apply worker-only Redis hardening from `RQ_WORKER_*` env vars without changing the backend app's normal Redis client behavior.
 
 2. **Apply DB migrations inside Docker**
    - After the containers are up, in another PowerShell window:
@@ -432,7 +454,21 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
    brew --version
    ```
 
-### 5.3 Install Docker Desktop for Mac
+### 5.3 Install Git LFS
+
+1. Install Git LFS with Homebrew:
+
+   ```bash
+   brew install git-lfs
+   ```
+
+2. Verify:
+
+   ```bash
+   git lfs version
+   ```
+
+### 5.4 Install Docker Desktop for Mac
 
 1. Download Docker Desktop from <https://www.docker.com/products/docker-desktop/>.
 2. Open the `.dmg` file and drag Docker into your Applications folder.
@@ -444,7 +480,7 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
    docker compose version
    ```
 
-### 5.4 Install `pyenv` and Python 3.12.10
+### 5.5 Install `pyenv` and Python 3.12.10
 
 1. Install pyenv:
 
@@ -481,7 +517,7 @@ This section assumes modern macOS (e.g., Ventura or Sonoma) and that you’re co
 
    - It should show `Python 3.12.10`.
 
-### 5.5 Install `nvm` and Node.js 24.12.0
+### 5.6 Install `nvm` and Node.js 24.12.0
 
 You can install `nvm` via Homebrew or via the official script. Here we’ll use Homebrew.
 
@@ -521,7 +557,7 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
    npm -v
    ```
 
-### 5.6 Clone and Set Up the Project on macOS
+### 5.7 Clone and Set Up the Project on macOS
 
 1. Choose a directory for your code (for example, `~/code`):
 
@@ -542,6 +578,8 @@ You can install `nvm` via Homebrew or via the official script. Here we’ll use 
    ```bash
    make bootstrap
    ```
+
+   - `make bootstrap` checks for `git-lfs`, initializes Git LFS, and fetches the staged sentiment-model release payload automatically. It is safe to rerun when you need to resync local setup. If an existing Git hook blocks repo-hook installation, bootstrap now falls back to `git lfs install --skip-repo` so setup can continue and then tells you about the `git lfs update --manual` / `git lfs update --force` follow-up options only if you later want Git LFS to manage hooks in that clone.
 
 4. Start the Docker dev stack (optional but recommended for DB + Redis):
 
@@ -784,6 +822,7 @@ From the project root:
   ```
 
   - Mirrors the main local quality gate and includes both frontend test tiers.
+  - `make secret-scan` allows explicit placeholder examples such as `<your-gemini-developer-api-key>`, including shell snippets that use a trailing line-continuation `\`.
   - If a long-running shell or agent session is interrupted, resume from the smallest unfinished checkpoint instead of restarting `make ci` from zero.
 
 ---

@@ -18,6 +18,7 @@ This file applies to work inside `apps/backend`. Read the root `AGENTS.md` first
 ## Backend commands
 
 - Dev server: `make dev-backend`
+- Asset bootstrap: `make bootstrap-analysis-assets`
 - Local migrations: `make migrate`
 - Alembic graph check: `make alembic-check`
 - Full backend tests: `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests`
@@ -43,8 +44,10 @@ This file applies to work inside `apps/backend`. Read the root `AGENTS.md` first
 - Keep revision identifiers at or below 32 characters for MySQL compatibility.
 - Every `down_revision` must point to a real revision on disk.
 - The MySQL Alembic environment uses autocommit; do not wrap MySQL migrations in explicit transactions.
+- Any MySQL `op.alter_column(...)` or `batch_op.alter_column(...)` change that compiles to `CHANGE/MODIFY COLUMN` must include the current `existing_type`, including column renames via `new_column_name=...`. Missing `existing_type` breaks clean `make migrate-dc` and CI migration runs with `All MySQL CHANGE/MODIFY COLUMN operations require the existing type.`
 - Prefer `alembic upgrade head` rather than `--sql` when targeting MySQL.
 - Seed data inside migrations must be deterministic, self-contained, and idempotent.
+- Before handing off migration work, run the narrowest proof that exercises the revision against MySQL, such as `make migrate`, `make migrate-dc`, or `make alembic-upgrade-debug`, instead of relying only on code review.
 
 ## Tests
 

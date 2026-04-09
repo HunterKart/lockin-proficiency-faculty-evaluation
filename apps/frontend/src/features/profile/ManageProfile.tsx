@@ -30,7 +30,7 @@ const ROLE_LABELS: Record<RoleName, string> = {
   faculty: 'Faculty',
   department_head: 'Department Head',
   university_admin: 'University Admin',
-  super_admin: 'Super Admin',
+  super_admin: 'Platform Admin',
 }
 
 export default function ManageProfile(): JSX.Element {
@@ -113,7 +113,7 @@ export default function ManageProfile(): JSX.Element {
             </p>
           </div>
           <div className="w-full max-w-xs sm:max-w-sm">
-            <AvatarUploader />
+            <AvatarUploader hasImage={Boolean(profile.profile_image_path)} />
           </div>
         </div>
       </header>

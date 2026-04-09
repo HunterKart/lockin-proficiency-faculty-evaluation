@@ -22,6 +22,7 @@ import {
   userEvent,
   vi,
   waitFor,
+  waitForTemplateListReady,
   within,
   setupTemplateWizardRoutingSuite,
 } from './template-wizard-routing.helpers'
@@ -49,7 +50,8 @@ describe(
       )
 
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: /create template/i }))
+      await waitForTemplateListReady(router, { waitForLegacyFilterCleanup: true })
+      await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
       await screen.findByRole('heading', { name: /new evaluation template/i })
 
       await user.type(screen.getByLabelText(/template name/i), 'Unsaved template')
@@ -113,7 +115,8 @@ describe(
       )
 
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: /create template/i }))
+      await waitForTemplateListReady(router, { waitForLegacyFilterCleanup: true })
+      await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
       await screen.findByRole('heading', { name: /new evaluation template/i })
 
       await user.type(screen.getByLabelText(/template name/i), 'Draft exit template')
@@ -180,7 +183,7 @@ describe(
       const user = userEvent.setup()
       await screen.findByRole(
         'heading',
-        { name: /evaluation templates/i },
+        { name: /evaluation form/i },
         { timeout: ROUTING_STARTUP_TIMEOUT_MS },
       )
 
@@ -299,7 +302,8 @@ describe(
       )
 
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: /create template/i }))
+      await waitForTemplateListReady(router)
+      await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
       await screen.findByRole('heading', { name: /new evaluation template/i })
       await user.type(screen.getByLabelText(/template name/i), 'Dirty template')
       await waitFor(() => {
@@ -366,7 +370,8 @@ describe(
       )
 
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: /create template/i }))
+      await waitForTemplateListReady(router)
+      await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
       await screen.findByRole('heading', { name: /new evaluation template/i })
       await user.type(screen.getByLabelText(/template name/i), 'Sidebar draft')
       await waitFor(() => {
@@ -416,7 +421,8 @@ describe(
       )
 
       const user = userEvent.setup()
-      await user.click(await screen.findByRole('button', { name: /create template/i }))
+      await waitForTemplateListReady(router)
+      await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
       await screen.findByRole('heading', { name: /new evaluation template/i })
       await user.type(screen.getByLabelText(/template name/i), 'Sidebar draft failure')
       await waitFor(() => {

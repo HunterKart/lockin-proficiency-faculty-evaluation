@@ -9,11 +9,11 @@ import {
 } from '@/features/evaluations/components/EvaluationLikertMatrix'
 
 const options: EvaluationLikertOption[] = [
-  { value: 1, label: 'Strongly disagree' },
+  { value: 1, label: 'Strongly Disagree' },
   { value: 2, label: 'Disagree' },
   { value: 3, label: 'Neutral' },
   { value: 4, label: 'Agree' },
-  { value: 5, label: 'Strongly agree' },
+  { value: 5, label: 'Strongly Agree' },
 ]
 
 describe('EvaluationLikertChoiceGrid', () => {
@@ -22,7 +22,7 @@ describe('EvaluationLikertChoiceGrid', () => {
     const handleValueChange = vi.fn()
 
     render(
-      <TooltipProvider>
+      <TooltipProvider delayDuration={0} skipDelayDuration={0}>
         <EvaluationLikertChoiceGrid
           mode="interactive"
           options={options}
@@ -36,20 +36,20 @@ describe('EvaluationLikertChoiceGrid', () => {
     )
 
     const firstChoice = screen
-      .getByLabelText(/1 - Strongly disagree for Question prompt/i)
+      .getByLabelText(/1 - Strongly Disagree for Question prompt/i)
       .closest('label') as HTMLElement
 
     await user.hover(firstChoice)
 
     const tooltip = await screen.findByRole('tooltip')
-    expect(tooltip).toHaveTextContent('1 - Strongly disagree')
+    expect(tooltip).toHaveTextContent('1 - Strongly Disagree')
   })
 
   it('shows hover tooltip text for read-only choices', async () => {
     const user = userEvent.setup()
 
     render(
-      <TooltipProvider>
+      <TooltipProvider delayDuration={0} skipDelayDuration={0}>
         <EvaluationLikertChoiceGrid
           mode="readonly"
           options={options}
@@ -59,7 +59,10 @@ describe('EvaluationLikertChoiceGrid', () => {
       </TooltipProvider>,
     )
 
-    await user.hover(screen.getByLabelText(/1 - Strongly disagree for Question prompt/i))
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('1 - Strongly disagree')
+    const firstChoice = screen.getByLabelText(/1 - Strongly Disagree for Question prompt/i)
+    await user.tab()
+
+    expect(firstChoice).toHaveFocus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('1 - Strongly Disagree')
   })
 })

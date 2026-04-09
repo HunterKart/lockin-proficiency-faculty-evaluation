@@ -54,7 +54,7 @@ export function AutosaveStatus({
       return {
         icon: <AlertTriangle className="h-3.5 w-3.5" />,
         iconTone: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300',
-        label: 'Unsaved changes',
+        label: 'Unsaved Changes',
         extra: null as string | null,
       }
     }

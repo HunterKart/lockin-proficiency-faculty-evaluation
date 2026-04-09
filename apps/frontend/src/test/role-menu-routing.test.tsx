@@ -1,5 +1,5 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { RouterProvider } from '@tanstack/react-router'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createTestQueryClient } from '@/test/utils'
 
 import { server } from './msw/server'
 
@@ -21,6 +22,20 @@ function getSearchObject(search: unknown): Record<string, unknown> {
     return Object.fromEntries(params.entries())
   }
   return search as Record<string, unknown>
+}
+
+function renderWithRouter(initialEntry: string) {
+  const queryClient = createTestQueryClient()
+  const history = createMemoryHistory({ initialEntries: [initialEntry] })
+  const router = createAppRouter(queryClient, { history })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
+
+  return router
 }
 
 describe('Role menu routing & unauthorized view redirects', () => {
@@ -63,17 +78,12 @@ describe('Role menu routing & unauthorized view redirects', () => {
       http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
         HttpResponse.json({}, { status: 200 }),
       ),
+      http.get('*/api/v1/university-admin/university-setup/enrollments/import-batches', () =>
+        HttpResponse.json({ batches: [] }, { status: 200 }),
+      ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=home'] })
-    const router = createAppRouter(queryClient, { history })
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+    const router = renderWithRouter('/student/dashboard?view=home')
 
     await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
     await screen.findByRole('heading', { name: STUDENT_DASHBOARD_HOME_HEADING }, { timeout: 5000 })
@@ -155,15 +165,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
       ),
     )
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=unknown'] })
-    const router = createAppRouter(queryClient, { history })
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    )
+    const router = renderWithRouter('/student/dashboard?view=unknown')
 
     await screen.findByLabelText(/go to dashboard/i, undefined, { timeout: 5000 })
 
@@ -180,5 +182,82 @@ describe('Role menu routing & unauthorized view redirects', () => {
     await screen.findByText(/the requested view is not available for your role/i, undefined, {
       timeout: 5000,
     })
+  })
+
+  it('renders university setup overview and navigates to the enrollments page for university admins', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'university_admin',
+            tenantId: 1,
+            redirectPath: '/university-admin/dashboard',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'UA-1001',
+            first_name: 'Alice',
+            last_name: 'Reeves',
+            middle_name: null,
+            username: 'alice.reeves',
+            token_version: 1,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false, new_email: null }, { status: 200 }),
+      ),
+      http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({}, { status: 200 }),
+      ),
+    )
+
+    const queryClient = createTestQueryClient()
+    const history = createMemoryHistory({
+      initialEntries: ['/university-admin/dashboard?view=university_setup'],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText(/review the current setup footprint/i, undefined, { timeout: 5000 })
+    await screen.findByRole('button', { name: 'University Setup' }, { timeout: 5000 })
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('link', { name: 'Enrollments' }))
+
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toMatchObject({
+          view: 'university_setup_enrollments',
+        })
+      },
+      { timeout: 5000 },
+    )
+
+    await screen.findByRole('heading', { name: /Enrollments/i }, { timeout: 5000 })
+    const importButtons = await screen.findAllByRole(
+      'button',
+      { name: /Import Enrollments/i },
+      { timeout: 5000 },
+    )
+    expect(importButtons.length).toBeGreaterThan(0)
   })
 })

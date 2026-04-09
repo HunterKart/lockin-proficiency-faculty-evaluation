@@ -1,14 +1,15 @@
 """Email helper functions for authentication workflows."""
 
-import base64
 import builtins
 import logging
 from functools import lru_cache
 from importlib import resources
-from urllib.parse import quote, urljoin
+from io import BytesIO
+from urllib.parse import quote, urljoin, urlparse
 
 from fastapi import BackgroundTasks
 from pydantic import SecretStr
+from starlette.datastructures import UploadFile
 
 if not hasattr(builtins, 'SecretStr'):  # Compatibility patch for fastapi-mail
     builtins.SecretStr = SecretStr
@@ -24,6 +25,9 @@ RESET_EMAIL_SUBJECT = 'Reset your Proficiency password'
 EMAIL_CHANGE_SUBJECT = 'Confirm your new Proficiency email'
 SIGNUP_OTP_SUBJECT = 'Your Proficiency signup verification code'
 EMAIL_HEALTHCHECK_SUBJECT = 'Proficiency email health check'
+_INLINE_LOGO_CID = 'proficiency-logo'
+_INLINE_LOGO_FILENAME = 'proficiency-logo.png'
+_DISALLOWED_LOGO_HOSTS = {'localhost', '127.0.0.1', '0.0.0.0', '::1'}
 
 
 class MailSenderUnavailableError(RuntimeError):
@@ -82,25 +86,57 @@ def build_email_change_link(token: str) -> str:
 
 
 @lru_cache(1)
-def _embedded_logo_data_uri() -> str | None:
-    """Load the packaged logo asset and return it as a data URI."""
+def _load_embedded_logo_bytes() -> bytes | None:
+    """Load the packaged logo asset bytes for inline embedding."""
 
     try:
-        logo_bytes = resources.files(assets_package).joinpath('proficiency-logo.png').read_bytes()
+        return resources.files(assets_package).joinpath(_INLINE_LOGO_FILENAME).read_bytes()
     except (FileNotFoundError, IsADirectoryError):  # pragma: no cover - defensive
         logger.warning('auth_email.logo_missing')
         return None
 
-    encoded = base64.b64encode(logo_bytes).decode()
-    return f'data:image/png;base64,{encoded}'
+
+def _is_public_logo_url(value: str) -> bool:
+    parsed = urlparse(value)
+    if parsed.scheme not in {'http', 'https'}:
+        return False
+    host = (parsed.hostname or '').strip().lower()
+    if not host or host in _DISALLOWED_LOGO_HOSTS:
+        return False
+    return True
 
 
-def _resolve_logo_url() -> str | None:
-    """Return the configured logo URL or fall back to the embedded asset."""
+def _build_inline_logo_attachment() -> dict[str, object] | None:
+    logo_bytes = _load_embedded_logo_bytes()
+    if logo_bytes is None:
+        return None
 
-    if settings.auth_email_logo_url:
-        return settings.auth_email_logo_url
-    return _embedded_logo_data_uri()
+    return {
+        'file': UploadFile(file=BytesIO(logo_bytes), filename=_INLINE_LOGO_FILENAME),
+        'mime_type': 'image',
+        'mime_subtype': 'png',
+        'headers': {
+            'Content-ID': f'<{_INLINE_LOGO_CID}>',
+            'Content-Disposition': f'inline; filename="{_INLINE_LOGO_FILENAME}"',
+        },
+    }
+
+
+def _resolve_logo_rendering() -> tuple[str, list[dict[str, object]]]:
+    configured_logo_url = (settings.auth_email_logo_url or '').strip()
+    if configured_logo_url:
+        if _is_public_logo_url(configured_logo_url):
+            return _logo_markup(configured_logo_url), []
+        logger.warning(
+            'auth_email.logo_url_not_public',
+            extra={'logo_url': configured_logo_url},
+        )
+
+    inline_attachment = _build_inline_logo_attachment()
+    if inline_attachment is not None:
+        return _logo_markup(f'cid:{_INLINE_LOGO_CID}'), [inline_attachment]
+
+    return _logo_markup(None), []
 
 
 def _logo_markup(logo_url: str | None) -> str:
@@ -109,7 +145,7 @@ def _logo_markup(logo_url: str | None) -> str:
     if logo_url:
         return (
             f'<img src="{logo_url}" alt="Proficiency" '
-            'style="height:36px; width:auto; display:inline-block;" />'
+            'style="height:88px; width:auto; display:inline-block;" />'
         )
     return (
         '<span style="font-size:18px; font-weight:600; color:#2563eb; display:inline-block;">'
@@ -153,7 +189,7 @@ class AuthEmailSender:
             raise
 
         reset_link = build_reset_password_link(token, flow=flow)
-        logo_url = _resolve_logo_url()
+        logo_markup, logo_attachments = _resolve_logo_rendering()
         # Simple, inbox-friendly layout inspired by the auth UI branding.
         body = f"""\
 <!DOCTYPE html>
@@ -182,7 +218,7 @@ class AuthEmailSender:
       <tr>
         <td style="padding:24px 32px; background-color:#ffffff; border-radius:16px;">
           <div style="text-align:center; margin-bottom:24px;">
-            {_logo_markup(logo_url)}
+            {logo_markup}
           </div>
           <h1 style="margin:0 0 16px; font-size:24px; font-weight:600; color:#111827;">
             Password reset requested
@@ -226,6 +262,7 @@ class AuthEmailSender:
             recipients=[recipient],
             body=body,
             subtype='html',
+            attachments=logo_attachments,
         )
         if background_tasks:
             background_tasks.add_task(mail.send_message, message)
@@ -252,7 +289,7 @@ class AuthEmailSender:
             logger.warning('email_sending_unavailable', extra={'reason': str(exc)})
             raise
 
-        logo_url = _resolve_logo_url()
+        logo_markup, logo_attachments = _resolve_logo_rendering()
         confirm_link = build_email_change_link(token)
         body = f"""\
 <!DOCTYPE html>
@@ -281,7 +318,7 @@ class AuthEmailSender:
       <tr>
         <td style="padding:24px 32px; background-color:#ffffff; border-radius:16px;">
           <div style="text-align:center; margin-bottom:24px;">
-            {_logo_markup(logo_url)}
+            {logo_markup}
           </div>
           <h1 style="margin:0 0 16px; font-size:24px; font-weight:600; color:#111827;">
             Confirm your new email
@@ -338,6 +375,7 @@ class AuthEmailSender:
             recipients=[recipient],
             body=body,
             subtype='html',
+            attachments=logo_attachments,
         )
         if background_tasks:
             background_tasks.add_task(mail.send_message, message)
@@ -364,7 +402,7 @@ class AuthEmailSender:
         if resolved_minutes is None:
             resolved_minutes = max(1, settings.manual_signup_otp_ttl_seconds // 60)
 
-        logo_url = _resolve_logo_url()
+        logo_markup, logo_attachments = _resolve_logo_rendering()
         body = f"""\
 <!DOCTYPE html>
 <html lang="en">
@@ -392,7 +430,7 @@ class AuthEmailSender:
       <tr>
         <td style="padding:24px 32px; background-color:#ffffff; border-radius:16px;">
           <div style="text-align:center; margin-bottom:24px;">
-            {_logo_markup(logo_url)}
+            {logo_markup}
           </div>
           <h1 style="margin:0 0 16px; font-size:24px; font-weight:600; color:#111827;">
             Verify your signup
@@ -430,6 +468,7 @@ class AuthEmailSender:
             recipients=[recipient],
             body=body,
             subtype='html',
+            attachments=logo_attachments,
         )
         if background_tasks:
             background_tasks.add_task(mail.send_message, message)

@@ -43,7 +43,7 @@ describe('Evaluation template wizard routing - mode and query params', { timeout
 
     await screen.findByRole(
       'heading',
-      { name: /evaluation templates/i },
+      { name: /evaluation form/i },
       { timeout: ROUTING_STARTUP_TIMEOUT_MS },
     )
     await waitFor(() => {
@@ -53,7 +53,7 @@ describe('Evaluation template wizard routing - mode and query params', { timeout
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateStatus')
       expect(getSearchFromHref(router.state.location.href)).not.toHaveProperty('templateSearch')
     })
-    expect(screen.getByPlaceholderText(/search by name or code/i)).toHaveValue('Science')
+    expect(screen.getByPlaceholderText(/search templates/i)).toHaveValue('Science')
 
     const user = userEvent.setup()
     await user.click(screen.getAllByRole('button', { name: /create template/i })[0])
@@ -101,7 +101,7 @@ describe('Evaluation template wizard routing - mode and query params', { timeout
 
     await screen.findByRole(
       'heading',
-      { name: /evaluation templates/i },
+      { name: /evaluation form/i },
       { timeout: ROUTING_STARTUP_TIMEOUT_MS },
     )
 
@@ -121,7 +121,7 @@ describe('Evaluation template wizard routing - mode and query params', { timeout
     expect(
       await screen.findByRole('heading', { name: /import evaluation template/i }),
     ).toBeVisible()
-    expect(await screen.findByRole('heading', { name: /upload template/i })).toBeVisible()
+    expect(await screen.findByRole('heading', { name: /upload file/i })).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: /back to templates/i }))
 
@@ -229,7 +229,7 @@ describe('Evaluation template wizard routing - mode and query params', { timeout
 
     await screen.findByRole(
       'heading',
-      { name: /evaluation templates/i },
+      { name: /evaluation form/i },
       { timeout: ROUTING_STARTUP_TIMEOUT_MS },
     )
     await screen.findAllByText('Legacy Draft Template')
@@ -238,7 +238,7 @@ describe('Evaluation template wizard routing - mode and query params', { timeout
     await user.click(screen.getByRole('button', { name: /filter by status/i }))
     await user.click(await screen.findByRole('menuitem', { name: /^Active$/i }))
 
-    expect(screen.queryByText('Loading evaluation templates…')).not.toBeInTheDocument()
+    expect(screen.queryByText('Loading evaluation form…')).not.toBeInTheDocument()
     expect(screen.getAllByText('Legacy Draft Template').length).toBeGreaterThan(0)
 
     await waitFor(() => {

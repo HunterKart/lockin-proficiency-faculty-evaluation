@@ -6,7 +6,7 @@ from fastapi_users import exceptions as user_exceptions
 from fastapi_users.exceptions import InvalidPasswordException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.responses import neutral_auth_error_response
+from app.api.responses import error_response, neutral_auth_error_response
 from app.core.config import settings
 from app.core.identifiers import normalize_email
 from app.core.rate_limiter import limiter
@@ -148,13 +148,22 @@ async def reset_password(
         )
     except ResetPasswordReuseError:
         await session.rollback()
-        return neutral_auth_error_response(
+        return error_response(
             status_code=status.HTTP_400_BAD_REQUEST,
+            code='RESET_PASSWORD_REUSED',
+            message='New password must be different from your current password.',
+            request_id=request_id,
+        )
+    except InvalidPasswordException as exc:
+        await session.rollback()
+        return error_response(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            code='RESET_PASSWORD_INVALID',
+            message=exc.reason,
             request_id=request_id,
         )
     except (
         user_exceptions.InvalidResetPasswordToken,
-        user_exceptions.InvalidPasswordException,
         user_exceptions.UserInactive,
     ):
         await session.rollback()

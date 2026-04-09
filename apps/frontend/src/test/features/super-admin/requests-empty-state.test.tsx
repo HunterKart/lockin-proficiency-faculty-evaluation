@@ -1,10 +1,11 @@
 import { http, HttpResponse } from 'msw'
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
 import { server } from '@/test/msw/server'
 import { getTestApiBase } from '@/test/api'
-import { renderWithQueryClient } from '@/test/utils'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
 
 const API_BASE = getTestApiBase()
@@ -19,8 +20,31 @@ describe('Requests workbench empty state', () => {
 
     renderWithQueryClient(<RequestsWorkbench />)
 
+    expect(await screen.findByText(/No pending review requests/i)).toBeInTheDocument()
     expect(
-      await screen.findByText(/All caught up! No registration requests to review right now./i),
+      screen.getByText(/Adjust the current filters or wait for new submissions\./i),
     ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
+  })
+
+  it('shows the filter-specific empty state when the queue is narrowed down', async () => {
+    const user = userEvent.setup()
+
+    server.use(
+      http.get(`${API_BASE}/api/v1/super-admin/requests`, () =>
+        HttpResponse.json({ page: 1, pageSize: 25, total: 0, items: [] }, { status: 200 }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    await screen.findByText(/No pending review requests/i)
+    await selectOptionByLabel(user, /Filter by status/i, /^Approved$/i)
+
+    expect(await screen.findByText(/No registration requests found/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Adjust the current filters or wait for new submissions\./i),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
   })
 })

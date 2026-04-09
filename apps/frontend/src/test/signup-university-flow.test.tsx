@@ -78,6 +78,38 @@ describe('Sign up with your University flow', { timeout: 45000 }, () => {
     await waitFor(() => expect(screen.getByLabelText(/Username/i)).toHaveValue('tu-20000'))
   })
 
+  it('accepts school IDs with underscores and hyphens during manual signup', async () => {
+    mockNoSession()
+
+    const queryClient = createTestQueryClient()
+    renderWithRouter(publicPaths.signupVerifyInvitation, queryClient)
+
+    const user = userEvent.setup()
+    const accessCodeInput = await screen.findByLabelText(/Access Code/i)
+    await user.type(accessCodeInput, 'CODE0000')
+    await user.click(screen.getByRole('button', { name: /Verify Code/i }))
+
+    expect(await screen.findByRole('heading', { name: /Account Details/i })).toBeTruthy()
+
+    await selectOptionByLabel(user, /Department/i, /College of Computer Studies/i)
+    const programSelect = screen.getByRole('combobox', { name: /Program/i })
+    await waitFor(() => expect(programSelect).not.toBeDisabled())
+    await selectOptionByLabel(
+      user,
+      /Program/i,
+      /BSIT · Bachelor of Science in Information Technology/i,
+    )
+
+    await user.type(screen.getByLabelText(/University\/School ID/i), 'TU-2024_01')
+    await user.type(screen.getByLabelText(/Email/i), 'account@gmail.com')
+    await user.type(screen.getByLabelText(/First Name/i), 'John Angel')
+    await user.type(screen.getByLabelText(/Last Name/i), 'De Jesus')
+
+    await user.click(screen.getByRole('button', { name: /Continue/i }))
+
+    expect(await screen.findByRole('heading', { name: /Set Password/i })).toBeTruthy()
+  })
+
   it('completes the happy path from access code to success', async () => {
     mockNoSession()
 

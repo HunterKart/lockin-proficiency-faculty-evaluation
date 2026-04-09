@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, time
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -97,6 +97,27 @@ class EvaluationPendingListResult(BaseModel):
     items: list[EvaluationPendingListItem]
 
 
+class EvaluationOverviewPeriod(BaseModel):
+    period_id: int
+    school_year_label: str | None = None
+    semester: str
+    assessment_period: Literal['midterm', 'final']
+    modality_label: str | None = None
+    template_mode: Literal['shared', 'separate']
+    start_at: datetime
+    end_at: datetime
+    state: Literal['scheduled', 'active', 'ended', 'archived']
+
+
+class EvaluationExecutionOverviewResult(BaseModel):
+    role: IntendedEvaluator
+    active_periods: list[EvaluationOverviewPeriod]
+    recently_ended_period: EvaluationOverviewPeriod | None = None
+    upcoming_periods: list[EvaluationOverviewPeriod]
+
+    model_config = ConfigDict(use_enum_values=True)
+
+
 class EvaluationPendingDetail(EvaluationPendingListItem):
     template: EvaluationTemplateSnapshot
     draft: EvaluationDraftState | None = None
@@ -117,6 +138,7 @@ class EvaluationDraftDiscardResult(BaseModel):
 class EvaluationSubmitRequest(BaseModel):
     started_at: datetime | None = None
     responses: list[EvaluationDraftResponseInput]
+    acknowledged_warning_codes: list[str] | None = None
 
 
 class EvaluationSubmissionItemRead(BaseModel):
@@ -128,11 +150,68 @@ class EvaluationSubmissionItemRead(BaseModel):
     text_value: str | None = None
 
 
-class EvaluationSubmitResult(BaseModel):
+class EvaluationQuestionIssue(BaseModel):
+    code: Literal[
+        'meaningful_feedback_required',
+        'invalid_text_detected',
+        'avoid_symbols_only',
+        'inappropriate_language_warning',
+        'generic_response_warning',
+    ]
+    message: str
+    severity: Literal['warn', 'block']
+    rule_code: str
+
+
+class EvaluationTriggeredRule(BaseModel):
+    code: str
+    scope: Literal['submission', 'response']
+    action: Literal['warn', 'block', 'log']
+    score: int = Field(..., ge=0)
+    override: bool = False
+    question_id: int | None = Field(default=None, ge=1)
+    message: str
+    acknowledgement_code: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class EvaluationValidationSummary(BaseModel):
+    version: Literal[2] = 2
+    outcome: Literal['allow', 'warn', 'block']
+    total_score: int = Field(..., ge=0)
+    submission_flags: list[str] = Field(default_factory=list)
+    triggered_rules: list[EvaluationTriggeredRule] = Field(default_factory=list)
+    question_issues: dict[int, list[EvaluationQuestionIssue]] = Field(default_factory=dict)
+    validated_at: datetime
+
+
+class EvaluationSubmittedResult(BaseModel):
+    outcome: Literal['submitted']
     submission_id: int
     evaluation_id: int
     submitted_at: datetime
     status: Literal['submitted']
+    validation: EvaluationValidationSummary
+
+
+class EvaluationSubmitWarnResult(BaseModel):
+    outcome: Literal['warn']
+    evaluation_id: int
+    confirmation_required: Literal[True]
+    validation: EvaluationValidationSummary
+
+
+class EvaluationSubmitBlockResult(BaseModel):
+    outcome: Literal['block']
+    evaluation_id: int
+    confirmation_required: Literal[False]
+    validation: EvaluationValidationSummary
+
+
+EvaluationSubmitResult = Annotated[
+    EvaluationSubmittedResult | EvaluationSubmitWarnResult | EvaluationSubmitBlockResult,
+    Field(discriminator='outcome'),
+]
 
 
 class EvaluationHistoryListItem(BaseModel):
@@ -170,10 +249,12 @@ __all__ = [
     'EvaluationDraftResponseInput',
     'EvaluationDraftState',
     'EvaluationDraftUpsertRequest',
+    'EvaluationExecutionOverviewResult',
     'EvaluationFacultyContext',
     'EvaluationHistoryDetail',
     'EvaluationHistoryListItem',
     'EvaluationHistoryListResult',
+    'EvaluationOverviewPeriod',
     'EvaluationPendingDetail',
     'EvaluationPendingListItem',
     'EvaluationPendingListResult',
@@ -185,5 +266,11 @@ __all__ = [
     'EvaluationSubmissionItemRead',
     'EvaluationSubmitRequest',
     'EvaluationSubmitResult',
+    'EvaluationSubmitBlockResult',
+    'EvaluationSubmitWarnResult',
+    'EvaluationSubmittedResult',
+    'EvaluationQuestionIssue',
+    'EvaluationTriggeredRule',
+    'EvaluationValidationSummary',
     'EvaluationTemplateSnapshot',
 ]

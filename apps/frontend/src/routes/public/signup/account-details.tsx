@@ -16,11 +16,15 @@ import { findIssueMessageForField, parseApiError } from '@/lib/api-error'
 import { getManualSignupDraft, setManualSignupDraftStep2 } from '@/lib/manual-signup/draft'
 import { discardManualSignupProgress } from '@/lib/manual-signup/discard'
 import { generateUsernameSuggestion } from '@/lib/strings/acronym'
-import { isValidPersonName, normalizePersonName } from '@/lib/validation'
+import {
+  isValidPersonName,
+  isValidSchoolId,
+  normalizePersonName,
+  SCHOOL_ID_MESSAGE,
+} from '@/lib/validation'
 import { publicPaths } from '@/routes/paths'
 
 const USERNAME_PATTERN = /^(?![.-])[a-z0-9.-]{8,25}(?<![.-])$/
-const SCHOOL_ID_PATTERN = /^[A-Za-z0-9]+$/
 
 function roleLabel(role?: string): string {
   switch (role) {
@@ -180,7 +184,7 @@ export default function AccountDetailsRoute(): JSX.Element {
     if (!step1) return false
     const normalizedSchoolId = schoolId.trim()
     if (normalizedSchoolId.length === 0) return false
-    if (!SCHOOL_ID_PATTERN.test(normalizedSchoolId)) return false
+    if (!isValidSchoolId(normalizedSchoolId)) return false
     if (email.trim().length === 0) return false
     if (!isValidPersonName(normalizedFirstName)) return false
     if (!isValidPersonName(normalizedLastName)) return false
@@ -202,9 +206,7 @@ export default function AccountDetailsRoute(): JSX.Element {
 
   const schoolIdError =
     fieldErrors.schoolId ??
-    (schoolId.trim().length > 0 && !SCHOOL_ID_PATTERN.test(schoolId.trim())
-      ? 'University/School ID must contain letters and numbers only.'
-      : null)
+    (schoolId.trim().length > 0 && !isValidSchoolId(schoolId) ? SCHOOL_ID_MESSAGE : null)
   const firstNameError =
     fieldErrors.firstName ??
     (normalizedFirstName.length > 0 && !isValidPersonName(normalizedFirstName)

@@ -10,16 +10,23 @@ export type EvaluationIntegrityIssue = {
   message: string
   helperText: string
   target: EvaluationIntegrityTarget
+  sectionKeys?: string[]
+}
+
+type EvaluationIntegritySection = {
+  key: string
+  ratings: number[]
 }
 
 type DetectEvaluationIntegrityIssuesInput = {
   startedAtMs: number
   submittedAtMs: number
   ratings: number[]
-  sectionRatings?: number[][]
+  sections?: EvaluationIntegritySection[]
   comments: string[]
   ratingQuestionCount: number
-  openQuestionCount: number
+  requiredOpenQuestionCount: number
+  optionalOpenQuestionCount: number
 }
 
 const POSITIVE_WORDS = [
@@ -56,16 +63,17 @@ const NEGATIVE_WORDS = [
   'frustrating',
 ]
 
-function getFastCompletionThresholdSeconds({
+export function getFastCompletionThresholdSeconds({
   ratingQuestionCount,
-  openQuestionCount,
+  requiredOpenQuestionCount,
+  optionalOpenQuestionCount,
 }: Pick<
   DetectEvaluationIntegrityIssuesInput,
-  'ratingQuestionCount' | 'openQuestionCount'
+  'ratingQuestionCount' | 'requiredOpenQuestionCount' | 'optionalOpenQuestionCount'
 >): number {
-  void ratingQuestionCount
-  void openQuestionCount
-  return 30
+  const threshold =
+    10 + ratingQuestionCount * 0.9 + requiredOpenQuestionCount * 7 + optionalOpenQuestionCount * 4
+  return Math.min(60, Math.max(15, Math.round(threshold)))
 }
 
 function countKeywordMatches(text: string, keywords: string[]): number {
@@ -107,51 +115,115 @@ function hasRatingCommentMismatch(ratings: number[], comments: string[]): boolea
   return false
 }
 
+function getDominanceThreshold(answeredLikertCount: number): number {
+  if (answeredLikertCount <= 9) {
+    return 0.9
+  }
+
+  if (answeredLikertCount <= 19) {
+    return 0.85
+  }
+
+  return 0.8
+}
+
+function detectRepetitiveRatings(
+  ratings: number[],
+  sections: EvaluationIntegritySection[] = [],
+):
+  | {
+      answeredLikertCount: number
+      distinctRatingCount: number
+      dominantShare: number
+      triggerReason: 'global_dominance' | 'uniform_sections'
+      uniformSectionKeys: string[]
+    }
+  | undefined {
+  const answeredLikertCount = ratings.length
+  if (answeredLikertCount < 6) {
+    return undefined
+  }
+
+  const frequencyByRating = new Map<number, number>()
+  ratings.forEach((rating) => {
+    frequencyByRating.set(rating, (frequencyByRating.get(rating) ?? 0) + 1)
+  })
+
+  const distinctRatingCount = frequencyByRating.size
+  const dominantShare = Math.max(...frequencyByRating.values()) / answeredLikertCount
+  const uniformSectionKeys = sections
+    .filter((section) => section.ratings.length >= 3 && new Set(section.ratings).size === 1)
+    .map((section) => section.key)
+
+  if (uniformSectionKeys.length >= 2) {
+    return {
+      answeredLikertCount,
+      distinctRatingCount,
+      dominantShare,
+      triggerReason: 'uniform_sections',
+      uniformSectionKeys,
+    }
+  }
+
+  if (distinctRatingCount <= 2 && dominantShare >= getDominanceThreshold(answeredLikertCount)) {
+    return {
+      answeredLikertCount,
+      distinctRatingCount,
+      dominantShare,
+      triggerReason: 'global_dominance',
+      uniformSectionKeys,
+    }
+  }
+
+  return undefined
+}
+
 export function detectEvaluationIntegrityIssues({
   startedAtMs,
   submittedAtMs,
   ratings,
-  sectionRatings,
+  sections,
   comments,
   ratingQuestionCount,
-  openQuestionCount,
+  requiredOpenQuestionCount,
+  optionalOpenQuestionCount,
 }: DetectEvaluationIntegrityIssuesInput): EvaluationIntegrityIssue[] {
   const issues: EvaluationIntegrityIssue[] = []
   const elapsedSeconds = Math.max(0, (submittedAtMs - startedAtMs) / 1000)
   const fastCompletionThresholdSeconds = getFastCompletionThresholdSeconds({
     ratingQuestionCount,
-    openQuestionCount,
+    requiredOpenQuestionCount,
+    optionalOpenQuestionCount,
   })
 
   if (elapsedSeconds < fastCompletionThresholdSeconds) {
     issues.push({
       code: 'fast_completion',
-      message: 'Evaluation completed very quickly',
+      message: 'This evaluation was completed much faster than expected',
       helperText:
-        'You completed this evaluation faster than expected. Please confirm your answers.',
+        'Please take one more look and make sure your answers match what you want to submit.',
       target: 'header',
     })
   }
 
-  const hasPerSectionIdenticalRatings = sectionRatings?.some(
-    (section) => section.length > 1 && new Set(section).size === 1,
-  )
-  const hasGlobalIdenticalRatings = ratings.length > 1 && new Set(ratings).size === 1
+  const repetitiveRatingPattern = detectRepetitiveRatings(ratings, sections)
 
-  if (hasPerSectionIdenticalRatings || hasGlobalIdenticalRatings) {
+  if (repetitiveRatingPattern) {
     issues.push({
       code: 'identical_ratings',
-      message: 'Same rating selected for all questions',
-      helperText: 'One or more sections were given the same rating for every question.',
+      message: 'Your ratings follow a very repetitive pattern',
+      helperText:
+        'Most of your ratings use the same score, or multiple sections repeat one score from top to bottom.',
       target: 'ratings',
+      sectionKeys: repetitiveRatingPattern.uniformSectionKeys,
     })
   }
 
   if (hasRatingCommentMismatch(ratings, comments)) {
     issues.push({
       code: 'rating_comment_mismatch',
-      message: 'Comments may not match the numerical ratings',
-      helperText: 'This comment may not match the selected numerical ratings.',
+      message: 'Your comment may not match the ratings you selected',
+      helperText: 'Please make sure your written feedback lines up with your scores.',
       target: 'comments',
     })
   }

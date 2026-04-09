@@ -43,6 +43,8 @@ description: Project-specific development guidelines for Proficiency covering ba
   - Async SQLAlchemy engine/session in `apps/backend/app/db/session.py`. Inject sessions via dependency (`get_session`).
   - Use Alembic with `settings.alembic_database_url`. Generate revisions with descriptive names; run `make migrate` locally or `make migrate-dc` in Docker.
   - Prefer migrations over ad-hoc DDL; never modify live schemas without Alembic.
+  - MySQL requires `existing_type=...` on Alembic `alter_column` operations that compile to `CHANGE/MODIFY COLUMN`, including renames done with `new_column_name`. Treat this as mandatory when editing nullability, defaults, names, or other column attributes in MySQL-backed revisions.
+  - Validate migration revisions against MySQL before handoff. At minimum, run the narrowest applicable upgrade path such as `make migrate`, `make migrate-dc`, or `make alembic-upgrade-debug`.
 - Timezone & DateTime handling
   - All persisted timestamps must use Philippine Standard Time (Asia/Manila, UTC+08:00). Generate current timestamps via `app.core.timezone.now()` and normalize external inputs with `ensure_timezone`.
   - Docker MySQL instances run with `--default-time-zone=+08:00`; avoid naive datetimes and always store timezone-aware values.

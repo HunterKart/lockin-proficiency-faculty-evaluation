@@ -4,7 +4,7 @@
 
 **Input**: Design documents from `/specs/009-evaluation-assignment/`
 **Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`, `contracts/evaluation-assignment.openapi.yaml`, `quickstart.md`
-**Supporting Context**: `docs/planning/plans/evaluation-assignment-module-analysis.md`, `docs/planning/plans/evaluation-assignment-module-feature-brief.md` (supporting only; the feature artifacts above remain authoritative)
+**Supporting Context**: historical planning notes used during implementation (supporting only; the feature artifacts above remain authoritative)
 
 **Tests**: Required by the constitution and explicitly covered in the feature artifacts. Each story includes backend and frontend regression work that should be written before or alongside implementation, and backend-only lifecycle behavior with no evaluator UI in this feature also requires documented manual verification in the quickstart.
 
@@ -290,6 +290,6 @@ Task T039 - Extend the assignment client with multi-year batch validate/create m
 ## Notes
 
 - `[P]` tasks assume different files and no unresolved dependency on another incomplete task in the same phase
-- `docs/planning/plans/evaluation-assignment-module-feature-brief.md` and `docs/planning/plans/evaluation-assignment-module-analysis.md` were used as supporting context; the spec, plan, research, data model, contract, and quickstart documents remain the authoritative implementation inputs for this task list
+- Historical planning notes were used as supporting context; the spec, plan, research, data model, contract, and quickstart documents remain the authoritative implementation inputs for this task list
 - `apps/frontend/src/features/evaluations/admin/AssignmentPage.tsx` and `apps/frontend/src/test/evaluations/assignment-page.test.tsx` are the highest-conflict files across stories; sequence those edits carefully
 - Keep request failures user-safe with `requestId`, preserve Philippine Standard Time handling, and keep RQ-backed timed work out of request handlers

@@ -46,6 +46,36 @@ type SubmissionOpenQuestion = {
   answer: string
 }
 
+function toRomanNumeral(value: number): string {
+  const numerals: Array<[number, string]> = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ]
+
+  let remainder = value
+  let result = ''
+
+  for (const [amount, numeral] of numerals) {
+    while (remainder >= amount) {
+      result += numeral
+      remainder -= amount
+    }
+  }
+
+  return result
+}
+
 function buildLikertGroups(itemsDetail: EvaluationSubmissionItemRead[]): SubmissionLikertGroup[] {
   const groups = new Map<string, SubmissionLikertGroup>()
 
@@ -117,7 +147,6 @@ export function EvaluationSubmissionModal({
       <DialogContent
         showCloseButton={false}
         className="!flex max-h-[90vh] w-[min(96vw,72rem)] !max-w-[72rem] flex-col gap-0 overflow-hidden p-0 shadow-xl"
-        onInteractOutside={(event) => event.preventDefault()}
       >
         <div className="sticky top-0 z-20 flex items-center justify-between border-b bg-background px-6 py-4">
           <div>
@@ -137,7 +166,7 @@ export function EvaluationSubmissionModal({
           <section className="rounded-xl border border-sky-200/60 bg-sky-50/40 p-4 dark:border-sky-900/40 dark:bg-sky-900/20">
             <div className="mb-3 flex items-center gap-2">
               <Info className="h-4 w-4 text-sky-600 dark:text-sky-300" />
-              <span className="text-sm font-medium text-sky-950 dark:text-sky-100">
+              <span className="text-sm font-semibold uppercase tracking-[0.08em] text-sky-950 dark:text-sky-100">
                 Evaluation For
               </span>
             </div>
@@ -189,7 +218,7 @@ export function EvaluationSubmissionModal({
                     >
                       <div className="flex flex-col gap-3 border-b border-border/50 bg-muted/20 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_3rem_auto] sm:items-end sm:gap-0">
                         <h3 className="text-sm font-semibold text-foreground">
-                          {groupIndex + 1}. {group.title}
+                          {toRomanNumeral(groupIndex + 1)}. {group.title}
                         </h3>
                         <div aria-hidden="true" className="hidden sm:block" />
                         <EvaluationLikertScaleHeader options={likertOptions} />

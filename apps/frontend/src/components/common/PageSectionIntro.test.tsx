@@ -24,9 +24,27 @@ describe('PageSectionIntro', () => {
     expect(header).not.toBeNull()
     expect(header).toHaveClass('sm:items-end')
     expect(header).not.toHaveClass('sm:items-start')
-    expect(eyebrow).toHaveClass('text-xs', 'font-medium', 'leading-5', 'text-muted-foreground')
-    expect(heading).toHaveClass('text-3xl', 'font-semibold', 'tracking-tight', 'text-foreground')
-    expect(description).toHaveClass('text-base', 'leading-7', 'text-muted-foreground')
+    expect(eyebrow).toHaveClass(
+      'text-sm',
+      'font-semibold',
+      'leading-6',
+      'text-primary',
+      'uppercase',
+    )
+    expect(heading).toHaveClass(
+      'text-3xl',
+      'font-semibold',
+      'tracking-tight',
+      'text-foreground',
+      'sm:text-4xl',
+    )
+    expect(description).toHaveClass(
+      'max-w-4xl',
+      'text-base',
+      'leading-7',
+      'text-muted-foreground',
+      'sm:text-lg',
+    )
     expect(
       within(header as HTMLElement).getByRole('button', { name: 'Primary action' }),
     ).toBeInTheDocument()

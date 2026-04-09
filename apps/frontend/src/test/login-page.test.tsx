@@ -38,7 +38,7 @@ describe('LoginRoute UI', () => {
     renderWithQueryClient(<LoginRoute />)
 
     expect(screen.getByLabelText(/Email or Username/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/Password/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/Remember me/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Forgot Password/i })).toBeInTheDocument()
   })

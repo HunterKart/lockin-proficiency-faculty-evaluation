@@ -1,0 +1,720 @@
+from __future__ import annotations
+
+import pytest
+from app.models.department import Department
+from app.models.major_department import MajorDepartment
+from app.models.program import Program
+from app.models.role import RoleName
+from app.models.university import University
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
+from fastapi import status
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .conftest import AdminContext, login_admin, login_context
+
+
+async def _seed_department_head(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    roles,
+    email: str = 'head@example.edu',
+) -> User:
+    user = User(
+        university_id=university.id,
+        school_id=f'H-{email}',
+        first_name='Dahlia',
+        last_name='Head',
+        username=email.split('@', 1)[0],
+        email=email,
+        hashed_password='hashed',
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            UserRole(user_id=user.id, role_id=roles[RoleName.FACULTY].id),
+            UserRole(user_id=user.id, role_id=roles[RoleName.DEPARTMENT_HEAD].id),
+        ]
+    )
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+async def _seed_major_department(
+    db_session: AsyncSession,
+    *,
+    university: University,
+    name: str,
+    code: str,
+) -> MajorDepartment:
+    major_department = MajorDepartment(
+        university_id=university.id,
+        name=name,
+        code=code,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    return major_department
+
+
+@pytest.mark.asyncio
+async def test_list_departments_programs_returns_child_departments_with_parent_labels(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    head_user = await _seed_department_head(
+        db_session,
+        university=admin_context.university,
+        roles=roles,
+    )
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='Basic Education',
+        code='BED',
+    )
+    department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major.id,
+        name='College of Computer Science',
+        short_name='CCS',
+        head_user_id=head_user.id,
+    )
+    db_session.add(department)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Program(
+                university_id=admin_context.university.id,
+                department_id=department.id,
+                name='BS Information Technology',
+                program_code='BSIT',
+            ),
+            Program(
+                university_id=admin_context.university.id,
+                department_id=department.id,
+                name='BS Computer Science',
+                program_code='BSCS',
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/departments-programs'
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert [item['name'] for item in body['majorDepartments']] == ['Basic Education', 'College']
+    assert len(body['departments']) == 1
+    department = body['departments'][0]
+    assert department['majorDepartmentName'] == 'College'
+    assert department['headDisplayName'] == 'Dahlia Head'
+    assert [program['programCode'] for program in department['programs']] == ['BSCS', 'BSIT']
+    assert any(option['id'] == head_user.id for option in body['headUsers'])
+
+
+@pytest.mark.asyncio
+async def test_create_update_and_delete_department_and_program(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    head_user = await _seed_department_head(
+        db_session,
+        university=admin_context.university,
+        roles=roles,
+        email='assigned-head@example.edu',
+    )
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    await db_session.commit()
+
+    create_department = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments',
+        json={
+            'name': 'College of Engineering',
+            'shortName': 'COE',
+            'majorDepartmentId': major.id,
+            'headUserId': head_user.id,
+        },
+    )
+    assert create_department.status_code == status.HTTP_201_CREATED, create_department.text
+    created_department = create_department.json()
+    assert created_department['majorDepartmentName'] == 'College'
+    await db_session.refresh(head_user)
+    assert head_user.department_id == created_department['id']
+    assert head_user.program_id is None
+
+    create_program = await api_client.post(
+        f'/api/v1/university-admin/university-setup/departments/{created_department["id"]}/programs',
+        json={'name': 'BS Civil Engineering', 'programCode': 'BSCE'},
+    )
+    assert create_program.status_code == status.HTTP_201_CREATED, create_program.text
+    created_program = create_program.json()
+
+    update_department = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/departments/{created_department["id"]}',
+        json={
+            'name': 'College of Engineering and Architecture',
+            'shortName': 'CEA',
+            'majorDepartmentId': major.id,
+            'headUserId': head_user.id,
+        },
+    )
+    assert update_department.status_code == status.HTTP_200_OK, update_department.text
+    assert update_department.json()['name'] == 'College of Engineering and Architecture'
+    await db_session.refresh(head_user)
+    assert head_user.department_id == created_department['id']
+    assert head_user.program_id is None
+
+    update_program = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/programs/{created_program["id"]}',
+        json={'name': 'BS Civil Engineering Honors', 'programCode': 'BSCEH'},
+    )
+    assert update_program.status_code == status.HTTP_200_OK, update_program.text
+    assert update_program.json()['programCode'] == 'BSCEH'
+
+    delete_program = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/programs/{created_program["id"]}'
+    )
+    assert delete_program.status_code == status.HTTP_204_NO_CONTENT, delete_program.text
+
+    delete_department = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/departments/{created_department["id"]}'
+    )
+    assert delete_department.status_code == status.HTTP_204_NO_CONTENT, delete_department.text
+
+    remaining_department = await db_session.scalar(
+        select(Department.id).where(Department.id == created_department['id'])
+    )
+    remaining_program = await db_session.scalar(
+        select(Program.id).where(Program.id == created_program['id'])
+    )
+    assert remaining_department is None
+    assert remaining_program is None
+
+
+@pytest.mark.asyncio
+async def test_analyze_departments_programs_import_returns_preview_and_duplicates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    existing_department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major.id,
+        name='College of Engineering',
+        short_name='COE',
+        head_user_id=None,
+    )
+    db_session.add(existing_department)
+    await db_session.flush()
+    db_session.add(
+        Program(
+            university_id=admin_context.university.id,
+            department_id=existing_department.id,
+            name='BS Chemical Engineering',
+            program_code='BSCHE',
+        )
+    )
+    await db_session.commit()
+
+    csv_payload = (
+        'row_type,entity_code,entity_name,major_department_alias,department_alias\n'
+        'department,COE,College of Engineering,COL,\n'
+        'program,BSCHE,BS Chemical Engineering,,COE\n'
+        'department,CHTM,College of Hospitality and Tourism Management,COL,\n'
+        'program,BSHRM,BS Hospitality Management,,CHTM\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
+        files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['rowsDetected'] == 4
+    assert body['validRows'] == 4
+    assert body['warningCount'] == 2
+    assert body['errorCount'] == 0
+    assert len(body['duplicateMatches']) == 2
+    assert {match['entityCode'] for match in body['duplicateMatches']} == {'COE', 'BSCHE'}
+
+
+@pytest.mark.asyncio
+async def test_analyze_departments_programs_import_flags_unknown_major_department(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    csv_payload = (
+        'row_type,entity_code,entity_name,major_department_alias,department_alias\n'
+        'department,COE,College of Engineering,UNKNOWN,\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
+        files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['errorCount'] == 1
+    assert body['rows'][0]['status'] == 'error'
+    assert 'Unknown major department alias "UNKNOWN".' in body['rows'][0]['messages']
+
+
+@pytest.mark.asyncio
+async def test_apply_departments_programs_import_replaces_duplicates_by_code(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    old_major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='Old College',
+        code='OLD',
+    )
+    new_major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=old_major.id,
+        name='Old Engineering',
+        short_name='COE',
+        head_user_id=None,
+    )
+    db_session.add(department)
+    await db_session.flush()
+    program = Program(
+        university_id=admin_context.university.id,
+        department_id=department.id,
+        name='Old Chemical Engineering',
+        program_code='BSCHE',
+    )
+    db_session.add(program)
+    await db_session.commit()
+
+    payload = {
+        'duplicateMode': 'replace',
+        'rows': [
+            {
+                'rowNumber': 2,
+                'rowType': 'department',
+                'entityCode': 'COE',
+                'entityName': 'College of Engineering',
+                'majorDepartmentAlias': 'COL',
+                'departmentAlias': None,
+            },
+            {
+                'rowNumber': 3,
+                'rowType': 'program',
+                'entityCode': 'BSCHE',
+                'entityName': 'BS Chemical Engineering',
+                'majorDepartmentAlias': None,
+                'departmentAlias': 'COE',
+            },
+        ],
+    }
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/apply',
+        json=payload,
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['departmentsUpdated'] == 1
+    assert body['programsUpdated'] == 1
+    await db_session.refresh(department)
+    await db_session.refresh(program)
+    assert department.name == 'College of Engineering'
+    assert department.major_department_id == new_major.id
+    assert program.name == 'BS Chemical Engineering'
+    assert program.department_id == department.id
+
+
+@pytest.mark.asyncio
+async def test_apply_departments_programs_import_skips_duplicates_and_imports_new_rows(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    existing_department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major.id,
+        name='Existing Engineering',
+        short_name='COE',
+        head_user_id=None,
+    )
+    db_session.add(existing_department)
+    await db_session.flush()
+    db_session.add(
+        Program(
+            university_id=admin_context.university.id,
+            department_id=existing_department.id,
+            name='Existing Chemical Engineering',
+            program_code='BSCHE',
+        )
+    )
+    await db_session.commit()
+
+    payload = {
+        'duplicateMode': 'skip',
+        'rows': [
+            {
+                'rowNumber': 2,
+                'rowType': 'department',
+                'entityCode': 'COE',
+                'entityName': 'College of Engineering',
+                'majorDepartmentAlias': 'COL',
+                'departmentAlias': None,
+            },
+            {
+                'rowNumber': 3,
+                'rowType': 'program',
+                'entityCode': 'BSCHE',
+                'entityName': 'BS Chemical Engineering',
+                'majorDepartmentAlias': None,
+                'departmentAlias': 'COE',
+            },
+            {
+                'rowNumber': 4,
+                'rowType': 'department',
+                'entityCode': 'CHTM',
+                'entityName': 'College of Hospitality and Tourism Management',
+                'majorDepartmentAlias': 'COL',
+                'departmentAlias': None,
+            },
+            {
+                'rowNumber': 5,
+                'rowType': 'program',
+                'entityCode': 'BSHRM',
+                'entityName': 'BS Hospitality Management',
+                'majorDepartmentAlias': None,
+                'departmentAlias': 'CHTM',
+            },
+        ],
+    }
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/apply',
+        json=payload,
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['departmentsSkipped'] == 1
+    assert body['programsSkipped'] == 1
+    assert body['departmentsCreated'] == 1
+    assert body['programsCreated'] == 1
+    created_department = await db_session.scalar(
+        select(Department).where(
+            Department.university_id == admin_context.university.id,
+            Department.short_name == 'CHTM',
+        )
+    )
+    created_program = await db_session.scalar(
+        select(Program).where(
+            Program.university_id == admin_context.university.id,
+            Program.program_code == 'BSHRM',
+        )
+    )
+    assert created_department is not None
+    assert created_program is not None
+    assert created_program.department_id == created_department.id
+
+
+@pytest.mark.asyncio
+async def test_replacing_department_head_reassigns_new_head_and_clears_previous_assignment(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    previous_head = await _seed_department_head(
+        db_session,
+        university=admin_context.university,
+        roles=roles,
+        email='previous-head@example.edu',
+    )
+    next_head = await _seed_department_head(
+        db_session,
+        university=admin_context.university,
+        roles=roles,
+        email='next-head@example.edu',
+    )
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major.id,
+        name='College of Business',
+        short_name='COB',
+        head_user_id=previous_head.id,
+    )
+    db_session.add(department)
+    await db_session.flush()
+    previous_head.department_id = department.id
+    previous_head.program_id = None
+    await db_session.commit()
+
+    response = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/departments/{department.id}',
+        json={
+            'name': 'College of Business',
+            'shortName': 'COB',
+            'majorDepartmentId': major.id,
+            'headUserId': next_head.id,
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    await db_session.refresh(previous_head)
+    await db_session.refresh(next_head)
+    assert previous_head.department_id is None
+    assert previous_head.program_id is None
+    assert next_head.department_id == department.id
+    assert next_head.program_id is None
+
+
+@pytest.mark.asyncio
+async def test_department_crud_rejects_cross_tenant_parent_or_head_user(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+    university_factory,
+) -> None:
+    await login_admin(api_client, admin_context)
+    other_university = await university_factory(name='Other Tenant')
+    other_major = await _seed_major_department(
+        db_session,
+        university=other_university,
+        name='Other College',
+        code='OC',
+    )
+    other_head = await _seed_department_head(
+        db_session,
+        university=other_university,
+        roles=roles,
+        email='other-head@example.edu',
+    )
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments',
+        json={
+            'name': 'College of Business',
+            'shortName': 'COB',
+            'majorDepartmentId': other_major.id,
+            'headUserId': other_head.id,
+        },
+    )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
+    body = response.json()
+    assert body['error']['code'] == 'MAJOR_DEPARTMENT_INVALID'
+    assert body['requestId']
+
+
+@pytest.mark.asyncio
+async def test_major_department_create_update_delete_and_in_use_guard(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    create_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/major-departments',
+        json={'name': 'Graduate School', 'shortName': 'GS'},
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED, create_response.text
+    created = create_response.json()
+    assert created['name'] == 'Graduate School'
+    assert created['shortName'] == 'GS'
+
+    update_response = await api_client.patch(
+        f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}',
+        json={'name': 'Graduate Studies', 'shortName': 'GSD'},
+    )
+    assert update_response.status_code == status.HTTP_200_OK, update_response.text
+    assert update_response.json()['name'] == 'Graduate Studies'
+
+    major_department = await db_session.get(MajorDepartment, created['id'])
+    assert major_department is not None
+    linked_department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major_department.id,
+        name='Graduate Programs Office',
+        short_name='GPO',
+    )
+    db_session.add(linked_department)
+    await db_session.commit()
+
+    in_use_response = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}'
+    )
+    assert in_use_response.status_code == status.HTTP_400_BAD_REQUEST, in_use_response.text
+    assert in_use_response.json()['error']['code'] == 'MAJOR_DEPARTMENT_IN_USE'
+
+    await db_session.delete(linked_department)
+    await db_session.commit()
+
+    delete_response = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}'
+    )
+    assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
+    db_session.expire_all()
+    assert await db_session.get(MajorDepartment, created['id']) is None
+
+
+@pytest.mark.asyncio
+async def test_department_and_program_conflicts_return_user_safe_errors(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    major = await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+    department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major.id,
+        name='College of Computer Science',
+        short_name='CCS',
+    )
+    db_session.add(department)
+    await db_session.flush()
+    db_session.add(
+        Program(
+            university_id=admin_context.university.id,
+            department_id=department.id,
+            name='BS Information Technology',
+            program_code='BSIT',
+        )
+    )
+    await db_session.commit()
+
+    duplicate_department = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments',
+        json={
+            'name': 'College of Computer Science',
+            'shortName': 'CCS2',
+            'majorDepartmentId': major.id,
+        },
+    )
+    assert duplicate_department.status_code == status.HTTP_409_CONFLICT, duplicate_department.text
+    assert duplicate_department.json()['error']['code'] == 'DEPARTMENT_CONFLICT'
+
+    duplicate_department_code = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments',
+        json={
+            'name': 'College of Computing',
+            'shortName': 'CCS',
+            'majorDepartmentId': major.id,
+        },
+    )
+    assert duplicate_department_code.status_code == status.HTTP_409_CONFLICT, (
+        duplicate_department_code.text
+    )
+    assert duplicate_department_code.json()['error']['code'] == 'DEPARTMENT_CODE_CONFLICT'
+
+    duplicate_program = await api_client.post(
+        f'/api/v1/university-admin/university-setup/departments/{department.id}/programs',
+        json={'name': 'BS Information Technology', 'programCode': 'BSIT-EVE'},
+    )
+    assert duplicate_program.status_code == status.HTTP_409_CONFLICT, duplicate_program.text
+    assert duplicate_program.json()['error']['code'] == 'PROGRAM_NAME_CONFLICT'
+
+    duplicate_program_code = await api_client.post(
+        f'/api/v1/university-admin/university-setup/departments/{department.id}/programs',
+        json={'name': 'BSIT Evening', 'programCode': 'BSIT'},
+    )
+    assert duplicate_program_code.status_code == status.HTTP_409_CONFLICT, (
+        duplicate_program_code.text
+    )
+    assert duplicate_program_code.json()['error']['code'] == 'PROGRAM_CONFLICT'
+
+
+@pytest.mark.asyncio
+async def test_university_setup_rejects_faculty_role(
+    api_client: AsyncClient,
+    faculty_context: AdminContext,
+) -> None:
+    await login_context(api_client, faculty_context)
+
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/departments-programs'
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN, response.text
+    assert response.json()['error']['code'] == 'FORBIDDEN'
+
+
+@pytest.mark.asyncio
+async def test_university_setup_rejects_super_admin_role(
+    api_client: AsyncClient,
+    super_admin_context: AdminContext,
+) -> None:
+    await login_context(api_client, super_admin_context)
+
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/departments-programs'
+    )
+
+    assert response.status_code == status.HTTP_403_FORBIDDEN, response.text
+    assert response.json()['error']['code'] == 'FORBIDDEN'

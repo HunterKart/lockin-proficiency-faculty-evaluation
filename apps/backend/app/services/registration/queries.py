@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.timezone import ensure_timezone
+from app.core.config import settings
+from app.core.timezone import ensure_timezone, now
+from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.university import (
     RegistrationClaimStatus,
@@ -18,15 +20,16 @@ from app.models.university import (
 )
 from app.models.user import User
 from app.schemas.university_registration import (
+    ActorSummary,
     AttachmentMetadata,
-    ClaimantSummary,
-    ClaimStatus,
+    ClaimSummary,
     DecisionSummary,
     PagedRegistrationRequestList,
-    RegistrationListClaim,
+    RegistrationListRegistrant,
     RegistrationRequestDetail,
     RegistrationRequestListItem,
     ResubmissionInfo,
+    StatusHistoryEntry,
 )
 
 
@@ -41,9 +44,58 @@ def _attachment_download_url(document: Document) -> str | None:
     return f'/api/v1/super-admin/requests/{document.request_id}/attachments/{document.id}/download'
 
 
+def _claim_expiry_datetime(record: UniversityRegistrationRequest) -> datetime | None:
+    if record.claim_last_active_at is None:
+        return None
+    expiry_minutes = max(1, int(settings.registration_claim_expiry_minutes))
+    return ensure_timezone(record.claim_last_active_at) + timedelta(minutes=expiry_minutes)
+
+
+def _claim_summary(
+    record: UniversityRegistrationRequest,
+    *,
+    actor_user_id: int | None,
+) -> ClaimSummary:
+    claim_status = RegistrationClaimStatus(record.claim_status)
+    claimed_by = None
+    claim_started_at = ensure_timezone(record.claim_started_at) if record.claim_started_at else None
+    last_heartbeat_at = (
+        ensure_timezone(record.claim_last_active_at) if record.claim_last_active_at else None
+    )
+    expires_at = _claim_expiry_datetime(record)
+
+    is_stale_active = (
+        claim_status == RegistrationClaimStatus.ACTIVE
+        and expires_at is not None
+        and ensure_timezone(now()) >= expires_at
+    )
+    if is_stale_active:
+        claim_status = RegistrationClaimStatus.EXPIRED
+
+    if not is_stale_active and claim_status == RegistrationClaimStatus.ACTIVE and record.claimed_by:
+        name = _full_name(record.claimed_by)
+        if name:
+            claimed_by = ActorSummary(id=record.claimed_by.id, full_name=name)
+
+    return ClaimSummary(
+        status=claim_status,
+        claimed_by=claimed_by,
+        claim_started_at=claim_started_at,
+        last_heartbeat_at=last_heartbeat_at,
+        expires_at=expires_at,
+        is_owned_by_requester=(
+            actor_user_id is not None
+            and not is_stale_active
+            and claim_status == RegistrationClaimStatus.ACTIVE
+            and record.claimed_by_user_id == actor_user_id
+        ),
+    )
+
+
 async def list_registration_requests(
     session: AsyncSession,
     *,
+    actor_user_id: int | None = None,
     status_filter: str | None = None,
     decision_filter: str | None = None,
     search: str | None = None,
@@ -54,23 +106,14 @@ async def list_registration_requests(
 ) -> PagedRegistrationRequestList:
     conditions: list[Any] = []
 
-    if status_filter == RegistrationRequestStatus.SUBMITTED.value:
-        conditions.append(
-            UniversityRegistrationRequest.status == RegistrationRequestStatus.SUBMITTED.value
-        )
-    elif status_filter == RegistrationRequestStatus.IN_REVIEW.value:
-        conditions.append(
-            UniversityRegistrationRequest.status == RegistrationRequestStatus.IN_REVIEW.value
-        )
-    elif status_filter == 'completed':
-        conditions.append(
-            UniversityRegistrationRequest.status.in_(
-                [
-                    RegistrationRequestStatus.APPROVED.value,
-                    RegistrationRequestStatus.REJECTED.value,
-                ]
-            )
-        )
+    if status_filter in {
+        RegistrationRequestStatus.PENDING_REVIEW.value,
+        RegistrationRequestStatus.PENDING_CONTRACT.value,
+        RegistrationRequestStatus.APPROVED.value,
+        RegistrationRequestStatus.REJECTED.value,
+        RegistrationRequestStatus.ARCHIVED.value,
+    }:
+        conditions.append(UniversityRegistrationRequest.status == status_filter)
 
     if decision_filter in {
         RegistrationDecisionOutcome.APPROVED.value,
@@ -119,7 +162,10 @@ async def list_registration_requests(
     stmt = (
         select(UniversityRegistrationRequest)
         .options(selectinload(UniversityRegistrationRequest.claimed_by))
-        .order_by(UniversityRegistrationRequest.created_at.desc())
+        .order_by(
+            UniversityRegistrationRequest.created_at.desc(),
+            UniversityRegistrationRequest.id.desc(),
+        )
         .limit(page_size)
         .offset((page - 1) * page_size)
     )
@@ -131,12 +177,7 @@ async def list_registration_requests(
 
     items: list[RegistrationRequestListItem] = []
     for record in records:
-        claimed_by = None
-        if record.claimed_by:
-            name = _full_name(record.claimed_by)
-            if name:
-                claimed_by = RegistrationListClaim(id=record.claimed_by.id, full_name=name)
-        requested_at = ensure_timezone(record.created_at)
+        submitted_at = ensure_timezone(record.created_at)
         decision_at = ensure_timezone(record.decision_at) if record.decision_at else None
         items.append(
             RegistrationRequestListItem(
@@ -144,9 +185,19 @@ async def list_registration_requests(
                 university_name=record.university_name,
                 acronym=record.acronym,
                 status=RegistrationRequestStatus(record.status),
-                requested_at=requested_at,
+                submitted_at=submitted_at,
                 decision_at=decision_at,
-                claimed_by=claimed_by,
+                claim=_claim_summary(record, actor_user_id=actor_user_id),
+                registrant=RegistrationListRegistrant(
+                    full_name=' '.join(
+                        part
+                        for part in [record.registrant_first_name, record.registrant_last_name]
+                        if part
+                    ).strip(),
+                    job_title=record.registrant_job_title,
+                    email=record.registrant_email,
+                    phone=record.registrant_phone,
+                ),
             )
         )
 
@@ -157,14 +208,15 @@ async def get_registration_request_detail(
     session: AsyncSession,
     *,
     request_id: int,
+    actor_user_id: int | None = None,
 ) -> RegistrationRequestDetail | None:
     stmt = (
         select(UniversityRegistrationRequest)
         .where(UniversityRegistrationRequest.id == request_id)
         .options(
             selectinload(UniversityRegistrationRequest.documents),
-            selectinload(UniversityRegistrationRequest.claimed_by),
             selectinload(UniversityRegistrationRequest.decided_by),
+            selectinload(UniversityRegistrationRequest.claimed_by),
             selectinload(UniversityRegistrationRequest.parent_request),
             selectinload(UniversityRegistrationRequest.latest_child_request),
         )
@@ -174,17 +226,11 @@ async def get_registration_request_detail(
     if record is None:
         return None
 
-    claimant = None
-    if record.claimed_by:
-        name = _full_name(record.claimed_by)
-        if name:
-            claimant = ClaimantSummary(id=record.claimed_by.id, full_name=name)
-
     decided_by = None
     if record.decided_by:
         name = _full_name(record.decided_by)
         if name:
-            decided_by = ClaimantSummary(id=record.decided_by.id, full_name=name)
+            decided_by = ActorSummary(id=record.decided_by.id, full_name=name)
 
     def sort_documents(documents: Sequence[Document]) -> list[Document]:
         return sorted(documents, key=lambda doc: doc.created_at or datetime.min)
@@ -201,6 +247,17 @@ async def get_registration_request_detail(
     ]
 
     details_payload = record.details if isinstance(record.details, dict) else {}
+    pre_approval_account = (
+        details_payload.get('preApprovalAccount')
+        if isinstance(details_payload.get('preApprovalAccount'), dict)
+        else {}
+    )
+    registrant_school_id = pre_approval_account.get('schoolId')
+    if not isinstance(registrant_school_id, str):
+        registrant_school_id = None
+    registrant_username = pre_approval_account.get('username')
+    if not isinstance(registrant_username, str):
+        registrant_username = None
     website = (
         record.official_website
         or details_payload.get('website')
@@ -208,38 +265,78 @@ async def get_registration_request_detail(
     )
     province = record.province or details_payload.get('province') or ''
 
-    claim_started_at = ensure_timezone(record.claim_started_at) if record.claim_started_at else None
-    last_heartbeat_at = (
-        ensure_timezone(record.claim_last_active_at) if record.claim_last_active_at else None
-    )
     decided_at = ensure_timezone(record.decision_at) if record.decision_at else None
+    submitted_at = ensure_timezone(record.created_at)
+
+    audit_result = await session.execute(
+        select(AuditLog)
+        .where(
+            AuditLog.target_entity == 'UniversityRegistrationRequest',
+            AuditLog.target_id == request_id,
+            AuditLog.action.in_(
+                [
+                    'REGISTRATION_SUBMITTED',
+                    'REGISTRATION_PENDING_CONTRACT',
+                    'REGISTRATION_APPROVED',
+                    'REGISTRATION_REJECTED',
+                ]
+            ),
+        )
+        .options(selectinload(AuditLog.user))
+        .order_by(AuditLog.timestamp.asc(), AuditLog.id.asc())
+    )
+    status_history: list[StatusHistoryEntry] = []
+    for audit in audit_result.scalars().all():
+        actor = None
+        if audit.user:
+            full_name = _full_name(audit.user)
+            if full_name:
+                actor = ActorSummary(id=audit.user.id, full_name=full_name)
+
+        action_status_map = {
+            'REGISTRATION_SUBMITTED': RegistrationRequestStatus.PENDING_REVIEW,
+            'REGISTRATION_PENDING_CONTRACT': RegistrationRequestStatus.PENDING_CONTRACT,
+            'REGISTRATION_APPROVED': RegistrationRequestStatus.APPROVED,
+            'REGISTRATION_REJECTED': RegistrationRequestStatus.REJECTED,
+        }
+        mapped_status = action_status_map.get(audit.action)
+        if mapped_status is None:
+            continue
+
+        status_history.append(
+            StatusHistoryEntry(
+                action=audit.action,
+                status=mapped_status,
+                actor=actor,
+                occurred_at=ensure_timezone(audit.timestamp),
+            )
+        )
 
     return RegistrationRequestDetail(
         id=record.id,
         status=RegistrationRequestStatus(record.status),
+        submitted_at=submitted_at,
         registrant={
             'firstName': record.registrant_first_name,
             'lastName': record.registrant_last_name,
             'jobTitle': record.registrant_job_title,
             'email': record.registrant_email,
             'phone': record.registrant_phone,
+            'schoolId': registrant_school_id,
+            'username': registrant_username,
         },
         university={
             'name': record.university_name,
             'acronym': record.acronym,
             'website': website or '',
+            'universityType': 'Not provided',
             'street': record.street or '',
             'city': record.city or '',
             'province': province,
             'country': record.country or '',
             'postalCode': record.postal_code,
         },
-        claim=ClaimStatus(
-            status=RegistrationClaimStatus(record.claim_status),
-            claimed_by=claimant,
-            claim_started_at=claim_started_at,
-            last_heartbeat_at=last_heartbeat_at,
-        ),
+        claim=_claim_summary(record, actor_user_id=actor_user_id),
         decision=DecisionSummary(
             outcome=RegistrationDecisionOutcome(record.decision_outcome)
             if record.decision_outcome
@@ -254,5 +351,16 @@ async def get_registration_request_detail(
             parent_request_id=record.resubmission_of_request_id,
             latest_child_request_id=record.latest_child_request_id,
             sequence=record.resubmission_sequence,
+        ),
+        status_history=status_history,
+        approval_email_sent_at=(
+            ensure_timezone(record.approval_email_sent_at)
+            if record.approval_email_sent_at
+            else None
+        ),
+        activation_completed_at=(
+            ensure_timezone(record.activation_completed_at)
+            if record.activation_completed_at
+            else None
         ),
     )

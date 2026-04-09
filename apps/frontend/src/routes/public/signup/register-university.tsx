@@ -7,7 +7,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { z } from 'zod'
-import { ChevronsUpDown, Check, Loader2 } from 'lucide-react'
+import {
+  ChevronsUpDown,
+  Check,
+  FileText,
+  Info,
+  Landmark,
+  Loader2,
+  Trash2,
+  User,
+} from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { isValidPhoneNumber } from 'libphonenumber-js/min'
 
@@ -66,6 +75,8 @@ import {
   normalizePersonName,
   optionalTextField,
   requiredTextField,
+  SCHOOL_ID_MESSAGE,
+  SCHOOL_ID_PATTERN,
 } from '@/lib/validation'
 import { toast } from 'sonner'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
@@ -101,8 +112,6 @@ const IS_TEST_ENV =
   isNodeTestEnv ||
   import.meta.env.MODE === 'test' ||
   import.meta.env?.VITEST === 'true'
-
-const schoolIdPattern = /^[A-Za-z0-9]+$/
 
 type AddressSegment = {
   original: string
@@ -223,29 +232,29 @@ const phoneSchema = z
 
 const registrationSchema = z.object({
   universityName: requiredTextField({
-    fieldLabel: 'University name',
+    fieldLabel: 'University Name',
     minLength: 2,
     maxLength: 255,
   }),
   acronym: requiredTextField({ fieldLabel: 'Acronym', minLength: 2, maxLength: 30 }),
   website: websiteSchema,
-  street: requiredTextField({ fieldLabel: 'Street address', minLength: 2, maxLength: 255 }),
+  street: requiredTextField({ fieldLabel: 'Street Address', minLength: 2, maxLength: 255 }),
   countryIso2: requiredTextField({ fieldLabel: 'Country', minLength: 2, maxLength: 2 }),
   stateId: z.string().optional(),
   stateIso2: z.string().optional(),
   cityId: requiredTextField({ fieldLabel: 'City', minLength: 1, maxLength: 10 }),
   postalCode: requiredTextField({
-    fieldLabel: 'Postal code',
+    fieldLabel: 'Postal Code',
     minLength: 2,
     maxLength: 20,
-    minMessage: 'Postal code must be at least 2 characters.',
+    minMessage: 'Postal Code must be at least 2 characters.',
   }),
   registrantSchoolId: requiredTextField({
     fieldLabel: 'University/School ID',
     minLength: 1,
     maxLength: 100,
-  }).refine((value) => schoolIdPattern.test(value), {
-    message: 'University/School ID must contain letters and numbers only.',
+  }).refine((value) => SCHOOL_ID_PATTERN.test(value), {
+    message: SCHOOL_ID_MESSAGE,
   }),
   registrantFirstName: requiredTextField({
     fieldLabel: 'First name',
@@ -645,10 +654,6 @@ export default function RegisterUniversityRoute(): JSX.Element {
     [watchedAcronym, watchedSchoolId],
   )
 
-  const previewRowClass = 'flex items-start gap-4'
-  const previewTermClass = 'w-40 shrink-0 text-muted-foreground'
-  const previewDefinitionClass = 'min-w-0 break-words whitespace-normal text-sm text-foreground'
-
   const totalAttachmentSize = useMemo(
     () => attachments.reduce((sum, file) => sum + file.size, 0),
     [attachments],
@@ -720,7 +725,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
         code === 'SCHOOL_ID_TOO_LONG' ||
         code === 'SCHOOL_ID_INVALID'
       ) {
-        const nextMessage = message ?? 'University/School ID must contain letters and numbers only.'
+        const nextMessage = message ?? SCHOOL_ID_MESSAGE
         form.setError('registrantSchoolId', { type: 'server', message: nextMessage })
         setStep(2)
         setFormError(nextMessage)
@@ -810,6 +815,19 @@ export default function RegisterUniversityRoute(): JSX.Element {
   const removeAttachment = (index: number) => {
     setAttachments((prev) => prev.filter((_, idx) => idx !== index))
   }
+
+  const downloadAttachment = useCallback((file: File) => {
+    if (typeof window === 'undefined') return
+    const objectUrl = URL.createObjectURL(file)
+    const anchor = document.createElement('a')
+    anchor.href = objectUrl
+    anchor.download = file.name
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+  }, [])
 
   const goToStep = async (nextStep: WizardStep) => {
     if (nextStep <= step) {
@@ -1053,12 +1071,22 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
   const showStatusOverlay =
     !hasSubmissionResult && !blockingStatus && !cachedBlockedDuringError && statusLoading
+  const blockingStatusLabel =
+    statusData?.status === 'approved'
+      ? 'approved'
+      : statusData?.status === 'pending_contract'
+        ? 'pending contract'
+        : 'pending review'
+  const blockingDescription =
+    statusData?.status === 'approved'
+      ? 'Your registration has already been approved. Please use the verification email that was sent to finish account setup.'
+      : 'You are not permitted to submit another university registration while this request is still under review.'
 
   if (!hasSubmissionResult && (blockingStatus || cachedBlockedDuringError)) {
     return (
       <AuthShell className="max-w-3xl" backLink={{ label: backLabel, onClick: handleBack }}>
         <div className="w-full rounded-3xl border border-border bg-background px-5 py-8 shadow-sm sm:px-8 sm:py-12">
-          <p className="text-sm font-medium text-primary">Register a University</p>
+          <p className="text-sm font-bold text-primary">REGISTER A UNIVERSITY</p>
           <h1
             ref={blockingHeadingRef}
             tabIndex={-1}
@@ -1070,13 +1098,10 @@ export default function RegisterUniversityRoute(): JSX.Element {
             <p>
               Thank you for submitting your registration. Request ID{' '}
               <span className="font-semibold text-foreground">#{statusData?.requestId ?? '—'}</span>{' '}
-              is on our review queue. Expect an update within two to three business days.
+              is currently marked as {blockingStatusLabel}. Expect an update within two to three
+              business days unless you have already received an approval email.
             </p>
-            <p>
-              We’ll email you as soon as a decision is made. For the time being, you are not
-              permitted to submit another university registration because you have a pending
-              request.
-            </p>
+            <p>{blockingDescription}</p>
           </div>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button variant="outline" onClick={() => navigate({ to: publicPaths.contact })}>
@@ -1114,13 +1139,13 @@ export default function RegisterUniversityRoute(): JSX.Element {
           )}
           aria-busy={showStatusOverlay}
         >
-          <p className="text-sm font-medium text-primary">Register a University</p>
+          <p className="text-sm font-bold text-primary">REGISTER A UNIVERSITY</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
-            Submit your university for review
+            Submit Your University for Review
           </h1>
           <p className="mt-4 text-base leading-relaxed text-muted-foreground">
-            Share your campus details and supporting documents. Our Super Admin team reviews every
-            submission and will follow up within two to three business days.
+            Share your campus details and supporting documents. Our Platform Admin team reviews
+            every submission and will follow up within two to three business days.
           </p>
           {statusError ? (
             <p
@@ -1135,9 +1160,9 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
             {[
-              { id: 1, label: 'University details' },
+              { id: 1, label: 'University Details' },
               { id: 2, label: 'Registrant' },
-              { id: 3, label: 'Review & submit' },
+              { id: 3, label: 'Review & Submit' },
             ].map(({ id, label }) => (
               <button
                 key={label}
@@ -1167,27 +1192,22 @@ export default function RegisterUniversityRoute(): JSX.Element {
                 </div>
               ) : null}
 
-              <p className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
-                Your entries are not saved. If you refresh or leave this page, you will lose your
-                changes.
-              </p>
-
               {step === 1 ? (
                 <section className="space-y-6">
-                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
+                  <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/30 p-6">
                     <div>
-                      <h2 className="text-lg font-semibold text-foreground">University</h2>
+                      <h2 className="text-lg font-semibold text-foreground">University Details</h2>
                       <p className="text-sm text-muted-foreground">
                         Start with the official details for the institution you’re registering.
                       </p>
                     </div>
-                    <div className="grid items-start gap-4 md:grid-cols-2">
+                    <div className="grid items-start gap-x-4 gap-y-1 md:grid-cols-2 [&_[data-slot=form-item]]:gap-1 [&_[data-slot=form-message]]:min-h-0 [&_[data-slot=form-message]]:leading-5">
                       <FormField
                         control={form.control}
                         name="universityName"
                         render={({ field }) => (
                           <FormItem className="md:col-span-2">
-                            <FormLabel>University name</FormLabel>
+                            <FormLabel>University Name</FormLabel>
                             <FormControl>
                               <Input
                                 placeholder="e.g., Harborview University"
@@ -1208,9 +1228,6 @@ export default function RegisterUniversityRoute(): JSX.Element {
                             <FormControl>
                               <Input placeholder="HVU" {...field} />
                             </FormControl>
-                            <FormDescription>
-                              We’ll suggest one automatically—you can edit anytime.
-                            </FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}
@@ -1219,8 +1236,8 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         control={form.control}
                         name="website"
                         render={({ field }) => (
-                          <FormItem className="md:col-span-2">
-                            <FormLabel>Official website (optional)</FormLabel>
+                          <FormItem>
+                            <FormLabel>Official Website (Optional)</FormLabel>
                             <FormControl>
                               <Input
                                 placeholder="https://example.edu"
@@ -1233,9 +1250,6 @@ export default function RegisterUniversityRoute(): JSX.Element {
                                 }}
                               />
                             </FormControl>
-                            <FormDescription>
-                              We’ll normalize the URL so it always includes https://
-                            </FormDescription>
                             <FormMessage />
                           </FormItem>
                         )}
@@ -1245,7 +1259,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         name="street"
                         render={({ field }) => (
                           <FormItem className="md:col-span-2">
-                            <FormLabel>Street address</FormLabel>
+                            <FormLabel>Street Address</FormLabel>
                             <FormControl>
                               <Input
                                 placeholder="123 University Ave"
@@ -1272,7 +1286,13 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         control={form.control}
                         name="countryIso2"
                         render={({ field }) => (
-                          <FormItem>
+                          <FormItem
+                            className={
+                              statesQuery.isLoading || stateSelectionRequired
+                                ? undefined
+                                : 'md:col-span-2'
+                            }
+                          >
                             <FormLabel>Country</FormLabel>
                             <Popover open={countryPopoverOpen} onOpenChange={setCountryPopoverOpen}>
                               <PopoverTrigger asChild>
@@ -1569,7 +1589,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         name="postalCode"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>Postal code</FormLabel>
+                            <FormLabel>Postal Code</FormLabel>
                             <FormControl>
                               <Input autoComplete="postal-code" {...field} />
                             </FormControl>
@@ -1583,11 +1603,12 @@ export default function RegisterUniversityRoute(): JSX.Element {
                   <section className="space-y-3">
                     <Dropzone
                       id={dropzoneInputId}
-                      label="Supporting documents"
-                      description="Upload accreditation certificates or proof of affiliation. PDFs, PNG/JPEG images, and DOCX files are supported. Maximum of five files (5 MB each, 15 MB total). Attachments reset if you refresh this page."
+                      label="Supporting Documents"
+                      description="Upload accreditation certificates or proof of affiliation."
                       accept={ACCEPTED_FILE_TYPES}
                       multiple
                       onFiles={addFiles}
+                      compact={attachments.length > 0}
                     />
                     {attachmentError ? (
                       <p
@@ -1609,16 +1630,22 @@ export default function RegisterUniversityRoute(): JSX.Element {
                             key={`${file.name}-${index}`}
                             className="flex items-center justify-between rounded-md border border-border px-3 py-2"
                           >
-                            <span>
+                            <button
+                              type="button"
+                              onClick={() => downloadAttachment(file)}
+                              className="text-left text-foreground underline underline-offset-2 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                              aria-label={`Download ${file.name}`}
+                            >
                               {file.name} ({Math.max(1, Math.round(file.size / 1024))} KB)
-                            </span>
+                            </button>
                             <Button
                               variant="outline"
-                              size="sm"
+                              size="icon"
                               type="button"
+                              aria-label={`Remove ${file.name}`}
                               onClick={() => removeAttachment(index)}
                             >
-                              Remove
+                              <Trash2 className="size-4" aria-hidden="true" />
                             </Button>
                           </li>
                         ))}
@@ -1629,190 +1656,186 @@ export default function RegisterUniversityRoute(): JSX.Element {
                     ) : null}
                   </section>
 
-                  <div className="flex justify-end">
+                  <div className="mt-2 flex justify-end border-t border-border/70 pt-3">
                     <Button type="button" onClick={() => goToStep(2)}>
-                      Continue to registrant
+                      Continue to Registrant
                     </Button>
                   </div>
                 </section>
               ) : null}
 
               {step === 2 ? (
-                <section className="space-y-6">
-                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                    <div>
-                      <h2 className="text-lg font-semibold text-foreground">Personal details</h2>
-                      <p className="text-sm text-muted-foreground">
-                        Tell us who is submitting this request.
-                      </p>
-                    </div>
-                    <div className="grid gap-4 md:grid-cols-3">
-                      <FormField
-                        control={form.control}
-                        name="registrantFirstName"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>First name</FormLabel>
-                            <FormControl>
-                              <Input autoComplete="given-name" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="registrantMiddleName"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Middle name (optional)</FormLabel>
-                            <FormControl>
-                              <Input {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="registrantLastName"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Last name</FormLabel>
-                            <FormControl>
-                              <Input autoComplete="family-name" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="registrantSchoolId"
-                        render={({ field }) => (
-                          <FormItem className="md:col-span-3">
-                            <FormLabel>University/School ID</FormLabel>
-                            <FormControl>
-                              <Input placeholder="e.g., 2025ADM001" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                    <div>
-                      <h2 className="text-lg font-semibold text-foreground">
-                        Role and contact information
-                      </h2>
-                      <p className="text-sm text-muted-foreground">
-                        Share how they contribute and how we can reach them.
-                      </p>
-                    </div>
-                    <div className="grid items-start gap-4 md:grid-cols-2">
-                      <FormField
-                        control={form.control}
-                        name="registrantJobTitle"
-                        render={({ field }) => (
-                          <FormItem className="md:col-span-2">
-                            <FormLabel>Job title / Position</FormLabel>
-                            <FormControl>
-                              <Input placeholder="Director of Admissions" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="registrantEmail"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Work email</FormLabel>
-                            <FormControl>
-                              <Input type="email" autoComplete="email" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="registrantPhone"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel htmlFor="registrantPhone">
-                              Contact phone (optional)
-                            </FormLabel>
-                            <FormControl>
-                              <Suspense
-                                fallback={
-                                  <Input
-                                    id="registrantPhone"
-                                    readOnly
-                                    disabled
-                                    value={field.value || ''}
-                                    placeholder="Loading phone input…"
-                                  />
-                                }
-                              >
-                                <PhoneInputField
-                                  id="registrantPhone"
-                                  defaultCountry="PH"
-                                  withCountryCallingCode
-                                  placeholder="e.g., +63 917 123 4567"
-                                  value={field.value || ''}
-                                  onChange={(value) => field.onChange(value ?? '')}
-                                  onBlur={field.onBlur}
-                                />
-                              </Suspense>
-                            </FormControl>
-                            <FormDescription className="text-muted-foreground">
-                              Defaults to Philippines (+63). Switch the country if you need a
-                              different code.
-                            </FormDescription>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                    <div>
-                      <h2 className="text-lg font-semibold text-foreground">Account setup</h2>
-                      <p className="text-sm text-muted-foreground">
-                        When approved, this registrant becomes the first university admin. You can
-                        review the generated username before creating the account.
-                      </p>
-                    </div>
-                    <FormItem>
-                      <FormLabel htmlFor="registrant-username">Username</FormLabel>
-                      <FormControl>
-                        <Input
-                          id="registrant-username"
-                          placeholder="e.g., hvu-2025adm001"
-                          value={registrantUsernameSuggestion}
-                          readOnly
-                          aria-readonly="true"
+                <section className="space-y-3">
+                  <div className="overflow-hidden rounded-2xl border border-border/60 bg-muted/30">
+                    <section className="space-y-3 p-4">
+                      <div>
+                        <h2 className="text-lg font-semibold text-foreground">Personal Details</h2>
+                        <p className="text-sm text-muted-foreground">
+                          Tell us who is submitting this request.
+                        </p>
+                      </div>
+                      <div className="grid gap-x-3 gap-y-2 md:grid-cols-3 [&_[data-slot=form-item]]:gap-1 [&_[data-slot=form-message]]:min-h-0 [&_[data-slot=form-message]]:leading-5">
+                        <FormField
+                          control={form.control}
+                          name="registrantFirstName"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>First Name</FormLabel>
+                              <FormControl>
+                                <Input autoComplete="given-name" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
                         />
-                      </FormControl>
-                      <FormDescription>
-                        Automatically generated from acronym and University/School ID. 8–25
-                        characters, lowercase letters, numbers, dots, and hyphens only. This field
-                        is not editable.
-                      </FormDescription>
-                    </FormItem>
+                        <FormField
+                          control={form.control}
+                          name="registrantMiddleName"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Middle Name (Optional)</FormLabel>
+                              <FormControl>
+                                <Input {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="registrantLastName"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Last Name</FormLabel>
+                              <FormControl>
+                                <Input autoComplete="family-name" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="registrantSchoolId"
+                          render={({ field }) => (
+                            <FormItem className="md:col-span-3">
+                              <FormLabel>University/School ID</FormLabel>
+                              <FormControl>
+                                <Input placeholder="e.g., 2025ADM001" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+                    </section>
+
+                    <div className="border-t border-border/70" aria-hidden="true" />
+
+                    <section className="space-y-3 p-4">
+                      <div>
+                        <h2 className="text-lg font-semibold text-foreground">
+                          Role and Contact Information
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                          Share how they contribute and how we can reach them.
+                        </p>
+                      </div>
+                      <div className="grid items-start gap-x-3 gap-y-2 md:grid-cols-2 [&_[data-slot=form-item]]:gap-1 [&_[data-slot=form-message]]:min-h-0 [&_[data-slot=form-message]]:leading-5">
+                        <FormField
+                          control={form.control}
+                          name="registrantJobTitle"
+                          render={({ field }) => (
+                            <FormItem className="md:col-span-2">
+                              <FormLabel>Job Title / Position</FormLabel>
+                              <FormControl>
+                                <Input placeholder="Director of Admissions" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="registrantEmail"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Work Email</FormLabel>
+                              <FormControl>
+                                <Input type="email" autoComplete="email" {...field} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="registrantPhone"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel htmlFor="registrantPhone">
+                                Contact Phone (Optional)
+                              </FormLabel>
+                              <FormControl>
+                                <Suspense
+                                  fallback={
+                                    <Input
+                                      id="registrantPhone"
+                                      readOnly
+                                      disabled
+                                      value={field.value || ''}
+                                      placeholder="Loading phone input…"
+                                    />
+                                  }
+                                >
+                                  <PhoneInputField
+                                    id="registrantPhone"
+                                    defaultCountry="PH"
+                                    withCountryCallingCode
+                                    placeholder="e.g., +63 917 123 4567"
+                                    value={field.value || ''}
+                                    onChange={(value) => field.onChange(value ?? '')}
+                                    onBlur={field.onBlur}
+                                  />
+                                </Suspense>
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
+                    </section>
+
+                    <div className="border-t border-border/70" aria-hidden="true" />
+
+                    <section className="space-y-3 p-4">
+                      <div>
+                        <h2 className="text-lg font-semibold text-foreground">Account Setup</h2>
+                        <p className="text-sm text-muted-foreground">
+                          Username is auto-generated and read-only.
+                        </p>
+                      </div>
+                      <FormItem>
+                        <FormLabel htmlFor="registrant-username">Username</FormLabel>
+                        <FormControl>
+                          <Input
+                            id="registrant-username"
+                            placeholder="e.g., hvu-2025adm001"
+                            value={registrantUsernameSuggestion}
+                            readOnly
+                            aria-readonly="true"
+                          />
+                        </FormControl>
+                      </FormItem>
+                    </section>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="mt-2 flex items-center justify-between gap-3 border-t border-border/70 pt-3">
                     <Button type="button" variant="outline" onClick={() => goToStep(1)}>
-                      Back to university details
+                      Back to University Details
                     </Button>
                     <Button type="button" onClick={() => goToStep(3)}>
-                      Review details
+                      Review Details
                     </Button>
                   </div>
                 </section>
@@ -1820,183 +1843,245 @@ export default function RegisterUniversityRoute(): JSX.Element {
 
               {step === 3 ? (
                 <section className="space-y-6">
-                  <div className="space-y-6 rounded-2xl border border-border/60 bg-muted/30 p-6">
-                    <div>
-                      <h2 className="text-lg font-semibold text-foreground">Preview</h2>
-                      <p className="text-sm text-muted-foreground">
-                        Confirm everything looks correct before submitting. You can go back to make
-                        changes.
-                      </p>
-                    </div>
-                    <div className="grid gap-6">
-                      <div>
-                        <h3 className="text-sm font-medium text-muted-foreground">University</h3>
-                        <dl className="mt-2 space-y-2">
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Name</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('universityName') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Acronym</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('acronym') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Website</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('website') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Address</dt>
-                            <dd className={previewDefinitionClass}>{previewAddress || '—'}</dd>
-                          </div>
-                        </dl>
+                  <div className="rounded-2xl border border-border/60 bg-muted/30 p-6">
+                    <section className="space-y-4">
+                      <div className="flex items-center gap-2 text-primary">
+                        <Landmark className="size-4" aria-hidden="true" />
+                        <h2 className="text-xs font-semibold uppercase tracking-[0.12em]">
+                          University Details
+                        </h2>
                       </div>
-                      <div>
-                        <h3 className="text-sm font-medium text-muted-foreground">Registrant</h3>
-                        <dl className="mt-2 space-y-2">
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Name</dt>
-                            <dd className={previewDefinitionClass}>
-                              {[
-                                form.getValues('registrantFirstName'),
-                                form.getValues('registrantMiddleName'),
-                                form.getValues('registrantLastName'),
-                              ]
-                                .filter(Boolean)
-                                .join(' ') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Job title</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('registrantJobTitle') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Email</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('registrantEmail') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Phone</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('registrantPhone') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>University/School ID</dt>
-                            <dd className={previewDefinitionClass}>
-                              {form.getValues('registrantSchoolId') || '—'}
-                            </dd>
-                          </div>
-                          <div className={previewRowClass}>
-                            <dt className={previewTermClass}>Username</dt>
-                            <dd className={previewDefinitionClass}>
-                              {registrantUsernameSuggestion || '—'}
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-medium text-muted-foreground">
-                          Supporting documents
-                        </h3>
-                        {attachments.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">No documents attached.</p>
-                        ) : (
-                          <ul className="mt-2 space-y-1 text-sm text-foreground">
-                            {attachments.map((file) => (
-                              <li key={file.name}>{file.name}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+                      <dl className="grid gap-x-10 gap-y-5 md:grid-cols-2">
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            University Name
+                          </dt>
+                          <dd className="text-base font-semibold text-foreground">
+                            {form.getValues('universityName') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Acronym
+                          </dt>
+                          <dd className="text-base font-semibold text-foreground">
+                            {form.getValues('acronym') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Website
+                          </dt>
+                          <dd className="text-sm font-medium text-foreground">
+                            {form.getValues('website') ? (
+                              <a
+                                href={form.getValues('website')}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="break-all text-primary hover:underline"
+                              >
+                                {form.getValues('website')}
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Address
+                          </dt>
+                          <dd className="text-sm font-medium text-foreground">
+                            {previewAddress || '—'}
+                          </dd>
+                        </div>
+                      </dl>
+                    </section>
 
-                  <section className="space-y-3">
-                    <FormField
-                      control={form.control}
-                      name="hasAuthority"
-                      render={({ field }) => (
-                        <FormItem className="flex items-start gap-3 text-sm text-foreground">
-                          <FormControl>
-                            <Checkbox
-                              checked={field.value}
-                              onChange={(event) => field.onChange(event.target.checked)}
-                              ref={field.ref}
-                              className="mt-1 shrink-0"
-                            />
-                          </FormControl>
-                          <div className="space-y-1 leading-relaxed">
-                            <FormLabel className="font-medium leading-relaxed text-foreground">
-                              I confirm that I am authorized to submit this registration on behalf
-                              of my university, and I understand the repercussions of an
-                              illegitimate request.
-                            </FormLabel>
-                            <FormMessage />
-                          </div>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="acceptedTerms"
-                      render={({ field }) => (
-                        <FormItem className="flex items-start gap-3 text-sm text-foreground">
-                          <FormControl>
-                            <Checkbox
-                              checked={field.value}
-                              onChange={(event) => field.onChange(event.target.checked)}
-                              ref={field.ref}
-                              className="mt-1 shrink-0"
-                            />
-                          </FormControl>
-                          <div className="space-y-1 leading-relaxed">
-                            <FormLabel className="font-medium leading-relaxed text-foreground">
-                              I have read and agreed to Proficiency’s{' '}
+                    <div className="my-6 border-t border-border/70" aria-hidden="true" />
+
+                    <section className="space-y-4">
+                      <div className="flex items-center gap-2 text-primary">
+                        <User className="size-4" aria-hidden="true" />
+                        <h2 className="text-xs font-semibold uppercase tracking-[0.12em]">
+                          Registrant
+                        </h2>
+                      </div>
+                      <dl className="grid gap-x-10 gap-y-5 md:grid-cols-2">
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Name
+                          </dt>
+                          <dd className="text-base font-semibold text-foreground">
+                            {[
+                              form.getValues('registrantFirstName'),
+                              form.getValues('registrantMiddleName'),
+                              form.getValues('registrantLastName'),
+                            ]
+                              .filter(Boolean)
+                              .join(' ') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Job Title
+                          </dt>
+                          <dd className="text-base font-semibold text-foreground">
+                            {form.getValues('registrantJobTitle') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Email
+                          </dt>
+                          <dd className="text-sm font-medium text-foreground">
+                            {form.getValues('registrantEmail') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Phone
+                          </dt>
+                          <dd className="text-sm font-medium text-foreground">
+                            {form.getValues('registrantPhone') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            University/School ID
+                          </dt>
+                          <dd className="text-base font-semibold text-foreground">
+                            {form.getValues('registrantSchoolId') || '—'}
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            Username
+                          </dt>
+                          <dd className="text-base font-semibold text-foreground">
+                            {registrantUsernameSuggestion || '—'}
+                          </dd>
+                        </div>
+                      </dl>
+                    </section>
+
+                    <div className="my-6 border-t border-border/70" aria-hidden="true" />
+
+                    <section className="space-y-4">
+                      <div className="flex items-center gap-2 text-primary">
+                        <FileText className="size-4" aria-hidden="true" />
+                        <h2 className="text-xs font-semibold uppercase tracking-[0.12em]">
+                          Supporting Documents
+                        </h2>
+                      </div>
+                      {attachments.length === 0 ? (
+                        <div className="flex items-center gap-2 rounded-lg bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+                          <Info className="size-4 shrink-0" aria-hidden="true" />
+                          <p className="italic">No documents attached.</p>
+                        </div>
+                      ) : (
+                        <ul className="space-y-2 text-xs text-foreground">
+                          {attachments.map((file, index) => (
+                            <li
+                              key={`${file.name}-${index}`}
+                              className="rounded-md border border-border/70 bg-background/70 px-3 py-2"
+                            >
                               <button
                                 type="button"
-                                className="underline decoration-dotted underline-offset-4"
-                                onClick={() => setTermsOpen(true)}
+                                onClick={() => downloadAttachment(file)}
+                                className="text-left text-foreground underline underline-offset-2 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                                aria-label={`Download ${file.name}`}
                               >
-                                terms and conditions
+                                {file.name}
                               </button>
-                              .
-                            </FormLabel>
-                            <FormMessage />
-                          </div>
-                        </FormItem>
+                            </li>
+                          ))}
+                        </ul>
                       )}
-                    />
+                    </section>
+                  </div>
+
+                  <section className="rounded-xl border border-border/60 bg-muted/30 p-3">
+                    <div className="space-y-2.5">
+                      <FormField
+                        control={form.control}
+                        name="hasAuthority"
+                        render={({ field }) => (
+                          <FormItem className="flex items-start gap-3 text-sm text-foreground">
+                            <FormControl>
+                              <Checkbox
+                                checked={field.value}
+                                onChange={(event) => field.onChange(event.target.checked)}
+                                ref={field.ref}
+                                className="mt-1 shrink-0"
+                              />
+                            </FormControl>
+                            <div className="space-y-1 leading-relaxed">
+                              <FormLabel className="text-sm font-medium leading-6 text-foreground">
+                                I confirm that I am authorized to submit this registration on behalf
+                                of my university, and I understand the repercussions of an
+                                illegitimate request.
+                              </FormLabel>
+                              <FormMessage />
+                            </div>
+                          </FormItem>
+                        )}
+                      />
+                      <div className="border-t border-border/70" aria-hidden="true" />
+                      <FormField
+                        control={form.control}
+                        name="acceptedTerms"
+                        render={({ field }) => (
+                          <FormItem className="flex items-start gap-3 text-sm text-foreground">
+                            <FormControl>
+                              <Checkbox
+                                checked={field.value}
+                                onChange={(event) => field.onChange(event.target.checked)}
+                                ref={field.ref}
+                                className="mt-1 shrink-0"
+                              />
+                            </FormControl>
+                            <div className="space-y-1 leading-relaxed">
+                              <FormLabel className="text-sm font-medium leading-6 text-foreground">
+                                I have read and agreed to Proficiency’s{' '}
+                                <button
+                                  type="button"
+                                  className="underline decoration-dotted underline-offset-4"
+                                  onClick={() => setTermsOpen(true)}
+                                >
+                                  terms and conditions
+                                </button>
+                                .
+                              </FormLabel>
+                              <FormMessage />
+                            </div>
+                          </FormItem>
+                        )}
+                      />
+                    </div>
+                    {shouldRenderRegistrationTurnstile ? (
+                      <div className="mt-3 border-t border-border/70 pt-3 text-center">
+                        <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                          Human Verification
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Complete the CAPTCHA to verify that you are human.
+                        </p>
+                        <div className="mt-2 mx-auto max-w-xs">
+                          <CaptchaTurnstile
+                            siteKey={SITE_KEY!}
+                            onVerify={setTurnstileToken}
+                            onExpire={() => setTurnstileToken(null)}
+                            resetSignal={turnstileReset}
+                          />
+                        </div>
+                      </div>
+                    ) : null}
                   </section>
 
-                  {shouldRenderRegistrationTurnstile ? (
-                    <div className="rounded-lg border border-border p-4">
-                      <p className="text-sm font-medium text-foreground">Human verification</p>
-                      <p className="text-sm text-muted-foreground">
-                        Complete the CAPTCHA to verify that you are human.
-                      </p>
-                      <div className="mt-3">
-                        <CaptchaTurnstile
-                          siteKey={SITE_KEY!}
-                          onVerify={setTurnstileToken}
-                          onExpire={() => setTurnstileToken(null)}
-                          resetSignal={turnstileReset}
-                        />
-                      </div>
-                    </div>
-                  ) : null}
-
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="mt-2 flex items-center justify-between gap-3 border-t border-border/70 pt-3">
                     <Button type="button" variant="outline" onClick={() => goToStep(2)}>
-                      Back to registrant details
+                      Back to Registrant Details
                     </Button>
                     <Button
                       type="submit"
@@ -2008,7 +2093,7 @@ export default function RegisterUniversityRoute(): JSX.Element {
                         (shouldRenderRegistrationTurnstile && !turnstileToken)
                       }
                     >
-                      {registrationMutation.isPending ? 'Submitting…' : 'Submit for review'}
+                      {registrationMutation.isPending ? 'Submitting…' : 'Submit for Review'}
                     </Button>
                   </div>
                 </section>

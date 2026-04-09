@@ -27,18 +27,20 @@ export function EvaluationUnsavedChangesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="rounded-2xl border-border/70 p-6 shadow-xl sm:max-w-lg"
-        onInteractOutside={(event) => event.preventDefault()}
+        className="gap-0 overflow-hidden rounded-2xl border-border/70 p-0 shadow-xl sm:max-w-lg"
+        dismissOnInteractOutside={false}
       >
-        <DialogHeader className="space-y-3 text-left">
+        <DialogHeader className="border-b border-border/70 px-6 py-5 text-left">
           <DialogTitle className="text-xl font-semibold">Unsaved Changes</DialogTitle>
-          <DialogDescription className="leading-relaxed">
+        </DialogHeader>
+        <div className="px-6 py-5">
+          <DialogDescription className="leading-relaxed text-muted-foreground">
             You have unsaved changes in this evaluation.
             <br />
             If you leave this page, the current draft for this evaluation will be discarded.
           </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+        </div>
+        <DialogFooter className="flex flex-col-reverse gap-2 border-t border-border/70 px-6 py-4 sm:flex-row sm:justify-end">
           <Button
             type="button"
             variant="outline"

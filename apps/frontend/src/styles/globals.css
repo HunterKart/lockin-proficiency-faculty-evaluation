@@ -260,6 +260,11 @@ a[aria-disabled='true'] {
   cursor: not-allowed;
 }
 
+[data-password-toggle-input]::-ms-reveal,
+[data-password-toggle-input]::-ms-clear {
+  display: none;
+}
+
 input[type='checkbox'] {
   cursor: pointer;
 }

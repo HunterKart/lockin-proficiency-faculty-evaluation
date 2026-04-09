@@ -56,7 +56,7 @@ Read the scoped guides as soon as the task shape is clear:
 
 ## Stable commands
 
-- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make repo-sanity`
+- Setup: `make bootstrap`, `make setup`, `make env-bootstrap`, `make bootstrap-analysis-assets`, `make repo-sanity`
 - Dev servers: `make dev-backend`, `make dev-frontend`
 - Docker dev stack: `make dc-start`, `make build`, `make up`, `make down`, `make clean`, `make migrate-dc`
 - Checks: `make repo-sanity`, `make workspace-doctor`, `make secret-scan`, `make fmt-check`, `make lint`, `make typecheck`, `make test`, `make ci`
@@ -99,7 +99,7 @@ Do:
 - Read the relevant code before editing; do not rely on guesses.
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
-- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
+- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, do not add a second footer summary or bespoke pagination controls beside `TablePagination`, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.
@@ -135,7 +135,7 @@ These rules stay in the root file because repo-root and cross-app tasks need the
 - Frontend integration suites must stay behavior-scoped. Do not keep appending unrelated scenarios to one large file; split route-heavy hotspots by workflow or concern and keep shared setup in nearby helper modules.
 - Reuse shared helpers for router bootstrapping, React Query setup, MSW defaults, fixture builders, and readiness waits instead of copy-pasting full app setup across many tests.
 - Use the shared test setup to clear browser storage, auth or session hints, timers, query clients, and globals between tests so suites do not depend on file order or leftover state.
-- `npm --prefix apps/frontend run test:integration -- --run` uses the batched integration runner for whole-suite or CI-style runs. Pass explicit test-file targets when you need a direct focused run without batching.
+- `npm --prefix apps/frontend run test:integration -- --run` uses the batched integration runner for whole-suite or CI-style runs, with one file per batch by default for stability and one retry for the integration tier. Pass explicit test-file targets when you need a direct focused run without batching.
 - Keep tests deterministic and fast; prefer explicit state-based waits over sleeps and add regression coverage for fixes.
 - MSW uses `onUnhandledRequest: 'error'`; tests must register handlers for every network call they trigger.
 

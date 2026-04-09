@@ -9,7 +9,7 @@ import axios from 'axios'
 import { createManualSignupAccount } from '@/api/manual-signup'
 import { UniversitySignupShell } from '@/components/layout/UniversitySignupShell'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { getManualSignupDraft, setManualSignupDraftStep3 } from '@/lib/manual-signup/draft'
@@ -126,13 +126,13 @@ export default function SetPasswordRoute(): JSX.Element {
           <label htmlFor="signup-password" className="text-sm font-medium text-foreground">
             Password
           </label>
-          <Input
+          <PasswordInput
             id="signup-password"
-            type="password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             placeholder="••••••••"
             autoComplete="new-password"
+            sensitive
             disabled={draftMissing}
           />
           <p className="text-sm leading-relaxed text-muted-foreground">
@@ -144,13 +144,13 @@ export default function SetPasswordRoute(): JSX.Element {
           <label htmlFor="signup-confirm-password" className="text-sm font-medium text-foreground">
             Confirm Password
           </label>
-          <Input
+          <PasswordInput
             id="signup-confirm-password"
-            type="password"
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}
             placeholder="••••••••"
             autoComplete="new-password"
+            sensitive
             disabled={draftMissing}
           />
           {mismatch ? (

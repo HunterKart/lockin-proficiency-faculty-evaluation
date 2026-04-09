@@ -1,0 +1,1325 @@
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import (
+    DataError,
+    DisconnectionError,
+    InvalidRequestError,
+    OperationalError,
+    ProgrammingError,
+)
+from sqlalchemy.orm import selectinload
+
+from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone, now
+from app.models.academic import SchoolTerm
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationSubmission,
+    PeriodState,
+    TemplateMode,
+)
+from app.models.evaluations_analysis import (
+    AnalysisBatchStatus,
+    AnalysisRunStatus,
+    AnalysisScoreComposition,
+    AnalysisSource,
+    EvaluationAnalysisBatch,
+    EvaluationAnalysisKeyphrase,
+    EvaluationAnalysisQualitativeResponse,
+    EvaluationAnalysisRun,
+)
+from app.services.evaluations.analysis_preflight import (
+    AnalysisPreflightError,
+    AnalysisPreflightResult,
+)
+from app.services.evaluations.base import BaseEvaluationService
+
+logger = logging.getLogger(__name__)
+
+
+class AnalysisFailureTier(str, Enum):
+    TRANSIENT = 'transient'
+    PERMANENT = 'permanent'
+
+
+class AnalysisFailureSeverity(str, Enum):
+    MEDIUM = 'medium'
+    HIGH = 'high'
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunTriggerResult:
+    action: str
+    run_id: int | None
+    status: AnalysisRunStatus | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunCreationResult:
+    run: EvaluationAnalysisRun
+    created: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisStartupReconciliationCandidate:
+    period_id: int
+    period_end_at: datetime
+    run_id: int | None
+    run_status: AnalysisRunStatus | None
+
+    @property
+    def is_missing_run(self) -> bool:
+        return self.run_id is None
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunDetail:
+    run_id: int
+    period_id: int
+    status: AnalysisRunStatus
+    triggered_at: datetime
+    completed_at: datetime | None
+    assessment_period: str
+    form_config_type: TemplateMode | None
+    score_composition: AnalysisScoreComposition | None
+    no_responses: bool
+    has_incomplete_results_warning: bool
+    batch_counts: AnalysisRunBatchCounts
+    fallback_counts: AnalysisRunFallbackCounts
+    error_count: int
+    error_summary: tuple[dict[str, object], ...]
+    period_label: str
+    school_year_label: str
+    semester: str
+    submission_count: int
+    qualitative_response_count: int
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            'run_id': self.run_id,
+            'period_id': self.period_id,
+            'status': self.status.value,
+            'triggered_at': self.triggered_at.isoformat(),
+            'completed_at': None if self.completed_at is None else self.completed_at.isoformat(),
+            'assessment_period': self.assessment_period,
+            'form_config_type': None
+            if self.form_config_type is None
+            else getattr(self.form_config_type, 'value', self.form_config_type),
+            'score_composition': None
+            if self.score_composition is None
+            else getattr(self.score_composition, 'value', self.score_composition),
+            'no_responses': self.no_responses,
+            'has_incomplete_results_warning': self.has_incomplete_results_warning,
+            'batch_counts': {
+                'total': self.batch_counts.total,
+                'pending': self.batch_counts.pending,
+                'in_progress': self.batch_counts.in_progress,
+                'completed': self.batch_counts.completed,
+                'skipped': self.batch_counts.skipped,
+                'failed': self.batch_counts.failed,
+            },
+            'fallback_counts': {
+                'response_gemini_count': self.fallback_counts.response_gemini_count,
+                'response_primary_fallback_count': (
+                    self.fallback_counts.response_primary_fallback_count
+                ),
+                'keyphrase_gemini_count': self.fallback_counts.keyphrase_gemini_count,
+                'keyphrase_primary_fallback_count': (
+                    self.fallback_counts.keyphrase_primary_fallback_count
+                ),
+                'total_fallback_count': self.fallback_counts.total_fallback_count,
+            },
+            'error_count': self.error_count,
+            'error_summary': list(self.error_summary),
+            'period_label': self.period_label,
+            'school_year_label': self.school_year_label,
+            'semester': self.semester,
+            'submission_count': self.submission_count,
+            'qualitative_response_count': self.qualitative_response_count,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisBatchFailureClassification:
+    tier: AnalysisFailureTier
+    severity: AnalysisFailureSeverity
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunListItem:
+    run: EvaluationAnalysisRun
+    period_label: str
+    school_year_label: str
+    semester: str
+    submission_count: int
+    qualitative_response_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunFilterMetadata:
+    school_year_labels: tuple[str, ...]
+    semesters: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunListResult:
+    items: tuple[AnalysisRunListItem, ...]
+    total: int
+    filters: AnalysisRunFilterMetadata
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunBatchCounts:
+    total: int
+    pending: int
+    in_progress: int
+    completed: int
+    skipped: int
+    failed: int
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisRunFallbackCounts:
+    response_gemini_count: int
+    response_primary_fallback_count: int
+    keyphrase_gemini_count: int
+    keyphrase_primary_fallback_count: int
+
+    @property
+    def total_fallback_count(self) -> int:
+        return (
+            self.response_gemini_count
+            + self.response_primary_fallback_count
+            + self.keyphrase_gemini_count
+            + self.keyphrase_primary_fallback_count
+        )
+
+
+class AnalysisBatchProcessingError(RuntimeError):
+    """Base error for typed batch failures raised by analysis services."""
+
+
+class AnalysisRunStateError(RuntimeError):
+    """Raised when a run transition violates the lifecycle contract."""
+
+
+class AnalysisRunAdminError(RuntimeError):
+    """Raised when an admin run-management action is invalid."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str,
+        status_code: int,
+        meta: dict[str, object] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+        self.meta = meta
+
+
+class AnalysisTransientBatchError(AnalysisBatchProcessingError):
+    """Retryable batch error."""
+
+
+class AnalysisPermanentBatchError(AnalysisBatchProcessingError):
+    """Non-retryable batch error."""
+
+
+AnalysisTransientBatchFailure = AnalysisTransientBatchError
+AnalysisPermanentBatchFailure = AnalysisPermanentBatchError
+
+
+_ALLOWED_STATUS_TRANSITIONS: dict[AnalysisRunStatus, frozenset[AnalysisRunStatus]] = {
+    AnalysisRunStatus.PENDING: frozenset({AnalysisRunStatus.IN_PROGRESS, AnalysisRunStatus.FAILED}),
+    AnalysisRunStatus.IN_PROGRESS: frozenset(
+        {
+            AnalysisRunStatus.COMPLETED,
+            AnalysisRunStatus.COMPLETED_PARTIAL,
+            AnalysisRunStatus.FAILED,
+        }
+    ),
+    AnalysisRunStatus.FAILED: frozenset({AnalysisRunStatus.PENDING}),
+    AnalysisRunStatus.COMPLETED: frozenset(),
+    AnalysisRunStatus.COMPLETED_PARTIAL: frozenset(),
+}
+
+
+_TRANSIENT_EXCEPTION_TYPES = (
+    AnalysisTransientBatchError,
+    TimeoutError,
+    ConnectionError,
+    DisconnectionError,
+    OperationalError,
+)
+_PERMANENT_EXCEPTION_TYPES = (
+    AnalysisPermanentBatchError,
+    AnalysisPreflightError,
+    DataError,
+    InvalidRequestError,
+    ProgrammingError,
+    TypeError,
+    ValueError,
+    FileNotFoundError,
+)
+
+
+def ensure_run_status_transition(
+    current_status: AnalysisRunStatus,
+    target_status: AnalysisRunStatus,
+) -> None:
+    if target_status not in _ALLOWED_STATUS_TRANSITIONS[current_status]:
+        raise AnalysisRunStateError(
+            f'Invalid analysis run transition: {current_status.value} -> {target_status.value}'
+        )
+
+
+def build_analysis_retry_intervals(retry_limit: int) -> tuple[int, ...]:
+    if retry_limit <= 0:
+        return ()
+    retry_steps = (2, 4, 8)
+    if retry_limit <= len(retry_steps):
+        return retry_steps[:retry_limit]
+    return retry_steps + (retry_steps[-1],) * (retry_limit - len(retry_steps))
+
+
+def derive_terminal_run_status(
+    *,
+    successful_batch_count: int,
+    skipped_batch_count: int,
+) -> AnalysisRunStatus:
+    if successful_batch_count <= 0:
+        return AnalysisRunStatus.FAILED
+    if skipped_batch_count > 0:
+        return AnalysisRunStatus.COMPLETED_PARTIAL
+    return AnalysisRunStatus.COMPLETED
+
+
+def build_skipped_batch_summary(
+    *,
+    batch_index: int,
+    response_id_start: int,
+    response_id_end: int,
+    retry_count: int,
+    error: Exception,
+) -> dict[str, object]:
+    classification = EvaluationAnalysisRunService.classify_batch_exception(error)
+    if isinstance(error, AnalysisPermanentBatchError):
+        code = 'ANALYSIS_BATCH_PERMANENT_FAILURE'
+    elif isinstance(error, AnalysisTransientBatchError):
+        code = 'ANALYSIS_BATCH_TRANSIENT_FAILURE'
+    else:
+        code = type(error).__name__.upper()
+    return {
+        'batch_index': batch_index,
+        'response_id_range': {'start': response_id_start, 'end': response_id_end},
+        'error_tier': classification.tier.value,
+        'severity': classification.severity.value,
+        'code': code,
+        'exception_type': type(error).__name__,
+        'message': str(error),
+        'retry_count': retry_count,
+    }
+
+
+def is_terminal_run_status(status: AnalysisRunStatus) -> bool:
+    return status in {
+        AnalysisRunStatus.COMPLETED,
+        AnalysisRunStatus.COMPLETED_PARTIAL,
+        AnalysisRunStatus.FAILED,
+    }
+
+
+def can_retrigger_run(status: AnalysisRunStatus) -> bool:
+    return status is AnalysisRunStatus.FAILED
+
+
+def run_has_incomplete_results_warning(status: AnalysisRunStatus) -> bool:
+    return status is AnalysisRunStatus.COMPLETED_PARTIAL
+
+
+def normalize_analysis_run_record_datetime(value: datetime) -> datetime:
+    """Normalize persisted analysis-run timestamps into Manila time.
+
+    MySQL returns `DATETIME` wall-clock values without `tzinfo` even though the app writes them
+    in Manila time. Treating those naive values as UTC would shift stale-run detection forward by
+    eight hours and suppress valid restart recovery.
+    """
+
+    if value.tzinfo is None or value.tzinfo.utcoffset(value) is None:
+        return value.replace(tzinfo=PREFERRED_TIMEZONE)
+    return ensure_timezone(value, target=PREFERRED_TIMEZONE)
+
+
+def _period_load_options():
+    return (
+        selectinload(EvaluationAnalysisRun.batches),
+        selectinload(EvaluationAnalysisRun.period)
+        .selectinload(EvaluationPeriod.term)
+        .selectinload(SchoolTerm.school_year),
+    )
+
+
+def _list_run_load_options():
+    return (
+        selectinload(EvaluationAnalysisRun.period)
+        .selectinload(EvaluationPeriod.term)
+        .selectinload(SchoolTerm.school_year),
+    )
+
+
+def _term_school_year_label(term: SchoolTerm | None) -> str:
+    if term is None:
+        return ''
+    if term.school_year is None:
+        return f'School Year {term.school_year_id}'
+    return f'AY {term.school_year.year_start} - {term.school_year.year_end}'
+
+
+def _term_semester_label(term: SchoolTerm | None) -> str:
+    if term is None:
+        return ''
+    return term.semester.value if hasattr(term.semester, 'value') else str(term.semester)
+
+
+def _assessment_period_label(value: str | None) -> str:
+    normalized = str(value or '').strip().lower()
+    if normalized == 'midterm':
+        return 'Midterm'
+    if normalized == 'final':
+        return 'Finals'
+    return str(value or 'evaluation').replace('_', ' ').title()
+
+
+def _period_labels(period: EvaluationPeriod | None) -> tuple[str, str, str]:
+    if period is None:
+        return ('Evaluation', '', '')
+
+    summary_snapshot = period.summary_snapshot if isinstance(period.summary_snapshot, dict) else {}
+    school_year_label = str(summary_snapshot.get('school_year_label') or '').strip()
+    semester = str(summary_snapshot.get('semester') or '').strip()
+    if not school_year_label:
+        school_year_label = _term_school_year_label(period.term)
+    if not semester:
+        semester = _term_semester_label(period.term)
+    assessment_label = str(summary_snapshot.get('assessment_period_label') or '').strip()
+    if not assessment_label:
+        assessment_label = _assessment_period_label(period.assessment_period)
+    fragments = [fragment for fragment in (school_year_label, semester) if fragment]
+    period_label = assessment_label
+    if fragments:
+        period_label = f'{assessment_label} evaluation for {" · ".join(fragments)}'
+    else:
+        period_label = f'{assessment_label} evaluation'
+    return period_label, school_year_label, semester
+
+
+def _distinct_non_empty(values: list[str]) -> tuple[str, ...]:
+    ordered = dict.fromkeys(value for value in values if value)
+    return tuple(ordered.keys())
+
+
+def _normalize_run_filter(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _run_matches_list_filters(
+    *,
+    run: EvaluationAnalysisRun,
+    period_label: str,
+    school_year_label: str,
+    semester: str,
+    search: str | None,
+    school_year_filter: str | None,
+    semester_filter: str | None,
+    assessment_period_filter: str | None,
+    status_filter: AnalysisRunStatus | None,
+) -> bool:
+    if school_year_filter and school_year_label != school_year_filter:
+        return False
+    if semester_filter and semester != semester_filter:
+        return False
+    if assessment_period_filter and run.period.assessment_period != assessment_period_filter:
+        return False
+    if status_filter is not None and run.status is not status_filter:
+        return False
+    if not search:
+        return True
+    haystack = ' '.join(
+        fragment.lower()
+        for fragment in (
+            period_label,
+            school_year_label,
+            semester,
+            run.period.assessment_period if run.period is not None else '',
+            _assessment_period_label(run.period.assessment_period if run.period else None),
+        )
+        if fragment
+    )
+    return search.lower() in haystack
+
+
+class EvaluationAnalysisRunService(BaseEvaluationService):
+    async def list_startup_reconciliation_candidates(
+        self,
+        *,
+        cutover_at: datetime,
+        stale_in_progress_before: datetime,
+        stale_batch_in_progress_before: datetime,
+    ) -> tuple[AnalysisStartupReconciliationCandidate, ...]:
+        stmt = (
+            select(
+                EvaluationPeriod.id,
+                EvaluationPeriod.end_at,
+                EvaluationAnalysisRun.id,
+                EvaluationAnalysisRun.status,
+                EvaluationAnalysisRun.started_at,
+            )
+            .outerjoin(
+                EvaluationAnalysisRun,
+                EvaluationAnalysisRun.period_id == EvaluationPeriod.id,
+            )
+            .where(
+                EvaluationPeriod.state == PeriodState.ENDED,
+                EvaluationPeriod.end_at >= cutover_at,
+                or_(
+                    EvaluationAnalysisRun.id.is_(None),
+                    EvaluationAnalysisRun.status == AnalysisRunStatus.PENDING,
+                    EvaluationAnalysisRun.status == AnalysisRunStatus.IN_PROGRESS,
+                ),
+            )
+            .order_by(EvaluationPeriod.end_at.asc(), EvaluationPeriod.id.asc())
+        )
+        rows = (await self.session.execute(stmt)).all()
+        candidates: list[AnalysisStartupReconciliationCandidate] = []
+        for period_id, period_end_at, run_id, run_status, started_at in rows:
+            if run_id is None or run_status is AnalysisRunStatus.PENDING:
+                candidates.append(
+                    AnalysisStartupReconciliationCandidate(
+                        period_id=period_id,
+                        period_end_at=period_end_at,
+                        run_id=run_id,
+                        run_status=run_status,
+                    )
+                )
+                continue
+            if run_status is not AnalysisRunStatus.IN_PROGRESS:
+                continue
+
+            run = await self.get_run_for_period(period_id=period_id)
+            if run is None:
+                continue
+            if not run.batches:
+                if (
+                    started_at is not None
+                    and normalize_analysis_run_record_datetime(started_at)
+                    > stale_in_progress_before
+                ):
+                    continue
+            else:
+                has_pending_batches = any(
+                    batch.status is AnalysisBatchStatus.PENDING for batch in run.batches
+                )
+                has_stale_in_progress_batches = any(
+                    batch.status is AnalysisBatchStatus.IN_PROGRESS
+                    and (
+                        batch.started_at is None
+                        or normalize_analysis_run_record_datetime(batch.started_at)
+                        <= stale_batch_in_progress_before
+                    )
+                    for batch in run.batches
+                )
+                has_fresh_in_progress_batches = any(
+                    batch.status is AnalysisBatchStatus.IN_PROGRESS
+                    and batch.started_at is not None
+                    and normalize_analysis_run_record_datetime(batch.started_at)
+                    > stale_batch_in_progress_before
+                    for batch in run.batches
+                )
+                if has_fresh_in_progress_batches and not (
+                    has_pending_batches or has_stale_in_progress_batches
+                ):
+                    continue
+            candidates.append(
+                AnalysisStartupReconciliationCandidate(
+                    period_id=period_id,
+                    period_end_at=period_end_at,
+                    run_id=run_id,
+                    run_status=run_status,
+                )
+            )
+        return tuple(candidates)
+
+    async def get_run_for_period(
+        self,
+        *,
+        period_id: int,
+        for_update: bool = False,
+    ) -> EvaluationAnalysisRun | None:
+        stmt = (
+            select(EvaluationAnalysisRun)
+            .options(*_period_load_options())
+            .execution_options(populate_existing=True)
+            .where(EvaluationAnalysisRun.period_id == period_id)
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return await self.session.scalar(stmt)
+
+    async def ensure_pending_run(
+        self,
+        *,
+        period: EvaluationPeriod,
+    ) -> AnalysisRunCreationResult:
+        existing_run = await self.get_run_for_period(period_id=period.id, for_update=True)
+        if existing_run is not None:
+            return AnalysisRunCreationResult(run=existing_run, created=False)
+
+        run = EvaluationAnalysisRun(
+            period_id=period.id,
+            status=AnalysisRunStatus.PENDING,
+            batch_size=self.settings.analysis_pipeline_batch_size,
+            triggered_at=now(),
+        )
+        self.session.add(run)
+        await self.session.flush()
+        return AnalysisRunCreationResult(run=run, created=True)
+
+    async def ensure_run_for_period(self, *, period_id: int) -> AnalysisRunTriggerResult:
+        period = await self._load_period_for_trigger(period_id=period_id)
+        if period is None:
+            return AnalysisRunTriggerResult(action='missing', run_id=None, status=None)
+        if period.state is not PeriodState.ENDED:
+            return AnalysisRunTriggerResult(
+                action='ineligible_period_state',
+                run_id=None,
+                status=None,
+            )
+
+        existing_run = await self._load_run_by_period_for_update(period_id=period_id)
+        if existing_run is not None:
+            return AnalysisRunTriggerResult(
+                action='duplicate',
+                run_id=existing_run.id,
+                status=existing_run.status,
+            )
+
+        run = EvaluationAnalysisRun(
+            period_id=period.id,
+            status=AnalysisRunStatus.PENDING,
+            batch_size=self.settings.analysis_pipeline_batch_size,
+            triggered_at=now(),
+        )
+        self.session.add(run)
+        await self.session.commit()
+        await self.session.refresh(run)
+        return AnalysisRunTriggerResult(
+            action='created',
+            run_id=run.id,
+            status=run.status,
+        )
+
+    async def load_run_for_processing(self, *, run_id: int) -> EvaluationAnalysisRun | None:
+        stmt = (
+            select(EvaluationAnalysisRun)
+            .options(*_period_load_options())
+            .execution_options(populate_existing=True)
+            .where(EvaluationAnalysisRun.id == run_id)
+            .with_for_update()
+        )
+        return await self.session.scalar(stmt)
+
+    async def get_run_by_id(
+        self,
+        *,
+        run_id: int,
+        for_update: bool = False,
+    ) -> EvaluationAnalysisRun | None:
+        stmt = (
+            select(EvaluationAnalysisRun)
+            .options(*_period_load_options())
+            .execution_options(populate_existing=True)
+            .where(EvaluationAnalysisRun.id == run_id)
+        )
+        if for_update:
+            stmt = stmt.with_for_update()
+        return await self.session.scalar(stmt)
+
+    async def list_runs_for_university(
+        self,
+        *,
+        university_id: int,
+        page: int,
+        page_size: int,
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
+        status: AnalysisRunStatus | None = None,
+    ) -> AnalysisRunListResult:
+        stmt = (
+            select(EvaluationAnalysisRun)
+            .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
+            .options(*_list_run_load_options())
+            .where(EvaluationPeriod.university_id == university_id)
+            .order_by(EvaluationAnalysisRun.triggered_at.desc(), EvaluationAnalysisRun.id.desc())
+        )
+        runs = (await self.session.execute(stmt)).scalars().all()
+        filter_metadata = AnalysisRunFilterMetadata(
+            school_year_labels=_distinct_non_empty(
+                [_period_labels(run.period)[1] for run in runs if run.period is not None]
+            ),
+            semesters=_distinct_non_empty(
+                [_period_labels(run.period)[2] for run in runs if run.period is not None]
+            ),
+        )
+
+        filtered_runs: list[tuple[EvaluationAnalysisRun, str, str, str]] = []
+        for run in runs:
+            period_label, resolved_school_year, resolved_semester = _period_labels(run.period)
+            if _run_matches_list_filters(
+                run=run,
+                period_label=period_label,
+                school_year_label=resolved_school_year,
+                semester=resolved_semester,
+                search=_normalize_run_filter(search),
+                school_year_filter=_normalize_run_filter(school_year_label),
+                semester_filter=_normalize_run_filter(semester),
+                assessment_period_filter=_normalize_run_filter(assessment_period),
+                status_filter=status,
+            ):
+                filtered_runs.append((run, period_label, resolved_school_year, resolved_semester))
+
+        total = len(filtered_runs)
+        page_slice = filtered_runs[(page - 1) * page_size : page * page_size]
+        counts = await self._load_run_volume_counts(run_ids=[run.id for run, *_ in page_slice])
+        items: list[AnalysisRunListItem] = []
+        for run, period_label, resolved_school_year, resolved_semester in page_slice:
+            submission_count, qualitative_response_count = counts.get(run.id, (0, 0))
+            items.append(
+                AnalysisRunListItem(
+                    run=run,
+                    period_label=period_label,
+                    school_year_label=resolved_school_year,
+                    semester=resolved_semester,
+                    submission_count=submission_count,
+                    qualitative_response_count=qualitative_response_count,
+                )
+            )
+        return AnalysisRunListResult(
+            items=tuple(items),
+            total=total,
+            filters=filter_metadata,
+        )
+
+    async def get_run_detail_for_university(
+        self,
+        *,
+        run_id: int,
+        university_id: int,
+        for_update: bool = False,
+    ) -> AnalysisRunDetail | None:
+        run = await self.get_run_by_id(run_id=run_id, for_update=for_update)
+        if run is None or int(run.period.university_id) != int(university_id):
+            return None
+
+        response_fallback_rows = (
+            await self.session.execute(
+                select(
+                    EvaluationAnalysisQualitativeResponse.analysis_source,
+                    func.count(EvaluationAnalysisQualitativeResponse.id),
+                )
+                .where(
+                    EvaluationAnalysisQualitativeResponse.run_id == run.id,
+                    EvaluationAnalysisQualitativeResponse.analysis_source.in_(
+                        (AnalysisSource.GEMINI, AnalysisSource.PRIMARY_FALLBACK)
+                    ),
+                )
+                .group_by(EvaluationAnalysisQualitativeResponse.analysis_source)
+            )
+        ).all()
+        keyphrase_fallback_rows = (
+            await self.session.execute(
+                select(
+                    EvaluationAnalysisKeyphrase.analysis_source,
+                    func.count(EvaluationAnalysisKeyphrase.id),
+                )
+                .join(
+                    EvaluationAnalysisQualitativeResponse,
+                    EvaluationAnalysisQualitativeResponse.id
+                    == EvaluationAnalysisKeyphrase.qualitative_response_id,
+                )
+                .where(
+                    EvaluationAnalysisQualitativeResponse.run_id == run.id,
+                    EvaluationAnalysisKeyphrase.analysis_source.in_(
+                        (AnalysisSource.GEMINI, AnalysisSource.PRIMARY_FALLBACK)
+                    ),
+                )
+                .group_by(EvaluationAnalysisKeyphrase.analysis_source)
+            )
+        ).all()
+
+        response_counts = {
+            AnalysisSource(source): int(count)
+            for source, count in response_fallback_rows
+            if source is not None
+        }
+        keyphrase_counts = {
+            AnalysisSource(source): int(count)
+            for source, count in keyphrase_fallback_rows
+            if source is not None
+        }
+        run_volume_counts = await self._load_run_volume_counts(run_ids=[run.id])
+        submission_count, qualitative_response_count = run_volume_counts.get(run.id, (0, 0))
+        return self.build_run_detail(
+            run=run,
+            fallback_counts=AnalysisRunFallbackCounts(
+                response_gemini_count=response_counts.get(AnalysisSource.GEMINI, 0),
+                response_primary_fallback_count=response_counts.get(
+                    AnalysisSource.PRIMARY_FALLBACK, 0
+                ),
+                keyphrase_gemini_count=keyphrase_counts.get(AnalysisSource.GEMINI, 0),
+                keyphrase_primary_fallback_count=keyphrase_counts.get(
+                    AnalysisSource.PRIMARY_FALLBACK, 0
+                ),
+            ),
+            submission_count=submission_count,
+            qualitative_response_count=qualitative_response_count,
+        )
+
+    async def _load_run_volume_counts(
+        self,
+        *,
+        run_ids: list[int],
+    ) -> dict[int, tuple[int, int]]:
+        if not run_ids:
+            return {}
+
+        submission_rows = (
+            await self.session.execute(
+                select(
+                    EvaluationAnalysisRun.id,
+                    func.count(func.distinct(EvaluationSubmission.id)),
+                )
+                .select_from(EvaluationAnalysisRun)
+                .outerjoin(
+                    EvaluationAnalysisBatch,
+                    EvaluationAnalysisBatch.run_id == EvaluationAnalysisRun.id,
+                )
+                .outerjoin(
+                    EvaluationSubmission,
+                    and_(
+                        EvaluationSubmission.period_id == EvaluationAnalysisRun.period_id,
+                        EvaluationSubmission.id >= EvaluationAnalysisBatch.response_id_start,
+                        EvaluationSubmission.id <= EvaluationAnalysisBatch.response_id_end,
+                    ),
+                )
+                .where(EvaluationAnalysisRun.id.in_(run_ids))
+                .group_by(EvaluationAnalysisRun.id)
+            )
+        ).all()
+        qualitative_rows = (
+            await self.session.execute(
+                select(
+                    EvaluationAnalysisQualitativeResponse.run_id,
+                    func.count(EvaluationAnalysisQualitativeResponse.id),
+                )
+                .where(EvaluationAnalysisQualitativeResponse.run_id.in_(run_ids))
+                .group_by(EvaluationAnalysisQualitativeResponse.run_id)
+            )
+        ).all()
+
+        submission_counts = {int(run_id): int(count) for run_id, count in submission_rows}
+        qualitative_counts = {int(run_id): int(count) for run_id, count in qualitative_rows}
+        return {
+            run_id: (
+                submission_counts.get(run_id, 0),
+                qualitative_counts.get(run_id, 0),
+            )
+            for run_id in run_ids
+        }
+
+    def reset_run_for_rerun(self, *, run: EvaluationAnalysisRun) -> None:
+        if run.status is not AnalysisRunStatus.FAILED:
+            raise AnalysisRunAdminError(
+                'Only failed analysis runs can be re-triggered.',
+                code='ANALYSIS_RUN_RERUN_NOT_ALLOWED',
+                status_code=409,
+                meta={'status': run.status.value},
+            )
+        ensure_run_status_transition(run.status, AnalysisRunStatus.PENDING)
+        run.status = AnalysisRunStatus.PENDING
+        run.form_config_type = None
+        run.score_composition = None
+        run.batch_size = self.settings.analysis_pipeline_batch_size
+        run.batch_count = 0
+        run.batches_completed = 0
+        run.batches_skipped = 0
+        run.no_responses = False
+        run.weight_normalization_applied = False
+        run.original_weights = None
+        run.normalized_weights = None
+        run.faculty_with_no_results = None
+        run.error_summary = None
+        run.triggered_at = now()
+        run.started_at = None
+        run.completed_at = None
+
+    def escalate_partial_run_to_failed(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        actor_user_id: int,
+    ) -> None:
+        if run.status is not AnalysisRunStatus.COMPLETED_PARTIAL:
+            raise AnalysisRunAdminError(
+                'Only completed-partial analysis runs can be escalated to failed.',
+                code='ANALYSIS_RUN_ESCALATION_NOT_ALLOWED',
+                status_code=409,
+                meta={'status': run.status.value},
+            )
+        escalation_event = {
+            'stage': 'admin_escalation',
+            'code': 'analysis_run_escalated_to_failed',
+            'message': 'University admin escalated the run to failed for a controlled rerun.',
+            'actor_user_id': actor_user_id,
+            'escalated_at': now().isoformat(),
+            'previous_status': AnalysisRunStatus.COMPLETED_PARTIAL.value,
+        }
+        run.error_summary = [*(run.error_summary or []), escalation_event]
+        run.status = AnalysisRunStatus.FAILED
+        run.completed_at = now()
+
+    def mark_in_progress(self, run: EvaluationAnalysisRun) -> None:
+        if run.status is AnalysisRunStatus.PENDING:
+            run.status = AnalysisRunStatus.IN_PROGRESS
+            if run.started_at is None:
+                run.started_at = now()
+
+    async def begin_run(self, *, run: EvaluationAnalysisRun) -> None:
+        self.mark_in_progress(run)
+        await self.session.commit()
+
+    def apply_preflight_result(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        preflight: AnalysisPreflightResult,
+    ) -> None:
+        run.form_config_type = preflight.form_config_type
+        run.score_composition = preflight.score_composition
+        run.batch_size = self.settings.analysis_pipeline_batch_size
+        run.batch_count = preflight.batch_count
+        run.no_responses = preflight.no_responses
+        run.weight_normalization_applied = preflight.weight_normalization_applied
+        run.original_weights = preflight.original_weights
+        run.normalized_weights = preflight.normalized_weights
+
+    async def mark_preflight_failed(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        error: AnalysisPreflightError,
+    ) -> None:
+        run.status = AnalysisRunStatus.FAILED
+        run.completed_at = now()
+        run.error_summary = [error.to_error_summary()]
+        await self.session.commit()
+
+    def mark_no_response_success(self, run: EvaluationAnalysisRun) -> None:
+        run.status = AnalysisRunStatus.COMPLETED
+        run.completed_at = now()
+        run.batch_count = 0
+        run.batches_completed = 0
+        run.batches_skipped = 0
+        run.no_responses = True
+
+    async def persist_no_response_success(self, *, run: EvaluationAnalysisRun) -> None:
+        self.mark_no_response_success(run)
+        await self.session.commit()
+
+    def prepare_run_for_processing(self, *, run: EvaluationAnalysisRun) -> None:
+        run.status = AnalysisRunStatus.IN_PROGRESS
+        run.started_at = now()
+        run.completed_at = None
+        run.error_summary = None
+
+    async def clear_batches(self, *, run: EvaluationAnalysisRun) -> None:
+        for batch in list(run.batches):
+            await self.session.delete(batch)
+        run.batches.clear()
+        await self.session.flush()
+        run.batch_count = 0
+        run.batches_completed = 0
+        run.batches_skipped = 0
+
+    async def ensure_stub_batches(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        submission_ids: tuple[int, ...],
+    ) -> list[EvaluationAnalysisBatch]:
+        expected_submission_ranges = [
+            submission_ids[start : start + self.settings.analysis_pipeline_batch_size]
+            for start in range(0, len(submission_ids), self.settings.analysis_pipeline_batch_size)
+        ]
+        if run.batches:
+            existing_batches = sorted(run.batches, key=lambda batch: batch.batch_index)
+            existing_by_index = {int(batch.batch_index): batch for batch in existing_batches}
+            batches: list[EvaluationAnalysisBatch] = []
+            for batch_index, batch_ids in enumerate(expected_submission_ranges):
+                batch = existing_by_index.get(batch_index)
+                if batch is None:
+                    batch = EvaluationAnalysisBatch(
+                        run_id=run.id,
+                        batch_index=batch_index,
+                        status=AnalysisBatchStatus.PENDING,
+                        response_id_start=batch_ids[0],
+                        response_id_end=batch_ids[-1],
+                    )
+                    self.session.add(batch)
+                else:
+                    batch.status = AnalysisBatchStatus.PENDING
+                    batch.response_id_start = batch_ids[0]
+                    batch.response_id_end = batch_ids[-1]
+                    batch.retry_count = 0
+                    batch.error_tier = None
+                    batch.error_summary = None
+                    batch.started_at = None
+                    batch.completed_at = None
+                batches.append(batch)
+            for batch in existing_batches[len(expected_submission_ranges) :]:
+                await self.session.delete(batch)
+            run.batch_count = len(expected_submission_ranges)
+            run.batches_completed = 0
+            run.batches_skipped = 0
+            return batches
+
+        batches: list[EvaluationAnalysisBatch] = []
+        for batch_index, batch_ids in enumerate(expected_submission_ranges):
+            batches.append(
+                EvaluationAnalysisBatch(
+                    run_id=run.id,
+                    batch_index=batch_index,
+                    status=AnalysisBatchStatus.PENDING,
+                    response_id_start=batch_ids[0],
+                    response_id_end=batch_ids[-1],
+                )
+            )
+        self.session.add_all(batches)
+        run.batch_count = len(batches)
+        run.batches_completed = 0
+        run.batches_skipped = 0
+        return batches
+
+    async def mark_batch_in_progress(self, *, batch: EvaluationAnalysisBatch) -> None:
+        batch.status = AnalysisBatchStatus.IN_PROGRESS
+        batch.started_at = now()
+        batch.completed_at = None
+        batch.error_tier = None
+        batch.error_summary = None
+        await self.session.commit()
+
+    def mark_batch_completed(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        batch: EvaluationAnalysisBatch,
+    ) -> None:
+        if batch.status is not AnalysisBatchStatus.COMPLETED:
+            batch.status = AnalysisBatchStatus.COMPLETED
+            batch.completed_at = now()
+            run.batches_completed += 1
+
+    async def increment_retry_count(self, *, batch: EvaluationAnalysisBatch) -> None:
+        batch.retry_count += 1
+        batch.status = AnalysisBatchStatus.PENDING
+        batch.started_at = None
+        batch.completed_at = None
+        await self.session.commit()
+
+    async def skip_batch(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        batch: EvaluationAnalysisBatch,
+        classification: AnalysisBatchFailureClassification,
+        exc: Exception,
+    ) -> dict[str, object]:
+        if batch.status is AnalysisBatchStatus.SKIPPED:
+            existing_summary = batch.error_summary
+            if isinstance(existing_summary, dict):
+                return existing_summary
+
+        summary = build_skipped_batch_summary(
+            batch_index=batch.batch_index,
+            response_id_start=batch.response_id_start,
+            response_id_end=batch.response_id_end,
+            retry_count=batch.retry_count,
+            error=exc,
+        )
+        batch.status = AnalysisBatchStatus.SKIPPED
+        batch.error_tier = classification.tier.value
+        batch.error_summary = summary
+        batch.completed_at = now()
+        run.batches_skipped += 1
+        error_summary = list(run.error_summary or [])
+        error_summary.append(summary)
+        run.error_summary = error_summary
+        await self.session.commit()
+        logger.warning('evaluation_analysis.batch_skipped', extra={'run_id': run.id, **summary})
+        return summary
+
+    def sync_batch_progress(self, *, run: EvaluationAnalysisRun) -> None:
+        run.batches_completed = sum(
+            1 for batch in run.batches if batch.status is AnalysisBatchStatus.COMPLETED
+        )
+        run.batches_skipped = sum(
+            1 for batch in run.batches if batch.status is AnalysisBatchStatus.SKIPPED
+        )
+
+    def finalize_run(self, *, run: EvaluationAnalysisRun) -> AnalysisRunStatus:
+        self.sync_batch_progress(run=run)
+        status = self.derive_terminal_status(
+            batch_count=run.batch_count,
+            batches_completed=run.batches_completed,
+            batches_skipped=run.batches_skipped,
+            no_responses=run.no_responses,
+        )
+        run.status = status
+        run.completed_at = now()
+        return status
+
+    async def mark_run_failed(self, *, run: EvaluationAnalysisRun, exc: Exception) -> None:
+        error_summary = list(run.error_summary or [])
+        error_summary.append(
+            {
+                'stage': 'orchestration',
+                'exception_type': type(exc).__name__,
+                'message': str(exc),
+            }
+        )
+        run.status = AnalysisRunStatus.FAILED
+        run.completed_at = now()
+        run.error_summary = error_summary
+        await self.session.commit()
+
+    def mark_failed(
+        self,
+        run: EvaluationAnalysisRun,
+        *,
+        errors: list[dict[str, object]],
+    ) -> None:
+        run.status = AnalysisRunStatus.FAILED
+        run.completed_at = now()
+        run.error_summary = errors
+
+    @staticmethod
+    def derive_terminal_status(
+        *,
+        batch_count: int,
+        batches_completed: int,
+        batches_skipped: int,
+        no_responses: bool,
+    ) -> AnalysisRunStatus:
+        if no_responses:
+            return AnalysisRunStatus.COMPLETED
+        if batch_count <= 0 or batches_completed <= 0:
+            return AnalysisRunStatus.FAILED
+        if batches_skipped > 0:
+            return AnalysisRunStatus.COMPLETED_PARTIAL
+        if batches_completed == batch_count:
+            return AnalysisRunStatus.COMPLETED
+        return AnalysisRunStatus.FAILED
+
+    @staticmethod
+    def classify_batch_exception(exc: Exception) -> AnalysisBatchFailureClassification:
+        if isinstance(exc, _TRANSIENT_EXCEPTION_TYPES):
+            return AnalysisBatchFailureClassification(
+                tier=AnalysisFailureTier.TRANSIENT,
+                severity=AnalysisFailureSeverity.MEDIUM,
+            )
+        if isinstance(exc, _PERMANENT_EXCEPTION_TYPES):
+            return AnalysisBatchFailureClassification(
+                tier=AnalysisFailureTier.PERMANENT,
+                severity=AnalysisFailureSeverity.HIGH,
+            )
+        raise exc
+
+    @staticmethod
+    def build_run_detail(
+        *,
+        run: EvaluationAnalysisRun,
+        fallback_counts: AnalysisRunFallbackCounts | None = None,
+        submission_count: int = 0,
+        qualitative_response_count: int = 0,
+    ) -> AnalysisRunDetail:
+        period_label, school_year_label, semester = _period_labels(run.period)
+        assessment_period = run.period.assessment_period if run.period is not None else 'evaluation'
+        batch_counts = AnalysisRunBatchCounts(
+            total=len(run.batches),
+            pending=sum(1 for batch in run.batches if batch.status is AnalysisBatchStatus.PENDING),
+            in_progress=sum(
+                1 for batch in run.batches if batch.status is AnalysisBatchStatus.IN_PROGRESS
+            ),
+            completed=sum(
+                1 for batch in run.batches if batch.status is AnalysisBatchStatus.COMPLETED
+            ),
+            skipped=sum(1 for batch in run.batches if batch.status is AnalysisBatchStatus.SKIPPED),
+            failed=sum(1 for batch in run.batches if batch.status is AnalysisBatchStatus.FAILED),
+        )
+        return AnalysisRunDetail(
+            run_id=run.id,
+            period_id=run.period_id,
+            status=run.status,
+            triggered_at=run.triggered_at,
+            completed_at=run.completed_at,
+            assessment_period=assessment_period,
+            form_config_type=run.form_config_type,
+            score_composition=run.score_composition,
+            no_responses=bool(run.no_responses),
+            has_incomplete_results_warning=run.status is AnalysisRunStatus.COMPLETED_PARTIAL,
+            batch_counts=batch_counts,
+            fallback_counts=fallback_counts
+            or AnalysisRunFallbackCounts(
+                response_gemini_count=0,
+                response_primary_fallback_count=0,
+                keyphrase_gemini_count=0,
+                keyphrase_primary_fallback_count=0,
+            ),
+            error_count=len(run.error_summary or []),
+            error_summary=tuple(run.error_summary or ()),
+            period_label=period_label,
+            school_year_label=school_year_label,
+            semester=semester,
+            submission_count=submission_count,
+            qualitative_response_count=qualitative_response_count,
+        )
+
+    @staticmethod
+    def find_batch(
+        *,
+        run: EvaluationAnalysisRun,
+        batch_id: int,
+    ) -> EvaluationAnalysisBatch | None:
+        return next((batch for batch in run.batches if batch.id == batch_id), None)
+
+    async def load_submission_ids_for_batch(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        batch: EvaluationAnalysisBatch,
+    ) -> tuple[int, ...]:
+        submission_ids = (
+            (
+                await self.session.execute(
+                    select(EvaluationSubmission.id)
+                    .where(
+                        EvaluationSubmission.period_id == run.period_id,
+                        EvaluationSubmission.id >= batch.response_id_start,
+                        EvaluationSubmission.id <= batch.response_id_end,
+                    )
+                    .order_by(EvaluationSubmission.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return tuple(int(submission_id) for submission_id in submission_ids)
+
+    async def _load_period_for_trigger(self, *, period_id: int) -> EvaluationPeriod | None:
+        stmt = select(EvaluationPeriod).where(EvaluationPeriod.id == period_id).with_for_update()
+        return await self.session.scalar(stmt)
+
+    async def _load_run_by_period_for_update(
+        self,
+        *,
+        period_id: int,
+    ) -> EvaluationAnalysisRun | None:
+        stmt = (
+            select(EvaluationAnalysisRun)
+            .where(EvaluationAnalysisRun.period_id == period_id)
+            .with_for_update()
+        )
+        return await self.session.scalar(stmt)
+
+
+class AnalysisRunService(EvaluationAnalysisRunService):
+    def mark_in_progress(self, run: EvaluationAnalysisRun) -> None:
+        ensure_run_status_transition(run.status, AnalysisRunStatus.IN_PROGRESS)
+        run.status = AnalysisRunStatus.IN_PROGRESS
+        if run.started_at is None:
+            run.started_at = now()
+
+    def mark_completed(
+        self,
+        run: EvaluationAnalysisRun,
+        *,
+        score_composition,
+        form_config_type,
+        no_responses: bool,
+        weight_normalization_applied: bool,
+        original_weights,
+        normalized_weights,
+    ) -> None:
+        ensure_run_status_transition(run.status, AnalysisRunStatus.COMPLETED)
+        run.status = AnalysisRunStatus.COMPLETED
+        run.form_config_type = form_config_type
+        run.score_composition = score_composition
+        run.batch_size = self.settings.analysis_pipeline_batch_size
+        run.batch_count = 0
+        run.batches_completed = 0
+        run.batches_skipped = 0
+        run.no_responses = no_responses
+        run.weight_normalization_applied = weight_normalization_applied
+        run.original_weights = original_weights
+        run.normalized_weights = normalized_weights
+        run.error_summary = None
+        run.completed_at = now()
+
+    def mark_failed(self, run: EvaluationAnalysisRun, *, errors: list[dict[str, object]]) -> None:
+        ensure_run_status_transition(run.status, AnalysisRunStatus.FAILED)
+        run.status = AnalysisRunStatus.FAILED
+        run.error_summary = errors
+        run.completed_at = now()
+
+
+__all__ = [
+    'AnalysisRunAdminError',
+    'AnalysisRunBatchCounts',
+    'AnalysisBatchFailureClassification',
+    'AnalysisBatchProcessingError',
+    'AnalysisFailureSeverity',
+    'AnalysisFailureTier',
+    'AnalysisRunFallbackCounts',
+    'AnalysisPermanentBatchError',
+    'AnalysisPermanentBatchFailure',
+    'AnalysisRunListItem',
+    'AnalysisRunService',
+    'AnalysisRunStateError',
+    'AnalysisRunCreationResult',
+    'AnalysisRunDetail',
+    'AnalysisStartupReconciliationCandidate',
+    'AnalysisRunTriggerResult',
+    'AnalysisTransientBatchError',
+    'AnalysisTransientBatchFailure',
+    'build_analysis_retry_intervals',
+    'build_skipped_batch_summary',
+    'can_retrigger_run',
+    'derive_terminal_run_status',
+    'ensure_run_status_transition',
+    'is_terminal_run_status',
+    'normalize_analysis_run_record_datetime',
+    'run_has_incomplete_results_warning',
+    'EvaluationAnalysisRunService',
+]

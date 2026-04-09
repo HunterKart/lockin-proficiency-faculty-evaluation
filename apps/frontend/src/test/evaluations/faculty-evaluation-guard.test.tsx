@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
+import { createDeferred } from '@/test/deferred'
 
 import { resetServerState, server } from '../msw/server'
 
@@ -84,7 +85,31 @@ describe('Faculty evaluation navigation warning', () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockStudentSession()
     const discardSpy = vi.fn()
+    const saveDraftResponseGate = createDeferred<void>()
     server.use(
+      http.put(
+        `${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`,
+        async ({ params, request }) => {
+          const payload = (await request.json()) as {
+            responses?: unknown[]
+            progress_pct?: number
+            started_at?: string | null
+          }
+
+          await saveDraftResponseGate.promise
+
+          return HttpResponse.json(
+            {
+              task_id: Number(params.evaluationId),
+              responses: payload.responses ?? [],
+              progress_pct: payload.progress_pct ?? 0,
+              started_at: payload.started_at ?? new Date().toISOString(),
+              draft_saved_at: new Date().toISOString(),
+            },
+            { status: 200 },
+          )
+        },
+      ),
       http.delete(
         `${API_BASE_URL}/api/v1/me/evaluations/pending/:evaluationId/draft`,
         ({ params }) => {
@@ -121,7 +146,7 @@ describe('Faculty evaluation navigation warning', () => {
     const evaluationHistoryButton = screen.getByRole('button', { name: 'Evaluation History' })
     fireEvent.click(evaluationHistoryButton)
 
-    const dialogTitle = await screen.findByText('Unsaved Changes')
+    const dialogTitle = await screen.findByRole('heading', { name: 'Unsaved Changes' })
     expect(dialogTitle).toBeVisible()
     expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'home' })
 
@@ -140,7 +165,7 @@ describe('Faculty evaluation navigation warning', () => {
     expect(screen.getByText(/unsaved changes/i)).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: 'Evaluation History' }))
-    await screen.findByText('Unsaved Changes')
+    await screen.findByRole('heading', { name: 'Unsaved Changes' })
     await user.click(screen.getByRole('button', { name: 'Leave Page' }))
 
     await waitFor(() => {
@@ -148,10 +173,19 @@ describe('Faculty evaluation navigation warning', () => {
         view: 'evaluation_history',
       })
     })
-    expect(discardSpy).toHaveBeenCalledTimes(1)
+    await waitFor(
+      () => {
+        expect(discardSpy).toHaveBeenCalledTimes(1)
+      },
+      {
+        timeout: 5000,
+      },
+    )
+
+    saveDraftResponseGate.resolve()
   }, 60_000)
 
-  it('allows navigation when autosave has already completed', async () => {
+  it('still shows warning after autosave once the student has started answering', async () => {
     vi.stubGlobal('__ENABLE_GUARDS_IN_TEST__', true)
     mockStudentSession()
 
@@ -176,11 +210,7 @@ describe('Faculty evaluation navigation warning', () => {
 
     await user.click(screen.getByRole('button', { name: 'Evaluation History' }))
 
-    await waitFor(() => {
-      expect(getSearchObject(router.state.location.search)).toMatchObject({
-        view: 'evaluation_history',
-      })
-    })
-    expect(screen.queryByText('Unsaved Changes')).not.toBeInTheDocument()
-  })
+    await screen.findByRole('heading', { name: 'Unsaved Changes' })
+    expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'home' })
+  }, 60_000)
 })

@@ -136,6 +136,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Use shared pagination controls and keep behavior consistent: previous/next actions always visible, and first/last actions shown only when they are actionable.
 - Use a default page size of **5 rows** unless a screen has a justified override.
 - Include a shared page-size selector and page summary on every paginated table or matrix.
+- When `TablePagination` is present, do not add a second footer-level range summary or extra pagination controls beside it.
 - Reset pagination to page 1 when query-affecting inputs change (search, filter, tab, sort, or page size).
 - Avoid relying on long-scroll lists for operational workflows with growing datasets.
 - Treat rows and stacked cards as non-interactive containers by default. Do not rely on row-click or card-click as the primary path for opening records unless a documented exception is approved first.
