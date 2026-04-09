@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
+  acknowledgeAllNotifications,
   acknowledgeNotification,
   fetchNotifications,
   type NotificationListResponse,
@@ -27,6 +28,17 @@ export function useAcknowledgeNotification() {
 
   return useMutation({
     mutationFn: (id: number) => acknowledgeNotification(id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['notifications'], exact: false })
+    },
+  })
+}
+
+export function useAcknowledgeAllNotifications() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: acknowledgeAllNotifications,
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['notifications'], exact: false })
     },

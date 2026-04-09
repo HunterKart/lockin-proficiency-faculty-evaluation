@@ -11,6 +11,12 @@ class NotificationItem(CamelCaseModel):
     content: str
     status: str
     created_at: datetime | None
+    title: str
+    badge_label: str
+    badge_tone: str
+    action_label: str | None = None
+    action_path: str | None = None
+    action_search: dict[str, str] | None = None
 
 
 class NotificationListResponse(CamelCaseModel):

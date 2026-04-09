@@ -23,11 +23,13 @@ from app.models.evaluations_analysis import (
     AnalysisBatchStatus,
     AnalysisEvaluatorRole,
     AnalysisRunStatus,
+    AnalysisScoreComposition,
     AnalysisSentimentLabel,
     AnalysisSource,
     EvaluationAnalysisBatch,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisRun,
+    EvaluationFacultyResult,
 )
 from app.models.notification import Notification
 from app.models.role import Role, RoleName
@@ -687,6 +689,195 @@ async def test_partial_escalation_is_auditable_and_alerts_create_side_effects(
         'previous_status': 'completed_partial',
         'next_status': 'failed',
     }
+
+
+@pytest.mark.asyncio
+async def test_results_available_alert_targets_visible_faculty_leads_and_admins_by_tenant(
+    db_session: AsyncSession,
+    analysis_admin_context: AdminContext,
+    university_factory,
+    roles: dict[RoleName, Role],
+    monkeypatch,
+) -> None:
+    period, run = await _seed_run(
+        db_session,
+        university=analysis_admin_context.university,
+        creator_id=analysis_admin_context.user.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=0,
+    )
+    faculty = await _create_context_user(
+        db_session,
+        university=analysis_admin_context.university,
+        role=roles[RoleName.FACULTY],
+        password='FacultyPass!3',
+        pin=None,
+        username='analysis.results.faculty',
+        email='analysis.results.faculty@example.edu',
+        first_name='Rhea',
+        last_name='Results',
+    )
+    faculty_without_result = await _create_context_user(
+        db_session,
+        university=analysis_admin_context.university,
+        role=roles[RoleName.FACULTY],
+        password='FacultyPass!4',
+        pin=None,
+        username='analysis.results.faculty.empty',
+        email='analysis.results.faculty.empty@example.edu',
+        first_name='Nora',
+        last_name='Noresult',
+    )
+    department_head = await _create_context_user(
+        db_session,
+        university=analysis_admin_context.university,
+        role=roles[RoleName.DEPARTMENT_HEAD],
+        password='DeptHeadPass!3',
+        pin=None,
+        username='analysis.results.department_head',
+        email='analysis.results.department_head@example.edu',
+        first_name='Dara',
+        last_name='Head',
+    )
+    other_university = await university_factory(name='Other Results University')
+    other_admin = await _create_context_user(
+        db_session,
+        university=other_university,
+        role=roles[RoleName.UNIVERSITY_ADMIN],
+        password='AdminPass!3',
+        pin=ADMIN_PIN,
+        username='analysis.results.other.admin',
+        email='analysis.results.other.admin@example.edu',
+        first_name='Ora',
+        last_name='Other',
+    )
+    db_session.add(
+        EvaluationFacultyResult(
+            run_id=run.id,
+            period_id=period.id,
+            faculty_id=faculty.user.id,
+            overall_score=Decimal('4.5000'),
+            score_composition=AnalysisScoreComposition.QUANTITATIVE_ONLY,
+            partial_fallback=False,
+        )
+    )
+    await db_session.commit()
+
+    queued_emails: list[dict[str, object]] = []
+
+    def _capture_enqueue_email_job(*args, **kwargs):
+        queued_emails.append({'args': args, 'kwargs': kwargs})
+        return f'email-job-{len(queued_emails)}'
+
+    monkeypatch.setattr(analysis_alerts_module, 'enqueue_email_job', _capture_enqueue_email_job)
+
+    loaded_run = await _load_run_with_alert_context(db_session, run_id=run.id)
+    alert_service = analysis_alerts_module.EvaluationAnalysisAlertService(
+        session=db_session,
+        settings=_analysis_test_settings(analysis_pipeline_enabled=True),
+    )
+    first_dispatch = await alert_service.dispatch_results_available_alert(
+        run=loaded_run,
+        request_id='results-alert',
+    )
+    second_dispatch = await alert_service.dispatch_results_available_alert(
+        run=loaded_run,
+        request_id='results-alert-replay',
+    )
+
+    notifications = (
+        (
+            await db_session.execute(
+                select(Notification).where(
+                    Notification.action_type
+                    == analysis_alerts_module.ANALYSIS_RESULTS_AVAILABLE_NOTIFICATION
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    assert first_dispatch.created_notification_count == 3
+    assert second_dispatch.created_notification_count == 0
+    assert len(notifications) == 3
+    assert {notification.recipient_id for notification in notifications} == {
+        faculty.user.id,
+        department_head.user.id,
+        analysis_admin_context.user.id,
+    }
+    assert faculty_without_result.user.id not in {
+        notification.recipient_id for notification in notifications
+    }
+    assert other_admin.user.id not in {notification.recipient_id for notification in notifications}
+    assert {
+        notification.recipient_id: notification.recipient_type for notification in notifications
+    } == {
+        faculty.user.id: 'Faculty',
+        department_head.user.id: 'DepartmentHead',
+        analysis_admin_context.user.id: 'UniversityAdmin',
+    }
+    assert {notification.university_id for notification in notifications} == {
+        analysis_admin_context.university.id
+    }
+    assert all(
+        isinstance(notification.metadata_, dict)
+        and notification.metadata_.get('eventKey', '').startswith(f'results_available:{period.id}:')
+        for notification in notifications
+    )
+    assert len(queued_emails) == 3
+
+
+@pytest.mark.asyncio
+async def test_results_available_alert_skips_no_visible_results(
+    db_session: AsyncSession,
+    analysis_admin_context: AdminContext,
+    monkeypatch,
+) -> None:
+    _, run = await _seed_run(
+        db_session,
+        university=analysis_admin_context.university,
+        creator_id=analysis_admin_context.user.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=0,
+    )
+    await db_session.commit()
+
+    queued_emails: list[dict[str, object]] = []
+
+    def _capture_enqueue_email_job(*args, **kwargs):
+        queued_emails.append({'args': args, 'kwargs': kwargs})
+        return f'email-job-{len(queued_emails)}'
+
+    monkeypatch.setattr(analysis_alerts_module, 'enqueue_email_job', _capture_enqueue_email_job)
+
+    loaded_run = await _load_run_with_alert_context(db_session, run_id=run.id)
+    alert_service = analysis_alerts_module.EvaluationAnalysisAlertService(
+        session=db_session,
+        settings=_analysis_test_settings(analysis_pipeline_enabled=True),
+    )
+    dispatch = await alert_service.dispatch_results_available_alert(
+        run=loaded_run,
+        request_id='results-alert-empty',
+    )
+
+    notification_count = int(
+        await db_session.scalar(
+            select(func.count(Notification.id)).where(
+                Notification.action_type
+                == analysis_alerts_module.ANALYSIS_RESULTS_AVAILABLE_NOTIFICATION
+            )
+        )
+        or 0
+    )
+
+    assert dispatch.created_notification_count == 0
+    assert notification_count == 0
+    assert queued_emails == []
 
 
 @pytest.mark.asyncio

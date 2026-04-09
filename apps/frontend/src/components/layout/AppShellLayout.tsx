@@ -17,17 +17,18 @@ import {
 import ThemeToggle from '@/features/shell/ThemeToggle'
 import NotificationsOverlay from '@/features/shell/NotificationsOverlay'
 import { NotificationsOverlayProvider } from '@/features/shell/NotificationsOverlayProvider'
+import NotificationsPanel from '@/features/shell/NotificationsPanel'
 import { publicPaths } from '@/routes/paths'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 import { Button } from '@/components/ui/button'
 import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
-import SuperAdminNotificationsPanel from '@/features/super-admin/notifications/SuperAdminNotificationsPanel'
-import UserNotificationsPanel from '@/features/shell/UserNotificationsPanel'
 import {
+  useAcknowledgeAllNotifications as useAcknowledgeAllUserNotifications,
   useAcknowledgeNotification as useAcknowledgeUserNotification,
   useNotifications,
 } from '@/features/shell/use-notifications'
 import {
+  useAcknowledgeAllSuperAdminNotifications,
   useAcknowledgeNotification,
   useSuperAdminNotificationToasts,
   useSuperAdminNotifications,
@@ -93,13 +94,17 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
     }
   }
 
-  const { data: notificationsResponse, isLoading: notificationsLoading } =
-    useSuperAdminNotifications(20, { enabled: isSuperAdmin })
   const {
-    mutate: acknowledgeNotification,
-    mutateAsync: acknowledgeNotificationAsync,
-    isPending: acknowledgingNotification,
-  } = useAcknowledgeNotification()
+    data: notificationsResponse,
+    isLoading: notificationsLoading,
+    isError: notificationsError,
+  } = useSuperAdminNotifications(20, { enabled: isSuperAdmin })
+  const { mutate: acknowledgeNotification, isPending: acknowledgingNotification } =
+    useAcknowledgeNotification()
+  const {
+    mutate: acknowledgeAllSuperAdminNotifications,
+    isPending: acknowledgingAllSuperAdminNotifications,
+  } = useAcknowledgeAllSuperAdminNotifications()
   const {
     data: userNotificationsResponse,
     isLoading: userNotificationsLoading,
@@ -110,38 +115,39 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
     isPending: acknowledgingUserNotification,
     isError: acknowledgeUserNotificationFailed,
   } = useAcknowledgeUserNotification()
+  const { mutate: acknowledgeAllUserNotifications, isPending: acknowledgingAllUserNotifications } =
+    useAcknowledgeAllUserNotifications()
   useSuperAdminNotificationToasts(isSuperAdmin ? notificationsResponse : undefined)
   const unreadCount = isSuperAdmin
     ? (notificationsResponse?.unreadCount ?? 0)
     : (userNotificationsResponse?.unreadCount ?? 0)
-  const superAdminUnreadIds =
-    notificationsResponse?.items
-      .filter((notification) => notification.status === 'unread')
-      .map((notification) => notification.id) ?? []
+  const acknowledgingAllNotifications = isSuperAdmin
+    ? acknowledgingAllSuperAdminNotifications
+    : acknowledgingAllUserNotifications
 
-  const handleMarkAllSuperAdminNotificationsRead = async () => {
-    if (superAdminUnreadIds.length === 0) return
-
-    for (const id of superAdminUnreadIds) {
-      await acknowledgeNotificationAsync(id)
+  const handleMarkAllNotificationsRead = () => {
+    if (unreadCount === 0) return
+    if (isSuperAdmin) {
+      acknowledgeAllSuperAdminNotifications()
+      return
     }
+    acknowledgeAllUserNotifications()
   }
 
-  const notificationsContent = isSuperAdmin ? (
-    <SuperAdminNotificationsPanel
-      response={notificationsResponse}
-      isLoading={notificationsLoading}
-      acknowledging={acknowledgingNotification}
-      acknowledge={(id) => acknowledgeNotification(id)}
-    />
-  ) : (
-    <UserNotificationsPanel
-      response={userNotificationsResponse}
-      isLoading={userNotificationsLoading}
-      isError={userNotificationsError}
-      acknowledging={acknowledgingUserNotification}
-      acknowledgeFailed={acknowledgeUserNotificationFailed}
-      acknowledge={(id) => acknowledgeUserNotification(id)}
+  const notificationsContent = (
+    <NotificationsPanel
+      response={isSuperAdmin ? notificationsResponse : userNotificationsResponse}
+      isLoading={isSuperAdmin ? notificationsLoading : userNotificationsLoading}
+      isError={isSuperAdmin ? notificationsError : userNotificationsError}
+      acknowledging={isSuperAdmin ? acknowledgingNotification : acknowledgingUserNotification}
+      acknowledgeFailed={!isSuperAdmin && acknowledgeUserNotificationFailed}
+      acknowledge={(id) => {
+        if (isSuperAdmin) {
+          acknowledgeNotification(id)
+          return
+        }
+        acknowledgeUserNotification(id)
+      }}
     />
   )
 
@@ -171,23 +177,19 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
                 title="Notifications"
                 content={notificationsContent}
                 headerAction={
-                  isSuperAdmin && unreadCount > 0 ? (
+                  unreadCount > 0 ? (
                     <button
                       type="button"
                       className="cursor-pointer text-sm font-semibold text-primary transition-colors duration-150 hover:text-primary/80 disabled:cursor-not-allowed disabled:text-muted-foreground"
-                      disabled={acknowledgingNotification}
-                      onClick={() => {
-                        handleMarkAllSuperAdminNotificationsRead().catch(() => {})
-                      }}
+                      disabled={acknowledgingAllNotifications}
+                      onClick={handleMarkAllNotificationsRead}
                     >
                       Mark all as read
                     </button>
                   ) : undefined
                 }
-                contentClassName={
-                  isSuperAdmin ? 'flex min-h-0 flex-col overflow-hidden p-0' : undefined
-                }
-                panelClassName={isSuperAdmin ? 'md:w-[32rem]' : undefined}
+                contentClassName="flex min-h-0 flex-col overflow-hidden p-0"
+                panelClassName="md:w-[32rem]"
               >
                 <Button
                   id="header-notifications-trigger"

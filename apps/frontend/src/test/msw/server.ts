@@ -174,6 +174,9 @@ export const server = setupServer(
   http.post(`${API_BASE_URL}/api/v1/super-admin/notifications/:id/acknowledge`, () =>
     HttpResponse.text('', { status: 204 }),
   ),
+  http.post(`${API_BASE_URL}/api/v1/super-admin/notifications/acknowledge-all`, () =>
+    HttpResponse.text('', { status: 204 }),
+  ),
   http.put(`${API_BASE_URL}/api/v1/users/me/preferences`, async ({ request }) => {
     try {
       const body = (await request.json()) as Partial<{

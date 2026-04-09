@@ -24,6 +24,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 
 const ACTIVE_WINDOW_STORAGE_PREFIX = 'evaluation-window-banner:'
 
@@ -388,52 +396,50 @@ export function EvaluatorQueueEmptyState({
             </p>
           </div>
 
-          {upcomingPeriods.length > 0 ? (
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {upcomingPeriods.map((period) => (
-                <Card key={period.period_id} className="border-border bg-card shadow-sm">
-                  <CardContent className="space-y-3 p-4">
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium text-primary">
-                        {period.school_year_label ?? 'School year unavailable'}
-                      </p>
-                      <h4 className="text-base font-semibold text-foreground">
+          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+            <Table aria-label="Upcoming evaluation periods">
+              <TableHeader>
+                <TableRow className="bg-muted/20 hover:bg-muted/20">
+                  <TableHead>Academic Term</TableHead>
+                  <TableHead>Evaluation Period</TableHead>
+                  <TableHead>Schedule</TableHead>
+                  <TableHead>Setup</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {upcomingPeriods.length > 0 ? (
+                  upcomingPeriods.map((period) => (
+                    <TableRow key={period.period_id}>
+                      <TableCell>
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">
+                            {period.school_year_label ?? 'School year unavailable'}
+                          </p>
+                          <p className="text-sm text-muted-foreground">{period.semester}</p>
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-medium text-foreground">
                         {formatAssessmentPeriod(period.assessment_period)} evaluation
-                      </h4>
-                      <p className="text-sm text-muted-foreground">
-                        {period.semester} • {period.modality_label ?? 'Modality not specified'}
-                      </p>
-                    </div>
-
-                    <dl className="space-y-2 text-sm text-muted-foreground">
-                      <div className="flex items-start justify-between gap-3">
-                        <dt>Starts</dt>
-                        <dd className="text-right text-foreground">
-                          {formatShortDate(period.start_at)}
-                        </dd>
-                      </div>
-                      <div className="flex items-start justify-between gap-3">
-                        <dt>Ends</dt>
-                        <dd className="text-right text-foreground">
-                          {formatShortDate(period.end_at)}
-                        </dd>
-                      </div>
-                      <div className="flex items-start justify-between gap-3">
-                        <dt>Form setup</dt>
-                        <dd className="text-right text-foreground">
-                          {formatTemplateMode(period.template_mode)}
-                        </dd>
-                      </div>
-                    </dl>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ) : (
-            <div className="rounded-lg border border-dashed border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-              There are no upcoming evaluation periods posted yet.
-            </div>
-          )}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {formatShortDate(period.start_at)} to {formatShortDate(period.end_at)}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {period.modality_label ?? 'Modality not specified'} •{' '}
+                        {formatTemplateMode(period.template_mode)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                ) : (
+                  <TableRow>
+                    <TableCell colSpan={4} className="h-20 text-center text-muted-foreground">
+                      There are no upcoming evaluation periods posted yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </section>
       )}
     </div>
