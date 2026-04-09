@@ -88,6 +88,8 @@ One-liner alternative (build + up + migrate): `make dc-start`
 
 The backend and worker Docker images now install the locked spaCy pipeline during requirements sync and preload the remaining keyphrase cache during `make build`, so fresh containers fail fast only when the image itself is stale and needs a rebuild.
 
+When a migration renames or otherwise alters a MySQL column, Alembic `alter_column` calls must include the current `existing_type`. Omitting it causes clean Docker and CI upgrades to fail with `All MySQL CHANGE/MODIFY COLUMN operations require the existing type.`
+
 The checked-in Docker worker topology now has three RQ services:
 
 - `worker` runs `python scripts/run_rq_worker.py --with-scheduler email default` for Evaluation Assignment lifecycle automation and existing email/default jobs.

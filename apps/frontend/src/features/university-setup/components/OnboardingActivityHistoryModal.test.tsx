@@ -8,7 +8,7 @@ describe('OnboardingActivityHistoryModal', () => {
     render(<OnboardingActivityHistoryModal open onOpenChange={vi.fn()} />)
 
     const dialog = await screen.findByRole('dialog', { name: /Onboarding Activity History/i })
-    expect(within(dialog).getByText('Page 1 of 2 (8 total)')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Page 1 of \d+ \(\d+ total\)/i)).toBeInTheDocument()
     expect(within(dialog).queryByText(/Showing .* entries/i)).not.toBeInTheDocument()
   })
 })

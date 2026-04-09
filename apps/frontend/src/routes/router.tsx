@@ -19,6 +19,10 @@ const LoginRoute = lazy(() => import('./public/login'))
 const PublicHomeRoute = lazy(() => import('./public/home'))
 const ResetPasswordRoute = lazy(() => import('./public/reset-password'))
 const RegisterUniversityRoute = lazy(() => import('./public/signup/register-university'))
+const UniversityActivationRoute = lazy(() => import('./public/signup/university-activation'))
+const UniversityAdminActivationRoute = lazy(
+  () => import('./public/signup/university-admin-activation'),
+)
 const SignUpRoute = lazy(() => import('./public/signup'))
 const VerifyInvitationRoute = lazy(() => import('./public/signup/verify-invitation'))
 const SignupAccountDetailsRoute = lazy(() => import('./public/signup/account-details'))
@@ -38,6 +42,7 @@ type DashboardSearch = Record<string, unknown> & {
   view?: string
   notice?: string
   registrationMode?: 'generate'
+  manageSchoolYears?: 'open'
   assignmentStatus?: 'all' | 'scheduled' | 'active' | 'ended' | 'archived'
   assignmentRole?: 'all' | 'student' | 'department_head'
   assignmentSchoolYearId?: string
@@ -95,6 +100,7 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     typeof next.registrationMode === 'string' && next.registrationMode.length > 0
       ? next.registrationMode
       : undefined
+  const manageSchoolYears = next.manageSchoolYears === 'open' ? 'open' : undefined
   const assignmentStatus =
     next.assignmentStatus === 'all' ||
     next.assignmentStatus === 'scheduled' ||
@@ -172,6 +178,12 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.registrationMode = 'generate'
   } else {
     delete next.registrationMode
+  }
+
+  if (manageSchoolYears === 'open') {
+    next.manageSchoolYears = 'open'
+  } else {
+    delete next.manageSchoolYears
   }
 
   if (assignmentStatus) {
@@ -317,6 +329,18 @@ const registerUniversityRoute = new Route({
   getParentRoute: () => rootRoute,
   path: publicPaths.signupRegisterUniversity,
   component: RegisterUniversityRoute,
+})
+
+const universityActivationRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupUniversityActivation,
+  component: UniversityActivationRoute,
+})
+
+const universityAdminActivationRoute = new Route({
+  getParentRoute: () => rootRoute,
+  path: publicPaths.signupUniversityAdminActivation,
+  component: UniversityAdminActivationRoute,
 })
 
 const verifyInvitationRoute = new Route({
@@ -563,6 +587,8 @@ const routeTree = rootRoute.addChildren([
   contactRoute,
   signUpRoute,
   registerUniversityRoute,
+  universityActivationRoute,
+  universityAdminActivationRoute,
   verifyInvitationRoute,
   signupAccountDetailsRoute,
   signupSetPasswordRoute,

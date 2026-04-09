@@ -90,7 +90,8 @@ export const fillStepTwo = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.type(screen.getByLabelText(/Contact phone/i), '9171234567')
 }
 
-export const waitForWizardReady = () => screen.findByText(/Your entries are not saved/i)
+export const waitForWizardReady = () =>
+  screen.findByRole('heading', { name: /Submit Your University for Review/i })
 
 export function renderRegisterUniversityRoute(
   queryClient?: Parameters<typeof renderWithQueryClient>[1],

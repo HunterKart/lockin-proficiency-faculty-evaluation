@@ -22,6 +22,7 @@ class VerificationIntent(str, Enum):
     VERIFY_EMAIL = 'VERIFY_EMAIL'
     HIGH_RISK_APPROVAL = 'HIGH_RISK_APPROVAL'
     UNIVERSITY_ACTIVATION = 'UNIVERSITY_ACTIVATION'
+    UNIVERSITY_ADMIN_INVITATION = 'UNIVERSITY_ADMIN_INVITATION'
 
 
 class VerificationToken(Base):
@@ -34,14 +35,14 @@ class VerificationToken(Base):
         primary_key=True,
         default=lambda: str(uuid4()),
     )
-    user_id: Mapped[int] = mapped_column(
+    user_id: Mapped[int | None] = mapped_column(
         ForeignKey('users.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
         index=True,
     )
-    university_id: Mapped[int] = mapped_column(
+    university_id: Mapped[int | None] = mapped_column(
         ForeignKey('universities.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
         index=True,
     )
     intent: Mapped[VerificationIntent] = mapped_column(
@@ -58,8 +59,8 @@ class VerificationToken(Base):
         server_default=func.now(),
     )
 
-    user: Mapped[User] = relationship(back_populates='verification_tokens')
-    university: Mapped[University] = relationship(back_populates='verification_tokens')
+    user: Mapped[User | None] = relationship(back_populates='verification_tokens')
+    university: Mapped[University | None] = relationship(back_populates='verification_tokens')
 
     def mark_used(self, at: datetime | None = None) -> None:
         """Convenience helper to mark token as used."""

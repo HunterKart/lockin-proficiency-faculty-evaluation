@@ -99,6 +99,11 @@ export function TemplatePreviewAndArchive({
           ) : (
             <p className="text-sm text-muted-foreground">Loading template details…</p>
           )}
+          <DialogFooter>
+            <Button type="button" onClick={onClosePreview}>
+              Close
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

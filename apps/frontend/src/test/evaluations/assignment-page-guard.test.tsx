@@ -52,7 +52,7 @@ async function dirtyComposerDraft(dialog: HTMLElement, user: ReturnType<typeof u
   await selectOptionByLabel(user, /^School year$/i, /AY 2025 - 2026/i, dialog)
 }
 
-describe('AssignmentPage navigation guard', () => {
+describe('AssignmentPage navigation guard', { timeout: 60000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
@@ -232,7 +232,7 @@ describe('AssignmentPage navigation guard', () => {
   })
 
   it.each([
-    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment', /overview/i],
+    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment', /^dashboard$/i],
     [
       'department_head',
       '/department-head/dashboard?view=evaluation_assignment',

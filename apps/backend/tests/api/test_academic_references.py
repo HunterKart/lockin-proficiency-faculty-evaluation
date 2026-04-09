@@ -15,6 +15,7 @@ from app.models.academic import (
 )
 from app.models.department import Department
 from app.models.evaluations import EvaluationPeriod, PeriodState, TemplateMode
+from app.models.major_department import MajorDepartment
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -473,8 +474,16 @@ async def test_school_year_terms_edit_state_and_update_block_in_use_term_removal
             modality_id=modality_id,
         )
     )
+    major_department = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+    )
+    db_session.add(major_department)
+    await db_session.flush()
     department = Department(
         university_id=admin_context.university.id,
+        major_department_id=major_department.id,
         name='School Year Operations',
         short_name='SYOPS',
     )

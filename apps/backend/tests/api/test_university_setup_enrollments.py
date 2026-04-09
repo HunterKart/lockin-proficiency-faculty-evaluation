@@ -1,0 +1,402 @@
+from __future__ import annotations
+
+import pytest
+from app.models.academic import (
+    Enrollment,
+    Modality,
+    ModalityName,
+    SchoolTerm,
+    SchoolYear,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
+from app.models.role import RoleName
+from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
+from fastapi import status
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .conftest import AdminContext, login_admin
+
+
+async def _first_school_term_id(db_session: AsyncSession, *, university_id: int) -> int:
+    term_id = await db_session.scalar(
+        select(SchoolTerm.id)
+        .where(SchoolTerm.university_id == university_id)
+        .order_by(SchoolTerm.id.asc())
+        .limit(1)
+    )
+    assert term_id is not None
+    return int(term_id)
+
+
+async def _seed_subject(
+    db_session: AsyncSession,
+    *,
+    university_id: int,
+    course_code: str,
+    descriptive_title: str,
+) -> Subject:
+    subject = Subject(
+        university_id=university_id,
+        subject_name_abbreviated=course_code,
+        subject_full_name=descriptive_title,
+    )
+    db_session.add(subject)
+    await db_session.flush()
+    return subject
+
+
+async def _seed_user_with_role(
+    db_session: AsyncSession,
+    *,
+    admin_context: AdminContext,
+    roles,
+    role_name: RoleName,
+    username: str,
+    school_id: str,
+    first_name: str,
+    last_name: str,
+) -> User:
+    user = User(
+        university_id=admin_context.university.id,
+        school_id=school_id,
+        first_name=first_name,
+        last_name=last_name,
+        username=username,
+        email=f'{username}@example.edu',
+        hashed_password='hashed',
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=roles[role_name].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest.mark.asyncio
+async def test_analyze_enrollment_import_returns_preview_and_duplicates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.enrollment',
+        school_id='23210792',
+        first_name='Maria',
+        last_name='Delos Santos',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.enrollment',
+        school_id='20240021',
+        first_name='Faye',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CHEM101',
+        descriptive_title='General Chemistry',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='16',
+        subject_type=SubjectType.STANDARD,
+        days='MWF',
+        room='RM-201',
+    )
+    db_session.add(offering)
+    await db_session.flush()
+    db_session.add(
+        Enrollment(
+            university_id=admin_context.university.id,
+            student_id=student.id,
+            subject_offering_id=offering.id,
+        )
+    )
+    await db_session.commit()
+
+    csv_payload = 'student_school_id,edp_code\n23210792,16\n23210793,999\n'
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/analyze',
+        files={'file': ('enrollments.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['rowsDetected'] == 2
+    assert body['warningCount'] == 1
+    assert body['errorCount'] == 1
+    assert body['duplicateMatches'][0]['studentSchoolId'] == '23210792'
+
+
+@pytest.mark.asyncio
+async def test_apply_enrollment_import_creates_enrollments(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.apply',
+        school_id='23210814',
+        first_name='Lia',
+        last_name='Ramos',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.apply',
+        school_id='20240031',
+        first_name='Nina',
+        last_name='Garcia',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='HRM35',
+        descriptive_title='Hospitality Management Operations',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.HYBRID).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='452',
+        subject_type=SubjectType.LAB,
+        days='TTH',
+        room='LAB-1',
+    )
+    db_session.add(offering)
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/apply',
+        json={
+            'duplicateMode': 'skip',
+            'fileName': 'enrollments.csv',
+            'fileSizeBytes': 64,
+            'rows': [
+                {
+                    'rowNumber': 2,
+                    'studentSchoolId': '23210814',
+                    'edpCode': '452',
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['enrollmentsCreated'] == 1
+
+    enrollment = await db_session.scalar(
+        select(Enrollment).where(
+            Enrollment.university_id == admin_context.university.id,
+            Enrollment.student_id == student.id,
+            Enrollment.subject_offering_id == offering.id,
+        )
+    )
+    assert enrollment is not None
+
+
+@pytest.mark.asyncio
+async def test_list_enrollment_import_batches_from_existing_enrollments(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.batch',
+        school_id='23210999',
+        first_name='Batch',
+        last_name='Student',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.batch',
+        school_id='20249999',
+        first_name='Batch',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='ENG201',
+        descriptive_title='Technical Writing',
+    )
+    school_year = await db_session.scalar(
+        select(SchoolYear)
+        .where(SchoolYear.university_id == admin_context.university.id)
+        .order_by(SchoolYear.id.asc())
+        .limit(1)
+    )
+    assert school_year is not None
+    term = await db_session.scalar(
+        select(SchoolTerm)
+        .where(SchoolTerm.university_id == admin_context.university.id)
+        .order_by(SchoolTerm.id.asc())
+        .limit(1)
+    )
+    assert term is not None
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term.id,
+        modality_id=modality_id,
+        edp_code='108',
+        subject_type=SubjectType.STANDARD,
+        days='MW',
+        room='RM-108',
+    )
+    db_session.add(offering)
+    await db_session.flush()
+    db_session.add(
+        Enrollment(
+            university_id=admin_context.university.id,
+            student_id=student.id,
+            subject_offering_id=offering.id,
+        )
+    )
+    await db_session.commit()
+
+    list_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments/import-batches'
+    )
+    assert list_response.status_code == status.HTTP_200_OK, list_response.text
+    batch = list_response.json()['batches'][0]
+    assert batch['academicYear'] == f'{school_year.year_start}-{school_year.year_end}'
+    assert batch['semester'] == term.semester.value
+    assert batch['rowsDetected'] == 1
+    assert batch['downloadAvailable'] is True
+
+
+@pytest.mark.asyncio
+async def test_download_enrollment_import_batch_exports_expected_csv(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.export',
+        school_id='2025101',
+        first_name='Export',
+        last_name='Student',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.export',
+        school_id='20240055',
+        first_name='Export',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CC-DASTRUC21',
+        descriptive_title='Data Structures',
+    )
+    term = await db_session.scalar(
+        select(SchoolTerm)
+        .where(SchoolTerm.university_id == admin_context.university.id)
+        .order_by(SchoolTerm.id.asc())
+        .limit(1)
+    )
+    assert term is not None
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term.id,
+        modality_id=modality_id,
+        edp_code='49626',
+        subject_type=SubjectType.STANDARD,
+        days='MWF',
+        room='RM-201',
+    )
+    db_session.add(offering)
+    await db_session.flush()
+    db_session.add(
+        Enrollment(
+            university_id=admin_context.university.id,
+            student_id=student.id,
+            subject_offering_id=offering.id,
+        )
+    )
+    await db_session.commit()
+
+    response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/import-batches/{term.id}/download'
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    assert response.headers['content-type'].startswith('text/csv')
+    assert 'attachment; filename=' in response.headers['content-disposition']
+    assert response.text == (
+        'academic_year,semester,student_school_id,subject_offering_edp_code,subject_code,'
+        'subject_title\n'
+        '2024-2025,1st Semester,2025101,49626,CC-DASTRUC21,Data Structures\n'
+    )

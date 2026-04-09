@@ -38,6 +38,8 @@ class RegistrantDetails(BaseModel):
     job_title: str = Field(..., alias='jobTitle', max_length=150)
     email: EmailStr
     phone: str | None = Field(None, max_length=30)
+    school_id: str | None = Field(None, alias='schoolId', max_length=100)
+    username: str | None = Field(None, max_length=50)
 
     model_config = ConfigDict(
         populate_by_name=True,
@@ -49,6 +51,7 @@ class UniversityDetails(BaseModel):
     name: str = Field(..., alias='name', max_length=255)
     acronym: str = Field(..., alias='acronym', max_length=30)
     website: AnyHttpUrl
+    university_type: str = Field(..., alias='universityType')
     street: str = Field(..., max_length=255)
     city: str = Field(..., max_length=100)
     province: str = Field(..., max_length=100)
@@ -71,31 +74,54 @@ class AttachmentMetadata(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
 
-class ClaimantSummary(BaseModel):
+class ActorSummary(BaseModel):
     id: int
     full_name: str = Field(..., alias='fullName')
 
     model_config = ConfigDict(populate_by_name=True)
 
 
-class ClaimStatus(BaseModel):
+class ClaimSummary(BaseModel):
     status: RegistrationClaimStatus
-    claimed_by: ClaimantSummary | None = Field(None, alias='claimedBy')
+    claimed_by: ActorSummary | None = Field(None, alias='claimedBy')
     claim_started_at: datetime | None = Field(None, alias='claimStartedAt')
     last_heartbeat_at: datetime | None = Field(None, alias='lastHeartbeatAt')
+    expires_at: datetime | None = Field(None, alias='expiresAt')
+    is_owned_by_requester: bool = Field(False, alias='isOwnedByRequester')
 
     model_config = ConfigDict(populate_by_name=True)
 
-    @field_serializer('claim_started_at', 'last_heartbeat_at')
+    @field_serializer('claim_started_at', 'last_heartbeat_at', 'expires_at')
     def _serialize_dt(self, value: datetime | None) -> str | None:
         return value.isoformat() if value else None
+
+    @field_serializer('status')
+    def _serialize_status(self, value: RegistrationClaimStatus) -> str:
+        return value.value
+
+
+class StatusHistoryEntry(BaseModel):
+    action: str
+    status: RegistrationRequestStatus = Field(..., alias='status')
+    actor: ActorSummary | None = None
+    occurred_at: datetime = Field(..., alias='occurredAt')
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_serializer('occurred_at')
+    def _serialize_dt(self, value: datetime | None) -> str | None:
+        return value.isoformat() if value else None
+
+    @field_serializer('status')
+    def _serialize_status(self, value: RegistrationRequestStatus) -> str:
+        return value.value
 
 
 class DecisionSummary(BaseModel):
     outcome: RegistrationDecisionOutcome | None = None
     code: str | None = None
     note: str | None = None
-    decided_by: ClaimantSummary | None = Field(None, alias='decidedBy')
+    decided_by: ActorSummary | None = Field(None, alias='decidedBy')
     decided_at: datetime | None = Field(None, alias='decidedAt')
 
     model_config = ConfigDict(populate_by_name=True)
@@ -116,12 +142,22 @@ class ResubmissionInfo(BaseModel):
 class RegistrationRequestDetail(BaseModel):
     id: int
     status: RegistrationRequestStatus
+    submitted_at: datetime = Field(..., alias='submittedAt')
     registrant: RegistrantDetails
     university: UniversityDetails
-    claim: ClaimStatus
+    claim: ClaimSummary
     decision: DecisionSummary
     attachments: list[AttachmentMetadata] = Field(default_factory=list)
     resubmission: ResubmissionInfo
+    status_history: list[StatusHistoryEntry] = Field(default_factory=list, alias='statusHistory')
+    approval_email_sent_at: datetime | None = Field(None, alias='approvalEmailSentAt')
+    activation_completed_at: datetime | None = Field(None, alias='activationCompletedAt')
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @field_serializer('submitted_at', 'approval_email_sent_at', 'activation_completed_at')
+    def _serialize_dt(self, value: datetime | None) -> str | None:
+        return value.isoformat() if value else None
 
     @field_serializer('status')
     def _serialize_status(self, value: RegistrationRequestStatus) -> str:
@@ -149,14 +185,14 @@ class RegistrationRequestListItem(BaseModel):
     university_name: str = Field(..., alias='universityName')
     acronym: str
     status: RegistrationRequestStatus
-    requested_at: datetime = Field(..., alias='requestedAt')
+    submitted_at: datetime = Field(..., alias='submittedAt')
     decision_at: datetime | None = Field(None, alias='decisionAt')
-    claimed_by: RegistrationListClaim | None = Field(None, alias='claimedBy')
+    claim: ClaimSummary
     registrant: RegistrationListRegistrant
 
     model_config = ConfigDict(populate_by_name=True)
 
-    @field_serializer('requested_at', 'decision_at')
+    @field_serializer('submitted_at', 'decision_at')
     def _serialize_dt(self, value: datetime | None) -> str | None:
         return value.isoformat() if value else None
 
@@ -184,7 +220,7 @@ class RegistrationSubmission(BaseModel):
 
 
 class PublicStatusState(BaseModel):
-    state: Literal['submitted', 'in_review', 'approved', 'rejected']
+    state: Literal['pending_review', 'pending_contract', 'approved', 'rejected']
     request_id: int = Field(..., alias='requestId')
     activation_expires_at: datetime | None = Field(None, alias='activationExpiresAt')
 
@@ -198,8 +234,8 @@ class PublicStatusState(BaseModel):
 __all__ = [
     'ALLOWED_ATTACHMENT_MIME_TYPES',
     'AttachmentMetadata',
-    'ClaimStatus',
-    'ClaimantSummary',
+    'ActorSummary',
+    'ClaimSummary',
     'MAX_ATTACHMENT_SIZE_BYTES',
     'MAX_ATTACHMENTS',
     'MAX_TOTAL_ATTACHMENT_SIZE_BYTES',
@@ -215,5 +251,6 @@ __all__ = [
     'RegistrationSubmission',
     'RegistrantDetails',
     'ResubmissionInfo',
+    'StatusHistoryEntry',
     'UniversityDetails',
 ]

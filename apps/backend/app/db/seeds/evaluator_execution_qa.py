@@ -47,6 +47,7 @@ from app.models.evaluations import (
     TemplateQuestion,
     TemplateStatus,
 )
+from app.models.major_department import MajorDepartment
 from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.execution import EvaluationSubmitRequest
@@ -345,6 +346,23 @@ async def _ensure_department(
     university_id: int,
     users: dict[str, User],
 ) -> Department:
+    major_department = (
+        await session.execute(
+            select(MajorDepartment).where(
+                MajorDepartment.university_id == university_id,
+                MajorDepartment.code == 'COL',
+            )
+        )
+    ).scalar_one_or_none()
+    if major_department is None:
+        major_department = MajorDepartment(
+            university_id=university_id,
+            name='College',
+            code='COL',
+        )
+        session.add(major_department)
+        await session.flush()
+
     department = (
         await session.execute(
             select(Department).where(
@@ -356,6 +374,7 @@ async def _ensure_department(
     if department is None:
         department = Department(
             university_id=university_id,
+            major_department_id=major_department.id,
             name=QA_DEPARTMENT_NAME,
             short_name=QA_DEPARTMENT_SHORT_NAME,
             head_user_id=users['department_head'].id,
@@ -363,6 +382,7 @@ async def _ensure_department(
         session.add(department)
         await session.flush()
     else:
+        department.major_department_id = major_department.id
         department.short_name = QA_DEPARTMENT_SHORT_NAME
         department.head_user_id = users['department_head'].id
 

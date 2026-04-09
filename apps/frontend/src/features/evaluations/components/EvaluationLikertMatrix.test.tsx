@@ -59,7 +59,10 @@ describe('EvaluationLikertChoiceGrid', () => {
       </TooltipProvider>,
     )
 
-    await user.hover(screen.getByLabelText(/1 - Strongly Disagree for Question prompt/i))
+    const firstChoice = screen.getByLabelText(/1 - Strongly Disagree for Question prompt/i)
+    await user.tab()
+
+    expect(firstChoice).toHaveFocus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent('1 - Strongly Disagree')
   })
 })

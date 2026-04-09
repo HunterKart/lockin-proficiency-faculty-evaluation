@@ -83,7 +83,7 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
   `src/test/api/evaluations.ts` with shared `overview` and `template-detail`
   fixtures or handlers instead of inlining ad hoc response payloads in each test.
 - Use the shared setup to clear browser storage, auth hints, timers, query clients, and global stubs between tests; do not rely on file order or residue from earlier cases.
-- `npm --prefix apps/frontend run test:integration -- --run` goes through the batched integration runner for whole-suite execution. If you pass explicit file targets, the runner preserves direct execution for focused debugging.
+- `npm --prefix apps/frontend run test:integration -- --run` goes through the batched integration runner for whole-suite execution, with one file per batch by default to reduce cross-file load pressure and one retry in the integration config for load-sensitive flakes. If you pass explicit file targets, the runner preserves direct execution for focused debugging.
 - If an integration file becomes a repeat timeout hotspot or starts mixing unrelated behaviors, split it before adding more cases. Prefer behavior-based slices and shared helpers over global timeout increases.
 - MSW runs with `onUnhandledRequest: 'error'`; every network call in a test needs a handler or explicit mock.
 - Derive handler URLs from `getTestApiBase()` in `src/test/api.ts`.

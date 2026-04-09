@@ -9,6 +9,7 @@ import {
   hasEvaluationView,
   renderEvaluationView,
 } from '@/features/evaluations'
+import StudentDashboard from '@/features/evaluations/student/StudentDashboard'
 
 const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
 const ContactView = lazy(() => import('@/features/shell/ContactView'))
@@ -54,7 +55,6 @@ const RegistrationManagementView = lazy(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
 const UniversitySetupView = lazy(() => import('@/features/university-setup/UniversitySetupView'))
-const StudentDashboard = lazy(() => import('@/features/evaluations/student/StudentDashboard'))
 
 type DashboardViewSwitchProps = {
   role: RoleName
@@ -152,7 +152,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
     if (role !== 'super_admin') {
       return (
         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
-          You do not have access to the Super Admin registration workbench.
+          You do not have access to the Platform Admin registration workbench.
         </div>
       )
     }

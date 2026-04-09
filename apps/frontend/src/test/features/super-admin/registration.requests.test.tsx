@@ -1,9 +1,15 @@
 import { http, HttpResponse } from 'msw'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { RegistrationDetail, RegistrationListItem } from '@/api/admin/registration'
+import type {
+  RegistrationDetail,
+  RegistrationListItem,
+  RegistrationStatus,
+} from '@/api/admin/registration'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import RequestsWorkbench from '@/features/super-admin/registration/requests-workbench'
 import { getTestApiBase } from '@/test/api'
 import { server } from '@/test/msw/server'
@@ -11,681 +17,779 @@ import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const API_BASE = getTestApiBase()
 
-function buildListItem(overrides: Partial<RegistrationListItem>): RegistrationListItem {
+vi.mock('@/features/evaluations/admin/download-utils', () => ({
+  triggerBlobDownload: vi.fn(),
+}))
+
+vi.mock('@/features/super-admin/registration/use-claim-heartbeat', () => ({
+  useClaimHeartbeat: () => ({ isPinging: false }),
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+function buildListItem(
+  overrides: Partial<RegistrationListItem> & { id: number; status: RegistrationStatus },
+): RegistrationListItem {
   return {
-    id: overrides.id ?? 1,
-    universityName: overrides.universityName ?? 'Sample University',
-    acronym: overrides.acronym ?? 'SU',
-    status: overrides.status ?? 'submitted',
-    requestedAt: overrides.requestedAt ?? '2025-11-06T08:00:00+08:00',
+    id: overrides.id,
+    universityName: overrides.universityName ?? `Sample University ${overrides.id}`,
+    acronym: overrides.acronym ?? `SU${overrides.id}`,
+    status: overrides.status,
+    submittedAt: overrides.submittedAt ?? '2026-04-03T09:30:00+08:00',
     decisionAt: overrides.decisionAt ?? null,
-    claimedBy: overrides.claimedBy ?? null,
+    claim: overrides.claim ?? {
+      status: 'unclaimed',
+      claimedBy: null,
+      claimStartedAt: null,
+      lastHeartbeatAt: null,
+      expiresAt: null,
+      isOwnedByRequester: false,
+    },
+    registrant: overrides.registrant ?? {
+      fullName: 'Jordan Castillo',
+      jobTitle: 'Director',
+      email: `jordan${overrides.id}@sample.edu`,
+      phone: '+63-912-345-6789',
+    },
   }
 }
 
-function buildDetail(overrides: Partial<RegistrationDetail>): RegistrationDetail {
+function buildDetail(
+  overrides: Partial<RegistrationDetail> & { id: number; status: RegistrationStatus },
+): RegistrationDetail {
   return {
-    id: overrides.id ?? 1,
-    status: overrides.status ?? 'submitted',
-    registrant: {
-      firstName: overrides.registrant?.firstName ?? 'Jordan',
-      lastName: overrides.registrant?.lastName ?? 'Castillo',
-      jobTitle: overrides.registrant?.jobTitle ?? 'Director',
-      email: overrides.registrant?.email ?? 'jordan.castillo@sample.edu',
-      phone: overrides.registrant?.phone ?? '+63-912-345-6789',
+    id: overrides.id,
+    status: overrides.status,
+    submittedAt: overrides.submittedAt ?? '2026-04-03T09:30:00+08:00',
+    claim: overrides.claim ?? {
+      status: 'unclaimed',
+      claimedBy: null,
+      claimStartedAt: null,
+      lastHeartbeatAt: null,
+      expiresAt: null,
+      isOwnedByRequester: false,
     },
-    university: {
-      name: overrides.university?.name ?? 'Sample University',
-      acronym: overrides.university?.acronym ?? 'SU',
-      website: overrides.university?.website ?? 'https://sample.edu',
-      street: overrides.university?.street ?? '123 Metro Street',
-      city: overrides.university?.city ?? 'Quezon City',
-      country: overrides.university?.country ?? 'Philippines',
-      postalCode: overrides.university?.postalCode ?? '1100',
+    registrant: overrides.registrant ?? {
+      firstName: 'Jordan',
+      lastName: 'Castillo',
+      jobTitle: 'Director',
+      email: 'jordan.castillo@sample.edu',
+      phone: '+63-912-345-6789',
+      schoolId: 'SU-1001',
+      username: 'su-1001',
     },
-    claim: {
-      status: overrides.claim?.status ?? 'unclaimed',
-      claimedBy: overrides.claim?.claimedBy ?? null,
-      claimStartedAt: overrides.claim?.claimStartedAt ?? null,
-      lastHeartbeatAt: overrides.claim?.lastHeartbeatAt ?? null,
+    university: overrides.university ?? {
+      name: 'Sample University',
+      acronym: 'SU',
+      website: 'https://sample.edu',
+      universityType: 'Not provided',
+      street: '123 Metro Street',
+      city: 'Quezon City',
+      province: 'Metro Manila',
+      country: 'Philippines',
+      postalCode: '1100',
     },
-    decision: {
-      outcome: overrides.decision?.outcome ?? null,
-      code: overrides.decision?.code ?? null,
-      note: overrides.decision?.note ?? null,
-      decidedBy: overrides.decision?.decidedBy ?? null,
-      decidedAt: overrides.decision?.decidedAt ?? null,
+    decision: overrides.decision ?? {
+      outcome: null,
+      code: null,
+      note: null,
+      decidedBy: null,
+      decidedAt: null,
     },
     attachments: overrides.attachments ?? [],
-    resubmission: {
-      parentRequestId: overrides.resubmission?.parentRequestId ?? null,
-      latestChildRequestId: overrides.resubmission?.latestChildRequestId ?? null,
-      sequence: overrides.resubmission?.sequence ?? 1,
+    resubmission: overrides.resubmission ?? {
+      parentRequestId: null,
+      latestChildRequestId: null,
+      sequence: 1,
     },
+    statusHistory: overrides.statusHistory ?? [
+      {
+        action: 'REGISTRATION_SUBMITTED',
+        status: 'pending_review',
+        actor: null,
+        occurredAt: '2026-04-03T09:30:00+08:00',
+      },
+    ],
+    approvalEmailSentAt: overrides.approvalEmailSentAt ?? null,
+    activationCompletedAt: overrides.activationCompletedAt ?? null,
   }
 }
 
-function createRequestHandlers(
-  records: RegistrationListItem[],
-  detailsById: Record<number, RegistrationDetail>,
-) {
-  return [
+function installHandlers(state: {
+  records: RegistrationListItem[]
+  detailsById: Record<number, RegistrationDetail>
+}) {
+  server.use(
     http.get(`${API_BASE}/api/v1/super-admin/requests`, ({ request }) => {
       const url = new URL(request.url)
       const status = url.searchParams.get('status')
-      const decision = url.searchParams.get('decision')
-      const search = url.searchParams.get('search')?.trim().toLowerCase() ?? ''
+      const search = url.searchParams.get('search')?.toLowerCase() ?? ''
       const page = Number(url.searchParams.get('page') ?? '1')
       const pageSize = Number(url.searchParams.get('pageSize') ?? '25')
 
-      let filtered = [...records]
-
-      if (status === 'submitted' || status === 'in_review') {
-        filtered = filtered.filter((record) => record.status === status)
-      } else if (status === 'completed') {
-        filtered = filtered.filter(
-          (record) => record.status === 'approved' || record.status === 'rejected',
-        )
+      let items = [...state.records]
+      if (status) {
+        items = items.filter((item) => item.status === status)
       }
-
-      if (decision === 'approved' || decision === 'rejected') {
-        filtered = filtered.filter((record) => record.status === decision)
-      }
-
       if (search.length > 0) {
-        filtered = filtered.filter((record) =>
-          [record.universityName, record.acronym].some((value) =>
-            value.toLowerCase().includes(search),
-          ),
+        items = items.filter((item) =>
+          `${item.universityName} ${item.registrant.fullName}`.toLowerCase().includes(search),
         )
       }
-
-      const total = filtered.length
-      const start = Math.max(0, (page - 1) * pageSize)
-      const items = filtered.slice(start, start + pageSize)
-
-      return HttpResponse.json({ page, pageSize, total, items }, { status: 200 })
+      const start = (page - 1) * pageSize
+      return HttpResponse.json({
+        items: items.slice(start, start + pageSize),
+        page,
+        pageSize,
+        total: items.length,
+      })
     }),
     http.get(`${API_BASE}/api/v1/super-admin/requests/:requestId`, ({ params }) => {
-      const requestId = Number(params.requestId)
-      const detail = detailsById[requestId]
-
+      const detail = state.detailsById[Number(params.requestId)]
       if (!detail) {
         return HttpResponse.json(
-          {
-            error: {
-              code: 'REQUEST_NOT_FOUND',
-              message: 'Registration request not found.',
-            },
-          },
+          { error: { code: 'REQUEST_NOT_FOUND', message: 'Registration request not found.' } },
           { status: 404 },
         )
       }
-
-      return HttpResponse.json(detail, { status: 200 })
+      return HttpResponse.json(detail)
     }),
-  ]
+  )
 }
 
-describe('Super Admin registration requests workbench', () => {
-  beforeEach(() => {
-    vi.restoreAllMocks()
+describe('Platform Admin registration requests workbench', () => {
+  it('defaults to pending review and opens the redesigned request detail modal', async () => {
+    installHandlers({
+      records: [
+        buildListItem({
+          id: 1,
+          status: 'pending_review',
+          universityName: 'Northfield State University',
+          acronym: 'NSU',
+        }),
+        buildListItem({ id: 2, status: 'approved', universityName: 'Approved University' }),
+      ],
+      detailsById: {
+        1: buildDetail({
+          id: 1,
+          status: 'pending_review',
+          university: {
+            name: 'Northfield State University',
+            acronym: 'NSU',
+            website: 'https://northfield.edu',
+            universityType: 'Not provided',
+            street: '123 Metro Street',
+            city: 'Quezon City',
+            province: 'Metro Manila',
+            country: 'Philippines',
+            postalCode: '1100',
+          },
+        }),
+      },
+    })
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('Northfield State University')).toBeInTheDocument()
+    expect(within(table).getByText('Acronym')).toBeInTheDocument()
+    expect(within(table).getByText('NSU')).toBeInTheDocument()
+    expect(screen.queryByText('Approved University')).not.toBeInTheDocument()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /view details/i }))
+
+    expect(await screen.findByText('University Registration Review')).toBeInTheDocument()
+    expect(screen.getByText('University Information')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /claim request/i })).toBeInTheDocument()
   })
 
-  it('allows a Super Admin to claim and approve a request', async () => {
-    const user = userEvent.setup()
-    const scrollIntoViewSpy = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
-
-    const records = [
-      buildListItem({
-        id: 1,
-        universityName: 'Sample Tech 101',
-        acronym: 'ST101',
-      }),
-    ]
-
-    const detailsById: Record<number, RegistrationDetail> = {
-      1: buildDetail({
-        id: 1,
-        university: {
-          name: 'Sample Tech 101',
-          acronym: 'ST101',
-          website: 'https://st101.edu',
-          street: '123 Metro Street',
-          city: 'Quezon City',
-          country: 'Philippines',
-          postalCode: '1100',
-        },
-        attachments: [
-          {
-            id: 44,
-            originalFilename: 'accreditation.pdf',
-            mimeType: 'application/pdf',
-            fileSize: 12500,
-            downloadUrl: '/files/44',
-          },
-        ],
-      }),
+  it('supports checkbox selection and bulk archive in registration table', async () => {
+    const archiveSpy = vi.fn()
+    const state = {
+      records: [
+        buildListItem({
+          id: 11,
+          status: 'pending_review',
+          universityName: 'Archive Candidate University',
+          acronym: 'ACU',
+        }),
+        buildListItem({
+          id: 12,
+          status: 'pending_review',
+          universityName: 'Another Pending University',
+          acronym: 'APU',
+        }),
+      ],
+      detailsById: {
+        11: buildDetail({ id: 11, status: 'pending_review' }),
+        12: buildDetail({ id: 12, status: 'pending_review' }),
+      } satisfies Record<number, RegistrationDetail>,
     }
 
-    const claimSpy = vi.fn()
-    const approveSpy = vi.fn()
-
+    installHandlers(state)
     server.use(
-      ...createRequestHandlers(records, detailsById),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/1/claim`, async () => {
-        claimSpy()
-        detailsById[1] = {
-          ...detailsById[1],
-          status: 'in_review',
+      http.post(`${API_BASE}/api/v1/super-admin/requests/archive/bulk`, async ({ request }) => {
+        const payload = (await request.json()) as { requestIds: number[] }
+        archiveSpy(payload)
+        const archivedSet = new Set(payload.requestIds)
+        state.records = state.records.map((item) =>
+          archivedSet.has(item.id) ? { ...item, status: 'archived' } : item,
+        )
+        return HttpResponse.json({
+          archived: payload.requestIds,
+          skipped: [],
+        })
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+
+    const user = userEvent.setup()
+    expect(
+      await screen.findByRole('checkbox', { name: /Select all visible registration requests/i }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: /Select Archive Candidate University/i }))
+    expect(await screen.findByText(/Selected 1 request/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Bulk archive/i }))
+    await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith({ requestIds: [11] }))
+  })
+
+  it('previews PDF attachments through an authenticated blob fetch', async () => {
+    const previewWindow = {
+      location: { href: '' },
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(previewWindow)
+    const createObjectUrlMock = vi.fn().mockReturnValue('blob:preview-pdf')
+    const revokeObjectUrlMock = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectUrlMock,
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectUrlMock,
+      configurable: true,
+      writable: true,
+    })
+
+    installHandlers({
+      records: [
+        buildListItem({ id: 21, status: 'pending_review', universityName: 'North Coast U' }),
+      ],
+      detailsById: {
+        21: buildDetail({
+          id: 21,
+          status: 'pending_review',
+          attachments: [
+            {
+              id: 2101,
+              originalFilename: 'accreditation.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 4_096,
+              downloadUrl: '/api/v1/super-admin/requests/21/attachments/2101/download',
+            },
+          ],
+        }),
+      },
+    })
+    server.use(
+      http.get(
+        `${API_BASE}/api/v1/super-admin/requests/21/attachments/2101/download`,
+        () =>
+          new HttpResponse(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Disposition': 'attachment; filename="accreditation.pdf"',
+            },
+          }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /^download$/i }))
+
+    await waitFor(() => {
+      expect(previewWindow.location.href).toBe('blob:preview-pdf')
+    })
+    expect(openSpy).toHaveBeenCalledWith('about:blank', '_blank')
+    expect(createObjectUrlMock).toHaveBeenCalled()
+    expect(revokeObjectUrlMock).not.toHaveBeenCalled()
+    expect(triggerBlobDownload).not.toHaveBeenCalled()
+  })
+
+  it('downloads non-preview attachments through the shared blob helper', async () => {
+    const openSpy = vi.spyOn(window, 'open')
+
+    installHandlers({
+      records: [
+        buildListItem({
+          id: 22,
+          status: 'pending_review',
+          universityName: 'South Harbor Institute',
+        }),
+      ],
+      detailsById: {
+        22: buildDetail({
+          id: 22,
+          status: 'pending_review',
+          attachments: [
+            {
+              id: 2201,
+              originalFilename: 'memorandum.docx',
+              mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              fileSize: 8_192,
+              downloadUrl: '/api/v1/super-admin/requests/22/attachments/2201/download',
+            },
+          ],
+        }),
+      },
+    })
+    server.use(
+      http.get(
+        `${API_BASE}/api/v1/super-admin/requests/22/attachments/2201/download`,
+        () =>
+          new HttpResponse(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+            status: 200,
+            headers: {
+              'Content-Type':
+                'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              'Content-Disposition': 'attachment; filename="memorandum.docx"',
+            },
+          }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /^download$/i }))
+
+    await waitFor(() => {
+      expect(triggerBlobDownload).toHaveBeenCalled()
+    })
+    expect(vi.mocked(triggerBlobDownload).mock.calls[0]?.[1]).toBe('memorandum.docx')
+    expect(openSpy).not.toHaveBeenCalled()
+  })
+
+  it('shows a safe error toast when attachment download fails', async () => {
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => '')
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({
+      location: { href: '' },
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window)
+
+    installHandlers({
+      records: [buildListItem({ id: 23, status: 'pending_review', universityName: 'Riverbend U' })],
+      detailsById: {
+        23: buildDetail({
+          id: 23,
+          status: 'pending_review',
+          attachments: [
+            {
+              id: 2301,
+              originalFilename: 'moa.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 4_096,
+              downloadUrl: '/api/v1/super-admin/requests/23/attachments/2301/download',
+            },
+          ],
+        }),
+      },
+    })
+    server.use(
+      http.get(`${API_BASE}/api/v1/super-admin/requests/23/attachments/2301/download`, () =>
+        HttpResponse.text('missing', { status: 404 }),
+      ),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /^download$/i }))
+
+    await waitFor(() => {
+      expect(toastErrorSpy).toHaveBeenCalledWith('Unable to download attachment right now.')
+    })
+    expect(openSpy).toHaveBeenCalledWith('about:blank', '_blank')
+    expect(triggerBlobDownload).not.toHaveBeenCalled()
+  })
+
+  it('claims a request, moves to pending contract, approves, and shows success confirmation modal', async () => {
+    const pendingContractSpy = vi.fn()
+    const approveSpy = vi.fn()
+    const state = {
+      records: [
+        buildListItem({
+          id: 1,
+          status: 'pending_review',
+          universityName: 'Sample Tech 101',
           claim: {
             status: 'active',
             claimedBy: { id: 98, fullName: 'Alex Admin' },
-            claimStartedAt: '2025-11-06T08:10:00+08:00',
-            lastHeartbeatAt: '2025-11-06T08:10:00+08:00',
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
           },
+        }),
+      ],
+      detailsById: {
+        1: buildDetail({
+          id: 1,
+          status: 'pending_review',
+          university: {
+            name: 'Sample Tech 101',
+            acronym: 'ST101',
+            website: 'https://sample-tech.edu',
+            universityType: 'Not provided',
+            street: '123 Metro Street',
+            city: 'Quezon City',
+            province: 'Metro Manila',
+            country: 'Philippines',
+            postalCode: '1100',
+          },
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      } satisfies Record<number, RegistrationDetail>,
+    }
+
+    installHandlers(state)
+    server.use(
+      http.post(`${API_BASE}/api/v1/super-admin/requests/1/pending-contract`, () => {
+        pendingContractSpy()
+        state.records[0] = { ...state.records[0], status: 'pending_contract' }
+        state.detailsById[1] = {
+          ...state.detailsById[1],
+          status: 'pending_contract',
+          statusHistory: [
+            ...state.detailsById[1].statusHistory,
+            {
+              action: 'REGISTRATION_PENDING_CONTRACT',
+              status: 'pending_contract',
+              actor: { id: 98, fullName: 'Alex Admin' },
+              occurredAt: '2026-04-03T10:35:00+08:00',
+            },
+          ],
         }
-        records[0] = {
-          ...records[0],
-          status: 'in_review',
-          claimedBy: { id: 98, fullName: 'Alex Admin' },
-        }
-        return HttpResponse.json({ claimExpiresAt: '2025-11-06T08:25:00+08:00' }, { status: 200 })
+        return HttpResponse.json({ status: 'pending_contract' })
       }),
       http.post(`${API_BASE}/api/v1/super-admin/requests/1/approve`, async ({ request }) => {
-        const body = (await request.json()) as { reasonCode: string; customNote?: string | null }
+        const body = (await request.json()) as { reasonCode: string; customNote?: string }
         approveSpy(body)
-        detailsById[1] = {
-          ...detailsById[1],
+        state.records[0] = { ...state.records[0], status: 'approved' }
+        state.detailsById[1] = {
+          ...state.detailsById[1],
           status: 'approved',
           decision: {
             outcome: 'approved',
             code: body.reasonCode,
             note: body.customNote ?? null,
             decidedBy: { id: 98, fullName: 'Alex Admin' },
-            decidedAt: '2025-11-06T08:12:00+08:00',
+            decidedAt: '2026-04-03T10:40:00+08:00',
           },
         }
-        records[0] = {
-          ...records[0],
+        return HttpResponse.json({
           status: 'approved',
-          decisionAt: '2025-11-06T08:12:00+08:00',
-        }
-        return HttpResponse.json(
-          {
-            universityId: 901,
-            firstAdminUserId: 455,
-            activationExpiresAt: '2025-11-07T08:12:00+08:00',
-          },
-          { status: 200 },
-        )
+          activationExpiresAt: '2026-04-06T10:40:00+08:00',
+        })
       }),
     )
 
     renderWithQueryClient(<RequestsWorkbench />)
-
-    await screen.findByText(/Pending Requests/i)
-    const table = await screen.findByRole('table', { name: /University registration requests/i })
-    expect(within(table).getByText(/Sample Tech 101/i)).toBeInTheDocument()
-    expect(screen.getByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
-    expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
-
-    await user.click(await screen.findByRole('button', { name: /Review Sample Tech 101/i }))
-    expect(
-      await screen.findByRole('dialog', { name: /University Registration Review/i }),
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /Claim request/i }))
-    await waitFor(() => expect(claimSpy).toHaveBeenCalledTimes(1))
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /Claim request/i })).not.toBeInTheDocument(),
-    )
-
-    scrollIntoViewSpy.mockClear()
-    await user.click(screen.getByRole('button', { name: /Approve Registration/i }))
-    await waitFor(() => expect(scrollIntoViewSpy).toHaveBeenCalled())
-    await selectOptionByLabel(user, /Primary reason for decision/i, /Verified documentation/i)
-
-    await user.click(screen.getByRole('button', { name: /Finalize & Submit Review/i }))
-    await waitFor(() =>
-      expect(approveSpy).toHaveBeenCalledWith({
-        reasonCode: 'verified_documentation',
-        customNote: null,
-      }),
-    )
-
-    await screen.findByText(/Registration Approved Successfully/i)
-    await user.click(screen.getByRole('button', { name: /Go to University Directory/i }))
-
-    await selectOptionByLabel(user, /Filter by status/i, /^Approved$/i)
-
-    const approvedTable = await screen.findByRole('table', {
-      name: /University registration requests/i,
-    })
-    await waitFor(() => expect(within(approvedTable).getByText(/Approved/i)).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: /View Sample Tech 101/i })).toBeInTheDocument()
-  })
-
-  it('submits a rejection with supporting note', async () => {
     const user = userEvent.setup()
 
-    const records = [
-      buildListItem({
-        id: 2,
-        universityName: 'Metro Arts College',
-        acronym: 'MAC',
-      }),
-    ]
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /mark as pending contract/i }))
+    await waitFor(() => expect(pendingContractSpy).toHaveBeenCalledTimes(1))
 
-    const detailsById: Record<number, RegistrationDetail> = {
-      2: buildDetail({
-        id: 2,
-        university: {
-          name: 'Metro Arts College',
-          acronym: 'MAC',
-          website: 'https://metro-arts.edu',
-          street: '456 Art Lane',
-          city: 'Makati',
-          country: 'Philippines',
-          postalCode: null,
-        },
-        registrant: {
-          firstName: 'Jamie',
-          lastName: 'Rivera',
-          jobTitle: 'Coordinator',
-          email: 'jamie.rivera@metro.edu',
-          phone: null,
-        },
-        claim: {
-          status: 'active',
-          claimedBy: { id: 77, fullName: 'Riley Reviewer' },
-          claimStartedAt: '2025-11-06T09:05:00+08:00',
-          lastHeartbeatAt: '2025-11-06T09:05:00+08:00',
-        },
-      }),
+    await user.click(await screen.findByRole('button', { name: /approve registration/i }))
+    await selectOptionByLabel(user, /primary reason for decision/i, /verified documentation/i)
+    await user.click(await screen.findByRole('button', { name: /finalize & submit review/i }))
+
+    await waitFor(() =>
+      expect(approveSpy).toHaveBeenCalledWith({ reasonCode: 'verified_documentation' }),
+    )
+
+    const successDialog = await screen.findByRole('dialog')
+    expect(within(successDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+    expect(within(successDialog).getByText('Sample Tech 101')).toBeInTheDocument()
+    expect(within(successDialog).getByText('jordan.castillo@sample.edu')).toBeInTheDocument()
+    expect(
+      within(successDialog).getByLabelText(/close registration review dialog/i),
+    ).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(within(successDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+  })
+
+  it('closes approval success modal with ok', async () => {
+    const approveSpy = vi.fn()
+    const state = {
+      records: [
+        buildListItem({
+          id: 5,
+          status: 'pending_review',
+          universityName: 'East Ridge College',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      ],
+      detailsById: {
+        5: buildDetail({
+          id: 5,
+          status: 'pending_review',
+          university: {
+            name: 'East Ridge College',
+            acronym: 'ERC',
+            website: 'https://east-ridge.edu',
+            universityType: 'Not provided',
+            street: '123 Metro Street',
+            city: 'Quezon City',
+            province: 'Metro Manila',
+            country: 'Philippines',
+            postalCode: '1100',
+          },
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      } satisfies Record<number, RegistrationDetail>,
     }
 
-    records[0] = {
-      ...records[0],
-      status: 'in_review',
-      claimedBy: { id: 77, fullName: 'Riley Reviewer' },
-    }
-
-    const rejectSpy = vi.fn()
-
+    installHandlers(state)
     server.use(
-      ...createRequestHandlers(records, detailsById),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/2/reject`, async ({ request }) => {
-        const body = (await request.json()) as { reasonCode: string; customNote?: string | null }
+      http.post(`${API_BASE}/api/v1/super-admin/requests/5/approve`, async ({ request }) => {
+        const body = (await request.json()) as { reasonCode: string; customNote?: string }
+        approveSpy(body)
+        return HttpResponse.json({
+          status: 'approved',
+          activationExpiresAt: '2026-04-06T10:40:00+08:00',
+        })
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /approve registration/i }))
+    await selectOptionByLabel(user, /primary reason for decision/i, /verified documentation/i)
+    await user.click(await screen.findByRole('button', { name: /finalize & submit review/i }))
+
+    await waitFor(() =>
+      expect(approveSpy).toHaveBeenCalledWith({ reasonCode: 'verified_documentation' }),
+    )
+    expect(await screen.findByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^ok$/i }))
+    await waitFor(() => {
+      expect(screen.queryByText('Registration Approved Successfully')).not.toBeInTheDocument()
+    })
+  })
+
+  it('shows rejection confirmation modal and closes via ok or x', async () => {
+    const rejectSpy = vi.fn()
+    const state = {
+      records: [
+        buildListItem({
+          id: 7,
+          status: 'pending_review',
+          universityName: 'Crestview Institute',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      ],
+      detailsById: {
+        7: buildDetail({
+          id: 7,
+          status: 'pending_review',
+          university: {
+            name: 'Crestview Institute',
+            acronym: 'CI',
+            website: 'https://crestview.edu',
+            universityType: 'Not provided',
+            street: '123 Metro Street',
+            city: 'Quezon City',
+            province: 'Metro Manila',
+            country: 'Philippines',
+            postalCode: '1100',
+          },
+          claim: {
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: null,
+            isOwnedByRequester: true,
+          },
+        }),
+      } satisfies Record<number, RegistrationDetail>,
+    }
+
+    installHandlers(state)
+    server.use(
+      http.post(`${API_BASE}/api/v1/super-admin/requests/7/reject`, async ({ request }) => {
+        const body = (await request.json()) as { reasonCode: string; customNote?: string }
         rejectSpy(body)
-        detailsById[2] = {
-          ...detailsById[2],
+        return HttpResponse.json({ status: 'rejected' })
+      }),
+    )
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    await user.click(await screen.findByRole('button', { name: /reject application/i }))
+    await selectOptionByLabel(user, /primary reason for decision/i, /insufficient documentation/i)
+    await user.click(await screen.findByRole('button', { name: /finalize & submit review/i }))
+
+    await waitFor(() =>
+      expect(rejectSpy).toHaveBeenCalledWith({ reasonCode: 'insufficient_documentation' }),
+    )
+
+    const rejectDialog = await screen.findByRole('dialog')
+    expect(rejectDialog).toHaveTextContent('Registration Rejected')
+    expect(rejectDialog).toHaveTextContent('Crestview Institute')
+    expect(rejectDialog).toHaveTextContent(
+      'The registrant can submit a new registration after addressing this reason.',
+    )
+    expect(rejectDialog).toHaveTextContent('jordan.castillo@sample.edu')
+    expect(within(rejectDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+    expect(
+      within(rejectDialog).getByLabelText(/close registration review dialog/i),
+    ).toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(within(rejectDialog).getByRole('button', { name: /^ok$/i })).toBeInTheDocument()
+
+    await user.click(within(rejectDialog).getByLabelText(/close registration review dialog/i))
+    await waitFor(() => {
+      expect(screen.queryByText('Registration Rejected')).not.toBeInTheDocument()
+    })
+  })
+
+  it('hides claim controls after a final verdict and shows the finalized decision with notes', async () => {
+    const state = {
+      records: [buildListItem({ id: 9, status: 'rejected', universityName: 'Southpoint College' })],
+      detailsById: {
+        9: buildDetail({
+          id: 9,
           status: 'rejected',
           claim: {
-            status: 'unclaimed',
-            claimedBy: null,
-            claimStartedAt: null,
-            lastHeartbeatAt: null,
+            status: 'active',
+            claimedBy: { id: 98, fullName: 'Alex Admin' },
+            claimStartedAt: '2026-04-03T10:30:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:30:00+08:00',
+            expiresAt: '2026-04-03T15:30:00+08:00',
+            isOwnedByRequester: true,
           },
           decision: {
             outcome: 'rejected',
-            code: body.reasonCode,
-            note: body.customNote ?? null,
-            decidedBy: { id: 77, fullName: 'Riley Reviewer' },
-            decidedAt: '2025-11-06T09:15:00+08:00',
+            code: 'insufficient_documentation',
+            note: 'Incorrect business permit upload; signature mismatch.',
+            decidedBy: { id: 12, fullName: 'Morgan Review' },
+            decidedAt: '2026-04-03T10:30:00+08:00',
           },
-        }
-        records[0] = {
-          ...records[0],
-          status: 'rejected',
-          claimedBy: null,
-          decisionAt: '2025-11-06T09:15:00+08:00',
-        }
-        return HttpResponse.json({ status: 'rejected' }, { status: 200 })
-      }),
-    )
-
-    renderWithQueryClient(<RequestsWorkbench />)
-
-    await user.click(await screen.findByRole('button', { name: /Review Metro Arts College/i }))
-    expect(
-      await screen.findByRole('dialog', { name: /University Registration Review/i }),
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /Reject Application/i }))
-    await selectOptionByLabel(user, /Primary reason for decision/i, /Insufficient documentation/i)
-    await user.type(
-      screen.getByLabelText(/Internal Feedback/i, { selector: '#rejection-note' }),
-      'Please submit government ID proof.',
-    )
-    await user.click(screen.getByRole('button', { name: /Finalize & Submit Review/i }))
-
-    await waitFor(() =>
-      expect(rejectSpy).toHaveBeenCalledWith({
-        reasonCode: 'insufficient_documentation',
-        customNote: 'Please submit government ID proof.',
-      }),
-    )
-
-    await screen.findByText(/Application Rejected/i)
-    await user.click(screen.getByRole('button', { name: /Return to Registration Queue/i }))
-
-    await selectOptionByLabel(user, /Filter by status/i, /^Rejected$/i)
-
-    const rejectedTable = await screen.findByRole('table', {
-      name: /University registration requests/i,
-    })
-    await waitFor(() => expect(within(rejectedTable).getByText(/Rejected/i)).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: /View Metro Arts College/i })).toBeInTheDocument()
-  })
-
-  it('requires a note before approving with the Other reason', async () => {
-    const user = userEvent.setup()
-
-    const records = [
-      buildListItem({
-        id: 3,
-        universityName: 'Harbor STEM',
-        acronym: 'HSTEM',
-      }),
-    ]
-
-    const detailsById: Record<number, RegistrationDetail> = {
-      3: buildDetail({
-        id: 3,
-        university: {
-          name: 'Harbor STEM',
-          acronym: 'HSTEM',
-          website: 'https://harborstem.edu',
-          street: '789 Science Ave',
-          city: 'Pasig',
-          country: 'Philippines',
-          postalCode: '1600',
-        },
-        registrant: {
-          firstName: 'Miles',
-          lastName: 'Lopez',
-          jobTitle: 'Registrar',
-          email: 'miles.lopez@harbor.edu',
-          phone: null,
-        },
-      }),
+        }),
+      } satisfies Record<number, RegistrationDetail>,
     }
 
-    const approveSpy = vi.fn()
+    installHandlers(state)
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
 
-    server.use(
-      ...createRequestHandlers(records, detailsById),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/3/claim`, async () => {
-        detailsById[3] = {
-          ...detailsById[3],
-          status: 'in_review',
-          claim: {
-            status: 'active',
-            claimedBy: { id: 55, fullName: 'Jamie Reviewer' },
-            claimStartedAt: '2025-11-06T10:05:00+08:00',
-            lastHeartbeatAt: '2025-11-06T10:05:00+08:00',
-          },
-        }
-        records[0] = {
-          ...records[0],
-          status: 'in_review',
-          claimedBy: { id: 55, fullName: 'Jamie Reviewer' },
-        }
-        return HttpResponse.json({ claimExpiresAt: '2025-11-06T10:20:00+08:00' }, { status: 200 })
-      }),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/3/approve`, async ({ request }) => {
-        const body = (await request.json()) as { reasonCode: string; customNote?: string | null }
-        approveSpy(body)
-        detailsById[3] = {
-          ...detailsById[3],
+    await selectOptionByLabel(user, /filter by status/i, /rejected/i)
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+
+    expect(screen.queryByText(/Claim expires in/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Release Claim/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Claim Request/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Finalize & Submit Review/i }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Insufficient documentation')).toBeInTheDocument()
+    expect(
+      screen.getByText('Incorrect business permit upload; signature mismatch.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows resend verification action for approved requests', async () => {
+    const state = {
+      records: [
+        buildListItem({ id: 3, status: 'approved', universityName: 'Westbridge University' }),
+      ],
+      detailsById: {
+        3: buildDetail({
+          id: 3,
           status: 'approved',
+          approvalEmailSentAt: '2026-04-03T10:30:00+08:00',
           decision: {
             outcome: 'approved',
-            code: body.reasonCode,
-            note: body.customNote ?? null,
-            decidedBy: { id: 55, fullName: 'Jamie Reviewer' },
-            decidedAt: '2025-11-06T10:15:00+08:00',
+            code: 'verified_documentation',
+            note: null,
+            decidedBy: { id: 12, fullName: 'Morgan Review' },
+            decidedAt: '2026-04-03T10:30:00+08:00',
           },
-        }
-        records[0] = {
-          ...records[0],
+        }),
+      } satisfies Record<number, RegistrationDetail>,
+    }
+    const resendSpy = vi.fn()
+
+    installHandlers(state)
+    server.use(
+      http.post(`${API_BASE}/api/v1/super-admin/requests/3/resend-verification`, () => {
+        resendSpy()
+        return HttpResponse.json({
           status: 'approved',
-          decisionAt: '2025-11-06T10:15:00+08:00',
-        }
-        return HttpResponse.json(
-          {
-            universityId: 910,
-            firstAdminUserId: 480,
-            activationExpiresAt: '2025-11-07T10:15:00+08:00',
-          },
-          { status: 200 },
-        )
+          activationExpiresAt: '2026-04-06T11:00:00+08:00',
+        })
       }),
     )
 
     renderWithQueryClient(<RequestsWorkbench />)
-
-    await user.click(await screen.findByRole('button', { name: /Review Harbor STEM/i }))
-    await user.click(screen.getByRole('button', { name: /Claim request/i }))
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /Claim request/i })).not.toBeInTheDocument(),
-    )
-
-    await user.click(screen.getByRole('button', { name: /Approve Registration/i }))
-    await selectOptionByLabel(user, /Primary reason for decision/i, /Other \(document in note\)/i)
-
-    const approvalNotes = await screen.findByLabelText(/Additional Audit Notes/i)
-    const approveButton = screen.getByRole('button', { name: /Finalize & Submit Review/i })
-
-    expect(approveButton).toBeDisabled()
-
-    await user.type(approvalNotes, 'Manual verification recorded via registrar hotline.')
-
-    expect(approveButton).toBeEnabled()
-
-    await user.click(approveButton)
-
-    await waitFor(() =>
-      expect(approveSpy).toHaveBeenCalledWith({
-        reasonCode: 'other',
-        customNote: 'Manual verification recorded via registrar hotline.',
-      }),
-    )
-
-    await screen.findByText(/Registration Approved Successfully/i)
-  })
-
-  it('requires a note before rejecting with the Other reason', async () => {
     const user = userEvent.setup()
 
-    const records = [
-      buildListItem({
-        id: 4,
-        universityName: 'Riverside Liberal Arts',
-        acronym: 'RLA',
-      }),
-    ]
-
-    const detailsById: Record<number, RegistrationDetail> = {
-      4: buildDetail({
-        id: 4,
-        university: {
-          name: 'Riverside Liberal Arts',
-          acronym: 'RLA',
-          website: 'https://rla.edu',
-          street: '123 Riverside',
-          city: 'Cebu City',
-          country: 'Philippines',
-          postalCode: '6000',
-        },
-        registrant: {
-          firstName: 'Dana',
-          lastName: 'Soriano',
-          jobTitle: 'Dean',
-          email: 'dana.soriano@rla.edu',
-          phone: null,
-        },
-      }),
-    }
-
-    const rejectSpy = vi.fn()
-
-    server.use(
-      ...createRequestHandlers(records, detailsById),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/4/claim`, async () => {
-        detailsById[4] = {
-          ...detailsById[4],
-          status: 'in_review',
-          claim: {
-            status: 'active',
-            claimedBy: { id: 92, fullName: 'Morgan Reviewer' },
-            claimStartedAt: '2025-11-06T11:05:00+08:00',
-            lastHeartbeatAt: '2025-11-06T11:05:00+08:00',
-          },
-        }
-        records[0] = {
-          ...records[0],
-          status: 'in_review',
-          claimedBy: { id: 92, fullName: 'Morgan Reviewer' },
-        }
-        return HttpResponse.json({ claimExpiresAt: '2025-11-06T11:20:00+08:00' }, { status: 200 })
-      }),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/4/reject`, async ({ request }) => {
-        const body = (await request.json()) as { reasonCode: string; customNote?: string | null }
-        rejectSpy(body)
-        detailsById[4] = {
-          ...detailsById[4],
-          status: 'rejected',
-          claim: {
-            status: 'unclaimed',
-            claimedBy: null,
-            claimStartedAt: null,
-            lastHeartbeatAt: null,
-          },
-          decision: {
-            outcome: 'rejected',
-            code: body.reasonCode,
-            note: body.customNote ?? null,
-            decidedBy: { id: 92, fullName: 'Morgan Reviewer' },
-            decidedAt: '2025-11-06T11:15:00+08:00',
-          },
-        }
-        records[0] = {
-          ...records[0],
-          status: 'rejected',
-          claimedBy: null,
-          decisionAt: '2025-11-06T11:15:00+08:00',
-        }
-        return HttpResponse.json({ status: 'rejected' }, { status: 200 })
-      }),
-    )
-
-    renderWithQueryClient(<RequestsWorkbench />)
-
-    await user.click(await screen.findByRole('button', { name: /Review Riverside Liberal Arts/i }))
-    await user.click(screen.getByRole('button', { name: /Claim request/i }))
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: /Claim request/i })).not.toBeInTheDocument(),
-    )
-
-    await user.click(screen.getByRole('button', { name: /Reject Application/i }))
-    await selectOptionByLabel(user, /Primary reason for decision/i, /Other \(document in note\)/i)
-
-    const rejectionNotes = await screen.findByLabelText(/Internal Feedback/i)
-    const rejectButton = screen.getByRole('button', { name: /Finalize & Submit Review/i })
-
-    expect(rejectButton).toBeDisabled()
-
-    await user.type(rejectionNotes, 'Out of supported institution scope.')
-
-    expect(rejectButton).toBeEnabled()
-
-    await user.click(rejectButton)
-
-    await waitFor(() =>
-      expect(rejectSpy).toHaveBeenCalledWith({
-        reasonCode: 'other',
-        customNote: 'Out of supported institution scope.',
-      }),
-    )
-
-    await screen.findByText(/Application Rejected/i)
-  })
-
-  it('shows an inline error when approval fails due to duplicate email', async () => {
-    const user = userEvent.setup()
-
-    const records = [
-      buildListItem({
-        id: 5,
-        universityName: 'Duplicate Email University',
-        acronym: 'DEU',
-        status: 'in_review',
-        claimedBy: { id: 12, fullName: 'Morgan Review' },
-      }),
-    ]
-
-    const detailsById: Record<number, RegistrationDetail> = {
-      5: buildDetail({
-        id: 5,
-        status: 'in_review',
-        university: {
-          name: 'Duplicate Email University',
-          acronym: 'DEU',
-          website: 'https://dup-email.edu',
-          street: '98 Coastal Road',
-          city: 'Pasay',
-          country: 'Philippines',
-          postalCode: '1300',
-        },
-        registrant: {
-          firstName: 'Harley',
-          lastName: 'Lopez',
-          jobTitle: 'Registrar',
-          email: 'harley@example.edu',
-          phone: null,
-        },
-        claim: {
-          status: 'active',
-          claimedBy: { id: 12, fullName: 'Morgan Review' },
-          claimStartedAt: '2025-11-06T11:35:00+08:00',
-          lastHeartbeatAt: '2025-11-06T11:35:00+08:00',
-        },
-      }),
-    }
-
-    server.use(
-      ...createRequestHandlers(records, detailsById),
-      http.post(`${API_BASE}/api/v1/super-admin/requests/5/approve`, () =>
-        HttpResponse.json(
-          {
-            error: {
-              code: 'REGISTRANT_EMAIL_IN_USE',
-              message:
-                'An account already exists with this registrant email. Use a different email or invite them via Users.',
-            },
-          },
-          { status: 409 },
-        ),
-      ),
-    )
-
-    renderWithQueryClient(<RequestsWorkbench />)
-
-    await user.click(
-      await screen.findByRole('button', { name: /Review Duplicate Email University/i }),
-    )
-
-    await user.click(screen.getByRole('button', { name: /Approve Registration/i }))
-    await selectOptionByLabel(user, /Primary reason for decision/i, /Verified documentation/i)
-    await user.click(screen.getByRole('button', { name: /Finalize & Submit Review/i }))
-
-    await screen.findByRole('alert')
-    expect(
-      screen.getByText(
-        /An account already exists with this registrant email. Ask them to use a different email or invite them via Users./i,
-      ),
-    ).toBeInTheDocument()
+    await selectOptionByLabel(user, /filter by status/i, /approved/i)
+    await user.click(await screen.findByRole('button', { name: /view details/i }))
+    expect(screen.getByRole('button', { name: /resend verification/i })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /resend verification/i }))
+    await waitFor(() => expect(resendSpy).toHaveBeenCalledTimes(1))
   })
 })

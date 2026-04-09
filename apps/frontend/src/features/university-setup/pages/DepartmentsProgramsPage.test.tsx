@@ -1,0 +1,486 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
+import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
+
+import {
+  analyzeDepartmentsProgramsImport,
+  applyDepartmentsProgramsImport,
+  createDepartment,
+  createMajorDepartment,
+  createProgram,
+  deleteDepartment,
+  deleteMajorDepartment,
+  deleteProgram,
+  downloadDepartmentsProgramsTemplate,
+  listDepartmentsPrograms,
+  updateDepartment,
+  updateMajorDepartment,
+  updateProgram,
+} from '@/api/university-admin/university-setup'
+
+vi.mock('sonner', () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+vi.mock('@/api/university-admin/university-setup', () => ({
+  listDepartmentsPrograms: vi.fn(),
+  analyzeDepartmentsProgramsImport: vi.fn(),
+  applyDepartmentsProgramsImport: vi.fn(),
+  downloadDepartmentsProgramsTemplate: vi.fn(),
+  createMajorDepartment: vi.fn(),
+  updateMajorDepartment: vi.fn(),
+  deleteMajorDepartment: vi.fn(),
+  createDepartment: vi.fn(),
+  updateDepartment: vi.fn(),
+  deleteDepartment: vi.fn(),
+  createProgram: vi.fn(),
+  updateProgram: vi.fn(),
+  deleteProgram: vi.fn(),
+}))
+
+const MOCK_RESPONSE = {
+  majorDepartments: [
+    { id: 1, name: 'College', shortName: 'COL' },
+    { id: 2, name: 'Basic Education', shortName: 'BED' },
+  ],
+  headUsers: [{ id: 10, fullName: 'Dahlia Head', roleNames: ['department_head'] }],
+  departments: [
+    {
+      id: 100,
+      name: 'College of Computer Science',
+      shortName: 'CCS',
+      majorDepartmentId: 1,
+      majorDepartmentName: 'College',
+      headUserId: 10,
+      headDisplayName: 'Dahlia Head',
+      programs: [
+        { id: 1000, departmentId: 100, name: 'BS Computer Science', programCode: 'BSCS' },
+        { id: 1001, departmentId: 100, name: 'BS Information Technology', programCode: 'BSIT' },
+      ],
+    },
+    {
+      id: 101,
+      name: 'Basic Education Department',
+      shortName: 'BED',
+      majorDepartmentId: 2,
+      majorDepartmentName: 'Basic Education',
+      headUserId: null,
+      headDisplayName: null,
+      programs: [],
+    },
+  ],
+}
+
+describe('DepartmentsProgramsPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(listDepartmentsPrograms).mockResolvedValue(structuredClone(MOCK_RESPONSE))
+    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'COE',
+          entityName: 'College of Engineering',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'warning',
+          messages: [],
+        },
+        {
+          rowNumber: 3,
+          rowType: 'program',
+          entityCode: 'BSCE',
+          entityName: 'BS Civil Engineering',
+          majorDepartmentAlias: null,
+          departmentAlias: 'COE',
+          status: 'valid',
+          messages: [],
+        },
+      ],
+      duplicateMatches: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'COE',
+          entityName: 'College of Engineering',
+          existingId: 100,
+          existingName: 'College of Computer Science',
+        },
+      ],
+    })
+    vi.mocked(applyDepartmentsProgramsImport).mockResolvedValue({
+      rowsDetected: 2,
+      validRows: 2,
+      warningCount: 1,
+      errorCount: 0,
+      departmentsCreated: 0,
+      departmentsUpdated: 1,
+      departmentsSkipped: 0,
+      programsCreated: 1,
+      programsUpdated: 0,
+      programsSkipped: 0,
+    })
+    vi.mocked(downloadDepartmentsProgramsTemplate).mockImplementation(() => {})
+    vi.mocked(createMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
+    vi.mocked(updateMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
+    vi.mocked(deleteMajorDepartment).mockResolvedValue()
+    vi.mocked(createDepartment).mockResolvedValue(MOCK_RESPONSE.departments[0])
+    vi.mocked(updateDepartment).mockResolvedValue(MOCK_RESPONSE.departments[0])
+    vi.mocked(createProgram).mockResolvedValue(MOCK_RESPONSE.departments[0].programs[0])
+    vi.mocked(updateProgram).mockResolvedValue(MOCK_RESPONSE.departments[0].programs[0])
+    vi.mocked(deleteDepartment).mockResolvedValue()
+    vi.mocked(deleteProgram).mockResolvedValue()
+  })
+
+  it('loads live department data and expands programs under a flat department row', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+
+    expect(await screen.findByText('College of Computer Science')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Major Department' })).toBeInTheDocument()
+    expect(screen.getByText('College')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Expand College of Computer Science/i }))
+
+    expect(screen.getByText('BS Information Technology')).toBeInTheDocument()
+    expect(screen.getByText('BSCS')).toBeInTheDocument()
+  })
+
+  it('filters departments by major department from backend-provided options', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+
+    await screen.findByText('College of Computer Science')
+    await selectOptionByLabel(user, /Filter by major department/i, /^Basic Education$/i)
+
+    expect(screen.getByText('Basic Education Department')).toBeInTheDocument()
+    expect(screen.queryByText('College of Computer Science')).not.toBeInTheDocument()
+  })
+
+  it('creates a department using the departments-only flow', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Add Department/i }))
+    await user.click(
+      screen.getByRole('button', {
+        name: /Departments Create a child department under an existing major department\./i,
+      }),
+    )
+
+    const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
+    await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i, dialog)
+    await selectOptionByLabel(user, /Department Head/i, /^Dahlia Head$/i, dialog)
+    await user.type(within(dialog).getByLabelText(/Department Name/i), 'College of Engineering')
+    await user.type(within(dialog).getByLabelText(/^Code$/i), 'COE')
+    await user.click(within(dialog).getByRole('button', { name: /^Create$/i }))
+
+    await waitFor(() =>
+      expect(createDepartment).toHaveBeenCalledWith({
+        name: 'College of Engineering',
+        shortName: 'COE',
+        majorDepartmentId: 1,
+        headUserId: 10,
+      }),
+    )
+  })
+
+  it('adds programs through the programs-only setup option', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Add Department/i }))
+    await user.click(
+      screen.getByRole('button', {
+        name: /Programs Add one or more programs under an existing department\./i,
+      }),
+    )
+
+    const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
+    await selectOptionByLabel(
+      user,
+      /^Department$/i,
+      /^College of Computer Science \(CCS\)$/i,
+      dialog,
+    )
+    await user.clear(within(dialog).getByLabelText(/Program Name/i))
+    await user.type(within(dialog).getByLabelText(/Program Name/i), 'BS Information Systems')
+    await user.clear(within(dialog).getByLabelText(/Program Code/i))
+    await user.type(within(dialog).getByLabelText(/Program Code/i), 'BSIS')
+    await user.click(within(dialog).getByRole('button', { name: /^Create$/i }))
+
+    await waitFor(() =>
+      expect(createProgram).toHaveBeenCalledWith(100, {
+        name: 'BS Information Systems',
+        programCode: 'BSIS',
+      }),
+    )
+  })
+
+  it('updates department details and program rows from the edit flow', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(
+      screen.getByRole('button', { name: /Edit department College of Computer Science/i }),
+    )
+    const dialog = screen.getByRole('dialog', { name: /Edit Department & Programs/i })
+
+    const nameInput = within(dialog).getByLabelText(/Department Name/i)
+    await user.clear(nameInput)
+    await user.type(nameInput, 'College of Computing')
+
+    const codeInput = within(dialog).getByLabelText(/^Code$/i)
+    await user.clear(codeInput)
+    await user.type(codeInput, 'COC')
+
+    const firstProgramName = within(dialog).getAllByLabelText(/Program Name/i)[0]
+    await user.clear(firstProgramName)
+    await user.type(firstProgramName, 'BS Computer Science Honors')
+
+    const firstProgramCode = within(dialog).getAllByLabelText(/Program Code/i)[0]
+    await user.clear(firstProgramCode)
+    await user.type(firstProgramCode, 'BSCSH')
+
+    await user.click(within(dialog).getByRole('button', { name: /Save Changes/i }))
+
+    await waitFor(() =>
+      expect(updateDepartment).toHaveBeenCalledWith(100, {
+        name: 'College of Computing',
+        shortName: 'COC',
+        majorDepartmentId: 1,
+        headUserId: 10,
+      }),
+    )
+    await waitFor(() =>
+      expect(updateProgram).toHaveBeenCalledWith(1000, {
+        name: 'BS Computer Science Honors',
+        programCode: 'BSCSH',
+      }),
+    )
+  })
+
+  it('deletes persisted department and program rows after confirmation', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(
+      screen.getByRole('button', { name: /Delete department Basic Education Department/i }),
+    )
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => expect(deleteDepartment).toHaveBeenCalledWith(101))
+
+    await user.click(screen.getByRole('button', { name: /Expand College of Computer Science/i }))
+    await user.click(screen.getByRole('button', { name: /Delete program BS Computer Science/i }))
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await waitFor(() => expect(deleteProgram).toHaveBeenCalledWith(1000))
+  })
+
+  it('renders a safe error state when loading fails', async () => {
+    vi.mocked(listDepartmentsPrograms).mockRejectedValueOnce(new Error('boom'))
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+
+    expect(
+      await screen.findByText(/Unable to load departments and programs\./i),
+    ).toBeInTheDocument()
+  })
+
+  it('creates a major department from the management dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Add Major Department/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /Add Major Department/i })
+    await user.type(within(dialog).getByLabelText(/Major Department Name/i), 'Graduate School')
+    await user.type(within(dialog).getByLabelText(/^Code \*$/i), 'GS')
+    await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
+
+    await waitFor(() =>
+      expect(createMajorDepartment).toHaveBeenCalledWith({
+        name: 'Graduate School',
+        shortName: 'GS',
+      }),
+    )
+  })
+
+  it('updates a major department from the management dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Edit major department College/i }))
+
+    const dialog = screen.getByRole('dialog', { name: /Edit Major Department/i })
+    const nameInput = within(dialog).getByLabelText(/Major Department Name/i)
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Collegiate Division')
+
+    const codeInput = within(dialog).getByLabelText(/^Code \*$/i)
+    await user.clear(codeInput)
+    await user.type(codeInput, 'CD')
+
+    await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
+
+    await waitFor(() =>
+      expect(updateMajorDepartment).toHaveBeenCalledWith(1, {
+        name: 'Collegiate Division',
+        shortName: 'CD',
+      }),
+    )
+  })
+
+  it('deletes a major department from the management dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
+    await user.click(screen.getByRole('button', { name: /Delete major department College/i }))
+    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+
+    await waitFor(() => expect(deleteMajorDepartment).toHaveBeenCalledWith(1))
+  })
+
+  it('downloads the import template from the import dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+
+    expect(downloadDepartmentsProgramsTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('analyzes and applies a departments/programs import file', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
+    const fileInput = within(dialog).getByLabelText(/CSV File/i)
+    await user.upload(
+      fileInput,
+      new File(
+        [
+          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
+            'department,COE,College of Engineering,COL,\n' +
+            'program,BSCE,BS Civil Engineering,,COE\n',
+        ],
+        'departments_programs.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    await waitFor(() => expect(analyzeDepartmentsProgramsImport).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText(/duplicate match detected/i)).toBeInTheDocument()
+
+    await selectOptionByLabel(user, /Duplicate mode/i, /^Skip duplicates$/i)
+    await user.click(screen.getByRole('button', { name: /Import Rows/i }))
+
+    await waitFor(() =>
+      expect(applyDepartmentsProgramsImport).toHaveBeenCalledWith({
+        duplicateMode: 'skip',
+        rows: [
+          {
+            rowNumber: 2,
+            rowType: 'department',
+            entityCode: 'COE',
+            entityName: 'College of Engineering',
+            majorDepartmentAlias: 'COL',
+            departmentAlias: null,
+          },
+          {
+            rowNumber: 3,
+            rowType: 'program',
+            entityCode: 'BSCE',
+            entityName: 'BS Civil Engineering',
+            majorDepartmentAlias: null,
+            departmentAlias: 'COE',
+          },
+        ],
+      }),
+    )
+  })
+
+  it('keeps final import disabled when analysis returns blocking errors', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValueOnce({
+      rowsDetected: 1,
+      validRows: 0,
+      warningCount: 0,
+      errorCount: 1,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'COE',
+          entityName: 'College of Engineering',
+          majorDepartmentAlias: 'UNKNOWN',
+          departmentAlias: null,
+          status: 'error',
+          messages: ['Unknown major department alias "UNKNOWN".'],
+        },
+      ],
+      duplicateMatches: [],
+    })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(
+        [
+          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
+            'department,COE,College of Engineering,UNKNOWN,\n',
+        ],
+        'departments_programs.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    const importButton = await screen.findByRole('button', { name: /Import Rows/i })
+    expect(importButton).toBeDisabled()
+  })
+})

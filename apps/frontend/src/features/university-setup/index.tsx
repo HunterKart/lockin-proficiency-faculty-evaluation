@@ -1,6 +1,7 @@
 import type { JSX } from 'react'
 
 import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
+import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
 import OverviewPage from '@/features/university-setup/pages/OverviewPage'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
@@ -13,6 +14,7 @@ type UniversitySetupViewId =
   | 'university_setup_users'
   | 'university_setup_subjects'
   | 'university_setup_subject_offerings'
+  | 'university_setup_enrollments'
   | 'university_setup_historical_data'
 
 type UniversitySetupViewConfig = {
@@ -46,10 +48,15 @@ const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetup
     description:
       'Manage study load-style offerings (EDP, schedule, room, teacher) that link subjects to terms and programs.',
   },
-  university_setup_historical_data: {
-    title: 'Historical Data',
+  university_setup_enrollments: {
+    title: 'Enrollments',
     description:
-      'Store and download imported files for auditing. This area is read-only and intended for archival reference.',
+      'Manage imported enrollment datasets that connect students to enrolled subjects for each academic term.',
+  },
+  university_setup_historical_data: {
+    title: 'Historical Evaluations',
+    description:
+      'Store and review imported historical evaluation files together with their mapped evaluation form templates.',
   },
 }
 
@@ -72,6 +79,9 @@ export function renderUniversitySetupView(view: UniversitySetupViewId): JSX.Elem
   }
   if (view === 'university_setup_subject_offerings') {
     return <SubjectOfferingsPage />
+  }
+  if (view === 'university_setup_enrollments') {
+    return <EnrollmentsPage />
   }
   return <HistoricalDataPage />
 }

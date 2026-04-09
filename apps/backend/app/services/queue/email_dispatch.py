@@ -125,8 +125,8 @@ def enqueue_registration_approval_email(
     university_name: str,
     request_id_value: int,
     activation_link: str,
-    reason_code: str,
     reason_label: str,
+    reason_note: str | None = None,
     request_id: str | None = None,
 ) -> str:
     dedupe_key = f'registration-approval:{request_id_value}'
@@ -139,8 +139,8 @@ def enqueue_registration_approval_email(
             'university_name': university_name,
             'request_id': request_id_value,
             'activation_link': activation_link,
-            'reason_code': reason_code,
             'reason_label': reason_label,
+            'reason_note': reason_note,
             'request_trace_id': request_id,
         },
         flow='registration.approval',
@@ -156,9 +156,7 @@ def enqueue_registration_rejection_email(
     registrant_name: str,
     university_name: str,
     request_id_value: int,
-    reason_code: str,
-    reason_label: str,
-    reason_note: str | None,
+    reason: str,
     request_id: str | None = None,
 ) -> str:
     dedupe_key = f'registration-rejection:{request_id_value}'
@@ -170,12 +168,36 @@ def enqueue_registration_rejection_email(
             'registrant_name': registrant_name,
             'university_name': university_name,
             'request_id': request_id_value,
-            'reason_code': reason_code,
-            'reason_label': reason_label,
-            'reason_note': reason_note,
+            'reason': reason,
             'request_trace_id': request_id,
         },
         flow='registration.rejection',
+        request_id=request_id,
+        recipient=recipient_email,
+        dedupe_key=dedupe_key,
+    )
+
+
+def enqueue_university_admin_invitation_email(
+    *,
+    recipient_email: str,
+    admin_name: str,
+    university_name: str,
+    invitation_link: str,
+    request_id: str | None = None,
+) -> str:
+    dedupe_key = f'university-admin-invitation:{recipient_email.lower()}:{invitation_link}'
+    return enqueue_email_job(
+        jobs.send_university_admin_invitation_email_job,
+        queue_name=settings.email_queue_name,
+        kwargs={
+            'recipient_email': recipient_email,
+            'admin_name': admin_name,
+            'university_name': university_name,
+            'invitation_link': invitation_link,
+            'request_trace_id': request_id,
+        },
+        flow='university_admin.invitation',
         request_id=request_id,
         recipient=recipient_email,
         dedupe_key=dedupe_key,
@@ -189,5 +211,6 @@ __all__ = [
     'enqueue_registration_approval_email',
     'enqueue_registration_confirmation_email',
     'enqueue_registration_rejection_email',
+    'enqueue_university_admin_invitation_email',
     'enqueue_reset_password_email',
 ]

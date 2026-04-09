@@ -66,6 +66,14 @@ def _render_template(name: str, context: dict[str, Any]) -> str:
     return PLACEHOLDER_PATTERN.sub(_replace, template)
 
 
+def _render_optional_note_html(note: str | None) -> str:
+    cleaned_note = (note or '').strip()
+    if not cleaned_note:
+        return ''
+    safe_note = escape(cleaned_note).replace('\n', '<br />')
+    return f'<p class="note-detail">{safe_note}</p>'
+
+
 class RegistrationEmailSender:
     """Facade for dispatching registration-related emails."""
 
@@ -125,8 +133,8 @@ class RegistrationEmailSender:
         university_name: str,
         request_id: int,
         activation_link: str,
-        reason_code: str,
         reason_label: str,
+        reason_note: str | None = None,
     ) -> None:
         """Send an approval email with activation instructions."""
 
@@ -142,13 +150,45 @@ class RegistrationEmailSender:
                 'university_name': university_name,
                 'request_id': request_id,
                 'activation_link': activation_link,
-                'reason_code': reason_code,
                 'reason_label': reason_label,
+                'additional_note_html': _render_optional_note_html(reason_note),
             },
         )
 
         message = MessageSchema(
             subject=settings.registration_approval_subject,
+            recipients=[recipient_email],
+            body=body,
+            subtype='html',
+        )
+        await mail.send_message(message)
+
+    async def send_university_admin_invitation_email(
+        self,
+        *,
+        recipient_email: str,
+        admin_name: str,
+        university_name: str,
+        invitation_link: str,
+    ) -> None:
+        """Send an invitation email to an additional university admin."""
+
+        try:
+            mail = self._ensure_mail()
+        except MailSenderUnavailableError:
+            raise
+
+        body = _render_template(
+            'university_admin_invitation_email.html',
+            {
+                'admin_name': admin_name,
+                'university_name': university_name,
+                'invitation_link': invitation_link,
+            },
+        )
+
+        message = MessageSchema(
+            subject=settings.university_admin_invitation_subject,
             recipients=[recipient_email],
             body=body,
             subtype='html',
@@ -162,9 +202,7 @@ class RegistrationEmailSender:
         registrant_name: str,
         university_name: str,
         request_id: int,
-        reason_code: str,
-        reason_label: str,
-        reason_note: str | None,
+        reason: str,
     ) -> None:
         """Send a rejection email with the recorded reason."""
 
@@ -174,11 +212,7 @@ class RegistrationEmailSender:
             raise
 
         additional_note_html = ''
-        if reason_note:
-            safe_note = escape(reason_note)
-            additional_note_html = (
-                f'<br /><span style="display:block;margin-top:8px;">{safe_note}</span>'
-            )
+        safe_reason = escape(reason)
 
         body = _render_template(
             'rejection_email.html',
@@ -186,9 +220,8 @@ class RegistrationEmailSender:
                 'registrant_name': registrant_name,
                 'university_name': university_name,
                 'request_id': request_id,
-                'reason_code': reason_code,
-                'reason_label': reason_label,
-                'reason_note': reason_note or '',
+                'reason_label': safe_reason,
+                'reason_note': reason,
                 'additional_note_html': additional_note_html,
             },
         )

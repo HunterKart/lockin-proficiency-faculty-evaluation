@@ -19,6 +19,7 @@ from app.models.academic import (
 )
 from app.models.department import Department
 from app.models.evaluations import IntendedEvaluator
+from app.models.major_department import MajorDepartment
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
@@ -134,8 +135,17 @@ async def seed_assignment_lifecycle_roster(
     roles: dict[RoleName, object],
     user_factory,
 ) -> AssignmentLifecycleRoster:
+    major_department = MajorDepartment(
+        university_id=workflow.university.id,
+        name='College',
+        code='COL',
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+
     department = Department(
         university_id=workflow.university.id,
+        major_department_id=major_department.id,
         name='Assignment Lifecycle Department',
         short_name='ALD',
     )

@@ -44,6 +44,7 @@ from app.models.evaluations_analysis import (
     EvaluationSubjectResult,
     EvaluationUniversityResult,
 )
+from app.models.major_department import MajorDepartment
 from app.services.evaluations.analysis_aggregation import EvaluationAnalysisAggregationService
 from app.services.evaluations.analysis_results import (
     EvaluationAnalysisResultMaterializationService,
@@ -117,8 +118,24 @@ async def _create_department(
     name: str,
     short_name: str,
 ) -> Department:
+    major_department = await db_session.scalar(
+        select(MajorDepartment).where(
+            MajorDepartment.university_id == university_id,
+            MajorDepartment.code == 'COL',
+        )
+    )
+    if major_department is None:
+        major_department = MajorDepartment(
+            university_id=university_id,
+            name='College',
+            code='COL',
+        )
+        db_session.add(major_department)
+        await db_session.flush()
+
     department = Department(
         university_id=university_id,
+        major_department_id=major_department.id,
         name=name,
         short_name=short_name,
     )

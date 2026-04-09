@@ -23,18 +23,22 @@ describe(
   () => {
     setupRegisterUniversitySuite()
 
-    it('shows the persistence notice on every step', async () => {
+    it('keeps the wizard context visible while moving through steps', async () => {
       const user = userEvent.setup()
       renderRegisterUniversityRoute()
 
       await waitForWizardReady()
 
-      const noticeText = /Your entries are not saved/i
-      expect(await screen.findByText(noticeText)).toBeInTheDocument()
+      expect(
+        screen.getByText(/Our Platform Admin team reviews every submission/i),
+      ).toBeInTheDocument()
 
       await fillStepOne(user)
       await user.click(screen.getByRole('button', { name: /Continue to registrant/i }))
-      expect(screen.getByText(noticeText)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Step 2/i })).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { level: 2, name: /Personal Details/i }),
+      ).toBeInTheDocument()
     })
 
     it('focuses the first invalid field when attempting to continue with errors', async () => {
@@ -161,7 +165,9 @@ describe(
       await fillStepTwo(user)
       await user.click(screen.getByRole('button', { name: /Review details/i }))
 
-      expect(await screen.findByText(/Preview/i)).toBeInTheDocument()
+      expect(
+        await screen.findByRole('heading', { name: /University Details/i }),
+      ).toBeInTheDocument()
       expect(screen.getByText(/Example University of Learning/i)).toBeInTheDocument()
 
       await user.click(

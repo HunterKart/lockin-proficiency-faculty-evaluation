@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Your university registration was approved</title>
+    <title>Your University Registration was approved!</title>
     <style>
       body {
         margin: 0;
@@ -28,6 +28,15 @@
         line-height: 1.6;
         margin: 0 0 16px;
       }
+      .note {
+        margin: 16px 0;
+        padding: 12px 16px;
+        border-radius: 12px;
+        background-color: #f3f4f6;
+      }
+      .note-detail {
+        margin: 8px 0 0;
+      }
       .button {
         display: inline-block;
         padding: 12px 24px;
@@ -49,18 +58,24 @@
     <div class="card">
       <h1>Great news, {registrant_name}!</h1>
       <p>
-        Your registration request for <strong>{university_name}</strong> was approved. The primary
-        reason recorded by our Super Admin team was:
+        Your registration request for <strong>{university_name}</strong> was approved. Our team confirmed:
       </p>
-      <p>
+      <div class="note">
         <strong>{reason_label}</strong>
+        {additional_note_html}
+      </div>
+      <p>
+        To finish onboarding, use the secure link below to verify your account, set your password,
+        and create your six-digit login PIN. The link expires in 72 hours for security.
       </p>
       <p>
-        To finish onboarding, please set the six-digit PIN for your new administrator account using
-        the secure link below. The link expires in 24 hours for security.
-      </p>
-      <p>
-        <a class="button" href="{activation_link}">Activate your administrator account</a>
+        <a
+          class="button"
+          href="{activation_link}"
+          style="color: #ffffff !important; text-decoration: none"
+        >
+          <span style="color: #ffffff !important">Activate your University Admin account</span>
+        </a>
       </p>
       <p>
         Request ID: <strong>{request_id}</strong>

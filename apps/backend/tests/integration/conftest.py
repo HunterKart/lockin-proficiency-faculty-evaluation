@@ -5,6 +5,7 @@ from datetime import timedelta
 import pytest
 from app.core.timezone import now
 from app.models.department import Department
+from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.registration_code import RegistrationCode, RegistrationCodeStatus
 from app.models.role import Role, RoleName
@@ -20,8 +21,17 @@ async def manual_signup_seed(
     university: University,
     roles: dict[RoleName, Role],
 ) -> dict[str, object]:
+    major_department = MajorDepartment(
+        university_id=university.id,
+        name='College',
+        code='COL',
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+
     department = Department(
         university_id=university.id,
+        major_department_id=major_department.id,
         name='College of Computer Studies',
         short_name='CCS',
     )
@@ -59,6 +69,7 @@ async def manual_signup_seed(
 
     await db_session.commit()
     return {
+        'major_department': major_department,
         'university': university,
         'department': department,
         'program': program,

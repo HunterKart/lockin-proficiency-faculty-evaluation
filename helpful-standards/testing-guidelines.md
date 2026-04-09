@@ -48,7 +48,7 @@ description: Project-specific testing guidelines for Proficiency across backend 
   - Keep integration suites behavior-scoped. Prefer several smaller files grouped by workflow or concern over one large catch-all route suite.
   - Extract repeated router/query/MSW bootstrapping, default handlers, fixture builders, and readiness waits into nearby helper modules instead of copying long setup blocks across files.
   - Let the shared setup own cleanup of browser storage, auth hints, query clients, timers, and global stubs so tests do not depend on file order or leaked state.
-  - `npm --prefix apps/frontend run test:integration -- --run` uses the repo's batched integration runner for whole-suite execution. When debugging a hotspot, pass explicit file targets so the smallest failing scope runs directly.
+  - `npm --prefix apps/frontend run test:integration -- --run` uses the repo's batched integration runner for whole-suite execution, with one file per batch by default for stability and a single retry in the integration tier for residual load-sensitive flakes. When debugging a hotspot, pass explicit file targets so the smallest failing scope runs directly.
   - Prefer explicit state-based waits (`findBy*`, `waitFor` on real readiness signals) over arbitrary sleeps.
   - Do not simulate network slowness with real `setTimeout` delays inside MSW handlers when a controllable deferred response can express the same intermediate-state assertion.
 - Coverage: focus on core UI flows (submission, dashboards, admin actions) and error states.

@@ -55,6 +55,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisRun,
 )
+from app.models.major_department import MajorDepartment
 from app.models.role import Role, RoleName
 from app.models.university import University, UniversityRegistrationRequest
 from app.models.user import User, UserStatus
@@ -765,6 +766,21 @@ async def _ensure_departments_and_users(
     role_map: dict[RoleName, Role],
     config: DashboardManualQaConfig,
 ) -> list[_DepartmentSeed]:
+    major_department = await session.scalar(
+        select(MajorDepartment).where(
+            MajorDepartment.university_id == university_id,
+            MajorDepartment.code == 'COL',
+        )
+    )
+    if major_department is None:
+        major_department = MajorDepartment(
+            university_id=university_id,
+            name='College',
+            code='COL',
+        )
+        session.add(major_department)
+        await session.flush()
+
     departments: list[_DepartmentSeed] = []
     for department_index in range(config.department_count):
         base_name, short_name = _department_identity(department_index)
@@ -777,12 +793,14 @@ async def _ensure_departments_and_users(
         if department is None:
             department = Department(
                 university_id=university_id,
+                major_department_id=major_department.id,
                 name=base_name,
                 short_name=short_name,
             )
             session.add(department)
             await session.flush()
         else:
+            department.major_department_id = major_department.id
             department.short_name = short_name
 
         head_first_name, head_last_name = _department_head_name(department_index)

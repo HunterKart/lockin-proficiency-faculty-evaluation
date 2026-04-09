@@ -149,8 +149,8 @@ def send_registration_approval_email_job(
     university_name: str,
     request_id: int,
     activation_link: str,
-    reason_code: str,
     reason_label: str,
+    reason_note: str | None = None,
     request_trace_id: str | None = None,
 ) -> None:
     sender = get_registration_email_sender()
@@ -161,8 +161,8 @@ def send_registration_approval_email_job(
             university_name=university_name,
             request_id=request_id,
             activation_link=activation_link,
-            reason_code=reason_code,
             reason_label=reason_label,
+            reason_note=reason_note,
         )
     )
     logger.info(
@@ -177,9 +177,7 @@ def send_registration_rejection_email_job(
     registrant_name: str,
     university_name: str,
     request_id: int,
-    reason_code: str,
-    reason_label: str,
-    reason_note: str | None,
+    reason: str,
     request_trace_id: str | None = None,
 ) -> None:
     sender = get_registration_email_sender()
@@ -189,14 +187,35 @@ def send_registration_rejection_email_job(
             registrant_name=registrant_name,
             university_name=university_name,
             request_id=request_id,
-            reason_code=reason_code,
-            reason_label=reason_label,
-            reason_note=reason_note,
+            reason=reason,
         )
     )
     logger.info(
         'email_job.registration_rejection_sent',
         extra={'request_id': request_trace_id, 'registration_request_id': request_id},
+    )
+
+
+def send_university_admin_invitation_email_job(
+    *,
+    recipient_email: str,
+    admin_name: str,
+    university_name: str,
+    invitation_link: str,
+    request_trace_id: str | None = None,
+) -> None:
+    sender = get_registration_email_sender()
+    asyncio.run(
+        sender.send_university_admin_invitation_email(
+            recipient_email=recipient_email,
+            admin_name=admin_name,
+            university_name=university_name,
+            invitation_link=invitation_link,
+        )
+    )
+    logger.info(
+        'email_job.university_admin_invitation_sent',
+        extra={'request_id': request_trace_id, 'recipient': recipient_email},
     )
 
 
@@ -240,5 +259,6 @@ __all__ = [
     'send_registration_approval_email_job',
     'send_registration_confirmation_email_job',
     'send_registration_rejection_email_job',
+    'send_university_admin_invitation_email_job',
     'send_reset_password_email_job',
 ]

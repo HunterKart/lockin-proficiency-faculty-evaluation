@@ -18,6 +18,7 @@ from app.models.evaluations import (
     PeriodState,
     TaskStatus,
 )
+from app.models.major_department import MajorDepartment
 from app.models.role import Role, RoleName
 from app.models.university import University
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
@@ -151,9 +152,17 @@ async def _seed_student_execution_fixture(
         first_name='Faculty',
         last_name='Member',
     )
+    major_department = MajorDepartment(
+        university_id=university.id,
+        name='College',
+        code='COL',
+    )
+    db_session.add(major_department)
+    await db_session.flush()
 
     department = Department(
         university_id=university.id,
+        major_department_id=major_department.id,
         name='Execution API Department',
         short_name='EAD',
     )

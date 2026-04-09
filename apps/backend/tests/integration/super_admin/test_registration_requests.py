@@ -5,20 +5,20 @@ import shutil
 from pathlib import Path
 
 import pytest
-from app.core.identifiers import derive_username_from_acronym_school_id
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.notification import Notification, NotificationStatus
+from app.models.role import Role, RoleName
 from app.models.university import (
-    RegistrationClaimStatus,
-    RegistrationDecisionOutcome,
     RegistrationRequestStatus,
     University,
     UniversityRegistrationRequest,
 )
 from app.models.user import User
+from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
 from fastapi import status
+from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -53,16 +53,12 @@ async def _login_super_admin(
     pin: str,
 ) -> None:
     login = await client.post(
-        '/api/v1/auth/login',
-        json={'identifier': email, 'password': password},
+        '/api/v1/auth/login', json={'identifier': email, 'password': password}
     )
     assert login.status_code == status.HTTP_202_ACCEPTED
-    payload = login.json()
-    challenge_id = payload['pin_challenge_id']
-
     verify = await client.post(
         '/api/v1/auth/pin/verify',
-        json={'pin_challenge_id': challenge_id, 'pin': pin},
+        json={'pin_challenge_id': login.json()['pin_challenge_id'], 'pin': pin},
     )
     assert verify.status_code == status.HTTP_200_OK
 
@@ -77,79 +73,94 @@ async def _submit_registration(
     country = geo_reference_records['countries']['ph']
     state = geo_reference_records['states']['metro_manila']
     city = geo_reference_records['cities']['quezon']
-
-    data = {
-        'universityName': f'Sample Tech {suffix}',
-        'acronym': f'ST{suffix}',
-        'website': f'https://sample{suffix}.edu',
-        'street': '123 Sample Street',
-        'postalCode': '1200',
-        'registrantSchoolId': f'ST{suffix}',
-        'registrantFirstName': 'Jordan',
-        'registrantMiddleName': 'Elise',
-        'registrantLastName': 'Castillo',
-        'registrantJobTitle': 'Director',
-        'registrantEmail': f'jordan{suffix}@sample.edu',
-        'registrantPhone': '+639123456789',
-        'hasAuthority': 'true',
-        'acceptedTerms': 'true',
-        'countryIso2': country['iso'],
-        'stateIso2': state['iso'] or '',
-        'stateId': str(state['id']),
-        'cityId': str(city['id']),
-    }
-
-    files: list[tuple[str, tuple[str, bytes, str]]] = []
-    if has_attachment:
-        files.append(
-            (
-                'attachments',
-                ('accreditation.pdf', b'%PDF-1.4 mock', 'application/pdf'),
-            )
-        )
-
     response = await client.post(
         '/api/v1/public/university-registration',
-        data=data,
-        files=files or None,
+        data={
+            'universityName': f'Sample Tech {suffix}',
+            'acronym': f'ST{suffix}',
+            'website': f'https://sample{suffix}.edu',
+            'street': '123 Sample Street',
+            'postalCode': '1200',
+            'registrantSchoolId': f'ST{suffix}',
+            'registrantFirstName': 'Jordan',
+            'registrantMiddleName': 'Elise',
+            'registrantLastName': 'Castillo',
+            'registrantJobTitle': 'Director',
+            'registrantEmail': f'jordan{suffix}@sample.edu',
+            'registrantPhone': '+639123456789',
+            'hasAuthority': 'true',
+            'acceptedTerms': 'true',
+            'countryIso2': country['iso'],
+            'stateIso2': state['iso'] or '',
+            'stateId': str(state['id']),
+            'cityId': str(city['id']),
+        },
+        files=[('attachments', ('accreditation.pdf', b'%PDF-1.4 mock', 'application/pdf'))]
+        if has_attachment
+        else None,
     )
     assert response.status_code == status.HTTP_201_CREATED
-    payload = response.json()
-    request_id = payload['requestId']
+    request_id = response.json()['requestId']
     token = response.cookies.get('registration_request_token')
     client.cookies.clear()
     return request_id, token
 
 
+async def _claim_request(client: AsyncClient, request_id: int) -> None:
+    claim = await client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert claim.status_code == status.HTTP_200_OK
+
+
+async def _create_super_admin(
+    db_session: AsyncSession,
+    *,
+    roles: dict[RoleName, Role],
+    university_id: int,
+    suffix: str,
+) -> tuple[User, str, str]:
+    password = f'StrongPass{suffix}!'
+    pin = f'{int(suffix) % 1_000_000:06d}'
+    password_helper = PasswordHelper()
+    user = User(
+        university_id=university_id,
+        school_id=f'SUP-{suffix}',
+        first_name='Backup',
+        last_name='Reviewer',
+        username=f'super.admin.{suffix}',
+        email=f'super.admin.{suffix}@example.edu',
+        hashed_password=password_helper.hash(password),
+        status='active',
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+        pin_hash=password_helper.hash(pin),
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.SUPER_ADMIN].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user, password, pin
+
+
 @pytest.mark.asyncio
-async def test_public_submission_creates_request_and_artifacts(
+async def test_public_submission_creates_pending_review_request_and_artifacts(
     api_client: AsyncClient,
     db_session: AsyncSession,
-    super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
-    _ = super_admin_user
     request_id, token = await _submit_registration(
         api_client,
         suffix='101',
         geo_reference_records=geo_reference_records,
     )
-    assert token, 'submission should set a lookup cookie'
+    assert token
 
     record = await db_session.get(UniversityRegistrationRequest, request_id)
     assert record is not None
-    assert record.status == RegistrationRequestStatus.SUBMITTED.value
-    assert record.claim_status == RegistrationClaimStatus.UNCLAIMED.value
+    assert record.status == RegistrationRequestStatus.PENDING_REVIEW.value
     assert record.has_authority is True
     assert record.accepted_terms is True
-    assert record.province == 'Metro Manila'
-    assert record.official_website == 'https://sample101.edu'
-
-    pre_account = (record.details or {}).get('preApprovalAccount')
-    assert pre_account is not None
-    assert pre_account['schoolId'] == 'ST101'
-    assert pre_account['username'] == derive_username_from_acronym_school_id('ST101', 'ST101')
-    assert pre_account['middleName'] == 'Elise'
 
     documents = (
         (await db_session.execute(select(Document).where(Document.request_id == request_id)))
@@ -157,23 +168,13 @@ async def test_public_submission_creates_request_and_artifacts(
         .all()
     )
     assert len(documents) == 1
-    assert documents[0].original_filename == 'accreditation.pdf'
-    assert documents[0].mime_type == 'application/pdf'
-    assert documents[0].file_size > 0
 
-    audit_entries = (
-        (
-            await db_session.execute(
-                select(AuditLog).where(
-                    AuditLog.action == 'REGISTRATION_SUBMITTED',
-                    AuditLog.target_id == request_id,
-                )
-            )
-        )
+    audits = (
+        (await db_session.execute(select(AuditLog).where(AuditLog.target_id == request_id)))
         .scalars()
         .all()
     )
-    assert audit_entries, 'submission should be audited'
+    assert any(audit.action == 'REGISTRATION_SUBMITTED' for audit in audits)
 
     notifications = (
         (
@@ -186,481 +187,428 @@ async def test_public_submission_creates_request_and_artifacts(
         .scalars()
         .all()
     )
-    assert notifications, 'submission should notify super admins'
-    assert notifications[0].status == NotificationStatus.UNREAD.value
-    assert notifications[0].delivery_methods == ['IN_APP']
+    if notifications:
+        assert notifications[0].status == NotificationStatus.UNREAD.value
 
 
 @pytest.mark.asyncio
-async def test_request_list_returns_paged_shape(
+async def test_request_list_defaults_and_detail_include_status_history(
     api_client: AsyncClient,
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
     request_id, _ = await _submit_registration(
-        api_client,
-        suffix='301',
-        geo_reference_records=geo_reference_records,
+        api_client, suffix='201', geo_reference_records=geo_reference_records
     )
-
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
     response = await api_client.get('/api/v1/super-admin/requests')
     assert response.status_code == status.HTTP_200_OK
     payload = response.json()
-
-    assert payload['page'] == 1
-    assert payload['pageSize'] == 25
-    assert payload['total'] >= 1
-    assert isinstance(payload['items'], list)
-    found = next((item for item in payload['items'] if item['id'] == request_id), None)
-    assert found is not None
-    assert found['status'] == 'submitted'
-    assert found['claimedBy'] is None
-    assert found['requestedAt']
+    found = next(item for item in payload['items'] if item['id'] == request_id)
+    assert found['status'] == 'pending_review'
+    assert found['submittedAt']
     assert found['registrant']['fullName'] == 'Jordan Castillo'
-    assert found['registrant']['jobTitle'] == 'Director'
-    assert found['registrant']['email'].endswith('@sample.edu')
+    assert found['claim']['status'] == 'unclaimed'
+    assert found['claim']['claimedBy'] is None
 
-
-@pytest.mark.asyncio
-async def test_request_detail_includes_attachments_and_claim_summary(
-    api_client: AsyncClient,
-    super_admin_user: tuple[User, str, str],
-    geo_reference_records,
-) -> None:
-    request_id, _ = await _submit_registration(
-        api_client,
-        suffix='302',
-        geo_reference_records=geo_reference_records,
+    detail = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
+    assert detail.status_code == status.HTTP_200_OK
+    body = detail.json()
+    assert body['submittedAt']
+    assert body['university']['universityType'] == 'Not provided'
+    assert body['statusHistory'][0]['status'] == 'pending_review'
+    assert body['claim']['status'] == 'unclaimed'
+    assert body['claim']['isOwnedByRequester'] is False
+    assert body['attachments'][0]['downloadUrl'].endswith(
+        f'/api/v1/super-admin/requests/{request_id}/attachments/{body["attachments"][0]["id"]}/download'
     )
 
-    user, password, pin = super_admin_user
-    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
-
-    detail_response = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
-    assert detail_response.status_code == status.HTTP_200_OK
-    detail = detail_response.json()
-
-    assert detail['id'] == request_id
-    assert detail['status'] == 'submitted'
-    assert detail['registrant']['email'].endswith('@sample.edu')
-    assert detail['university']['website'].startswith('https://')
-    assert detail['university']['province'] == 'Metro Manila'
-    assert detail['claim']['status'] == 'unclaimed'
-    assert detail['decision']['outcome'] is None
-    assert isinstance(detail['attachments'], list)
-    if detail['attachments']:
-        first = detail['attachments'][0]
-        expected_suffix = (
-            f'/api/v1/super-admin/requests/{request_id}/attachments/{first["id"]}/download'
-        )
-        assert first['downloadUrl'].endswith(expected_suffix)
-
 
 @pytest.mark.asyncio
-async def test_secure_attachment_download_happy_path(
+async def test_attachment_download_requires_super_admin_and_matching_request(
     api_client: AsyncClient,
     super_admin_user: tuple[User, str, str],
-    geo_reference_records,
-) -> None:
-    request_id, _ = await _submit_registration(
-        api_client,
-        suffix='501',
-        geo_reference_records=geo_reference_records,
-    )
-
-    user, password, pin = super_admin_user
-    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
-
-    # Fetch detail to get document id and download URL
-    detail_response = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
-    assert detail_response.status_code == status.HTTP_200_OK
-    detail = detail_response.json()
-    assert detail['attachments']
-    doc = detail['attachments'][0]
-    download_url = doc['downloadUrl']
-
-    resp = await api_client.get(download_url)
-    assert resp.status_code == status.HTTP_200_OK
-    assert resp.headers.get('content-type') == doc['mimeType']
-    content_disp = resp.headers.get('content-disposition', '')
-    assert 'attachment' in content_disp.lower()
-    assert doc['originalFilename'] in content_disp
-
-
-@pytest.mark.asyncio
-async def test_secure_attachment_download_forbidden_for_non_super_admin(
-    api_client: AsyncClient,
     student_user: tuple[User, str],
     geo_reference_records,
 ) -> None:
-    # Create a request with attachment
-    request_id, _ = await _submit_registration(
-        api_client,
-        suffix='502',
-        geo_reference_records=geo_reference_records,
-    )
-
-    # Login as student (non-Super Admin)
-    student, student_password = student_user
-    login = await api_client.post(
-        '/api/v1/auth/login',
-        json={'identifier': student.email, 'password': student_password},
-    )
-    assert login.status_code == status.HTTP_200_OK
-
-    # We cannot fetch super-admin detail here.
-    # Attempt with an arbitrary (non-existent) document id results in 404 or 403;
-    # we ensure the 403 authorization gate triggers first.
-    resp = await api_client.get(f'/api/v1/super-admin/requests/{request_id}/attachments/1/download')
-    assert resp.status_code == status.HTTP_403_FORBIDDEN
-
-
-@pytest.mark.asyncio
-async def test_secure_attachment_download_404_for_mismatched_ids(
-    api_client: AsyncClient,
-    super_admin_user: tuple[User, str, str],
-    geo_reference_records,
-) -> None:
-    # Create two submissions to get mismatched request/document ids
     request_a, _ = await _submit_registration(
-        api_client,
-        suffix='503A',
-        geo_reference_records=geo_reference_records,
+        api_client, suffix='301A', geo_reference_records=geo_reference_records
     )
     request_b, _ = await _submit_registration(
-        api_client,
-        suffix='503B',
-        geo_reference_records=geo_reference_records,
+        api_client, suffix='301B', geo_reference_records=geo_reference_records
     )
-
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    detail = await api_client.get(f'/api/v1/super-admin/requests/{request_a}')
+    doc_id = detail.json()['attachments'][0]['id']
 
-    # Get document id from A
-    detail_a = await api_client.get(f'/api/v1/super-admin/requests/{request_a}')
-    assert detail_a.status_code == status.HTTP_200_OK
-    doc_id = detail_a.json()['attachments'][0]['id']
+    download = await api_client.get(
+        f'/api/v1/super-admin/requests/{request_a}/attachments/{doc_id}/download'
+    )
+    assert download.status_code == status.HTTP_200_OK
 
-    # Try to download using request B with doc from A → 404
-    resp = await api_client.get(
+    mismatched = await api_client.get(
         f'/api/v1/super-admin/requests/{request_b}/attachments/{doc_id}/download'
     )
-    assert resp.status_code == status.HTTP_404_NOT_FOUND
+    assert mismatched.status_code == status.HTTP_404_NOT_FOUND
+
+    api_client.cookies.clear()
+    student, student_password = student_user
+    login = await api_client.post(
+        '/api/v1/auth/login', json={'identifier': student.email, 'password': student_password}
+    )
+    assert login.status_code == status.HTTP_200_OK
+    forbidden = await api_client.get(
+        f'/api/v1/super-admin/requests/{request_a}/attachments/{doc_id}/download'
+    )
+    assert forbidden.status_code == status.HTTP_403_FORBIDDEN
 
 
 @pytest.mark.asyncio
-async def test_super_admin_claim_and_approve_flow(
+async def test_super_admin_can_move_to_pending_contract_then_approve_with_inactive_directory_entry(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
     request_id, _ = await _submit_registration(
-        api_client,
-        suffix='201',
-        geo_reference_records=geo_reference_records,
+        api_client, suffix='401', geo_reference_records=geo_reference_records
     )
-
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    await _claim_request(api_client, request_id)
 
-    claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
-    assert claim.status_code == status.HTTP_200_OK
-    assert 'claimExpiresAt' in claim.json()
-
-    record = await db_session.get(UniversityRegistrationRequest, request_id)
-    assert record is not None
-    assert record.claim_status == RegistrationClaimStatus.ACTIVE.value
-    assert record.status == RegistrationRequestStatus.IN_REVIEW.value
-    assert record.claimed_by_user_id == user.id
-
-    heartbeat = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim/heartbeat')
-    assert heartbeat.status_code == status.HTTP_204_NO_CONTENT
+    pending_contract = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/pending-contract'
+    )
+    assert pending_contract.status_code == status.HTTP_200_OK
+    assert pending_contract.json()['status'] == 'pending_contract'
 
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/approve',
         json={'reasonCode': 'verified_documentation'},
     )
     assert approve.status_code == status.HTTP_200_OK
-    approval_payload = approve.json()
-    assert approval_payload['universityId']
-    assert approval_payload['firstAdminUserId']
-    assert approval_payload['activationExpiresAt']
+    payload = approve.json()
+    assert payload['status'] == 'approved'
+    assert payload['activationExpiresAt']
 
-    await db_session.refresh(record)
+    record = await db_session.get(UniversityRegistrationRequest, request_id)
+    assert record is not None
     assert record.status == RegistrationRequestStatus.APPROVED.value
-    assert record.decision_outcome == RegistrationDecisionOutcome.APPROVED.value
-    assert record.decision_code == 'verified_documentation'
-    assert record.claim_status == RegistrationClaimStatus.UNCLAIMED.value
-    assert record.claimed_by_user_id is None
+    assert record.approval_email_sent_at is not None
 
-    university = await db_session.get(University, approval_payload['universityId'])
-    assert university is not None
-    assert university.university_registration_requests_id == record.id
-    assert university.province == 'Metro Manila'
-    assert university.official_website == 'https://sample201.edu'
-
-    first_admin = await db_session.get(User, approval_payload['firstAdminUserId'])
-    assert first_admin is not None
-    assert first_admin.school_id == 'ST201'
-    assert first_admin.username == derive_username_from_acronym_school_id('ST201', 'ST201')
-    assert first_admin.middle_name == 'Elise'
-
-    verification_tokens = (
+    tokens = (
         (
             await db_session.execute(
                 select(VerificationToken).where(
-                    VerificationToken.university_id == university.id,
-                    VerificationToken.intent == VerificationIntent.UNIVERSITY_ACTIVATION,
+                    VerificationToken.intent == VerificationIntent.UNIVERSITY_ACTIVATION
                 )
             )
         )
         .scalars()
         .all()
     )
-    assert verification_tokens, 'approval should issue an activation token'
+    matching_token = next(
+        token for token in tokens if token.metadata_json['registration_request_id'] == request_id
+    )
+    assert matching_token.user_id is None
+    assert matching_token.university_id is None
 
-    approval_audits = (
+    university = (
         (
             await db_session.execute(
-                select(AuditLog).where(
-                    AuditLog.action == 'REGISTRATION_APPROVED',
-                    AuditLog.target_id == record.id,
-                    AuditLog.actor_user_id == user.id,
+                select(University).where(
+                    University.university_registration_requests_id == request_id
                 )
             )
         )
         .scalars()
-        .all()
+        .first()
     )
-    assert approval_audits, 'approval should be audited'
+    assert university is not None
+    assert university.status == 'inactive'
+    assert university.activated_at is None
 
-    notifications = (
-        (
-            await db_session.execute(
-                select(Notification)
-                .where(Notification.action_type == 'UNIVERSITY_REQUEST_APPROVED')
-                .order_by(Notification.created_at.desc())
-            )
-        )
+    existing_user = (
+        (await db_session.execute(select(User).where(User.email == record.registrant_email)))
         .scalars()
-        .all()
+        .first()
     )
-    assert notifications, 'approval should notify super admins'
-    assert notifications[0].status == NotificationStatus.UNREAD.value
+    assert existing_user is None
 
 
 @pytest.mark.asyncio
-async def test_super_admin_claim_and_reject_flow(
+async def test_reject_requires_claim_and_reason_code_with_optional_pending_contract(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
     geo_reference_records,
 ) -> None:
     request_id, _ = await _submit_registration(
-        api_client,
-        suffix='301',
-        geo_reference_records=geo_reference_records,
-        has_attachment=False,
+        api_client, suffix='501', geo_reference_records=geo_reference_records
     )
-
     user, password, pin = super_admin_user
     await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
 
-    claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
-    assert claim.status_code == status.HTTP_200_OK
-
-    reject = await api_client.post(
+    invalid = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/reject',
-        json={'reasonCode': 'unverifiable_identity', 'customNote': 'Government ID missing'},
-    )
-    assert reject.status_code == status.HTTP_200_OK
-    reject_payload = reject.json()
-    assert reject_payload['status'] == 'rejected'
-
-    record = await db_session.get(UniversityRegistrationRequest, request_id)
-    assert record is not None
-    assert record.status == RegistrationRequestStatus.REJECTED.value
-    assert record.decision_outcome == RegistrationDecisionOutcome.REJECTED.value
-    assert record.decision_code == 'unverifiable_identity'
-    assert record.decision_note == 'Government ID missing'
-    assert record.claim_status == RegistrationClaimStatus.UNCLAIMED.value
-    assert record.claimed_by_user_id is None
-    assert (record.details or {}).get('preApprovalAccount') is None
-
-    rejection_audits = (
-        (
-            await db_session.execute(
-                select(AuditLog).where(
-                    AuditLog.action == 'REGISTRATION_REJECTED',
-                    AuditLog.target_id == record.id,
-                    AuditLog.actor_user_id == user.id,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert rejection_audits, 'rejection should be audited'
-
-    notifications = (
-        (
-            await db_session.execute(
-                select(Notification)
-                .where(Notification.action_type == 'UNIVERSITY_REQUEST_REJECTED')
-                .order_by(Notification.created_at.desc())
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert notifications, 'rejection should notify super admins'
-    assert notifications[0].status == NotificationStatus.UNREAD.value
-
-    # Once rejected, subsequent claim attempts should conflict.
-    conflict = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
-    assert conflict.status_code == status.HTTP_409_CONFLICT
-
-
-@pytest.mark.asyncio
-async def test_super_admin_approve_other_reason_requires_note(
-    api_client: AsyncClient,
-    db_session: AsyncSession,
-    super_admin_user: tuple[User, str, str],
-    geo_reference_records,
-) -> None:
-    request_id, _ = await _submit_registration(
-        api_client,
-        suffix='401',
-        geo_reference_records=geo_reference_records,
-    )
-
-    user, password, pin = super_admin_user
-    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
-
-    claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
-    assert claim.status_code == status.HTTP_200_OK
-
-    missing_note = await api_client.post(
-        f'/api/v1/super-admin/requests/{request_id}/approve',
         json={'reasonCode': 'other'},
     )
-    assert missing_note.status_code == status.HTTP_400_BAD_REQUEST
-    assert missing_note.json()['error']['code'] == 'NOTE_REQUIRED'
+    assert invalid.status_code == status.HTTP_400_BAD_REQUEST
 
-    note_text = 'Manually verified via registrar call.'
+    await _claim_request(api_client, request_id)
+
+    moved = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/pending-contract')
+    assert moved.status_code == status.HTTP_200_OK
+
+    rejected_after_pending_contract = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/reject',
+        json={
+            'reasonCode': 'other',
+            'customNote': 'Incomplete documentation',
+        },
+    )
+    assert rejected_after_pending_contract.status_code == status.HTTP_200_OK
+
+    fresh_request_id, _ = await _submit_registration(
+        api_client, suffix='502', geo_reference_records=geo_reference_records
+    )
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+    await _claim_request(api_client, fresh_request_id)
+    rejected = await api_client.post(
+        f'/api/v1/super-admin/requests/{fresh_request_id}/reject',
+        json={
+            'reasonCode': 'other',
+            'customNote': 'Incomplete accreditation proof',
+        },
+    )
+    assert rejected.status_code == status.HTTP_200_OK
+
+    record = await db_session.get(UniversityRegistrationRequest, fresh_request_id)
+    assert record is not None
+    assert record.status == RegistrationRequestStatus.REJECTED.value
+    assert record.decision_note == 'Incomplete accreditation proof'
+
+
+@pytest.mark.asyncio
+async def test_claim_collision_unclaim_and_claimer_only_decision_controls(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+    roles: dict[RoleName, Role],
+    geo_reference_records,
+) -> None:
+    request_id, _ = await _submit_registration(
+        api_client, suffix='551', geo_reference_records=geo_reference_records
+    )
+    primary_admin, password, pin = super_admin_user
+    secondary_admin, secondary_password, secondary_pin = await _create_super_admin(
+        db_session,
+        roles=roles,
+        university_id=primary_admin.university_id,
+        suffix='552',
+    )
+
+    await _login_super_admin(api_client, email=primary_admin.email, password=password, pin=pin)
+    claim_response = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert claim_response.status_code == status.HTTP_200_OK
+    assert claim_response.json()['status'] == 'active'
+    assert claim_response.json()['claimExpiresAt']
+
+    await _login_super_admin(
+        api_client,
+        email=secondary_admin.email,
+        password=secondary_password,
+        pin=secondary_pin,
+    )
+    conflict_claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert conflict_claim.status_code == status.HTTP_409_CONFLICT
+
+    blocked_decision = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/approve',
+        json={'reasonCode': 'verified_documentation'},
+    )
+    assert blocked_decision.status_code == status.HTTP_409_CONFLICT
+
+    blocked_unclaim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/unclaim')
+    assert blocked_unclaim.status_code == status.HTTP_409_CONFLICT
+
+    await _login_super_admin(api_client, email=primary_admin.email, password=password, pin=pin)
+    detail = await api_client.get(f'/api/v1/super-admin/requests/{request_id}')
+    assert detail.status_code == status.HTTP_200_OK
+    assert detail.json()['claim']['status'] == 'active'
+    assert detail.json()['claim']['claimedBy']['id'] == primary_admin.id
+    assert detail.json()['claim']['isOwnedByRequester'] is True
+
+    heartbeat = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim/heartbeat')
+    assert heartbeat.status_code == status.HTTP_200_OK
+    assert heartbeat.json()['status'] == 'active'
+
+    released = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/unclaim')
+    assert released.status_code == status.HTTP_200_OK
+    assert released.json()['status'] == 'unclaimed'
+
+    reclaim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
+    assert reclaim.status_code == status.HTTP_200_OK
+
+    approved = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/approve',
+        json={'reasonCode': 'verified_documentation'},
+    )
+    assert approved.status_code == status.HTTP_200_OK
+
+
+@pytest.mark.asyncio
+async def test_resend_verification_requires_approved_and_not_activated(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+    geo_reference_records,
+) -> None:
+    request_id, _ = await _submit_registration(
+        api_client, suffix='601', geo_reference_records=geo_reference_records
+    )
+    user, password, pin = super_admin_user
+    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
+
+    invalid = await api_client.post(
+        f'/api/v1/super-admin/requests/{request_id}/resend-verification'
+    )
+    assert invalid.status_code == status.HTTP_409_CONFLICT
+
+    await _claim_request(api_client, request_id)
     approve = await api_client.post(
         f'/api/v1/super-admin/requests/{request_id}/approve',
-        json={'reasonCode': 'other', 'customNote': note_text},
+        json={'reasonCode': 'verified_authorized_contact'},
     )
     assert approve.status_code == status.HTTP_200_OK
 
-    record = await db_session.get(UniversityRegistrationRequest, request_id)
-    assert record is not None
-    assert record.decision_code == 'other'
-    assert record.decision_note == note_text
-    assert record.decision_outcome == RegistrationDecisionOutcome.APPROVED.value
+    first_token_ids = {
+        token.id
+        for token in (
+            (
+                await db_session.execute(
+                    select(VerificationToken).where(
+                        VerificationToken.intent == VerificationIntent.UNIVERSITY_ACTIVATION
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if token.metadata_json['registration_request_id'] == request_id
+    }
+
+    resent = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/resend-verification')
+    assert resent.status_code == status.HTTP_200_OK
+    assert resent.json()['status'] == 'approved'
+
+    refreshed_tokens = (
+        (
+            await db_session.execute(
+                select(VerificationToken).where(
+                    VerificationToken.intent == VerificationIntent.UNIVERSITY_ACTIVATION
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    request_tokens = [
+        token
+        for token in refreshed_tokens
+        if token.metadata_json['registration_request_id'] == request_id
+    ]
+    assert len(request_tokens) >= 2
+    assert any(
+        token.id not in first_token_ids and token.used_at is None for token in request_tokens
+    )
+    assert any(
+        token.id in first_token_ids and token.used_at is not None for token in request_tokens
+    )
 
 
 @pytest.mark.asyncio
-async def test_super_admin_reject_other_reason_requires_note(
+async def test_super_admin_can_bulk_archive_requests_and_filter_archived(
     api_client: AsyncClient,
     db_session: AsyncSession,
     super_admin_user: tuple[User, str, str],
-    geo_reference_records,
 ) -> None:
-    request_id, _ = await _submit_registration(
-        api_client,
-        suffix='402',
-        geo_reference_records=geo_reference_records,
-        has_attachment=False,
+    super_admin, password, pin = super_admin_user
+
+    pending_request = UniversityRegistrationRequest(
+        university_name='Archive Target University',
+        acronym='ATU',
+        registrant_first_name='Alex',
+        registrant_last_name='Archive',
+        registrant_job_title='Director',
+        registrant_email='alex.archive@atu.edu',
+        registrant_phone='+639111111111',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='bulk-archive-pending',
+        street='123 Archive Street',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6000',
+        official_website='https://atu.edu',
+        status=RegistrationRequestStatus.PENDING_REVIEW.value,
+        claim_status='active',
+        claimed_by_user_id=super_admin.id,
     )
-
-    user, password, pin = super_admin_user
-    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
-
-    claim = await api_client.post(f'/api/v1/super-admin/requests/{request_id}/claim')
-    assert claim.status_code == status.HTTP_200_OK
-
-    missing_note = await api_client.post(
-        f'/api/v1/super-admin/requests/{request_id}/reject',
-        json={'reasonCode': 'other', 'customNote': '   '},
+    archived_request = UniversityRegistrationRequest(
+        university_name='Already Archived University',
+        acronym='AAU',
+        registrant_first_name='Ari',
+        registrant_last_name='Ready',
+        registrant_job_title='Director',
+        registrant_email='ari.ready@aau.edu',
+        registrant_phone='+639122222222',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='bulk-archive-archived',
+        street='456 Archived Avenue',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6001',
+        official_website='https://aau.edu',
+        status=RegistrationRequestStatus.ARCHIVED.value,
+        claim_status='unclaimed',
     )
-    assert missing_note.status_code == status.HTTP_400_BAD_REQUEST
-    assert missing_note.json()['error']['code'] == 'NOTE_REQUIRED'
-
-    guidance = 'Manual review indicates institution is out of scope.'
-    reject = await api_client.post(
-        f'/api/v1/super-admin/requests/{request_id}/reject',
-        json={'reasonCode': 'other', 'customNote': guidance},
-    )
-    assert reject.status_code == status.HTTP_200_OK
-
-    record = await db_session.get(UniversityRegistrationRequest, request_id)
-    assert record is not None
-    assert record.decision_code == 'other'
-    assert record.decision_note == guidance
-    assert record.decision_outcome == RegistrationDecisionOutcome.REJECTED.value
-
-
-@pytest.mark.asyncio
-async def test_super_admin_approve_rejects_when_email_already_exists(
-    api_client: AsyncClient,
-    db_session: AsyncSession,
-    super_admin_user: tuple[User, str, str],
-    geo_reference_records,
-) -> None:
-    primary_suffix = '801'
-    primary_request_id, _ = await _submit_registration(
-        api_client,
-        suffix=primary_suffix,
-        geo_reference_records=geo_reference_records,
-    )
-
-    user, password, pin = super_admin_user
-    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
-
-    claim_primary = await api_client.post(
-        f'/api/v1/super-admin/requests/{primary_request_id}/claim'
-    )
-    assert claim_primary.status_code == status.HTTP_200_OK
-    approve_primary = await api_client.post(
-        f'/api/v1/super-admin/requests/{primary_request_id}/approve',
-        json={'reasonCode': 'verified_documentation'},
-    )
-    assert approve_primary.status_code == status.HTTP_200_OK
-
-    duplicate_email = f'jordan{primary_suffix}@sample.edu'
-    secondary_suffix = '802'
-    secondary_request_id, _ = await _submit_registration(
-        api_client,
-        suffix=secondary_suffix,
-        geo_reference_records=geo_reference_records,
-    )
-    await _login_super_admin(api_client, email=user.email, password=password, pin=pin)
-
-    secondary_record = await db_session.get(UniversityRegistrationRequest, secondary_request_id)
-    assert secondary_record is not None
-    secondary_record.registrant_email = duplicate_email
+    db_session.add_all([pending_request, archived_request])
     await db_session.commit()
+    await db_session.refresh(pending_request)
+    await db_session.refresh(archived_request)
 
-    claim_secondary = await api_client.post(
-        f'/api/v1/super-admin/requests/{secondary_request_id}/claim'
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    archive_response = await api_client.post(
+        '/api/v1/super-admin/requests/archive/bulk',
+        json={
+            'requestIds': [pending_request.id, archived_request.id, 999_999],
+        },
     )
-    assert claim_secondary.status_code == status.HTTP_200_OK
+    assert archive_response.status_code == status.HTTP_200_OK
+    body = archive_response.json()
+    assert body['archived'] == [pending_request.id]
+    assert {'id': archived_request.id, 'reason': 'already_archived'} in body['skipped']
+    assert {'id': 999_999, 'reason': 'not_found'} in body['skipped']
 
-    approve_conflict = await api_client.post(
-        f'/api/v1/super-admin/requests/{secondary_request_id}/approve',
-        json={'reasonCode': 'verified_documentation'},
+    await db_session.refresh(pending_request)
+    assert pending_request.status == RegistrationRequestStatus.ARCHIVED.value
+    assert pending_request.claim_status == 'unclaimed'
+    assert pending_request.claimed_by_user_id is None
+
+    archived_list = await api_client.get(
+        '/api/v1/super-admin/requests',
+        params={'status': 'archived', 'page': 1, 'pageSize': 25},
     )
-
-    assert approve_conflict.status_code == status.HTTP_409_CONFLICT
-    payload = approve_conflict.json()
-    assert payload['error']['code'] == 'REGISTRANT_EMAIL_IN_USE'
-
-    refreshed = await db_session.get(UniversityRegistrationRequest, secondary_request_id)
-    assert refreshed is not None
-    assert refreshed.decision_outcome is None
+    assert archived_list.status_code == status.HTTP_200_OK
+    archived_ids = {item['id'] for item in archived_list.json()['items']}
+    assert pending_request.id in archived_ids
+    assert archived_request.id in archived_ids

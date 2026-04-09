@@ -48,6 +48,7 @@ Guide ownership rule:
 - **Reports Center module spec:** `docs/evaluations/reports-center-module-spec.md`
 - **Faculty Directory module spec:** `docs/evaluations/faculty-directory-module-spec.md`
 - **AI Suggestions module spec:** `docs/evaluations/ai-suggestions-module-spec.md`
+- **Historical evaluations implementation handoffs:** `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-data-model-handoff.md`, `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-implementation-handoff.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
 - **Staged sentiment model + planned runtime note:** `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`

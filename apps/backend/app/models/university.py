@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from app.models.audit_log import AuditLog
     from app.models.department import Department
     from app.models.document import Document
+    from app.models.major_department import MajorDepartment
     from app.models.notification import Notification
     from app.models.program import Program
     from app.models.registration_code import RegistrationCode
@@ -34,10 +35,11 @@ if TYPE_CHECKING:
 
 
 class RegistrationRequestStatus(str, Enum):
-    SUBMITTED = 'submitted'
-    IN_REVIEW = 'in_review'
+    PENDING_REVIEW = 'pending_review'
+    PENDING_CONTRACT = 'pending_contract'
     APPROVED = 'approved'
     REJECTED = 'rejected'
+    ARCHIVED = 'archived'
 
 
 class RegistrationClaimStatus(str, Enum):
@@ -84,8 +86,8 @@ class UniversityRegistrationRequest(Base):
             values_callable=lambda e: [m.value for m in e],
         ),
         nullable=False,
-        default=RegistrationRequestStatus.SUBMITTED.value,
-        server_default=RegistrationRequestStatus.SUBMITTED.value,
+        default=RegistrationRequestStatus.PENDING_REVIEW.value,
+        server_default=RegistrationRequestStatus.PENDING_REVIEW.value,
     )
     claim_status: Mapped[str] = mapped_column(
         SAEnum(
@@ -233,6 +235,10 @@ class University(Base):
         back_populates='university',
     )
     users: Mapped[list[User]] = relationship(back_populates='university')
+    major_departments: Mapped[list[MajorDepartment]] = relationship(
+        back_populates='university',
+        cascade='all, delete-orphan',
+    )
     departments: Mapped[list[Department]] = relationship(
         back_populates='university',
         cascade='all, delete-orphan',

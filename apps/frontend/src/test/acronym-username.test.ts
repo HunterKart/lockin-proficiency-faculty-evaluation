@@ -14,4 +14,8 @@ describe('generateUsernameSuggestion', () => {
   it('pads short numeric University/School IDs without repeating the same digit', () => {
     expect(generateUsernameSuggestion('UCLM', '2')).toBe('uclm-200')
   })
+
+  it('drops underscores and hyphens from University/School IDs when deriving usernames', () => {
+    expect(generateUsernameSuggestion('UCLM', '2024_AB-12')).toBe('uclm-2024ab12')
+  })
 })

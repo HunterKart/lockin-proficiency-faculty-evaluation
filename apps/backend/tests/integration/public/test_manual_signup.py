@@ -554,7 +554,7 @@ async def test_access_code_consumption_concurrency(
 
 
 @pytest.mark.asyncio
-async def test_create_account_rejects_non_alphanumeric_school_id(
+async def test_create_account_accepts_school_id_with_hyphen(
     api_client: AsyncClient,
     manual_signup_seed: dict[str, object],
 ) -> None:
@@ -587,15 +587,10 @@ async def test_create_account_rejects_non_alphanumeric_school_id(
         },
     )
 
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.status_code == status.HTTP_201_CREATED
     payload = response.json()
-    assert payload['error']['code'] == 'REQUEST_VALIDATION_ERROR'
-    errors = payload['error'].get('meta', {}).get('errors', [])
-    school_id_error = next(
-        (entry for entry in errors if entry.get('loc', [None])[-1] == 'schoolId'),
-        None,
-    )
-    assert school_id_error is not None
+    assert payload['pending'] is True
+    assert payload['email'] == 'account.short@example.edu'
 
 
 @pytest.mark.asyncio
@@ -1042,8 +1037,9 @@ async def test_pending_details_update_short_numeric_school_id_uses_zero_padding(
 
 
 @pytest.mark.asyncio
-async def test_pending_details_update_rejects_invalid_school_id(
+async def test_pending_details_update_accepts_school_id_with_hyphen_and_underscore(
     api_client: AsyncClient,
+    db_session: AsyncSession,
     manual_signup_seed: dict[str, object],
 ) -> None:
     department = manual_signup_seed['department']
@@ -1053,7 +1049,7 @@ async def test_pending_details_update_rejects_invalid_school_id(
     response = await api_client.post(
         '/api/v1/public/manual-signup/pending/details',
         json={
-            'schoolId': '9928-3741',
+            'schoolId': '9928-3741_A',
             'firstName': 'Alex',
             'lastName': 'Morgan',
             'departmentId': department.id,
@@ -1061,15 +1057,14 @@ async def test_pending_details_update_rejects_invalid_school_id(
         },
     )
 
-    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    assert response.status_code == status.HTTP_200_OK
     payload = response.json()
-    assert payload['error']['code'] == 'REQUEST_VALIDATION_ERROR'
-    errors = payload['error'].get('meta', {}).get('errors', [])
-    school_id_error = next(
-        (entry for entry in errors if entry.get('loc', [None])[-1] == 'schoolId'),
-        None,
-    )
-    assert school_id_error is not None
+    assert payload['schoolId'] == '9928-3741_A'
+    assert payload['username'] == 'tu-99283741a'
+
+    user_result = await db_session.execute(select(User).where(User.username == 'tu-99283741a'))
+    user = user_result.scalar_one()
+    assert user.school_id == '9928-3741_A'
 
 
 @pytest.mark.asyncio

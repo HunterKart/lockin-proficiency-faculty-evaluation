@@ -1,10 +1,10 @@
-import type { JSX } from 'react'
-import { useMemo, useState } from 'react'
+import type { JSX, KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
+import axios from 'axios'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Check,
-  CircleAlert,
-  ChevronRight,
+  ChevronLeft,
   Download,
   FileSpreadsheet,
   Loader2,
@@ -14,11 +14,25 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
+import { toast } from 'sonner'
 
+import {
+  analyzeUniversitySetupUsersImport,
+  applyUniversitySetupUsersImport,
+  createUniversitySetupUser,
+  downloadUniversityUsersTemplate,
+  listUniversitySetupUsers,
+  softDeleteUniversitySetupUser,
+  type UniversitySetupUsersImportAnalyzeResponse,
+  updateUniversitySetupUser,
+  type UniversitySetupUser,
+  type UniversitySetupUsersResponse,
+} from '@/api/university-admin/users'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -31,8 +45,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Progress } from '@/components/ui/progress'
-import { SelectField as SharedSelectField } from '@/components/ui/select-field'
+import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
 import {
   Table,
   TableBody,
@@ -41,297 +54,110 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
+import { cn } from '@/lib/utils'
 
-type UserRole = 'Student' | 'Faculty' | 'Dept Head' | 'Admin'
-
-type UserRow = {
-  id: string
-  lastName: string
-  firstName: string
-  role: UserRole
-  department: string
-  program: string
-}
-
-type UiState = 'loaded' | 'loading' | 'error'
+const QUERY_KEY = ['university-setup', 'users']
+const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const NO_DEPARTMENT_VALUE = '__no_department__'
+const NO_PROGRAM_VALUE = '__none__'
 
 type UserModalMode = 'add' | 'edit'
 
-type ImportStep = 'upload' | 'review' | 'complete'
-
-type ImportValidationState =
-  | { status: 'idle' }
-  | { status: 'validating'; progress: number }
-  | {
-      status: 'validated'
-      totalRows: number
-      invalidRows: number
-    }
-  | { status: 'upload_error'; message: string }
-
 type UserFormState = {
-  universityId: string
-  role: UserRole
-  department: string
-  program: string
+  schoolId: string
+  role: string
+  departmentId: string
+  programId: string
   lastName: string
   firstName: string
+  middleName: string
 }
 
-type ImportPreviewRow = {
-  index: number
-  id: string
-  lastName: string
-  firstName: string
-  role: UserRole
-  department: string
-  program: string
-  isValid: boolean
-  errorReason?: string
-}
+type ImportStep = 'select' | 'analyze'
+type ImportDuplicateMode = 'replace' | 'skip'
 
-const BASE_ROWS: UserRow[] = [
-  {
-    id: 'UCLM-ADM-001',
-    lastName: 'BAUTISTA',
-    firstName: 'HELEN',
-    role: 'Dept Head',
-    department: 'CCS',
-    program: '-',
-  },
-  {
-    id: '11537834',
-    lastName: 'CREDO',
-    firstName: 'JAZEL REESE',
-    role: 'Student',
-    department: 'SHS',
-    program: 'SH',
-  },
-  {
-    id: '3233445',
-    lastName: 'TANQUIS',
-    firstName: 'JANETTE',
-    role: 'Faculty',
-    department: 'CCS',
-    program: '-',
-  },
-  {
-    id: '23208861',
-    lastName: 'SENTE',
-    firstName: 'EUGELYN',
-    role: 'Student',
-    department: 'SHS',
-    program: 'CHTM',
-  },
-  {
-    id: '23233457',
-    lastName: 'CORTES',
-    firstName: 'JUDY LOU',
-    role: 'Student',
-    department: 'CCS',
-    program: 'BSIT',
-  },
-]
-
-const MOCK_USERS: UserRow[] = Array.from({ length: 24 }, (_, index) => {
-  const base = BASE_ROWS[index % BASE_ROWS.length]
-  if (index < BASE_ROWS.length) return base
-  return {
-    ...base,
-    id: `${base.id}-${String(index + 1).padStart(2, '0')}`,
-  }
-})
-
-const ROLE_FILTERS: Array<{ value: UserRole | 'all'; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'Student', label: 'Student' },
-  { value: 'Faculty', label: 'Faculty' },
-  { value: 'Dept Head', label: 'Dept Head' },
-  { value: 'Admin', label: 'Admin' },
-]
-
-const DEPARTMENT_FILTERS: Array<{ value: string; label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'CCS', label: 'CCS' },
-  { value: 'SHS', label: 'SHS' },
-]
-
-const DEPARTMENT_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: '', label: 'Select department' },
-  { value: 'College of Computer Studies', label: 'College of Computer Studies' },
-  { value: 'Senior High School', label: 'Senior High School' },
-]
-
-const PROGRAM_OPTIONS_BY_DEPARTMENT: Record<string, Array<{ value: string; label: string }>> = {
-  'College of Computer Studies': [
-    { value: '', label: 'Select program' },
-    { value: 'BSIT', label: 'BSIT' },
-    { value: 'BSCS', label: 'BSCS' },
-  ],
-  'Senior High School': [
-    { value: '', label: 'Select program' },
-    { value: 'SH', label: 'SH' },
-  ],
-}
-
-const ROLE_OPTIONS: Array<{ value: UserRole; label: string }> = [
-  { value: 'Student', label: 'Student' },
-  { value: 'Faculty', label: 'Faculty' },
-  { value: 'Dept Head', label: 'Dept Head' },
-  { value: 'Admin', label: 'Admin' },
-]
-
-const IMPORT_PREVIEW_ROWS: ImportPreviewRow[] = [
-  {
-    index: 1,
-    id: 'UCLM-ADM-001',
-    lastName: 'BAUTISTA',
-    firstName: 'HELEN',
-    role: 'Dept Head',
-    department: 'CCS',
-    program: '-',
-    isValid: true,
-  },
-  {
-    index: 2,
-    id: '11537834',
-    lastName: 'CREDO',
-    firstName: 'JAZEL REESE',
-    role: 'Student',
-    department: 'SHS',
-    program: 'SH',
-    isValid: true,
-  },
-  {
-    index: 3,
-    id: '3233445',
-    lastName: 'TANQUIS',
-    firstName: 'JANETTE',
-    role: 'Faculty',
-    department: 'CCS',
-    program: '-',
-    isValid: true,
-  },
-  {
-    index: 4,
-    id: '23435',
-    lastName: 'SENTE',
-    firstName: 'EUGELYN',
-    role: 'Student',
-    department: 'SHS',
-    program: 'CHTM',
-    isValid: false,
-    errorReason: 'Invalid format',
-  },
-  {
-    index: 5,
-    id: '23233457',
-    lastName: 'CORTES',
-    firstName: 'JUDY LOU',
-    role: 'Student',
-    department: 'CCS',
-    program: 'BSIT',
-    isValid: true,
-  },
-]
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
-  const val = bytes / 1024 ** idx
-  return `${val.toFixed(idx === 0 ? 0 : 2)} ${units[idx]}`
-}
-
-function isAllowedImportFile(file: File): boolean {
-  const name = file.name.toLowerCase()
-  return name.endsWith('.csv') || name.endsWith('.xls') || name.endsWith('.xlsx')
-}
-
-function downloadTextFile(
-  filename: string,
-  contents: string,
-  type = 'text/plain;charset=utf-8',
-): void {
-  const blob = new Blob([contents], { type })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
+type ImportState = {
+  open: boolean
+  step: ImportStep
+  file: File | null
+  duplicateMode: ImportDuplicateMode
+  analysis: UniversitySetupUsersImportAnalyzeResponse | null
+  error: string | null
 }
 
 function emptyUserForm(): UserFormState {
   return {
-    universityId: '',
-    role: 'Student',
-    department: '',
-    program: '',
+    schoolId: '',
+    role: 'student',
+    departmentId: NO_DEPARTMENT_VALUE,
+    programId: NO_PROGRAM_VALUE,
     lastName: '',
     firstName: '',
+    middleName: '',
   }
 }
 
-function formFromRow(row: UserRow): UserFormState {
+function userFormFromRow(user: UniversitySetupUser): UserFormState {
   return {
-    universityId: row.id,
-    role: row.role,
-    department:
-      row.department === 'CCS'
-        ? 'College of Computer Studies'
-        : row.department === 'SHS'
-          ? 'Senior High School'
-          : '',
-    program: row.program === '-' ? '' : row.program,
-    lastName: row.lastName,
-    firstName: row.firstName,
+    schoolId: user.schoolId,
+    role: user.role,
+    departmentId: user.departmentId != null ? String(user.departmentId) : NO_DEPARTMENT_VALUE,
+    programId: user.programId != null ? String(user.programId) : NO_PROGRAM_VALUE,
+    lastName: user.lastName,
+    firstName: user.firstName,
+    middleName: user.middleName ?? '',
   }
 }
 
-function SelectField(props: {
-  id: string
-  value: string
-  onChange: (next: string) => void
-  options: Array<{ value: string; label: string }>
-  disabled?: boolean
-}): JSX.Element {
-  const { id, value, onChange, options, disabled } = props
-  const placeholder = options[0]?.label ?? 'Select an option'
-  const selectOptions = options.filter((option) => option.value !== '')
-  return (
-    <SharedSelectField
-      id={id}
-      value={value}
-      onValueChange={onChange}
-      options={selectOptions}
-      disabled={disabled}
-      placeholder={placeholder}
-    />
-  )
+function emptyImportState(): ImportState {
+  return {
+    open: false,
+    step: 'select',
+    file: null,
+    duplicateMode: 'replace',
+    analysis: null,
+    error: null,
+  }
 }
 
-function RoleBadge({ role }: { role: UserRole }): JSX.Element {
-  const classes =
-    role === 'Student'
-      ? 'bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
-      : role === 'Faculty'
-        ? 'bg-violet-500/15 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300'
-        : role === 'Dept Head'
-          ? 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300'
-          : 'bg-muted text-muted-foreground'
+function resolveApiErrorMessage(error: unknown, fallback: string): string {
+  if (!axios.isAxiosError(error)) return fallback
+  const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
+  const message = payload?.error?.message
+  if (typeof message === 'string' && message.trim().length > 0) return message.trim()
+  if (typeof error.message === 'string' && error.message.trim().length > 0) {
+    return `${fallback} ${error.message.trim()}`
+  }
+  return fallback
+}
 
+function isAllowedImportFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.csv')
+}
+
+function roleLabel(role: string): string {
+  if (role === 'student') return 'Student'
+  if (role === 'faculty') return 'Faculty'
+  if (role === 'department_head') return 'Dept Head'
+  return role
+}
+
+function roleBadgeClasses(role: string): string {
+  if (role === 'student') return 'bg-sky-500/15 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
+  if (role === 'faculty')
+    return 'bg-violet-500/15 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300'
+  if (role === 'department_head')
+    return 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/20 dark:text-orange-300'
+  return 'bg-muted text-muted-foreground'
+}
+
+function UserRoleBadge({ role }: { role: string }): JSX.Element {
   return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${classes}`}
-    >
-      {role}
-    </span>
+    <Badge className={roleBadgeClasses(role)} variant="outline">
+      {roleLabel(role)}
+    </Badge>
   )
 }
 
@@ -344,7 +170,7 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
             <div className="size-4 rounded bg-muted" />
           </TableCell>
           <TableCell>
-            <div className="h-4 w-28 rounded bg-muted" />
+            <div className="h-4 w-24 rounded bg-muted" />
           </TableCell>
           <TableCell>
             <div className="h-4 w-24 rounded bg-muted" />
@@ -356,10 +182,10 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
             <div className="h-6 w-20 rounded-full bg-muted" />
           </TableCell>
           <TableCell>
-            <div className="h-4 w-16 rounded bg-muted" />
+            <div className="h-4 w-24 rounded bg-muted" />
           </TableCell>
           <TableCell>
-            <div className="h-4 w-16 rounded bg-muted" />
+            <div className="h-4 w-20 rounded bg-muted" />
           </TableCell>
           <TableCell className="text-right">
             <div className="ml-auto flex w-[4.5rem] items-center justify-end gap-2">
@@ -374,163 +200,314 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
 }
 
 export default function UsersPage(): JSX.Element {
-  const [uiState] = useState<UiState>('loaded')
-
+  const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
-  const [roleFilter, setRoleFilter] = useState<UserRole | 'all'>('all')
+  const debouncedSearch = useDebouncedValue(search, 250)
+  const [roleFilter, setRoleFilter] = useState<string>('all')
   const [departmentFilter, setDepartmentFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null)
-  const debouncedSearch = useDebouncedValue(search, 250)
-
   const [userModalOpen, setUserModalOpen] = useState(false)
   const [userModalMode, setUserModalMode] = useState<UserModalMode>('add')
-  const [userForm, setUserForm] = useState<UserFormState>(() => emptyUserForm())
-  const [savePending, setSavePending] = useState(false)
+  const [editingUserId, setEditingUserId] = useState<number | null>(null)
+  const [userForm, setUserForm] = useState<UserFormState>(emptyUserForm)
   const [showValidation, setShowValidation] = useState(false)
-
-  const [importOpen, setImportOpen] = useState(false)
-  const [importStep, setImportStep] = useState<ImportStep>('upload')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<UniversitySetupUser | null>(null)
+  const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [importValidation, setImportValidation] = useState<ImportValidationState>({
-    status: 'idle',
+
+  const usersQuery = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: listUniversitySetupUsers,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
-  const [importPending, setImportPending] = useState(false)
 
-  const filtered = useMemo(() => {
-    const query = debouncedSearch.trim().toLowerCase()
-    return MOCK_USERS.filter((row) => {
-      if (roleFilter !== 'all' && row.role !== roleFilter) return false
-      if (departmentFilter !== 'all' && row.department !== departmentFilter) return false
-      if (!query) return true
-      return (
-        row.id.toLowerCase().includes(query) ||
-        row.firstName.toLowerCase().includes(query) ||
-        row.lastName.toLowerCase().includes(query)
-      )
+  const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data?.users])
+  const meta = usersQuery.data?.meta
+  const roles = useMemo(() => meta?.roles ?? [], [meta?.roles])
+  const departments = useMemo(() => meta?.departments ?? [], [meta?.departments])
+  const programs = useMemo(() => meta?.programs ?? [], [meta?.programs])
+
+  const refreshUsers = async (): Promise<UniversitySetupUsersResponse> => {
+    const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+    void result
+    return queryClient.fetchQuery({ queryKey: QUERY_KEY, queryFn: listUniversitySetupUsers })
+  }
+
+  const programsForDepartment = useMemo(() => {
+    const departmentId = Number(userForm.departmentId)
+    if (!Number.isInteger(departmentId) || departmentId <= 0) return []
+    return programs.filter((program) => program.departmentId === departmentId)
+  }, [programs, userForm.departmentId])
+
+  const roleFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All' },
+      ...roles.map((role) => ({ value: role.name, label: role.label })),
+    ],
+    [roles],
+  )
+
+  const departmentFilterOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All' },
+      ...departments.map((department) => ({
+        value: String(department.id),
+        label: department.shortName ?? department.name,
+      })),
+    ],
+    [departments],
+  )
+
+  const roleOptions: SelectFieldOption[] = roles.map((role) => ({
+    value: role.name,
+    label: role.label,
+  }))
+
+  const departmentOptions: SelectFieldOption[] = [
+    { value: NO_DEPARTMENT_VALUE, label: 'None' },
+    ...departments.map((department) => ({
+      value: String(department.id),
+      label: department.name,
+    })),
+  ]
+
+  const programOptions: SelectFieldOption[] = [
+    { value: NO_PROGRAM_VALUE, label: 'None' },
+    ...programsForDepartment.map((program) => ({
+      value: String(program.id),
+      label: `${program.name} (${program.programCode})`,
+    })),
+  ]
+
+  const filteredUsers = useMemo(() => {
+    const term = debouncedSearch.trim().toLowerCase()
+    return users.filter((user) => {
+      if (roleFilter !== 'all' && user.role !== roleFilter) return false
+      if (departmentFilter !== 'all' && String(user.departmentId) !== departmentFilter) return false
+      if (!term) return true
+      const haystacks = [
+        user.schoolId,
+        user.username,
+        user.firstName,
+        user.lastName,
+        roleLabel(user.role),
+        user.departmentName ?? '',
+        user.programName ?? '',
+      ]
+      return haystacks.some((value) => value.toLowerCase().includes(term))
     })
-  }, [debouncedSearch, departmentFilter, roleFilter])
+  }, [debouncedSearch, departmentFilter, roleFilter, users])
 
-  const totalResults = filtered.length
-  const totalPages = Math.max(1, Math.ceil(totalResults / pageSize))
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch, roleFilter, departmentFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize))
   const safePage = Math.min(page, totalPages)
+  const pageItems = filteredUsers.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const bulkSelection = usePageBulkSelection(
+    pageItems.map((user) => String(user.id)),
+    { disabled: usersQuery.isLoading || usersQuery.isError },
+  )
+  const importAnalysis = importState.analysis
+  const importHasBlockingErrors =
+    importAnalysis != null &&
+    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
 
-  const pageItems = useMemo(() => {
-    const start = (safePage - 1) * pageSize
-    return filtered.slice(start, start + pageSize)
-  }, [filtered, pageSize, safePage])
-
-  const pageItemIds = useMemo(() => pageItems.map((row) => row.id), [pageItems])
-  const bulkSelection = usePageBulkSelection(pageItemIds, { disabled: uiState !== 'loaded' })
-
-  const resetToFirstPage = () => setPage(1)
-
-  const openDelete = (row: UserRow) => {
-    setDeleteTarget(row)
-    setDeleteOpen(true)
-  }
-
-  const openAddUser = () => {
-    setUserModalMode('add')
-    setUserForm(emptyUserForm())
-    setShowValidation(false)
-    setSavePending(false)
-    setUserModalOpen(true)
-  }
-
-  const openEditUser = (row: UserRow) => {
-    setUserModalMode('edit')
-    setUserForm(formFromRow(row))
-    setShowValidation(false)
-    setSavePending(false)
-    setUserModalOpen(true)
-  }
-
-  const programOptions = useMemo(() => {
-    return (
-      PROGRAM_OPTIONS_BY_DEPARTMENT[userForm.department] ?? [{ value: '', label: 'Select program' }]
-    )
-  }, [userForm.department])
-
-  const openImportUsers = () => {
-    setImportOpen(true)
-    setImportStep('upload')
-    setImportFile(null)
-    setImportDragging(false)
-    setImportPending(false)
-    setImportValidation({ status: 'idle' })
-  }
-
-  const clearImportFile = () => {
-    setImportFile(null)
-    setImportValidation({ status: 'idle' })
-  }
-
-  const selectImportFile = (file: File) => {
-    const maxBytes = 10 * 1024 * 1024
-    if (!isAllowedImportFile(file)) {
-      setImportFile(null)
-      setImportValidation({
-        status: 'upload_error',
-        message: 'Unsupported file type. Please upload CSV, XLS, or XLSX.',
-      })
-      return
-    }
-    if (file.size > maxBytes) {
-      setImportFile(null)
-      setImportValidation({
-        status: 'upload_error',
-        message: 'File is too large. Max file size is 10MB.',
-      })
-      return
-    }
-    setImportFile(file)
-    setImportValidation({ status: 'idle' })
-  }
-
-  const startValidation = () => {
-    if (!importFile) return
-    setImportStep('review')
-    setImportValidation({ status: 'validating', progress: 40 })
-    window.setTimeout(() => {
-      setImportValidation({ status: 'validating', progress: 100 })
-      window.setTimeout(() => {
-        const hasErrors =
-          importFile.name.toLowerCase().includes('error') ||
-          importFile.name.toLowerCase().includes('fall')
-        setImportValidation({ status: 'validated', totalRows: 150, invalidRows: hasErrors ? 1 : 0 })
-      }, 250)
-    }, 650)
-  }
-
-  const finishImport = () => {
-    if (importPending) return
-    setImportPending(true)
-    window.setTimeout(() => {
-      setImportPending(false)
-      setImportStep('complete')
-    }, 650)
-  }
-
+  const requiresProgram = userForm.role === 'student'
   const requiredErrors = useMemo(() => {
     const errors: Partial<Record<keyof UserFormState, string>> = {}
-    if (!userForm.universityId.trim()) errors.universityId = 'University ID is required.'
+    if (!userForm.schoolId.trim()) errors.schoolId = 'School ID is required.'
     if (!userForm.role) errors.role = 'User role is required.'
-    if (!userForm.department) errors.department = 'Department is required.'
-    if (!userForm.program) errors.program = 'Program is required.'
+    if (requiresProgram && userForm.departmentId === NO_DEPARTMENT_VALUE) {
+      errors.departmentId = 'Department is required for students.'
+    }
+    if (requiresProgram && (!userForm.programId || userForm.programId === NO_PROGRAM_VALUE)) {
+      errors.programId = 'Program is required for students.'
+    }
     if (!userForm.lastName.trim()) errors.lastName = 'Last name is required.'
     if (!userForm.firstName.trim()) errors.firstName = 'First name is required.'
     return errors
-  }, [userForm])
+  }, [requiresProgram, userForm])
 
-  const canSubmit = Object.keys(requiredErrors).length === 0 && !savePending
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const payload = {
+        schoolId: userForm.schoolId.trim(),
+        role: userForm.role,
+        departmentId:
+          userForm.departmentId !== NO_DEPARTMENT_VALUE ? Number(userForm.departmentId) : null,
+        programId:
+          requiresProgram && userForm.programId !== NO_PROGRAM_VALUE
+            ? Number(userForm.programId)
+            : null,
+        firstName: userForm.firstName.trim(),
+        lastName: userForm.lastName.trim(),
+        middleName: userForm.middleName.trim() || null,
+      }
+      if (userModalMode === 'edit' && editingUserId != null) {
+        return updateUniversitySetupUser(editingUserId, payload)
+      }
+      return createUniversitySetupUser(payload)
+    },
+    onSuccess: async () => {
+      await refreshUsers()
+      toast.success(userModalMode === 'edit' ? 'User updated.' : 'User created.')
+      setUserModalOpen(false)
+      setEditingUserId(null)
+      setShowValidation(false)
+      setUserForm(emptyUserForm())
+    },
+    onError: (error) => {
+      const fallback =
+        userModalMode === 'edit' ? 'Unable to update user.' : 'Unable to create user.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
 
-  const confirmDelete = () => {
-    setDeleteOpen(false)
-    setDeleteTarget(null)
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      if (deleteTarget == null) return
+      await softDeleteUniversitySetupUser(deleteTarget.id)
+    },
+    onSuccess: async () => {
+      await refreshUsers()
+      toast.success('User deleted.')
+      setDeleteOpen(false)
+      setDeleteTarget(null)
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to delete user.'))
+    },
+  })
+
+  const analyzeImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.file == null) {
+        throw new Error('Choose a CSV file to analyze.')
+      }
+      if (!isAllowedImportFile(importState.file)) {
+        throw new Error('Upload a CSV file that matches the users import template.')
+      }
+      return analyzeUniversitySetupUsersImport(importState.file)
+    },
+    onSuccess: (analysis) => {
+      setImportState((current) => ({
+        ...current,
+        step: 'analyze',
+        analysis,
+        error: null,
+      }))
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
+      setImportState((current) => ({
+        ...current,
+        error: resolveApiErrorMessage(error, fallback),
+      }))
+    },
+  })
+
+  const applyImportMutation = useMutation({
+    mutationFn: async () => {
+      const analysis = importState.analysis
+      if (analysis == null) {
+        throw new Error('Analyze the CSV file before importing.')
+      }
+      return applyUniversitySetupUsersImport({
+        duplicateMode: importState.duplicateMode,
+        rows: analysis.rows.map((row) => ({
+          rowNumber: row.rowNumber,
+          role: row.role,
+          schoolId: row.schoolId,
+          lastName: row.lastName,
+          firstName: row.firstName,
+          middleName: row.middleName,
+          departmentAlias: row.departmentAlias,
+          programCode: row.programCode,
+          assignAsDepartmentHead: row.assignAsDepartmentHead,
+        })),
+      })
+    },
+    onSuccess: async (summary) => {
+      await refreshUsers()
+      toast.success(
+        [
+          `${summary.usersCreated} users created`,
+          `${summary.usersUpdated} updated`,
+          `${summary.usersSkipped} skipped`,
+          `${summary.departmentHeadAssignmentsApplied} department-head assignments applied`,
+        ].join(' • '),
+      )
+      setImportState(emptyImportState())
+      setImportDragging(false)
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
+
+  function openAddUser(): void {
+    setUserModalMode('add')
+    setEditingUserId(null)
+    setUserForm(emptyUserForm())
+    setShowValidation(false)
+    setUserModalOpen(true)
+  }
+
+  function openEditUser(user: UniversitySetupUser): void {
+    setUserModalMode('edit')
+    setEditingUserId(user.id)
+    setUserForm(userFormFromRow(user))
+    setShowValidation(false)
+    setUserModalOpen(true)
+  }
+
+  function openDelete(user: UniversitySetupUser): void {
+    setDeleteTarget(user)
+    setDeleteOpen(true)
+  }
+
+  function selectImportFile(file: File | null): void {
+    setImportDragging(false)
+    if (file == null) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: null,
+      }))
+      return
+    }
+    if (!isAllowedImportFile(file)) {
+      setImportState((current) => ({
+        ...current,
+        file: null,
+        analysis: null,
+        step: 'select',
+        error: 'Upload a CSV file that matches the users import template.',
+      }))
+      return
+    }
+    setImportState((current) => ({
+      ...current,
+      file,
+      analysis: null,
+      step: 'select',
+      error: null,
+    }))
+  }
+
+  function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    ;(document.getElementById('users-import-file') as HTMLInputElement | null)?.click()
   }
 
   return (
@@ -538,10 +515,13 @@ export default function UsersPage(): JSX.Element {
       <PageSectionIntro
         eyebrow="University Setup"
         title="Users"
-        description="Manage faculty, students, and administrative records that feed access control and setup eligibility."
+        description="Manage faculty, students, and department-head records backed by your university tenant data."
         actions={
           <>
-            <Button variant="outline" onClick={openImportUsers}>
+            <Button
+              variant="outline"
+              onClick={() => setImportState((current) => ({ ...current, open: true }))}
+            >
               <Upload className="mr-2 size-4" />
               Import CSV
             </Button>
@@ -559,11 +539,8 @@ export default function UsersPage(): JSX.Element {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value)
-                resetToFirstPage()
-              }}
-              placeholder="Search by name or ID"
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by name, username, or ID"
               aria-label="Search users"
               className="pl-9"
             />
@@ -573,24 +550,18 @@ export default function UsersPage(): JSX.Element {
           <>
             <StatusFilterDropdown
               value={roleFilter}
-              options={ROLE_FILTERS}
+              options={roleFilterOptions}
               allValue="all"
-              onValueChange={(next) => {
-                setRoleFilter(next)
-                resetToFirstPage()
-              }}
+              onValueChange={setRoleFilter}
               triggerPlaceholder="Filter by Role"
               allOptionLabel="All roles"
               ariaLabel="Filter users by role"
             />
             <StatusFilterDropdown
               value={departmentFilter}
-              options={DEPARTMENT_FILTERS}
+              options={departmentFilterOptions}
               allValue="all"
-              onValueChange={(next) => {
-                setDepartmentFilter(next)
-                resetToFirstPage()
-              }}
+              onValueChange={setDepartmentFilter}
               triggerPlaceholder="Filter by Department"
               allOptionLabel="All departments"
               ariaLabel="Filter users by department"
@@ -599,135 +570,518 @@ export default function UsersPage(): JSX.Element {
         }
       />
 
-      <div className="overflow-hidden rounded-xl border border-border bg-background">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-12">
-                <Checkbox
-                  ref={bulkSelection.selectAllRef}
-                  aria-label="Select all"
-                  checked={bulkSelection.allSelectedOnPage}
-                  disabled={bulkSelection.headerDisabled}
-                  onChange={(e) => {
-                    bulkSelection.toggleAllOnPage(e.currentTarget.checked)
-                  }}
-                />
-              </TableHead>
-              <TableHead>ID</TableHead>
-              <TableHead>Last Name</TableHead>
-              <TableHead>First Name</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Department</TableHead>
-              <TableHead>Program</TableHead>
-              <TableHead className="text-right">Action</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {uiState === 'loading' ? (
-              <SkeletonRows count={5} />
-            ) : uiState === 'error' ? (
+      {usersQuery.isLoading ? (
+        <div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-card">
+          <Loader2 className="mr-3 h-5 w-5 animate-spin" />
+          Loading users...
+        </div>
+      ) : usersQuery.isError ? (
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
+          {resolveApiErrorMessage(usersQuery.error, 'Unable to load users.')}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border bg-background">
+          <Table>
+            <TableHeader>
               <TableRow>
-                <TableCell colSpan={8} className="p-6 text-center text-sm text-destructive">
-                  Unable to load users.
-                </TableCell>
+                <TableHead className="w-12">
+                  <Checkbox
+                    ref={bulkSelection.selectAllRef}
+                    aria-label="Select all"
+                    checked={bulkSelection.allSelectedOnPage}
+                    disabled={bulkSelection.headerDisabled}
+                    onChange={(event) => bulkSelection.toggleAllOnPage(event.currentTarget.checked)}
+                  />
+                </TableHead>
+                <TableHead>ID</TableHead>
+                <TableHead>Last Name</TableHead>
+                <TableHead>First Name</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Department</TableHead>
+                <TableHead>Program</TableHead>
+                <TableHead className="text-right">Action</TableHead>
               </TableRow>
-            ) : pageItems.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="p-6 text-center text-sm text-muted-foreground">
-                  No matching users found.
-                </TableCell>
-              </TableRow>
-            ) : (
-              pageItems.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>
-                    <Checkbox
-                      aria-label={`Select user ${row.id}`}
-                      checked={bulkSelection.selectedIds.has(row.id)}
-                      onChange={(e) => {
-                        bulkSelection.toggleOne(row.id, e.currentTarget.checked)
-                      }}
-                    />
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{row.id}</TableCell>
-                  <TableCell className="font-medium text-foreground">{row.lastName}</TableCell>
-                  <TableCell className="font-medium text-foreground">{row.firstName}</TableCell>
-                  <TableCell>
-                    <RoleBadge role={row.role} />
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">{row.department}</TableCell>
-                  <TableCell className="text-muted-foreground">{row.program}</TableCell>
-                  <TableCell className="text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8"
-                        aria-label={`Edit user ${row.id}`}
-                        onClick={() => openEditUser(row)}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8"
-                        aria-label={`Delete user ${row.id}`}
-                        onClick={() => openDelete(row)}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
+            </TableHeader>
+            <TableBody>
+              {usersQuery.isFetching ? (
+                <SkeletonRows count={Math.min(pageSize, 5)} />
+              ) : pageItems.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="p-6 text-center text-sm text-muted-foreground">
+                    No matching users found.
                   </TableCell>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
+              ) : (
+                pageItems.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={`Select user ${user.schoolId}`}
+                        checked={bulkSelection.selectedIds.has(String(user.id))}
+                        onChange={(event) =>
+                          bulkSelection.toggleOne(String(user.id), event.currentTarget.checked)
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{user.schoolId}</TableCell>
+                    <TableCell className="font-medium text-foreground">{user.lastName}</TableCell>
+                    <TableCell className="font-medium text-foreground">{user.firstName}</TableCell>
+                    <TableCell>
+                      <UserRoleBadge role={user.role} />
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {user.departmentName ?? '-'}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {user.programName ?? '-'}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          aria-label={`Edit user ${user.schoolId}`}
+                          onClick={() => openEditUser(user)}
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          aria-label={`Delete user ${user.schoolId}`}
+                          onClick={() => openDelete(user)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
 
-        <div className="border-t border-border px-4 py-3">
-          <TablePagination
-            pagination={{
-              page: safePage,
-              pageSize,
-              totalItems: totalResults,
-              totalPages,
-            }}
-            onPageChange={setPage}
-            onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize)
-              setPage(1)
-            }}
-            pageSizeOptions={[5, 10, 25]}
-          />
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={{
+                page: safePage,
+                pageSize,
+                totalItems: filteredUsers.length,
+                totalPages,
+              }}
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
-      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-md">
+      <Dialog
+        open={importState.open}
+        onOpenChange={(open) => {
+          setImportState((current) => (open ? { ...current, open: true } : emptyImportState()))
+          setImportDragging(false)
+        }}
+      >
+        <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>Delete user?</DialogTitle>
-            <DialogDescription>
-              This is a soft delete. You can restore this user later from archived records.
-            </DialogDescription>
+            <div className="border-b px-6 py-5">
+              <DialogTitle>Import Users</DialogTitle>
+              <DialogDescription className="mt-2">
+                Upload a CSV, review validation results, then import users into your university
+                account list.
+              </DialogDescription>
+            </div>
           </DialogHeader>
 
-          <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
-            <p className="font-medium text-foreground">{deleteTarget?.id}</p>
-            <p className="text-muted-foreground">
-              {deleteTarget?.lastName}, {deleteTarget?.firstName}
-            </p>
-          </div>
+          {importState.step === 'select' ? (
+            <>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    <div className="flex items-start gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <FileSpreadsheet className="size-5" />
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">CSV import format</p>
+                        <p className="text-sm text-muted-foreground">
+                          Use the template as your guide. Usernames are generated automatically, and
+                          new users start with a password that matches that generated username.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">What each column means</p>
+                        <p>
+                          <span className="font-medium text-foreground">role</span>: use `student`,
+                          `faculty`, or `department_head`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">school_id</span>: the School
+                          ID for the user.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">department_alias</span>: the
+                          existing department code from Departments & Programs, such as `COE`.
+                        </p>
+                        <p>
+                          <span className="font-medium text-foreground">program_code</span>: only
+                          fill this in for student rows.
+                        </p>
+                      </div>
+                      <div className="space-y-2">
+                        <p className="font-medium text-foreground">Before you upload</p>
+                        <p>
+                          Keep the header row exactly as it appears in the template and save the
+                          file as CSV.
+                        </p>
+                        <p>
+                          Use `assign_as_department_head=true` only when that department head should
+                          become the official assigned head of the listed department.
+                        </p>
+                        <p>Faculty and department-head rows should leave `program_code` blank.</p>
+                      </div>
+                    </div>
+                  </div>
 
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDelete}>
-              Delete
-            </Button>
-          </DialogFooter>
+                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                    {!importState.file ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Open CSV picker"
+                        onClick={() =>
+                          (
+                            document.getElementById('users-import-file') as HTMLInputElement | null
+                          )?.click()
+                        }
+                        onKeyDown={handleImportDropzoneKeyDown}
+                        onDragOver={(event) => {
+                          event.preventDefault()
+                          setImportDragging(true)
+                        }}
+                        onDragLeave={() => setImportDragging(false)}
+                        onDrop={(event) => {
+                          event.preventDefault()
+                          setImportDragging(false)
+                          selectImportFile(event.dataTransfer.files?.[0] ?? null)
+                        }}
+                        className={cn(
+                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                          importDragging
+                            ? 'border-primary bg-primary/5'
+                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                        )}
+                      >
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                            <Upload className="size-5" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-sm font-semibold text-foreground">
+                              Click to upload or drag and drop
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                              CSV files only (Max. 10MB)
+                            </p>
+                          </div>
+                          <Button type="button" variant="outline">
+                            Browse File
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                              <FileSpreadsheet className="size-5" />
+                            </div>
+                            <div>
+                              <p className="text-sm font-semibold text-foreground">
+                                {importState.file.name}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Ready to analyze. You can replace the file before continuing.
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-9 w-9"
+                            aria-label="Remove file"
+                            onClick={() => selectImportFile(null)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    <Label htmlFor="users-import-file" className="sr-only">
+                      Users import file
+                    </Label>
+                    <Input
+                      id="users-import-file"
+                      type="file"
+                      accept=".csv,text/csv"
+                      className="hidden"
+                      onChange={(event) => selectImportFile(event.target.files?.[0] ?? null)}
+                    />
+
+                    {importState.error ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {importState.error}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
+                        <p className="text-xs text-muted-foreground">
+                          Download a beginner-friendly sample CSV with example student, faculty, and
+                          department-head rows.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={downloadUniversityUsersTemplate}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => analyzeImportMutation.mutate()}
+                  disabled={importState.file == null || analyzeImportMutation.isPending}
+                >
+                  {analyzeImportMutation.isPending ? (
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                  ) : null}
+                  Analyze File
+                </Button>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <div className="min-h-0 overflow-y-auto px-6 py-6">
+                <div className="space-y-5">
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review detected rows, duplicates, warnings, and blocking issues before you
+                          apply the import.
+                        </p>
+                      </div>
+                      <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
+                        {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.rowsDetected ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.validRows ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.warningCount ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importAnalysis?.errorCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {importAnalysis?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importAnalysis.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Duplicate handling</p>
+                        <p className="text-sm text-muted-foreground">
+                          Existing users matched by School ID will follow one global action.
+                        </p>
+                      </div>
+                      <div className="w-full lg:w-72">
+                        <SelectField
+                          id="user-import-duplicate-mode"
+                          label="Duplicate mode"
+                          value={importState.duplicateMode}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              duplicateMode: value as ImportDuplicateMode,
+                            }))
+                          }
+                          options={[
+                            { value: 'replace', label: 'Replace existing' },
+                            { value: 'skip', label: 'Skip duplicates' },
+                          ]}
+                          placeholder="Select duplicate mode"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                      {importAnalysis?.duplicateMatches.length ? (
+                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                          <p className="font-medium text-foreground">
+                            {importAnalysis.duplicateMatches.length} duplicate match
+                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                          </p>
+                          {importAnalysis.duplicateMatches.map((match) => (
+                            <p key={`${match.rowNumber}-${match.schoolId}`}>
+                              Row {match.rowNumber}: {match.schoolId} matches existing user "
+                              {match.existingFullName}" ({match.existingUsername}).
+                            </p>
+                          ))}
+                        </div>
+                      ) : (
+                        <p>No duplicate School IDs were found.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-card shadow-sm">
+                    <div className="max-h-[40vh] overflow-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Row</TableHead>
+                            <TableHead>Role</TableHead>
+                            <TableHead>School ID</TableHead>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Assignment</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead>Notes</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {importAnalysis?.rows.map((row) => (
+                            <TableRow
+                              key={`${row.rowNumber}-${row.schoolId}`}
+                              className={row.assignAsDepartmentHead ? 'bg-orange-500/5' : undefined}
+                            >
+                              <TableCell>{row.rowNumber}</TableCell>
+                              <TableCell>
+                                <UserRoleBadge role={row.role} />
+                              </TableCell>
+                              <TableCell>{row.schoolId}</TableCell>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium text-foreground">
+                                    {row.lastName}, {row.firstName}
+                                    {row.middleName ? ` ${row.middleName}` : ''}
+                                  </p>
+                                  {row.assignAsDepartmentHead ? (
+                                    <p className="mt-1 text-xs font-medium text-orange-700 dark:text-orange-300">
+                                      Will also become the assigned department head
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-1 text-sm text-muted-foreground">
+                                  <p>{row.departmentName ?? row.departmentAlias}</p>
+                                  <p>{row.programName ?? row.programCode ?? 'No program'}</p>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <Badge
+                                  variant={
+                                    row.status === 'error'
+                                      ? 'destructive'
+                                      : row.status === 'warning'
+                                        ? 'secondary'
+                                        : 'outline'
+                                  }
+                                >
+                                  {row.status}
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-sm text-muted-foreground">
+                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
+                              </TableCell>
+                            </TableRow>
+                          )) ?? null}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      step: 'select',
+                    }))
+                  }
+                >
+                  <ChevronLeft className="mr-2 size-4" />
+                  Back
+                </Button>
+                <Button
+                  onClick={() => applyImportMutation.mutate()}
+                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                >
+                  {applyImportMutation.isPending ? (
+                    <Loader2 className="mr-2 size-4 animate-spin" />
+                  ) : null}
+                  Import Rows
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -735,87 +1089,60 @@ export default function UsersPage(): JSX.Element {
         open={userModalOpen}
         onOpenChange={(next) => {
           if (!next) {
-            setSavePending(false)
             setShowValidation(false)
+            setEditingUserId(null)
           }
           setUserModalOpen(next)
         }}
       >
         <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
             <DialogTitle>{userModalMode === 'edit' ? 'Edit User' : 'Add New User'}</DialogTitle>
             <DialogDescription>
               {userModalMode === 'edit'
-                ? 'Enter the details of the user you want to modify.'
+                ? 'Update the selected user record.'
                 : 'Enter the details of the user you want to add to the system.'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="universityId">
-                University ID <span className="text-destructive">*</span>
+              <Label htmlFor="schoolId">
+                School ID <span className="text-destructive">*</span>
               </Label>
               <Input
-                id="universityId"
-                value={userForm.universityId}
-                onChange={(e) => setUserForm((prev) => ({ ...prev, universityId: e.target.value }))}
+                id="schoolId"
+                value={userForm.schoolId}
+                onChange={(event) =>
+                  setUserForm((current) => ({ ...current, schoolId: event.target.value }))
+                }
               />
-              {showValidation && requiredErrors.universityId && (
-                <p className="text-xs text-destructive">{requiredErrors.universityId}</p>
-              )}
+              <p className="text-xs text-muted-foreground">
+                Letters, numbers, <code>_</code>, and <code>-</code> are allowed.
+              </p>
+              {showValidation && requiredErrors.schoolId ? (
+                <p className="text-xs text-destructive">{requiredErrors.schoolId}</p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="role">
-                User Role <span className="text-destructive">*</span>
-              </Label>
               <SelectField
                 id="role"
+                label="User Role *"
                 value={userForm.role}
-                onChange={(next) => setUserForm((prev) => ({ ...prev, role: next as UserRole }))}
-                options={ROLE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
-              />
-              {showValidation && requiredErrors.role && (
-                <p className="text-xs text-destructive">{requiredErrors.role}</p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="department">
-                Department <span className="text-destructive">*</span>
-              </Label>
-              <SelectField
-                id="department"
-                value={userForm.department}
-                onChange={(next) =>
-                  setUserForm((prev) => ({
-                    ...prev,
-                    department: next,
-                    program: '',
+                onValueChange={(value) =>
+                  setUserForm((current) => ({
+                    ...current,
+                    role: value,
+                    programId: value === 'student' ? current.programId : NO_PROGRAM_VALUE,
                   }))
                 }
-                options={DEPARTMENT_OPTIONS}
+                options={roleOptions}
+                placeholder="Select user role"
               />
-              {showValidation && requiredErrors.department && (
-                <p className="text-xs text-destructive">{requiredErrors.department}</p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="program">
-                Program <span className="text-destructive">*</span>
-              </Label>
-              <SelectField
-                id="program"
-                value={userForm.program}
-                disabled={!userForm.department}
-                onChange={(next) => setUserForm((prev) => ({ ...prev, program: next }))}
-                options={programOptions}
-              />
-              {showValidation && requiredErrors.program && (
-                <p className="text-xs text-destructive">{requiredErrors.program}</p>
-              )}
+              {showValidation && requiredErrors.role ? (
+                <p className="text-xs text-destructive">{requiredErrors.role}</p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -825,11 +1152,13 @@ export default function UsersPage(): JSX.Element {
               <Input
                 id="lastName"
                 value={userForm.lastName}
-                onChange={(e) => setUserForm((prev) => ({ ...prev, lastName: e.target.value }))}
+                onChange={(event) =>
+                  setUserForm((current) => ({ ...current, lastName: event.target.value }))
+                }
               />
-              {showValidation && requiredErrors.lastName && (
+              {showValidation && requiredErrors.lastName ? (
                 <p className="text-xs text-destructive">{requiredErrors.lastName}</p>
-              )}
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -839,490 +1168,107 @@ export default function UsersPage(): JSX.Element {
               <Input
                 id="firstName"
                 value={userForm.firstName}
-                onChange={(e) => setUserForm((prev) => ({ ...prev, firstName: e.target.value }))}
+                onChange={(event) =>
+                  setUserForm((current) => ({ ...current, firstName: event.target.value }))
+                }
               />
-              {showValidation && requiredErrors.firstName && (
+              {showValidation && requiredErrors.firstName ? (
                 <p className="text-xs text-destructive">{requiredErrors.firstName}</p>
-              )}
+              ) : null}
+            </div>
+
+            <div className="space-y-2">
+              <SelectField
+                id="department"
+                label="Department *"
+                value={userForm.departmentId}
+                onValueChange={(value) =>
+                  setUserForm((current) => ({
+                    ...current,
+                    departmentId: value,
+                    programId: NO_PROGRAM_VALUE,
+                  }))
+                }
+                options={departmentOptions}
+                placeholder="Select department"
+              />
+              {showValidation && requiredErrors.departmentId ? (
+                <p className="text-xs text-destructive">{requiredErrors.departmentId}</p>
+              ) : null}
+            </div>
+
+            <div className="space-y-2">
+              <SelectField
+                id="program"
+                label={requiresProgram ? 'Program *' : 'Program'}
+                value={requiresProgram ? userForm.programId : NO_PROGRAM_VALUE}
+                disabled={!requiresProgram || userForm.departmentId === NO_DEPARTMENT_VALUE}
+                onValueChange={(value) =>
+                  setUserForm((current) => ({ ...current, programId: value }))
+                }
+                options={programOptions}
+                placeholder={requiresProgram ? 'Select program' : 'Program not required'}
+              />
+              {showValidation && requiredErrors.programId ? (
+                <p className="text-xs text-destructive">{requiredErrors.programId}</p>
+              ) : null}
             </div>
           </div>
 
-          <DialogFooter className="sm:justify-between">
-            <Button variant="ghost" onClick={() => setUserModalOpen(false)} disabled={savePending}>
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
+            <Button
+              variant="ghost"
+              onClick={() => setUserModalOpen(false)}
+              disabled={saveMutation.isPending}
+            >
               Cancel
             </Button>
             <Button
               onClick={() => {
-                if (!canSubmit) {
+                if (Object.keys(requiredErrors).length > 0) {
                   setShowValidation(true)
                   return
                 }
-                setSavePending(true)
-                window.setTimeout(() => {
-                  setSavePending(false)
-                  setUserModalOpen(false)
-                }, 650)
+                saveMutation.mutate()
               }}
-              disabled={!canSubmit}
+              disabled={saveMutation.isPending}
             >
-              {savePending && <Loader2 className="mr-2 size-4 animate-spin" />}
+              {saveMutation.isPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
               {userModalMode === 'edit' ? 'Save Changes' : 'Continue'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={importOpen}
-        onOpenChange={(next) => {
-          if (!next) {
-            setImportStep('upload')
-            setImportFile(null)
-            setImportDragging(false)
-            setImportPending(false)
-            setImportValidation({ status: 'idle' })
-          }
-          setImportOpen(next)
-        }}
-      >
-        <DialogContent className={importStep === 'complete' ? 'sm:max-w-md' : 'sm:max-w-3xl'}>
-          {importStep === 'upload' ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Import Users</DialogTitle>
-                <DialogDescription>
-                  Upload your CSV or XLSX file to begin the onboarding process.
-                </DialogDescription>
-              </DialogHeader>
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
+            <DialogTitle>Delete user?</DialogTitle>
+            <DialogDescription>
+              This is a soft delete. The selected user will be marked inactive.
+            </DialogDescription>
+          </DialogHeader>
 
-              <div className="space-y-4">
-                {!importFile ? (
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter' && e.key !== ' ') return
-                      const input = document.getElementById(
-                        'import-users-file',
-                      ) as HTMLInputElement | null
-                      input?.click()
-                    }}
-                    onClick={() => {
-                      const input = document.getElementById(
-                        'import-users-file',
-                      ) as HTMLInputElement | null
-                      input?.click()
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault()
-                      setImportDragging(true)
-                    }}
-                    onDragLeave={() => setImportDragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      setImportDragging(false)
-                      const dropped = e.dataTransfer.files?.[0]
-                      if (dropped) selectImportFile(dropped)
-                    }}
-                    className={
-                      importDragging
-                        ? 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-primary bg-primary/5 p-10 text-center transition'
-                        : 'animate-in fade-in-0 slide-in-from-top-1 rounded-xl border border-dashed border-border bg-muted/10 p-10 text-center transition'
-                    }
-                    aria-label="Upload CSV/XLSX"
-                  >
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-3">
-                      <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
-                        <Upload className="size-6" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">
-                          Click to upload or drag and drop
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          CSV, XLS, or XLSX files only (Max. 10MB)
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="animate-in fade-in-0 slide-in-from-top-1">
-                    <div className="flex items-center justify-between rounded-xl border border-border bg-background p-4">
-                      <div className="flex items-center gap-3">
-                        <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                          <FileSpreadsheet className="size-5" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">{importFile.name}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatBytes(importFile.size)} · READY TO UPLOAD
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-9 w-9"
-                        aria-label="Remove file"
-                        onClick={clearImportFile}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
+          <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+            <p className="font-medium text-foreground">{deleteTarget?.schoolId}</p>
+            <p className="text-muted-foreground">
+              {deleteTarget?.lastName}, {deleteTarget?.firstName}
+            </p>
+          </div>
 
-                <input
-                  id="import-users-file"
-                  type="file"
-                  accept=".csv,.xls,.xlsx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) selectImportFile(f)
-                    e.currentTarget.value = ''
-                  }}
-                />
-
-                {importValidation.status === 'upload_error' && (
-                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                    {importValidation.message}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between rounded-xl border border-border bg-muted/10 p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Download className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                      <p className="text-xs text-muted-foreground">
-                        Use our pre-formatted file to ensure correct data mapping.
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-primary"
-                    onClick={() =>
-                      downloadTextFile(
-                        'university_users_template.csv',
-                        'id,last_name,first_name,role,department,program\n',
-                        'text/csv;charset=utf-8',
-                      )
-                    }
-                  >
-                    Download Template
-                    <Download className="ml-2 size-4" />
-                  </Button>
-                </div>
-              </div>
-
-              <DialogFooter className="sm:justify-between">
-                <Button variant="outline" onClick={() => setImportOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={startValidation}
-                  disabled={!importFile || importValidation.status === 'upload_error'}
-                >
-                  Upload & Preview
-                  <ChevronRight className="ml-2 size-4" />
-                </Button>
-              </DialogFooter>
-            </>
-          ) : importStep === 'review' ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Import Users</DialogTitle>
-                <DialogDescription>
-                  Review and validate your data before importing.
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                      <FileSpreadsheet className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-semibold text-foreground">
-                        {importFile?.name ?? '—'}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {importFile ? `${formatBytes(importFile.size)} · ` : ''}
-                        {importValidation.status === 'validated'
-                          ? `${importValidation.totalRows} rows detected`
-                          : 'Analyzing file...'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="w-full max-w-xs space-y-2 sm:text-right">
-                    <div className="flex items-center justify-between text-xs text-muted-foreground sm:justify-end sm:gap-2">
-                      <span className="hidden sm:inline">Analysis</span>
-                      <span className="font-medium text-foreground">
-                        {importValidation.status === 'validated' ? 'Complete' : 'In progress'}
-                      </span>
-                      <span>
-                        {importValidation.status === 'validating'
-                          ? `${importValidation.progress}%`
-                          : importValidation.status === 'validated'
-                            ? '100%'
-                            : '—'}
-                      </span>
-                    </div>
-                    <Progress
-                      value={
-                        importValidation.status === 'validating'
-                          ? importValidation.progress
-                          : importValidation.status === 'validated'
-                            ? 100
-                            : 0
-                      }
-                    />
-                  </div>
-                </div>
-
-                {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
-                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4">
-                    <div className="flex items-start gap-3">
-                      <div className="grid size-9 place-items-center rounded-full bg-destructive/15 text-destructive">
-                        <CircleAlert className="size-5" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-destructive">
-                          Found {importValidation.invalidRows} error
-                          {importValidation.invalidRows === 1 ? '' : 's'} in your file
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          These rows will be skipped during import unless fixed. You can edit the
-                          CSV and re-upload, or process only valid rows.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-semibold text-foreground">Data Preview (Rows 1–5)</p>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="inline-flex items-center gap-1 text-muted-foreground">
-                        <span className="size-2 rounded-full bg-muted" /> Valid
-                      </span>
-                      <span className="inline-flex items-center gap-1 text-muted-foreground">
-                        <span className="size-2 rounded-full bg-destructive" /> Invalid
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="overflow-hidden rounded-xl border border-border bg-muted/10">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-10 text-xs font-semibold text-primary">
-                            #
-                          </TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">ID</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">
-                            LAST NAME
-                          </TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">
-                            FIRST NAME
-                          </TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">ROLE</TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">
-                            DEPARTMENT
-                          </TableHead>
-                          <TableHead className="text-xs font-semibold text-primary">
-                            PROGRAM
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold text-primary">
-                            ACTION
-                          </TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {IMPORT_PREVIEW_ROWS.map((r) => {
-                          const rowClasses = r.isValid ? '' : 'bg-destructive/5'
-
-                          return (
-                            <TableRow key={r.index} className={rowClasses}>
-                              <TableCell className="text-xs text-muted-foreground">
-                                {r.index}
-                              </TableCell>
-                              <TableCell
-                                className={
-                                  r.isValid
-                                    ? 'text-xs text-muted-foreground'
-                                    : 'text-xs text-destructive'
-                                }
-                              >
-                                {r.isValid ? (
-                                  r.id
-                                ) : (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <span className="inline-flex cursor-help items-center gap-2">
-                                        {r.id}
-                                        <span className="inline-flex items-center rounded-full bg-destructive/15 px-2 py-0.5 text-[10px] font-semibold text-destructive">
-                                          Invalid Format
-                                        </span>
-                                      </span>
-                                    </TooltipTrigger>
-                                    <TooltipContent sideOffset={6}>
-                                      {r.errorReason ?? 'Invalid row'}
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-                              </TableCell>
-                              <TableCell className="font-medium text-foreground">
-                                {r.lastName}
-                              </TableCell>
-                              <TableCell className="font-medium text-foreground">
-                                {r.firstName}
-                              </TableCell>
-                              <TableCell>
-                                <RoleBadge role={r.role} />
-                              </TableCell>
-                              <TableCell className="text-muted-foreground">
-                                {r.department}
-                              </TableCell>
-                              <TableCell className="text-muted-foreground">{r.program}</TableCell>
-                              <TableCell className="text-right">
-                                <div className="inline-flex items-center gap-1">
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-8 w-8"
-                                    aria-label="Edit row"
-                                    disabled
-                                  >
-                                    <Pencil className="size-4" />
-                                  </Button>
-                                  <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-8 w-8"
-                                    aria-label="Remove row"
-                                    disabled
-                                  >
-                                    <Trash2 className="size-4" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-                <Button
-                  variant="ghost"
-                  className="justify-start px-0 text-destructive hover:bg-transparent hover:text-destructive/90"
-                  onClick={() => {
-                    clearImportFile()
-                    setImportStep('upload')
-                  }}
-                >
-                  <Trash2 className="mr-2 size-4" />
-                  Discard File
-                </Button>
-
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => setImportOpen(false)}
-                    disabled={importPending}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={finishImport}
-                    disabled={
-                      importValidation.status !== 'validated' ||
-                      importPending ||
-                      importValidation.totalRows - importValidation.invalidRows <= 0
-                    }
-                  >
-                    {importPending && <Loader2 className="mr-2 size-4 animate-spin" />}
-                    Process Valid Rows Only
-                  </Button>
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <DialogHeader>
-                <DialogTitle>Import Complete</DialogTitle>
-              </DialogHeader>
-
-              <div className="space-y-4 text-center">
-                <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
-                  <Check className="size-7" />
-                </div>
-
-                <div className="space-y-1">
-                  <p className="text-lg font-semibold text-foreground">Success!</p>
-                  <p className="text-sm text-muted-foreground">
-                    {importValidation.status === 'validated'
-                      ? `${importValidation.totalRows - importValidation.invalidRows} users successfully imported.`
-                      : 'Users successfully imported.'}
-                  </p>
-                </div>
-
-                {importValidation.status === 'validated' && importValidation.invalidRows > 0 && (
-                  <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-4 text-center">
-                    <p className="text-sm font-semibold text-orange-700 dark:text-orange-300">
-                      {importValidation.invalidRows} invalid row
-                      {importValidation.invalidRows === 1 ? '' : 's'} were skipped
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      You can download an error report to review these records and fix any issues
-                      for a future import.
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="mt-3"
-                      onClick={() =>
-                        downloadTextFile(
-                          'import_users_error_report.csv',
-                          'row,id,error\n4,23435,Invalid format\n',
-                          'text/csv;charset=utf-8',
-                        )
-                      }
-                    >
-                      Download Error Report (CSV)
-                      <Download className="ml-2 size-4" />
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              <DialogFooter>
-                <Button
-                  className="w-full"
-                  onClick={() => {
-                    setImportOpen(false)
-                    setImportStep('upload')
-                    setImportFile(null)
-                    setImportValidation({ status: 'idle' })
-                  }}
-                >
-                  Go to User List
-                </Button>
-              </DialogFooter>
-            </>
-          )}
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
+            <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => deleteMutation.mutate()}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+              Delete
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>

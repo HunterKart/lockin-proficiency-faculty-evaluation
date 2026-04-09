@@ -37,25 +37,43 @@ This document defines the minimal data model needed to implement the manual sign
 
 ---
 
-### 2) `departments`
+### 2) `major_departments`
+
+**Purpose**: Tenant-scoped top-level academic categories used to organize departments.
+
+**Key fields**
+- `id`: integer primary key
+- `university_id`: FK → `universities.id`
+- `name`: string (unique per university)
+- `code`: string (unique per university)
+- `created_at`, `updated_at`
+
+**Validation rules**
+- `name` unique within the same university tenant.
+- `code` unique within the same university tenant.
+
+---
+
+### 3) `departments`
 
 **Purpose**: Tenant-scoped list used by signup Step 2.
 
 **Key fields**
 - `id`: integer primary key
 - `university_id`: FK → `universities.id`
-- `name`: string (unique per university)
+- `major_department_id`: FK → `major_departments.id`
+- `name`: string
 - `short_name`: nullable string
-- `parent_department_id`: nullable FK → `departments.id` (optional; not required for signup)
 - `head_user_id`: nullable FK → `users.id` (optional; not required for signup)
 - `created_at`, `updated_at`
 
 **Validation rules**
-- `name` unique within the same university tenant.
+- Department names are not unique. Identity and tenancy rely on the department id and the owning
+  university.
 
 ---
 
-### 3) `programs`
+### 4) `programs`
 
 **Purpose**: Tenant-scoped list used by signup Step 2 for students.
 
@@ -73,7 +91,7 @@ This document defines the minimal data model needed to implement the manual sign
 
 ---
 
-### 4) `users` (add `department_id` + enforce missing FKs)
+### 5) `users` (add `department_id` + enforce missing FKs)
 
 **Purpose**: Store the user created in Step 3 as `unverified` until Step 4 OTP verification completes.
 

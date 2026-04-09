@@ -23,7 +23,10 @@ from app.core.config import settings
 from app.core.identifiers import normalize_email
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
+from app.models.role import Role, RoleName
+from app.models.university import University
 from app.models.user import User, UserStatus
+from app.models.user_role import UserRole
 from app.models.verification_token import VerificationIntent, VerificationToken
 from app.services.auth import session_store as session_store_module
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
@@ -119,10 +122,30 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         if updated_password_hash is not None:
             await self.user_db.update(user, {'hashed_password': updated_password_hash})
 
-        if not user.is_active or user.status in {UserStatus.INACTIVE, UserStatus.LOCKED}:
+        if not await self.is_auth_permitted(user):
             raise UserInactive()
 
         return user
+
+    async def is_auth_permitted(self, user: User) -> bool:
+        if not user.is_active or user.status in {UserStatus.INACTIVE, UserStatus.LOCKED}:
+            return False
+        if user.university_id is None:
+            return True
+
+        roles_result = await self.user_db.session.execute(
+            select(Role.name)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .where(UserRole.user_id == user.id)
+        )
+        roles = {RoleName(row[0]) for row in roles_result.all()}
+        if RoleName.SUPER_ADMIN in roles:
+            return True
+
+        university = await self.user_db.session.get(University, user.university_id)
+        if university is None:
+            return False
+        return university.status != 'inactive'
 
     async def forgot_password(
         self, user: User, request: Request | None = None

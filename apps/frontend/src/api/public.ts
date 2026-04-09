@@ -30,7 +30,17 @@ export type UniversityRegistrationSubmissionResponse = {
 export type UniversityRegistrationStatusResponse = {
   allowed: boolean
   requestId: number | null
-  status: string | null
+  status: 'pending_review' | 'pending_contract' | 'approved' | 'rejected' | null
+}
+
+export type UniversityActivationStatusResponse = {
+  state: 'valid' | 'expired' | 'used'
+  requestId: number
+  status: 'approved' | 'rejected' | 'pending_review' | 'pending_contract'
+  universityName: string
+  registrantName: string
+  registrantEmail?: string | null
+  expiresAt: string
 }
 
 type NodeFormDataLike = {
@@ -78,6 +88,74 @@ function hasNodeHeaders(payload: FormData | NodeFormDataLike): payload is NodeFo
 export async function getUniversityRegistrationStatus(): Promise<UniversityRegistrationStatusResponse> {
   const response = await apiClient.get<UniversityRegistrationStatusResponse>(
     '/api/v1/public/university-registration/status',
+  )
+  return response.data
+}
+
+export async function getUniversityActivationStatus(
+  token: string,
+): Promise<UniversityActivationStatusResponse> {
+  const response = await apiClient.get<UniversityActivationStatusResponse>(
+    `/api/v1/public/university-registration/activation/${token}`,
+  )
+  return response.data
+}
+
+export type UniversityAdminInvitationStatusResponse = {
+  state: 'valid' | 'expired' | 'used'
+  universityId: number
+  universityName: string
+  adminName: string
+  adminEmail: string | null
+  expiresAt: string
+}
+
+export async function resendUniversityActivationLink(
+  token: string,
+): Promise<{ status: string; activationExpiresAt: string }> {
+  const response = await apiClient.post(
+    `/api/v1/public/university-registration/activation/${token}/resend`,
+  )
+  return response.data
+}
+
+export async function getUniversityAdminInvitationStatus(
+  token: string,
+): Promise<UniversityAdminInvitationStatusResponse> {
+  const response = await apiClient.get<UniversityAdminInvitationStatusResponse>(
+    `/api/v1/public/university-admin-invitations/${token}`,
+  )
+  return response.data
+}
+
+export async function completeUniversityAdminInvitation(
+  token: string,
+  payload: {
+    password: string
+    passwordConfirmation: string
+    pin: string
+    pinConfirmation: string
+  },
+): Promise<{ redirectPath: string; tenantId: number }> {
+  const response = await apiClient.post(
+    `/api/v1/public/university-admin-invitations/${token}/complete`,
+    payload,
+  )
+  return response.data
+}
+
+export async function completeUniversityActivation(
+  token: string,
+  payload: {
+    password: string
+    passwordConfirmation: string
+    pin: string
+    pinConfirmation: string
+  },
+): Promise<{ redirectPath: string; tenantId: number }> {
+  const response = await apiClient.post(
+    `/api/v1/public/university-registration/activation/${token}/complete`,
+    payload,
   )
   return response.data
 }

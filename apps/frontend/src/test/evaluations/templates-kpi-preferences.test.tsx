@@ -61,7 +61,7 @@ describe('TemplatesPage KPI preferences', () => {
     createRouterRender()
     const heading = await screen.findByRole(
       'heading',
-      { name: /evaluation templates/i },
+      { name: /evaluation form/i },
       { timeout: 5000 },
     )
     const header = heading.closest('header')
@@ -118,7 +118,7 @@ describe('TemplatesPage KPI preferences', () => {
     )
 
     createRouterRender()
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
 
     expect(screen.getByText('Total Templates')).toBeInTheDocument()
     expect(screen.getByText('Draft')).toBeInTheDocument()
@@ -196,7 +196,7 @@ describe('TemplatesPage KPI preferences', () => {
     )
 
     createRouterRender()
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await waitFor(() => expect(requestedStatuses.length).toBeGreaterThan(0))
 
     await user.click(screen.getByRole('button', { name: /filter templates by active status/i }))
@@ -274,7 +274,7 @@ describe('TemplatesPage KPI preferences', () => {
     )
 
     createRouterRender()
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await waitFor(() => expect(requestedIntendedEvaluators.length).toBeGreaterThan(0))
 
     const resetButton = screen.getByRole('button', { name: /reset/i })
@@ -338,7 +338,7 @@ describe('TemplatesPage KPI preferences', () => {
     const firstRender = createRouterRender()
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
-    await screen.findByRole('heading', { name: /evaluation templates/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /evaluation form/i }, { timeout: 5000 })
     await user.click(screen.getByRole('button', { name: /hide kpis/i }))
 
     await waitFor(() => expect(preferencePayloads).toHaveLength(1))
