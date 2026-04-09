@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     public_manual_signup,
     public_university_admin_invitations,
     public_university_registration,
+    reports,
     super_admin_dashboard,
     super_admin_notifications,
     super_admin_registration_requests,
@@ -25,7 +26,6 @@ from app.api.v1.endpoints import (
     university_admin_university_setup,
     university_admin_users,
     users,
-    reports,
 )
 
 api_router = APIRouter()

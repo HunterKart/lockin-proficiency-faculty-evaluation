@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-import io
 
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
 import app.api.v1.endpoints.reports as reports_endpoint_module
@@ -77,7 +77,9 @@ class ResultApiSeed:
 
 @pytest.fixture(autouse=True)
 def _enable_analysis_results_api(monkeypatch) -> None:
-    patched_settings = lambda: _analysis_test_settings(analysis_pipeline_enabled=True)
+    def patched_settings():
+        return _analysis_test_settings(analysis_pipeline_enabled=True)
+
     monkeypatch.setattr(analysis_results_endpoint_module, 'get_settings', patched_settings)
     monkeypatch.setattr(reports_endpoint_module, 'get_settings', patched_settings)
 

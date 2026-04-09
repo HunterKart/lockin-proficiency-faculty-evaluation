@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from html import escape
 from io import BytesIO
 from pathlib import Path
-import re
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
@@ -29,8 +29,8 @@ from app.models.university import University
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
     AnalysisResultEvaluatorSource,
-    AnalysisTemplateDetailBaseResponse,
     AnalysisSubjectOption,
+    AnalysisTemplateDetailBaseResponse,
     DepartmentScopeMetadata,
     FacultyScopeMetadata,
     UniversityScopeMetadata,
@@ -47,12 +47,12 @@ from app.schemas.evaluations.reports import (
     ReportRatingLegendItem,
     ReportScope,
     ReportSemester,
+    ReportSubjectOption,
     ReportSummaryPreviewIdentity,
     ReportSummaryPreviewPeriod,
     ReportSummaryPreviewRequest,
     ReportSummaryPreviewResponse,
     ReportSummaryPreviewTemplateDetail,
-    ReportSubjectOption,
     ReportTimeframeMap,
     ReportType,
 )
@@ -686,10 +686,11 @@ class EvaluationReportsService(FacultyDirectoryService):
     ) -> bool:
         if resolved.period is None:
             return False
+        school_year = resolved.period.term.school_year
         period_academic_year = self._to_report_center_academic_year(
-            getattr(resolved.period.term.school_year, 'year_start', None)
-            and f'AY {resolved.period.term.school_year.year_start} - {resolved.period.term.school_year.year_end}'
-            or None
+            f'AY {school_year.year_start} - {school_year.year_end}'
+            if getattr(school_year, 'year_start', None)
+            else None
         )
         if period_academic_year != academic_year:
             return False
@@ -1323,11 +1324,30 @@ class EvaluationReportsService(FacultyDirectoryService):
         text-align: center;
       }}
 
-      .legend-item.primary {{ background: var(--legend-primary-bg); color: var(--legend-primary-text); }}
-      .legend-item.emerald {{ background: var(--legend-emerald-bg); color: var(--legend-emerald-text); }}
-      .legend-item.sky {{ background: var(--legend-sky-bg); color: var(--legend-sky-text); }}
-      .legend-item.amber {{ background: var(--legend-amber-bg); color: var(--legend-amber-text); }}
-      .legend-item.rose {{ background: var(--legend-rose-bg); color: var(--legend-rose-text); }}
+      .legend-item.primary {{
+        background: var(--legend-primary-bg);
+        color: var(--legend-primary-text);
+      }}
+
+      .legend-item.emerald {{
+        background: var(--legend-emerald-bg);
+        color: var(--legend-emerald-text);
+      }}
+
+      .legend-item.sky {{
+        background: var(--legend-sky-bg);
+        color: var(--legend-sky-text);
+      }}
+
+      .legend-item.amber {{
+        background: var(--legend-amber-bg);
+        color: var(--legend-amber-text);
+      }}
+
+      .legend-item.rose {{
+        background: var(--legend-rose-bg);
+        color: var(--legend-rose-text);
+      }}
 
       .legend-label {{
         font-size: 9px;
@@ -1471,6 +1491,11 @@ class EvaluationReportsService(FacultyDirectoryService):
             if len(preview.periods) > 1
             else ''
         )
+        identity_subtext_markup = (
+            f'<p class="identity-subtext">{escape(preview.identity.subtext)}</p>'
+            if preview.identity.subtext
+            else ''
+        )
         return f"""
 <section class="report-page">
   <div class="report-shell">
@@ -1484,7 +1509,7 @@ class EvaluationReportsService(FacultyDirectoryService):
       <div class="identity-main">
         <p class="identity-label">{escape(preview.identity.label)}</p>
         <p class="identity-value">{escape(preview.identity.value)}</p>
-        {f'<p class="identity-subtext">{escape(preview.identity.subtext)}</p>' if preview.identity.subtext else ''}
+        {identity_subtext_markup}
       </div>
       <div class="identity-meta">
         <p class="respondents-label">Respondents</p>
@@ -1557,12 +1582,20 @@ class EvaluationReportsService(FacultyDirectoryService):
                         question.average_score,
                         section.scale_max,
                     )
+                    question_score = escape(
+                        self._format_native_score_with_scale(
+                            question.average_score,
+                            section.scale_max,
+                        )
+                    )
+                    question_verdict_class = escape(self._report_verdict_text_class(verdict))
+                    question_verdict_label = escape(verdict or 'Not available')
                     question_rows.append(
                         f"""
 <tr>
   <td>{question_index + 1}. {escape(question.prompt)}</td>
-  <td class="numeric">{escape(self._format_native_score_with_scale(question.average_score, section.scale_max))}</td>
-  <td class="rating {escape(self._report_verdict_text_class(verdict))}">{escape(verdict or 'Not available')}</td>
+  <td class="numeric">{question_score}</td>
+  <td class="rating {question_verdict_class}">{question_verdict_label}</td>
 </tr>
                         """
                     )
@@ -1576,10 +1609,22 @@ class EvaluationReportsService(FacultyDirectoryService):
                     if criterion.weight_pct is None
                     else f' ({self._format_criterion_weight(criterion.weight_pct)}%)'
                 )
+                criterion_title = (
+                    f'{self._to_roman_numeral(criterion_index + 1)}. '
+                    f'{escape(criterion.title)}{escape(weight_suffix)}'
+                )
+                criterion_score = escape(
+                    self._format_native_score_with_scale(
+                        criterion.average_score,
+                        section.scale_max,
+                    )
+                )
+                criterion_verdict_class = escape(self._report_verdict_text_class(criterion_verdict))
+                criterion_verdict_label = escape(criterion_verdict or 'Not available')
                 criteria_markup.append(
                     f"""
 <div class="criterion-block">
-  <div class="criterion-title">{self._to_roman_numeral(criterion_index + 1)}. {escape(criterion.title)}{escape(weight_suffix)}</div>
+  <div class="criterion-title">{criterion_title}</div>
   <table>
     <thead>
       <tr>
@@ -1592,19 +1637,28 @@ class EvaluationReportsService(FacultyDirectoryService):
       {''.join(question_rows)}
       <tr class="summary-row">
         <td>Section Rating Average</td>
-        <td class="numeric">{escape(self._format_native_score_with_scale(criterion.average_score, section.scale_max))}</td>
-        <td class="rating {escape(self._report_verdict_text_class(criterion_verdict))}">{escape(criterion_verdict or 'Not available')}</td>
+        <td class="numeric">{criterion_score}</td>
+        <td class="rating {criterion_verdict_class}">{criterion_verdict_label}</td>
       </tr>
     </tbody>
   </table>
 </div>
                     """
                 )
+            section_content = (
+                ''.join(criteria_markup)
+                if criteria_markup
+                else (
+                    '<div class="empty-copy">'
+                    'No criterion-level results are available for this section.'
+                    '</div>'
+                )
+            )
             markup.append(
                 f"""
 <section class="section-card">
   <div class="section-header">{escape(section.label)}</div>
-  {''.join(criteria_markup) if criteria_markup else '<div class="empty-copy">No criterion-level results are available for this section.</div>'}
+  {section_content}
 </section>
                 """
             )
@@ -1638,6 +1692,11 @@ class EvaluationReportsService(FacultyDirectoryService):
             verdict = self._report_verdict_label_for_normalized_score(
                 question.average_qualitative_score
             )
+            qualitative_score = escape(
+                self._format_qualitative_score(question.average_qualitative_score)
+            )
+            question_verdict_class = escape(self._report_verdict_text_class(verdict))
+            question_verdict_label = escape(verdict or 'Not available')
             rows_markup.append(
                 f"""
 <tr>
@@ -1645,14 +1704,17 @@ class EvaluationReportsService(FacultyDirectoryService):
   <td class="numeric">{positive_count}</td>
   <td class="numeric">{neutral_count}</td>
   <td class="numeric">{negative_count}</td>
-  <td class="numeric">{escape(self._format_qualitative_score(question.average_qualitative_score))}</td>
-  <td class="rating {escape(self._report_verdict_text_class(verdict))}">{escape(verdict or 'Not available')}</td>
+  <td class="numeric">{qualitative_score}</td>
+  <td class="rating {question_verdict_class}">{question_verdict_label}</td>
 </tr>
                 """
             )
 
         overall_qualitative_score = period.template_detail.summary.qualitative_score
         overall_verdict = self._report_verdict_label_for_normalized_score(overall_qualitative_score)
+        overall_score = escape(self._format_qualitative_score(overall_qualitative_score))
+        overall_verdict_class = escape(self._report_verdict_text_class(overall_verdict))
+        overall_verdict_label = escape(overall_verdict or 'Not available')
         return f"""
 <section class="section-card">
   <div class="section-header">Open-Ended Questions</div>
@@ -1674,8 +1736,8 @@ class EvaluationReportsService(FacultyDirectoryService):
         <td class="numeric">{total_positive}</td>
         <td class="numeric">{total_neutral}</td>
         <td class="numeric">{total_negative}</td>
-        <td class="numeric">{escape(self._format_qualitative_score(overall_qualitative_score))}</td>
-        <td class="rating {escape(self._report_verdict_text_class(overall_verdict))}">{escape(overall_verdict or 'Not available')}</td>
+        <td class="numeric">{overall_score}</td>
+        <td class="rating {overall_verdict_class}">{overall_verdict_label}</td>
       </tr>
     </tbody>
   </table>
@@ -1696,7 +1758,10 @@ class EvaluationReportsService(FacultyDirectoryService):
                 f'Overall Qualitative Score ({round(summary.qualitative_weight * 100)}%)',
                 self._format_qualitative_score(summary.qualitative_score),
                 self._report_verdict_label_for_normalized_score(summary.qualitative_score),
-                f'Dominant sentiment: {self._format_dominant_sentiment(summary.dominant_sentiment)}',
+                (
+                    'Dominant sentiment: '
+                    f'{self._format_dominant_sentiment(summary.dominant_sentiment)}'
+                ),
                 False,
             ),
             (
@@ -1707,19 +1772,26 @@ class EvaluationReportsService(FacultyDirectoryService):
                 True,
             ),
         ]
-        rows_markup = ''.join(
-            f"""
+        rows_markup_parts: list[str] = []
+        for title, score, verdict, context, highlighted in rows:
+            verdict_class = escape(self._report_verdict_text_class(verdict))
+            verdict_label = escape(verdict or 'Not available')
+            context_markup = (
+                f'<span class="muted-inline">{escape(context)}</span>' if context else ''
+            )
+            rows_markup_parts.append(
+                f"""
 <tr class="{'footer-highlight' if highlighted else ''}">
   <td>
     {escape(title)}
-    {f'<span class="muted-inline">{escape(context)}</span>' if context else ''}
+    {context_markup}
   </td>
   <td class="numeric">{escape(score)}</td>
-  <td class="rating {escape(self._report_verdict_text_class(verdict))}">{escape(verdict or 'Not available')}</td>
+  <td class="rating {verdict_class}">{verdict_label}</td>
 </tr>
             """
-            for title, score, verdict, context, highlighted in rows
-        )
+            )
+        rows_markup = ''.join(rows_markup_parts)
         return f"""
 <section class="footer-card">
   <div class="footer-header">Evaluation Result</div>
