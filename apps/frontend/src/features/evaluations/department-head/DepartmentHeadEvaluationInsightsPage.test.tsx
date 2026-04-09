@@ -106,7 +106,9 @@ describe('DepartmentHeadEvaluationInsightsPage', () => {
     expect(screen.getByText('Department Head')).toBeInTheDocument()
     expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
     expect(screen.queryByText('Department Head Evaluation')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show next template section' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Show next template section' }),
+    ).not.toBeInTheDocument()
     await waitFor(() => {
       expect(requestedEvaluatorSource).toBe('student')
     })

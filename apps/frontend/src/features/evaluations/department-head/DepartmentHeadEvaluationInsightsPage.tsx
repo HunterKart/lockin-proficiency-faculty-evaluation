@@ -287,8 +287,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
     ? 'students'
     : reportState.evaluatorSource
 
-  const reportSubjectVisible =
-    reportIsSelfScope && effectiveReportEvaluatorSource !== 'dept_head'
+  const reportSubjectVisible = reportIsSelfScope && effectiveReportEvaluatorSource !== 'dept_head'
   const reportEvaluationSourceOptions = useMemo<SelectFieldOption[]>(() => {
     if (reportIsSelfScope) {
       return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => option.value === 'students')

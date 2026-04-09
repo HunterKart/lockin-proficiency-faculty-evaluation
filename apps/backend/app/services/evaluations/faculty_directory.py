@@ -109,7 +109,9 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         latest_rows = list(latest_rows_by_faculty.values())
         available_departments = self._available_departments(rows=latest_rows)
         filtered_rows = [
-            row for row in latest_rows if department_id is None or row.department_id == department_id
+            row
+            for row in latest_rows
+            if department_id is None or row.department_id == department_id
         ]
         items = [
             FacultyDirectoryListItem(

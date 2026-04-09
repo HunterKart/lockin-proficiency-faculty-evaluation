@@ -1621,8 +1621,7 @@ export default function UniversityAdminReportCenterPage({
   const isDirectContextEntry =
     prefilledState !== null &&
     (prefilledState.origin === 'evaluation_result' || prefilledState.origin === 'faculty_directory')
-  const includeScopeInReview =
-    showScopeSection && prefilledState?.origin !== 'faculty_directory'
+  const includeScopeInReview = showScopeSection && prefilledState?.origin !== 'faculty_directory'
 
   const reviewRows =
     reportType && scope && effectiveEvaluationSource

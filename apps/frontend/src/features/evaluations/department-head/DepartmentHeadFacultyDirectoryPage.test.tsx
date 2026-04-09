@@ -6,11 +6,7 @@ import { SESSION_QUERY_KEY, type SessionResponse } from '@/api/auth'
 import type { AnalysisResultEvaluatorSource } from '@/api/evaluations/analysis'
 import DepartmentHeadFacultyDirectoryPage from '@/features/evaluations/department-head/DepartmentHeadFacultyDirectoryPage'
 import { createDefaultFacultyAnalysisTemplateDetail } from '@/test/api/evaluations'
-import {
-  createTestQueryClient,
-  renderWithQueryClient,
-  selectOptionByLabel,
-} from '@/test/utils'
+import { createTestQueryClient, renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const {
   mockUseFacultyDirectoryList,
@@ -53,11 +49,7 @@ const FACULTY_ROWS = [
 ] as const
 
 function buildListResult(search?: string) {
-  const tokens = (search ?? '')
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
+  const tokens = (search ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean)
   const items = FACULTY_ROWS.filter((item) => {
     if (tokens.length === 0) {
       return true
@@ -172,12 +164,17 @@ describe('DepartmentHeadFacultyDirectoryPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/?view=faculty_directory')
 
-    mockUseFacultyDirectoryList.mockImplementation((params?: { search?: string; department_id?: number }) =>
-      buildListResult(params?.search),
+    mockUseFacultyDirectoryList.mockImplementation(
+      (params?: { search?: string; department_id?: number }) => buildListResult(params?.search),
     )
     mockUseFacultyDirectoryDetail.mockImplementation(
-      (facultyUserId: number | null, params?: { evaluation_source?: AnalysisResultEvaluatorSource }) =>
-        facultyUserId == null ? { data: undefined, isPending: false, isError: false, isFetching: false, error: null } : buildDetailResult(facultyUserId, params?.evaluation_source),
+      (
+        facultyUserId: number | null,
+        params?: { evaluation_source?: AnalysisResultEvaluatorSource },
+      ) =>
+        facultyUserId == null
+          ? { data: undefined, isPending: false, isError: false, isFetching: false, error: null }
+          : buildDetailResult(facultyUserId, params?.evaluation_source),
     )
     mockUseGenerateFacultyDirectoryReportContext.mockImplementation(() => ({
       mutate: vi.fn(),
@@ -272,7 +269,9 @@ describe('DepartmentHeadFacultyDirectoryPage', { timeout: 30_000 }, () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
     expect(screen.queryByText('Department Head Evaluation')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Show next template section' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Show next template section' }),
+    ).not.toBeInTheDocument()
   })
 
   it('returns to the faculty directory and preserves the current search state', async () => {
@@ -293,7 +292,9 @@ describe('DepartmentHeadFacultyDirectoryPage', { timeout: 30_000 }, () => {
 
     await user.click(screen.getByLabelText('Back to Faculty Directory'))
 
-    expect(await screen.findByRole('heading', { name: 'Faculty Directory', level: 2 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Faculty Directory', level: 2 }),
+    ).toBeInTheDocument()
     expect(screen.getByPlaceholderText("Search teacher's name...")).toHaveValue('Virginia')
     await waitFor(() => {
       expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()

@@ -98,7 +98,10 @@ function createFacultyDirectoryListResponse(
     ).values(),
   ).sort((left, right) => left.department_name.localeCompare(right.department_name))
   const departmentNameById = new Map(
-    available_departments.map((department) => [department.department_id, department.department_name]),
+    available_departments.map((department) => [
+      department.department_id,
+      department.department_name,
+    ]),
   )
   const selectedDepartmentName = departmentId != null ? departmentNameById.get(departmentId) : null
   const filtered = FACULTY_DIRECTORY_FACULTY.filter((item) => {

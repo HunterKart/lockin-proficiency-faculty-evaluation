@@ -170,7 +170,11 @@ describe('UniversityAdminReportCenterPage', () => {
   it('preserves backend faculty-directory context values in review and summary output', async () => {
     const user = userEvent.setup()
 
-    window.history.replaceState({}, '', '/?view=reports_center&report_context_token=manual-qa-token')
+    window.history.replaceState(
+      {},
+      '',
+      '/?view=reports_center&report_context_token=manual-qa-token',
+    )
     const queryClient = createTestQueryClient()
     const queryOptions = facultyDirectoryReportContextQueryOptions('manual-qa-token')
     queryClient.setQueryDefaults(queryOptions.queryKey, {
