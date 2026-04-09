@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -23,6 +23,9 @@ vi.mock(
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 import UniversityAdminReportCenterPage from '@/features/evaluations/university-admin/UniversityAdminReportCenterPage'
 import { printReportCenterSummaryPayload } from '@/features/evaluations/university-admin/report-center-summary-print'
+import { facultyDirectoryReportContextQueryOptions } from '@/hooks/useFacultyDirectory'
+import { createFacultyDirectoryResolvedContext } from '@/test/faculty-directory-handlers'
+import { createTestQueryClient, renderWithQueryClient as render } from '@/test/utils'
 
 function escapeForRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -136,6 +139,27 @@ describe('UniversityAdminReportCenterPage', () => {
 
     expect(screen.getByText(/^Subject$/)).toBeInTheDocument()
     expect(screen.getByText('Distributed Systems')).toBeInTheDocument()
+  })
+
+  it('resolves faculty-directory report-context tokens into the review step', async () => {
+    window.history.replaceState({}, '', '/?view=reports_center&report_context_token=test-token')
+    const queryClient = createTestQueryClient()
+    const queryOptions = facultyDirectoryReportContextQueryOptions('test-token')
+    queryClient.setQueryDefaults(queryOptions.queryKey, { staleTime: Number.POSITIVE_INFINITY })
+    queryClient.setQueryData(
+      queryOptions.queryKey,
+      createFacultyDirectoryResolvedContext('test-token'),
+    )
+
+    render(<UniversityAdminReportCenterPage />, queryClient)
+
+    expect(await screen.findByText('Review Preview Output')).toBeInTheDocument()
+    expect(screen.getByText(/^Faculty Name$/)).toBeInTheDocument()
+    expect(screen.getByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
+    expect(screen.getByText(/^Department$/)).toBeInTheDocument()
+    expect(screen.getByText('College of Computer Studies')).toBeInTheDocument()
+    expect(screen.getByText(/^Subject$/)).toBeInTheDocument()
+    expect(screen.getByText('CS-401')).toBeInTheDocument()
   })
 
   it('uses subject display label in printable summary metadata', async () => {

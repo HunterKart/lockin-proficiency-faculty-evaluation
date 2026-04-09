@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     evaluations,
     evaluations_analysis,
     evaluations_analysis_results,
+    faculty_directory,
     geo,
     health,
     me_evaluations,
@@ -40,6 +41,7 @@ api_router.include_router(academic.router)
 api_router.include_router(evaluations.router)
 api_router.include_router(evaluations_analysis.router)
 api_router.include_router(evaluations_analysis_results.router)
+api_router.include_router(faculty_directory.router)
 api_router.include_router(me_evaluations.router)
 api_router.include_router(notifications.router)
 api_router.include_router(users.router)
