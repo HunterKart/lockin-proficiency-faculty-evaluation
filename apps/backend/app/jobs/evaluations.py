@@ -17,6 +17,7 @@ from app.jobs.evaluation_analysis import (
     mark_analysis_run_enqueue_failure,
     queue_period_analysis_job,
 )
+from app.models.academic import SchoolTerm
 from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.assignment_lifecycle import (
@@ -764,9 +765,10 @@ async def _load_period_for_job(
     stmt = (
         select(EvaluationPeriod)
         .options(
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
             selectinload(EvaluationPeriod.assignments).selectinload(
                 EvaluationPeriodTemplate.template_version
-            )
+            ),
         )
         .where(EvaluationPeriod.id == period_id)
         .with_for_update()

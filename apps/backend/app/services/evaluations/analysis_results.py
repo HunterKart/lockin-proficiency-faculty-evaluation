@@ -27,6 +27,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
+    EvaluationAnalysisTimeframe,
     EvaluationDepartmentResult,
     EvaluationFacultyQualitativeResult,
     EvaluationFacultyQuantitativeResult,
@@ -34,6 +35,7 @@ from app.models.evaluations_analysis import (
     EvaluationSubjectResult,
     EvaluationUniversityResult,
 )
+from app.models.historical_evaluations import HistoricalEvaluationRecord
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
     AnalysisDashboardCollections,
@@ -114,7 +116,9 @@ from app.services.evaluations.analysis_aggregation import (
     EvaluationAnalysisAggregationService,
 )
 from app.services.evaluations.analysis_runs import _period_labels
+from app.services.evaluations.analysis_timeframes import timeframe_labels_from_record
 from app.services.evaluations.base import BaseEvaluationService
+from app.services.evaluations.historical_analysis_support import load_historical_template_structure
 
 _VISIBLE_RUN_STATUSES = (
     AnalysisRunStatus.COMPLETED,
@@ -144,6 +148,15 @@ _SEMESTER_SORT_ORDER = {
 class _ResolvedResultRun:
     period: EvaluationPeriod | None
     run: EvaluationAnalysisRun | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ResultTemplateBinding:
+    template_id: int
+    template_name: str
+    likert_scale: LikertScale | None
+    questions: tuple[dict[str, object], ...]
+    criteria: tuple[dict[str, object], ...]
 
 
 class EvaluationAnalysisResultsService(BaseEvaluationService):
@@ -263,13 +276,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         run_id: int,
-        period_id: int,
+        period_id: int | None,
         aggregation,
     ) -> None:
         run = await self.session.get(EvaluationAnalysisRun, run_id)
         if run is None:  # pragma: no cover
             raise RuntimeError(f'Analysis run {run_id} is missing during result materialization.')
-        if int(run.period_id) != int(period_id):  # pragma: no cover
+        if run.period_id != period_id:  # pragma: no cover
             raise RuntimeError(
                 f'Analysis run {run_id} period mismatch during result materialization.'
             )
@@ -280,13 +293,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int | None,
+        timeframe_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> FacultySummaryResponse:
         scope = await self._build_faculty_scope(user=user)
         resolved = await self._resolve_run_for_university(
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return FacultySummaryResponse(
@@ -321,7 +334,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 collections=FacultySummaryCollections(),
             )
 
-        criterion_titles = self._criterion_title_map(resolved.period)
+        criterion_titles = self._criterion_title_map_for_resolved(resolved)
         qualitative_summary = faculty_bundle['qualitative']
         quantitative_summary = faculty_bundle['quantitative']
         composite_summary = faculty_bundle['composite']
@@ -359,13 +372,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int | None,
+        timeframe_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> FacultyDetailResponse:
         scope = await self._build_faculty_scope(user=user)
         resolved = await self._resolve_run_for_university(
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return FacultyDetailResponse(
@@ -480,13 +493,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int | None,
+        timeframe_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> DepartmentSummaryResponse:
         scope = await self._build_department_scope(user=user)
         resolved = await self._resolve_run_for_university(
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return DepartmentSummaryResponse(
@@ -530,7 +543,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             department_id=int(user.department_id),
             preview_limit=5,
         )
-        criterion_titles = self._criterion_title_map(resolved.period)
+        criterion_titles = self._criterion_title_map_for_resolved(resolved)
         return DepartmentSummaryResponse(
             scope=scope,
             period=self._build_period_metadata(resolved=resolved),
@@ -557,13 +570,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int | None,
+        timeframe_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> DepartmentDetailResponse:
         scope = await self._build_department_scope(user=user)
         resolved = await self._resolve_run_for_university(
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return DepartmentDetailResponse(
@@ -627,13 +640,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int | None,
+        timeframe_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> UniversitySummaryResponse:
         scope = UniversityScopeMetadata(university_id=user.university_id)
         resolved = await self._resolve_run_for_university(
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return UniversitySummaryResponse(
@@ -668,7 +681,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 collections=UniversitySummaryCollections(),
             )
 
-        criterion_titles = self._criterion_title_map(resolved.period)
+        criterion_titles = self._criterion_title_map_for_resolved(resolved)
         department_items = await self._university_department_items(
             aggregation=aggregation,
             preview_limit=5,
@@ -700,13 +713,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int | None,
+        timeframe_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> UniversityDetailResponse:
         scope = UniversityScopeMetadata(university_id=user.university_id)
         resolved = await self._resolve_run_for_university(
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return UniversityDetailResponse(
@@ -880,7 +893,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         period_id: int | None,
     ) -> FacultyDashboardResponse:
         scope = await self._build_faculty_scope(user=user)
-        resolved = await self._resolve_run_for_university(
+        resolved = await self._resolve_dashboard_run_for_university(
             university_id=user.university_id,
             period_id=period_id,
         )
@@ -926,7 +939,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             criterion_titles=criterion_titles,
         )
         response_count = await self._count_scope_responses(
-            period_id=resolved.run.period_id,
+            run=resolved.run,
             faculty_ids=[user.id],
         )
         trend_points = await self._build_trend_points(
@@ -1013,7 +1026,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 include_self_available=False,
             )
 
-        resolved = await self._resolve_run_for_university(
+        resolved = await self._resolve_dashboard_run_for_university(
             university_id=user.university_id,
             period_id=period_id,
         )
@@ -1053,7 +1066,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         qualitative_rows = await self._load_scope_qualitative_rows(run_id=resolved.run.id)
         criterion_scores = self._criterion_score_items(
             aggregation.university_result.criterion_averages,
-            criterion_titles=self._criterion_title_map(resolved.period),
+            criterion_titles=self._criterion_title_map_for_resolved(resolved),
         )
         trend_points = await self._build_trend_points(
             university_id=user.university_id,
@@ -1070,7 +1083,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 overall_score=self._as_float(
                     aggregation.university_result.university_overall_score
                 ),
-                response_count=await self._count_scope_responses(period_id=resolved.run.period_id),
+                response_count=await self._count_scope_responses(run=resolved.run),
                 previous_term_overall_score=previous_score,
                 has_previous_term=previous_score is not None,
             ),
@@ -1110,12 +1123,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        timeframe_id: int,
     ) -> FacultyOverviewResponse:
         return await self._build_overview_for_faculty_scope(
             scope=await self._build_faculty_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
             faculty_id=user.id,
         )
 
@@ -1123,24 +1136,24 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        timeframe_id: int,
         scope: AnalysisResultDepartmentScope,
     ) -> DepartmentOverviewResponse:
         if scope is AnalysisResultDepartmentScope.SELF:
             return await self._build_overview_for_faculty_scope(
                 scope=await self._build_department_scope(user=user),
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=timeframe_id,
                 faculty_id=user.id,
             )
         return await self._build_overview_for_department_scope(
             scope=await self._build_department_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
             department_id=int(user.department_id),
             self_available=await self._self_available(
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=timeframe_id,
                 faculty_id=user.id,
             ),
         )
@@ -1149,7 +1162,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        timeframe_id: int,
         scope: AnalysisResultUniversityScope,
         department_id: int | None,
     ) -> UniversityOverviewResponse | None:
@@ -1162,14 +1175,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return await self._build_overview_for_department_scope(
                 scope=UniversityScopeMetadata(university_id=user.university_id),
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=timeframe_id,
                 department_id=int(department_id),
                 available_departments=await self._department_options(user.university_id),
             )
         return await self._build_overview_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
             available_departments=await self._department_options(user.university_id),
         )
 
@@ -1177,14 +1190,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        timeframe_id: int,
         evaluator_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
     ) -> FacultyTemplateDetailResponse:
         return await self._build_template_detail_for_faculty_scope(
             scope=await self._build_faculty_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
             faculty_id=user.id,
             evaluator_source=evaluator_source,
             subject_id=subject_id,
@@ -1194,7 +1207,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        timeframe_id: int,
         scope: AnalysisResultDepartmentScope,
         evaluator_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
@@ -1203,7 +1216,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return await self._build_template_detail_for_faculty_scope(
                 scope=await self._build_department_scope(user=user),
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=timeframe_id,
                 faculty_id=user.id,
                 evaluator_source=evaluator_source,
                 subject_id=subject_id,
@@ -1211,12 +1224,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         return await self._build_template_detail_for_department_scope(
             scope=await self._build_department_scope(user=user),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
             department_id=int(user.department_id),
             evaluator_source=evaluator_source,
             self_available=await self._self_available(
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=timeframe_id,
                 faculty_id=user.id,
             ),
         )
@@ -1225,7 +1238,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
-        period_id: int,
+        timeframe_id: int,
         scope: AnalysisResultUniversityScope,
         department_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
@@ -1239,7 +1252,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return await self._build_template_detail_for_department_scope(
                 scope=UniversityScopeMetadata(university_id=user.university_id),
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=timeframe_id,
                 department_id=int(department_id),
                 evaluator_source=evaluator_source,
                 available_departments=await self._department_options(user.university_id),
@@ -1247,7 +1260,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         return await self._build_template_detail_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
             evaluator_source=evaluator_source,
             available_departments=await self._department_options(user.university_id),
         )
@@ -1256,7 +1269,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         university_id: int,
-        period_id: int | None,
+        timeframe_id: int | None = None,
+        period_id: int | None = None,
     ) -> _ResolvedResultRun:
         period_options = (
             selectinload(EvaluationPeriod.assignments)
@@ -1270,6 +1284,49 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             ),
             selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
         )
+        timeframe_options = (
+            selectinload(EvaluationAnalysisRun.timeframe).selectinload(
+                EvaluationAnalysisTimeframe.source_archive
+            ),
+            selectinload(EvaluationAnalysisRun.timeframe)
+            .selectinload(EvaluationAnalysisTimeframe.source_period)
+            .selectinload(EvaluationPeriod.term)
+            .selectinload(SchoolTerm.school_year),
+        )
+        if timeframe_id is not None:
+            run = await self.session.scalar(
+                select(EvaluationAnalysisRun)
+                .options(
+                    *timeframe_options,
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.assignments)
+                    .selectinload(EvaluationPeriodTemplate.template)
+                    .selectinload(EvaluationTemplate.criteria),
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.assignments)
+                    .selectinload(EvaluationPeriodTemplate.template)
+                    .selectinload(EvaluationTemplate.questions),
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.assignments)
+                    .selectinload(EvaluationPeriodTemplate.template_version),
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.term)
+                    .selectinload(SchoolTerm.school_year),
+                )
+                .join(
+                    EvaluationAnalysisTimeframe,
+                    EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+                )
+                .where(
+                    EvaluationAnalysisTimeframe.id == timeframe_id,
+                    EvaluationAnalysisTimeframe.university_id == university_id,
+                    EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
+                )
+            )
+            if run is None:
+                return _ResolvedResultRun(period=None, run=None)
+            return _ResolvedResultRun(period=run.period, run=run)
+
         if period_id is not None:
             period = await self.session.scalar(
                 select(EvaluationPeriod)
@@ -1283,7 +1340,23 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 return _ResolvedResultRun(period=None, run=None)
             run = await self.session.scalar(
                 select(EvaluationAnalysisRun)
-                .options(selectinload(EvaluationAnalysisRun.period))
+                .options(
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.assignments)
+                    .selectinload(EvaluationPeriodTemplate.template)
+                    .selectinload(EvaluationTemplate.criteria),
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.assignments)
+                    .selectinload(EvaluationPeriodTemplate.template)
+                    .selectinload(EvaluationTemplate.questions),
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.assignments)
+                    .selectinload(EvaluationPeriodTemplate.template_version),
+                    selectinload(EvaluationAnalysisRun.period)
+                    .selectinload(EvaluationPeriod.term)
+                    .selectinload(SchoolTerm.school_year),
+                    *timeframe_options,
+                )
                 .where(
                     EvaluationAnalysisRun.period_id == period_id,
                     EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
@@ -1305,9 +1378,19 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             (
                 await self.session.execute(
                     select(EvaluationAnalysisRun)
-                    .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
+                    .join(
+                        EvaluationAnalysisTimeframe,
+                        EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+                    )
                     .options(
                         selectinload(EvaluationAnalysisRun.period)
+                        .selectinload(EvaluationPeriod.term)
+                        .selectinload(SchoolTerm.school_year),
+                        selectinload(EvaluationAnalysisRun.timeframe).selectinload(
+                            EvaluationAnalysisTimeframe.source_archive
+                        ),
+                        selectinload(EvaluationAnalysisRun.timeframe)
+                        .selectinload(EvaluationAnalysisTimeframe.source_period)
                         .selectinload(EvaluationPeriod.term)
                         .selectinload(SchoolTerm.school_year),
                         selectinload(EvaluationAnalysisRun.period)
@@ -1323,7 +1406,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                         .selectinload(EvaluationPeriodTemplate.template_version),
                     )
                     .where(
-                        EvaluationPeriod.university_id == university_id,
+                        EvaluationAnalysisTimeframe.university_id == university_id,
                         EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
                     )
                 )
@@ -1334,6 +1417,24 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         resolved_runs = [_ResolvedResultRun(period=run.period, run=run) for run in runs]
         resolved_runs.sort(key=self._visible_run_sort_key, reverse=True)
         return resolved_runs
+
+    async def _resolve_dashboard_run_for_university(
+        self,
+        *,
+        university_id: int,
+        period_id: int | None,
+    ) -> _ResolvedResultRun:
+        if period_id is not None:
+            return await self._resolve_run_for_university(
+                university_id=university_id,
+                period_id=period_id,
+            )
+
+        visible_runs = await self._list_visible_runs_for_university(university_id=university_id)
+        for resolved in visible_runs:
+            if resolved.period is not None:
+                return resolved
+        return _ResolvedResultRun(period=None, run=None)
 
     async def _department_exists_in_university(
         self,
@@ -1388,19 +1489,17 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         resolved: _ResolvedResultRun,
     ) -> AnalysisResultPeriodRecordMetadata:
-        period_label, school_year_label, semester = _period_labels(resolved.period)
+        period_label, school_year_label, semester = self._resolved_timeframe_labels(resolved)
+        assessment_period = self._resolved_assessment_period(resolved)
         return AnalysisResultPeriodRecordMetadata(
+            timeframe_id=int(resolved.run.timeframe_id) if resolved.run is not None else None,
             period_id=int(resolved.period.id) if resolved.period is not None else None,
             run_id=int(resolved.run.id) if resolved.run is not None else None,
-            period_label=period_label if resolved.period is not None else None,
+            period_label=period_label if resolved.run is not None else None,
             school_year_label=school_year_label or None,
             semester=semester or None,
-            assessment_period=(
-                resolved.period.assessment_period if resolved.period is not None else None
-            ),
-            assessment_period_label=self._assessment_period_label(
-                resolved.period.assessment_period if resolved.period is not None else None
-            ),
+            assessment_period=assessment_period,
+            assessment_period_label=self._assessment_period_label(assessment_period),
             run_status=resolved.run.status if resolved.run is not None else None,
         )
 
@@ -1502,11 +1601,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         university_id: int,
-        period_id: int,
+        timeframe_id: int | None = None,
+        period_id: int | None = None,
         faculty_id: int,
     ) -> bool:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
+            timeframe_id=timeframe_id,
             period_id=period_id,
         )
         if resolved.run is None:
@@ -1520,13 +1621,34 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     async def _count_scope_responses(
         self,
         *,
-        period_id: int,
+        run: EvaluationAnalysisRun,
         faculty_ids: list[int] | None = None,
         department_id: int | None = None,
         evaluator_source: AnalysisResultEvaluatorSource | None = None,
         subject_id: int | None = None,
     ) -> int:
-        stmt = select(EvaluationSubmission.id).where(EvaluationSubmission.period_id == period_id)
+        if run.timeframe.source_archive_id is not None:
+            if evaluator_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+                return 0
+            stmt = select(HistoricalEvaluationRecord.id).where(
+                HistoricalEvaluationRecord.archive_id == run.timeframe.source_archive_id,
+                HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+            )
+            if faculty_ids is not None:
+                stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id.in_(faculty_ids))
+            if department_id is not None:
+                faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
+                if not faculty_ids:
+                    return 0
+                stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id.in_(faculty_ids))
+            if subject_id is not None:
+                stmt = stmt.where(HistoricalEvaluationRecord.subject_id == subject_id)
+            rows = (await self.session.execute(stmt)).scalars().all()
+            return len(rows)
+
+        stmt = select(EvaluationSubmission.id).where(
+            EvaluationSubmission.period_id == run.period_id
+        )
         role_filter = self._submission_role_filter(evaluator_source)
         if faculty_ids is not None:
             stmt = stmt.where(EvaluationSubmission.faculty_id.in_(faculty_ids))
@@ -1613,13 +1735,16 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         current_user_id: int | None = None,
     ) -> AnalysisTextResponseItem | None:
-        text_value = getattr(row.submission_item, 'text_value', None)
+        text_value = getattr(row.submission_item, 'text_value', None) or row.response_text_snapshot
         if text_value is None:
             return None
         return AnalysisTextResponseItem(
             analysis_response_id=int(row.id),
             template_question_id=row.template_question_id,
-            prompt=getattr(row.submission_item, 'question_prompt', None),
+            prompt=(
+                getattr(row.submission_item, 'question_prompt', None)
+                or row.question_prompt_snapshot
+            ),
             evaluator_role=row.evaluator_role,
             authored_by_current_user=bool(
                 current_user_id is not None
@@ -1719,16 +1844,45 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         resolved: _ResolvedResultRun,
     ) -> tuple[int, int, int, int, object, int]:
-        _, school_year_label, semester = _period_labels(resolved.period)
+        _, school_year_label, semester = self._resolved_timeframe_labels(resolved)
         year_start, year_end = self._school_year_sort_value(school_year_label)
         return (
             year_start,
             year_end,
             self._semester_sort_value(semester),
-            self._assessment_period_sort_value(resolved.period.assessment_period),
+            self._assessment_period_sort_value(self._resolved_assessment_period(resolved)),
             resolved.run.triggered_at,
             int(resolved.run.id),
         )
+
+    def _resolved_timeframe_labels(
+        self,
+        resolved: _ResolvedResultRun,
+    ) -> tuple[str, str, str]:
+        if resolved.run is None:
+            return ('Evaluation', '', '')
+        if resolved.run.timeframe.source_archive_id is not None:
+            labels = timeframe_labels_from_record(resolved.run.timeframe)
+            return (
+                labels.period_label,
+                labels.school_year_display_label,
+                labels.term_label or '',
+            )
+        return _period_labels(resolved.period)
+
+    def _resolved_assessment_period(self, resolved: _ResolvedResultRun) -> str | None:
+        if resolved.run is None:
+            return None
+        if resolved.run.timeframe.source_archive_id is not None:
+            return resolved.run.timeframe.assessment_period
+        return resolved.period.assessment_period if resolved.period is not None else None
+
+    def _resolved_template_mode(self, resolved: _ResolvedResultRun) -> str | None:
+        if resolved.run is None:
+            return None
+        if resolved.run.timeframe.source_archive_id is not None:
+            return TemplateMode.SHARED.value
+        return resolved.period.template_mode.value if resolved.period is not None else None
 
     def _school_year_sort_value(self, school_year_label: str | None) -> tuple[int, int]:
         label = str(school_year_label or '').strip()
@@ -1976,7 +2130,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         faculty_id: int,
         self_available: bool | None = None,
     ) -> FacultyDashboardResponse | DepartmentDashboardResponse:
-        resolved = await self._resolve_run_for_university(
+        resolved = await self._resolve_dashboard_run_for_university(
             university_id=university_id,
             period_id=period_id,
         )
@@ -2023,7 +2177,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         )
         criterion_scores = self._criterion_score_items(
             faculty_bundle['quantitative'].criterion_averages,
-            criterion_titles=self._criterion_title_map(resolved.period),
+            criterion_titles=self._criterion_title_map_for_resolved(resolved),
         )
         trend_points = await self._build_trend_points(
             university_id=university_id,
@@ -2044,7 +2198,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             summary=AnalysisDashboardSummary(
                 overall_score=self._faculty_overall_score(faculty_bundle),
                 response_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     faculty_ids=[faculty_id],
                 ),
                 previous_term_overall_score=previous_score,
@@ -2083,7 +2237,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         scope_label: str | None = None,
         include_self_available: bool,
     ) -> DepartmentDashboardResponse | UniversityDashboardResponse:
-        resolved = await self._resolve_run_for_university(
+        resolved = await self._resolve_dashboard_run_for_university(
             university_id=user.university_id,
             period_id=period_id,
         )
@@ -2141,7 +2295,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         )
         criterion_scores = self._criterion_score_items(
             department_result.criterion_averages,
-            criterion_titles=self._criterion_title_map(resolved.period),
+            criterion_titles=self._criterion_title_map_for_resolved(resolved),
         )
         trend_points = await self._build_trend_points(
             university_id=user.university_id,
@@ -2157,7 +2311,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             summary=AnalysisDashboardSummary(
                 overall_score=self._as_float(department_result.dept_overall_score),
                 response_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     department_id=department_id,
                 ),
                 previous_term_overall_score=previous_score,
@@ -2200,7 +2354,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         )
 
     def _academic_term_label(self, resolved: _ResolvedResultRun) -> str | None:
-        if resolved.period is None:
+        if resolved.run is None:
             return None
         record = self._build_record_period_metadata(resolved=resolved)
         fragments = [
@@ -2222,9 +2376,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         student_criteria: list[CriterionScoreItem],
         department_head_criteria: list[CriterionScoreItem],
     ) -> AnalysisOverviewCriteriaBreakdown:
-        template_mode = resolved.period.template_mode.value if resolved.period is not None else None
+        template_mode = self._resolved_template_mode(resolved)
         combined_sections: list[AnalysisOverviewCriteriaSection] = []
-        if resolved.period is not None and resolved.period.template_mode is TemplateMode.SEPARATE:
+        if template_mode == TemplateMode.SEPARATE.value:
             if student_criteria:
                 combined_sections.append(
                     AnalysisOverviewCriteriaSection(
@@ -2277,13 +2431,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: FacultyScopeMetadata | DepartmentScopeMetadata,
         university_id: int,
-        period_id: int,
+        timeframe_id: int,
         faculty_id: int,
         self_available: bool | None = None,
     ) -> FacultyOverviewResponse | DepartmentOverviewResponse:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             if self_available is None and isinstance(scope, DepartmentScopeMetadata):
@@ -2330,7 +2484,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             run=resolved.run,
             evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
         )
-        criterion_titles = self._criterion_title_map(resolved.period)
+        criterion_titles = self._criterion_title_map_for_resolved(resolved)
         student_rows = await self._load_scope_qualitative_rows(
             run_id=resolved.run.id,
             faculty_ids=[faculty_id],
@@ -2354,7 +2508,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             summary=AnalysisOverviewSummary(
                 academic_term_label=self._academic_term_label(resolved),
                 respondents_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     faculty_ids=[faculty_id],
                 ),
                 overall_score=self._faculty_overall_score(faculty_bundle),
@@ -2410,14 +2564,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: DepartmentScopeMetadata | UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        timeframe_id: int,
         department_id: int,
         available_departments: list[AnalysisDepartmentOption] | None = None,
         self_available: bool | None = None,
     ) -> DepartmentOverviewResponse | UniversityOverviewResponse:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return self._overview_response(
@@ -2484,7 +2638,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             summary=AnalysisOverviewSummary(
                 academic_term_label=self._academic_term_label(resolved),
                 respondents_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     department_id=department_id,
                 ),
                 overall_score=self._as_float(department_result.dept_overall_score),
@@ -2511,14 +2665,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     resolved=resolved,
                     combined_criteria=self._criterion_score_items(
                         department_result.criterion_averages,
-                        criterion_titles=self._criterion_title_map(resolved.period),
+                        criterion_titles=self._criterion_title_map_for_resolved(resolved),
                     ),
                     student_criteria=self._criterion_score_items(
                         self._find_department_result(
                             aggregation=student,
                             department_id=department_id,
                         ).criterion_averages,
-                        criterion_titles=self._criterion_title_map(resolved.period),
+                        criterion_titles=self._criterion_title_map_for_resolved(resolved),
                     )
                     if self._find_department_result(
                         aggregation=student,
@@ -2530,7 +2684,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                             aggregation=department_head,
                             department_id=department_id,
                         ).criterion_averages,
-                        criterion_titles=self._criterion_title_map(resolved.period),
+                        criterion_titles=self._criterion_title_map_for_resolved(resolved),
                     )
                     if self._find_department_result(
                         aggregation=department_head,
@@ -2554,12 +2708,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        timeframe_id: int,
         available_departments: list[AnalysisDepartmentOption] | None = None,
     ) -> UniversityOverviewResponse:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return self._overview_response(
@@ -2609,9 +2763,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisOverviewSummary(
                 academic_term_label=self._academic_term_label(resolved),
-                respondents_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id
-                ),
+                respondents_count=await self._count_scope_responses(run=resolved.run),
                 overall_score=self._as_float(combined.university_result.university_overall_score),
             ),
             collections=AnalysisOverviewCollections(
@@ -2632,15 +2784,15 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     resolved=resolved,
                     combined_criteria=self._criterion_score_items(
                         combined.university_result.criterion_averages,
-                        criterion_titles=self._criterion_title_map(resolved.period),
+                        criterion_titles=self._criterion_title_map_for_resolved(resolved),
                     ),
                     student_criteria=self._criterion_score_items(
                         student.university_result.criterion_averages,
-                        criterion_titles=self._criterion_title_map(resolved.period),
+                        criterion_titles=self._criterion_title_map_for_resolved(resolved),
                     ),
                     department_head_criteria=self._criterion_score_items(
                         department_head.university_result.criterion_averages,
-                        criterion_titles=self._criterion_title_map(resolved.period),
+                        criterion_titles=self._criterion_title_map_for_resolved(resolved),
                     ),
                 ),
                 feedback=self._bucket_feedback(qualitative_rows),
@@ -2651,9 +2803,44 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     async def _subject_options_for_faculty_period(
         self,
         *,
+        resolved: _ResolvedResultRun,
         faculty_id: int,
-        period_id: int,
     ) -> list[AnalysisSubjectOption]:
+        if resolved.run is not None and resolved.run.timeframe.source_archive_id is not None:
+            rows = (
+                await self.session.execute(
+                    select(
+                        HistoricalEvaluationRecord.subject_id,
+                        Subject.subject_name_abbreviated,
+                        Subject.subject_full_name,
+                        HistoricalEvaluationRecord.subject_title,
+                    )
+                    .outerjoin(Subject, Subject.id == HistoricalEvaluationRecord.subject_id)
+                    .where(
+                        HistoricalEvaluationRecord.archive_id
+                        == resolved.run.timeframe.source_archive_id,
+                        HistoricalEvaluationRecord.faculty_user_id == faculty_id,
+                        HistoricalEvaluationRecord.subject_id.is_not(None),
+                    )
+                    .distinct()
+                    .order_by(
+                        Subject.subject_name_abbreviated.asc(), HistoricalEvaluationRecord.id.asc()
+                    )
+                )
+            ).all()
+            return [
+                AnalysisSubjectOption(
+                    subject_id=int(subject_id),
+                    subject_code=subject_code,
+                    subject_name=subject_name
+                    or subject_title
+                    or subject_code
+                    or f'Subject {subject_id}',
+                )
+                for subject_id, subject_code, subject_name, subject_title in rows
+                if subject_id is not None
+            ]
+
         rows = (
             await self.session.execute(
                 select(
@@ -2667,7 +2854,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     EvaluationTask.subject_offering_id == SubjectOffering.id,
                 )
                 .where(
-                    EvaluationTask.period_id == period_id,
+                    EvaluationTask.period_id == resolved.run.period_id,
                     EvaluationTask.faculty_id == faculty_id,
                     EvaluationTask.subject_id == Subject.id,
                 )
@@ -2772,11 +2959,63 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
 
     def _template_bindings(
         self,
-        period: EvaluationPeriod | None,
-    ) -> dict[IntendedEvaluator, EvaluationPeriodTemplate]:
+        resolved: _ResolvedResultRun,
+    ) -> dict[IntendedEvaluator, _ResultTemplateBinding]:
+        if resolved.run is None:
+            return {}
+        if resolved.run.timeframe.source_archive_id is not None:
+            archive = resolved.run.timeframe.source_archive
+            if archive is None:
+                return {}
+            structure = load_historical_template_structure(archive)
+            template_id = int(archive.template_id)
+            template_name = archive.template_name_snapshot
+            return {
+                IntendedEvaluator.STUDENT: _ResultTemplateBinding(
+                    template_id=template_id,
+                    template_name=template_name,
+                    likert_scale=(
+                        LikertScale(structure.likert_scale)
+                        if structure.likert_scale in {scale.value for scale in LikertScale}
+                        else None
+                    ),
+                    questions=tuple(
+                        {
+                            'id': question.template_question_id,
+                            'order_index': question.order_index,
+                            'type': question.question_type,
+                            'criterion_id': question.criterion_id,
+                            'prompt': question.prompt,
+                            'is_required': question.is_required,
+                        }
+                        for question in structure.questions
+                    ),
+                    criteria=tuple(
+                        {
+                            'id': criterion.criterion_id,
+                            'order_index': criterion.order_index,
+                            'title': criterion.title,
+                            'description': criterion.description,
+                            'weight_pct': criterion.weight_pct,
+                        }
+                        for criterion in structure.criteria
+                    ),
+                )
+            }
+
+        period = resolved.period
         if period is None:
             return {}
-        return {assignment.evaluator_role: assignment for assignment in period.assignments}
+        return {
+            assignment.evaluator_role: _ResultTemplateBinding(
+                template_id=int(assignment.template_id),
+                template_name=assignment.template.name,
+                likert_scale=assignment.template.likert_scale,
+                questions=tuple(self._template_payload_questions(assignment)),
+                criteria=tuple(self._template_payload_criteria(assignment)),
+            )
+            for assignment in period.assignments
+        }
 
     def _template_payload_questions(
         self,
@@ -2809,7 +3048,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     def _build_template_section(
         self,
         *,
-        binding: EvaluationPeriodTemplate,
+        binding: _ResultTemplateBinding,
         label: str,
         evaluator_source: AnalysisResultEvaluatorSource,
         quantitative_rows: list[
@@ -2821,8 +3060,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> AnalysisTemplateDetailSection:
         question_metrics = self._question_metric_map(quantitative_rows)
         criteria: list[AnalysisTemplateCriterionMetric] = []
-        payload_questions = self._template_payload_questions(binding)
-        payload_criteria = self._template_payload_criteria(binding)
+        payload_questions = list(binding.questions)
+        payload_criteria = list(binding.criteria)
         for criterion in payload_criteria:
             criterion_id = int(criterion['id'])
             criterion_questions = [
@@ -2891,8 +3130,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             label=label,
             evaluator_source=evaluator_source,
             template_id=int(binding.template_id),
-            template_name=binding.template.name,
-            scale_max=_LIKERT_SCALE_MAX.get(binding.template.likert_scale),
+            template_name=binding.template_name,
+            scale_max=_LIKERT_SCALE_MAX.get(binding.likert_scale),
             context_label=context_label,
             criteria=criteria,
             open_ended_questions=open_ended_questions,
@@ -2955,7 +3194,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: FacultyScopeMetadata | DepartmentScopeMetadata,
         university_id: int,
-        period_id: int,
+        timeframe_id: int,
         faculty_id: int,
         evaluator_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
@@ -2963,11 +3202,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> FacultyTemplateDetailResponse | DepartmentTemplateDetailResponse:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         subject_options = await self._subject_options_for_faculty_period(
+            resolved=resolved,
             faculty_id=faculty_id,
-            period_id=period_id,
         )
         subject_allowed = evaluator_source in (
             AnalysisResultEvaluatorSource.COMBINED,
@@ -3025,14 +3264,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 selected_subject_id=selected_subject_id,
             )
 
-        bindings = self._template_bindings(resolved.period)
+        bindings = self._template_bindings(resolved)
         sections: list[AnalysisTemplateDetailSection] = []
         context_label = (
             AnalysisResultContextLabel.SELECTED_SUBJECT
             if selected_subject_id is not None
             else AnalysisResultContextLabel.OVERALL
         )
-        if resolved.period is not None and resolved.period.template_mode is TemplateMode.SEPARATE:
+        if self._resolved_template_mode(resolved) == TemplateMode.SEPARATE.value:
             roles = (
                 (
                     AnalysisEvaluatorRole.STUDENT,
@@ -3161,9 +3400,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             warning=self._build_warning_state(run=resolved.run),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisTemplateDetailSummary(
-                template_mode=resolved.period.template_mode.value if resolved.period else None,
+                template_mode=self._resolved_template_mode(resolved),
                 respondents_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     faculty_ids=[faculty_id],
                     evaluator_source=evaluator_source,
                     subject_id=selected_subject_id,
@@ -3192,7 +3431,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: DepartmentScopeMetadata | UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        timeframe_id: int,
         department_id: int,
         evaluator_source: AnalysisResultEvaluatorSource,
         available_departments: list[AnalysisDepartmentOption] | None = None,
@@ -3200,7 +3439,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> DepartmentTemplateDetailResponse | UniversityTemplateDetailResponse:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return self._template_detail_response(
@@ -3240,7 +3479,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             )
 
         faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
-        bindings = self._template_bindings(resolved.period)
+        bindings = self._template_bindings(resolved)
         sections: list[AnalysisTemplateDetailSection] = []
         roles = (
             (
@@ -3254,7 +3493,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
             ),
         )
-        if resolved.period is not None and resolved.period.template_mode is TemplateMode.SHARED:
+        if self._resolved_template_mode(resolved) == TemplateMode.SHARED.value:
             roles = ((AnalysisEvaluatorRole.STUDENT, 'Combined', evaluator_source),)
         elif evaluator_source is not AnalysisResultEvaluatorSource.COMBINED:
             roles = tuple(role for role in roles if role[2] is evaluator_source)
@@ -3263,8 +3502,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             if binding is None:
                 continue
             if (
-                resolved.period is not None
-                and resolved.period.template_mode is TemplateMode.SHARED
+                self._resolved_template_mode(resolved) == TemplateMode.SHARED.value
                 and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
             ):
                 quantitative_rows = await self._load_template_quantitative_rows(
@@ -3317,9 +3555,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             warning=self._build_warning_state(run=resolved.run),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisTemplateDetailSummary(
-                template_mode=resolved.period.template_mode.value if resolved.period else None,
+                template_mode=self._resolved_template_mode(resolved),
                 respondents_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     department_id=department_id,
                     evaluator_source=evaluator_source,
                 ),
@@ -3344,13 +3582,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         scope: UniversityScopeMetadata,
         university_id: int,
-        period_id: int,
+        timeframe_id: int,
         evaluator_source: AnalysisResultEvaluatorSource,
         available_departments: list[AnalysisDepartmentOption] | None = None,
     ) -> UniversityTemplateDetailResponse:
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
-            period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         if resolved.run is None:
             return self._template_detail_response(
@@ -3383,9 +3621,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 available_departments=available_departments,
             )
 
-        bindings = self._template_bindings(resolved.period)
+        bindings = self._template_bindings(resolved)
         sections: list[AnalysisTemplateDetailSection] = []
-        if resolved.period is not None and resolved.period.template_mode is TemplateMode.SEPARATE:
+        if self._resolved_template_mode(resolved) == TemplateMode.SEPARATE.value:
             role_specs = (
                 (
                     AnalysisEvaluatorRole.STUDENT,
@@ -3410,7 +3648,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             binding = bindings.get(IntendedEvaluator(role.value))
             if binding is None:
                 continue
-            if resolved.period is not None and resolved.period.template_mode is TemplateMode.SHARED:
+            if self._resolved_template_mode(resolved) == TemplateMode.SHARED.value:
                 quantitative_rows = await self._load_template_quantitative_rows(
                     run_id=resolved.run.id,
                     faculty_ids=None,
@@ -3456,9 +3694,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             warning=self._build_warning_state(run=resolved.run),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisTemplateDetailSummary(
-                template_mode=resolved.period.template_mode.value if resolved.period else None,
+                template_mode=self._resolved_template_mode(resolved),
                 respondents_count=await self._count_scope_responses(
-                    period_id=resolved.run.period_id,
+                    run=resolved.run,
                     evaluator_source=evaluator_source,
                 ),
                 numerical_weight=float(NUMERICAL_SCORE_WEIGHT),
@@ -3683,6 +3921,15 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 title_map[int(criterion.id)] = criterion.title
         return title_map
 
+    def _criterion_title_map_for_resolved(self, resolved: _ResolvedResultRun) -> dict[int, str]:
+        if resolved.run is not None and resolved.run.timeframe.source_archive_id is not None:
+            archive = resolved.run.timeframe.source_archive
+            if archive is None:
+                return {}
+            structure = load_historical_template_structure(archive)
+            return {criterion.criterion_id: criterion.title for criterion in structure.criteria}
+        return self._criterion_title_map(resolved.period)
+
     def _find_faculty_bundle(
         self,
         *,
@@ -3759,16 +4006,15 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         *,
         resolved: _ResolvedResultRun,
     ) -> AnalysisResultPeriodMetadata:
-        period_label, school_year_label, semester = _period_labels(resolved.period)
+        period_label, school_year_label, semester = self._resolved_timeframe_labels(resolved)
         return AnalysisResultPeriodMetadata(
+            timeframe_id=int(resolved.run.timeframe_id) if resolved.run is not None else None,
             period_id=int(resolved.period.id) if resolved.period is not None else None,
             run_id=int(resolved.run.id) if resolved.run is not None else None,
-            period_label=period_label if resolved.period is not None else None,
+            period_label=period_label if resolved.run is not None else None,
             school_year_label=school_year_label or None,
             semester=semester or None,
-            assessment_period=(
-                resolved.period.assessment_period if resolved.period is not None else None
-            ),
+            assessment_period=self._resolved_assessment_period(resolved),
             run_status=resolved.run.status if resolved.run is not None else None,
         )
 

@@ -131,7 +131,8 @@ export type ReportSummaryPreviewTemplateDetail = {
 }
 
 export type ReportSummaryPreviewPeriod = {
-  period_id: number
+  timeframe_id?: number
+  period_id: number | null
   title: string
   template_detail: ReportSummaryPreviewTemplateDetail
 }

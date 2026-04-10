@@ -11,6 +11,7 @@ import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_end
 import app.api.v1.endpoints.reports as reports_endpoint_module
 import pytest
 from app.main import app
+from app.models.academic import SchoolTerm, SchoolYear
 from app.models.evaluations import (
     EvaluationSubmissionItem,
     IntendedEvaluator,
@@ -32,12 +33,14 @@ from app.models.evaluations_analysis import (
     AnalysisScoreComposition,
     AnalysisSentimentLabel,
     AnalysisSource,
+    AnalysisTimeframeSourceKind,
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
+    EvaluationAnalysisTimeframe,
     EvaluationFacultyResult,
 )
 from app.models.role import Role, RoleName
@@ -84,6 +87,31 @@ from tests.integration.test_evaluation_analysis_ingestion import (
 pytestmark = pytest.mark.asyncio
 
 
+async def _create_live_timeframe(
+    db_session: AsyncSession,
+    *,
+    period,
+) -> EvaluationAnalysisTimeframe:
+    school_year_result = await db_session.execute(
+        select(SchoolYear.year_start, SchoolYear.year_end, SchoolTerm.semester)
+        .join(SchoolTerm, SchoolTerm.school_year_id == SchoolYear.id)
+        .where(SchoolTerm.id == period.term_id)
+    )
+    school_year_start, school_year_end, semester = school_year_result.one()
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=period.university_id,
+        source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
+        source_period_id=period.id,
+        source_archive_id=None,
+        academic_year_label=f'{school_year_start}-{school_year_end}',
+        term_label=semester.value,
+        assessment_period=period.assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+    return timeframe
+
+
 @dataclass(slots=True)
 class ResultApiSeed:
     university: University
@@ -94,8 +122,11 @@ class ResultApiSeed:
     other_faculty_context: AdminContext
     department_head_context: AdminContext
     completed_period_id: int
+    completed_timeframe_id: int
     partial_period_id: int
+    partial_timeframe_id: int
     single_source_period_id: int
+    single_source_timeframe_id: int
 
 
 @pytest.fixture(autouse=True)
@@ -179,7 +210,7 @@ async def _seed_shared_result_period(
     department_head_user_id: int,
     student_user: User,
     run_status: AnalysisRunStatus,
-) -> int:
+) -> tuple[int, int]:
     period = await _create_period(
         db_session,
         university=university,
@@ -264,8 +295,10 @@ async def _seed_shared_result_period(
             str(shared_template.criterion_ids[1]): 50.0,
         },
     }
+    timeframe = await _create_live_timeframe(db_session, period=period)
     run = EvaluationAnalysisRun(
         period_id=period.id,
+        timeframe_id=timeframe.id,
         status=run_status,
         form_config_type=TemplateMode.SHARED,
         score_composition=AnalysisScoreComposition.COMPOSITE,
@@ -509,7 +542,7 @@ async def _seed_shared_result_period(
         )
 
     await db_session.commit()
-    return int(period.id)
+    return int(period.id), int(timeframe.id)
 
 
 async def _seed_single_source_result_period(
@@ -519,7 +552,7 @@ async def _seed_single_source_result_period(
     admin_user_id: int,
     faculty_user_id: int,
     student_user: User,
-) -> int:
+) -> tuple[int, int]:
     student_template = await _create_template(
         db_session,
         university=university,
@@ -605,8 +638,10 @@ async def _seed_single_source_result_period(
             str(department_template.criterion_ids[1]): 50.0,
         },
     }
+    timeframe = await _create_live_timeframe(db_session, period=period)
     run = EvaluationAnalysisRun(
         period_id=period.id,
+        timeframe_id=timeframe.id,
         status=AnalysisRunStatus.COMPLETED,
         form_config_type=TemplateMode.SEPARATE,
         score_composition=AnalysisScoreComposition.COMPOSITE,
@@ -758,7 +793,7 @@ async def _seed_single_source_result_period(
         )
     )
     await db_session.commit()
-    return int(period.id)
+    return int(period.id), int(timeframe.id)
 
 
 @pytest.fixture
@@ -832,7 +867,7 @@ async def analysis_result_seed(
 
     student_user = await user_factory(university=university, username='result.student')
 
-    completed_period_id = await _seed_shared_result_period(
+    completed_period_id, completed_timeframe_id = await _seed_shared_result_period(
         db_session,
         university=university,
         department_id=department.id,
@@ -842,7 +877,7 @@ async def analysis_result_seed(
         student_user=student_user,
         run_status=AnalysisRunStatus.COMPLETED,
     )
-    partial_period_id = await _seed_shared_result_period(
+    partial_period_id, partial_timeframe_id = await _seed_shared_result_period(
         db_session,
         university=university,
         department_id=department.id,
@@ -852,7 +887,7 @@ async def analysis_result_seed(
         student_user=student_user,
         run_status=AnalysisRunStatus.COMPLETED_PARTIAL,
     )
-    single_source_period_id = await _seed_single_source_result_period(
+    single_source_period_id, single_source_timeframe_id = await _seed_single_source_result_period(
         db_session,
         university=university,
         admin_user_id=admin_context.user.id,
@@ -886,8 +921,11 @@ async def analysis_result_seed(
         other_faculty_context=other_faculty_context,
         department_head_context=department_head_context,
         completed_period_id=completed_period_id,
+        completed_timeframe_id=completed_timeframe_id,
         partial_period_id=partial_period_id,
+        partial_timeframe_id=partial_timeframe_id,
         single_source_period_id=single_source_period_id,
+        single_source_timeframe_id=single_source_timeframe_id,
     )
 
 
@@ -914,19 +952,19 @@ async def test_summary_endpoints_return_normalized_envelopes_and_filtered_subset
     await login_context(api_client, analysis_result_seed.faculty_context)
     combined = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/summary',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     student = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/summary',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'student',
         },
     )
     department_head = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/summary',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'department_head',
         },
     )
@@ -972,7 +1010,7 @@ async def test_summary_endpoints_return_normalized_envelopes_and_filtered_subset
     await login_context(api_client, analysis_result_seed.department_head_context)
     department_response = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/summary',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert department_response.status_code == 200, department_response.text
     department_body = department_response.json()
@@ -984,7 +1022,7 @@ async def test_summary_endpoints_return_normalized_envelopes_and_filtered_subset
     await login_admin(api_client, analysis_result_seed.admin_context)
     university_response = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/summary',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert university_response.status_code == 200, university_response.text
     university_body = university_response.json()
@@ -1017,12 +1055,12 @@ async def test_detail_endpoints_return_scope_specific_collections(
     await login_context(api_client, analysis_result_seed.faculty_context)
     faculty_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/detail',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     faculty_filtered_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/detail',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'student',
         },
     )
@@ -1051,7 +1089,7 @@ async def test_detail_endpoints_return_scope_specific_collections(
     await login_context(api_client, analysis_result_seed.department_head_context)
     department_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/detail',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert department_detail.status_code == 200, department_detail.text
     department_body = department_detail.json()
@@ -1062,7 +1100,7 @@ async def test_detail_endpoints_return_scope_specific_collections(
     await login_admin(api_client, analysis_result_seed.admin_context)
     university_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/detail',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert university_detail.status_code == 200, university_detail.text
     university_body = university_detail.json()
@@ -1082,7 +1120,7 @@ async def test_partial_warning_and_valid_empty_envelopes_are_explicit(
     await login_context(api_client, analysis_result_seed.faculty_context)
     partial_response = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/summary',
-        params={'period_id': analysis_result_seed.partial_period_id},
+        params={'timeframe_id': analysis_result_seed.partial_timeframe_id},
     )
     assert partial_response.status_code == 200, partial_response.text
     partial_body = partial_response.json()
@@ -1094,7 +1132,7 @@ async def test_partial_warning_and_valid_empty_envelopes_are_explicit(
     empty_response = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/summary',
         params={
-            'period_id': analysis_result_seed.single_source_period_id,
+            'timeframe_id': analysis_result_seed.single_source_timeframe_id,
             'evaluator_source': 'department_head',
         },
     )
@@ -1123,7 +1161,7 @@ async def test_partial_warning_and_valid_empty_envelopes_are_explicit(
     department_empty = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/summary',
         params={
-            'period_id': analysis_result_seed.single_source_period_id,
+            'timeframe_id': analysis_result_seed.single_source_timeframe_id,
             'evaluator_source': 'department_head',
         },
     )
@@ -1142,7 +1180,7 @@ async def test_partial_warning_and_valid_empty_envelopes_are_explicit(
     university_empty = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/detail',
         params={
-            'period_id': analysis_result_seed.single_source_period_id,
+            'timeframe_id': analysis_result_seed.single_source_timeframe_id,
             'evaluator_source': 'department_head',
         },
     )
@@ -1398,7 +1436,7 @@ async def test_reports_availability_endpoints_use_live_scope_data(
         '/api/v1/reports/available-sources',
         params={
             'scope': 'self',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
         },
@@ -1413,7 +1451,7 @@ async def test_reports_availability_endpoints_use_live_scope_data(
     subject_response = await api_client.get(
         '/api/v1/reports/available-subjects',
         params={
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'students',
@@ -1443,7 +1481,7 @@ async def test_summary_preview_returns_self_scope_preview(
         '/api/v1/reports/summary-preview',
         json={
             'scope': 'self',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1475,7 +1513,7 @@ async def test_summary_preview_returns_department_scope_preview_for_department_h
         '/api/v1/reports/summary-preview',
         json={
             'scope': 'department',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1504,7 +1542,7 @@ async def test_summary_preview_returns_university_scope_preview_for_admin(
         '/api/v1/reports/summary-preview',
         json={
             'scope': 'university',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1533,7 +1571,7 @@ async def test_summary_preview_returns_periods_in_newest_first_order(
         '/api/v1/reports/summary-preview',
         json={
             'scope': 'self',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1559,7 +1597,7 @@ async def test_summary_preview_reuses_report_access_errors(
         '/api/v1/reports/summary-preview',
         json={
             'scope': 'university',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1574,7 +1612,7 @@ async def test_summary_preview_reuses_report_access_errors(
         '/api/v1/reports/summary-preview',
         json={
             'scope': 'department',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1610,7 +1648,7 @@ async def test_generate_summary_report_returns_pdf_attachment(
         json={
             'report_type': 'summary',
             'scope': 'self',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1644,7 +1682,7 @@ async def test_generate_data_export_returns_xlsx_attachment(
         json={
             'report_type': 'data_export',
             'scope': 'self',
-            'academic_year': '2024-2025',
+            'academic_year': '2025-2026',
             'semester': 'first-semester',
             'period': 'midterm',
             'source': 'combined',
@@ -1680,7 +1718,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     await login_context(api_client, analysis_result_seed.faculty_context)
     overview = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/overview',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert overview.status_code == 200, overview.text
     overview_body = overview.json()
@@ -1709,7 +1747,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     template_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/template-detail',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'student',
         },
     )
@@ -1725,7 +1763,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     subject_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/template-detail',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'student',
             'subject_id': subject_id,
         },
@@ -1743,7 +1781,7 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     await login_admin(api_client, analysis_result_seed.admin_context)
     university_overview = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/overview',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert university_overview.status_code == 200, university_overview.text
     university_overview_body = university_overview.json()
@@ -1770,7 +1808,7 @@ async def test_new_endpoint_scope_and_validation_failures_are_explicit(
     invalid_faculty_subject = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/template-detail',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'department_head',
             'subject_id': 1,
         },
@@ -1782,7 +1820,7 @@ async def test_new_endpoint_scope_and_validation_failures_are_explicit(
     invalid_department_subject = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/template-detail',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'scope': 'department',
             'subject_id': 1,
         },
@@ -1804,7 +1842,7 @@ async def test_new_endpoint_scope_and_validation_failures_are_explicit(
     invalid_university_source = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/template-detail',
         params={
-            'period_id': analysis_result_seed.completed_period_id,
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
             'evaluator_source': 'student',
         },
     )
@@ -1821,7 +1859,7 @@ async def test_result_query_failure_paths_are_explicit(
     await login_context(api_client, analysis_result_seed.faculty_context)
     forbidden = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/summary',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert forbidden.status_code == 403, forbidden.text
     assert forbidden.json()['error']['code'] == 'FORBIDDEN'
@@ -1844,7 +1882,7 @@ async def test_result_query_failure_paths_are_explicit(
     await login_context(api_client, departmentless_head)
     missing_department = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/summary',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert missing_department.status_code == 409, missing_department.text
     assert missing_department.json()['error']['code'] == 'ANALYSIS_SCOPE_UNAVAILABLE'
@@ -1855,7 +1893,7 @@ async def test_result_query_failure_paths_are_explicit(
     await login_admin(api_client, analysis_result_seed.admin_context)
     disabled = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/summary',
-        params={'period_id': analysis_result_seed.completed_period_id},
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
     )
     assert disabled.status_code == 404, disabled.text
     assert disabled.json()['error']['code'] == 'ANALYSIS_PIPELINE_DISABLED'
@@ -1918,7 +1956,7 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
         university=other_university,
         username='foreign.result.student',
     )
-    foreign_period_id = await _seed_shared_result_period(
+    foreign_period_id, foreign_timeframe_id = await _seed_shared_result_period(
         db_session,
         university=other_university,
         department_id=other_department.id,
@@ -1939,11 +1977,12 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
 
     foreign_period = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/summary',
-        params={'period_id': foreign_period_id},
+        params={'timeframe_id': foreign_timeframe_id},
     )
     assert foreign_period.status_code == 200, foreign_period.text
     foreign_body = foreign_period.json()
     assert foreign_body['period'] == {
+        'timeframe_id': None,
         'period_id': None,
         'run_id': None,
         'period_label': None,

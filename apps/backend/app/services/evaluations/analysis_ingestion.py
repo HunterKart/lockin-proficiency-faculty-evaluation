@@ -34,9 +34,18 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
 )
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationRecord,
+)
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.execution import LIKERT_SCALE_LIMITS, OPEN_ENDED_MIN_LENGTH
+from app.services.evaluations.historical_analysis_support import (
+    criterion_weight_map,
+    load_historical_template_structure,
+    section_question_map,
+)
 
 if TYPE_CHECKING:
     from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseService
@@ -181,6 +190,189 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         )
         await self._persist_qualitative_responses(run=run, submissions=submissions)
 
+    async def ingest_historical_archive(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+    ) -> None:
+        archive = await self.session.scalar(
+            select(HistoricalEvaluationArchive)
+            .options(
+                selectinload(HistoricalEvaluationArchive.template),
+                selectinload(HistoricalEvaluationArchive.template_version),
+                selectinload(HistoricalEvaluationArchive.records).selectinload(
+                    HistoricalEvaluationRecord.sections
+                ),
+                selectinload(HistoricalEvaluationArchive.records).selectinload(
+                    HistoricalEvaluationRecord.open_responses
+                ),
+            )
+            .where(HistoricalEvaluationArchive.id == run.timeframe.source_archive_id)
+        )
+        if archive is None:
+            raise AnalysisPermanentBatchError(
+                f'Historical archive {run.timeframe.source_archive_id} could not be loaded.'
+            )
+
+        structure = load_historical_template_structure(archive)
+        bounds = LIKERT_SCALE_LIMITS.get(structure.likert_scale)
+        if bounds is None:
+            raise AnalysisPermanentBatchError(
+                f'Unsupported historical Likert scale {structure.likert_scale!r}.'
+            )
+
+        section_questions = section_question_map(structure)
+        question_to_criterion = {
+            question.template_question_id: int(question.criterion_id)
+            for question in structure.likert_questions
+            if question.criterion_id is not None
+        }
+        weights_by_criterion = criterion_weight_map(
+            structure,
+            normalized_weights=run.normalized_weights,
+        )
+
+        quantitative_totals: dict[tuple[int, int], dict[str, Decimal | int]] = {}
+        subject_totals: dict[tuple[int, int, int], dict[str, Decimal | int]] = {}
+
+        for record in archive.records:
+            if record.faculty_user_id is None:
+                continue
+            faculty_id = int(record.faculty_user_id)
+            for section in record.sections:
+                questions = section_questions.get(int(section.section_number), ())
+                values = self._parse_historical_rating_values(section.rating_values_csv)
+                if len(values) != len(questions):
+                    raise AnalysisPermanentBatchError(
+                        'Historical section values do not match the selected template structure.'
+                    )
+
+                for question, likert_value in zip(questions, values, strict=False):
+                    self._validate_likert_value(
+                        likert_value=likert_value,
+                        bounds=bounds,
+                        submission_id=int(record.id),
+                    )
+                    question_key = (faculty_id, question.template_question_id)
+                    question_total = quantitative_totals.setdefault(
+                        question_key,
+                        {
+                            'sum': Decimal('0.0000'),
+                            'count': 0,
+                            'criterion_id': question_to_criterion[question.template_question_id],
+                        },
+                    )
+                    question_total['sum'] = self._quantize(
+                        Decimal(str(question_total['sum'])) + Decimal(likert_value)
+                    )
+                    question_total['count'] = int(question_total['count']) + 1
+
+                    if record.subject_id is not None:
+                        subject_key = (
+                            faculty_id,
+                            int(record.subject_id),
+                            question.template_question_id,
+                        )
+                        subject_total = subject_totals.setdefault(
+                            subject_key,
+                            {
+                                'sum': Decimal('0.0000'),
+                                'count': 0,
+                                'criterion_id': question_to_criterion[
+                                    question.template_question_id
+                                ],
+                            },
+                        )
+                        subject_total['sum'] = self._quantize(
+                            Decimal(str(subject_total['sum'])) + Decimal(likert_value)
+                        )
+                        subject_total['count'] = int(subject_total['count']) + 1
+
+        for (faculty_id, template_question_id), payload in quantitative_totals.items():
+            response_count = int(payload['count'])
+            quantitative_sum = Decimal(str(payload['sum']))
+            self.session.add(
+                EvaluationAnalysisQuantitativeAccumulator(
+                    run_id=run.id,
+                    period_id=None,
+                    faculty_id=faculty_id,
+                    template_question_id=template_question_id,
+                    criterion_id=int(payload['criterion_id']),
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    quantitative_sum=quantitative_sum,
+                    response_count=response_count,
+                    question_average=self._divide(
+                        numerator=quantitative_sum,
+                        denominator=response_count,
+                    ),
+                )
+            )
+
+        for (faculty_id, subject_id, template_question_id), payload in subject_totals.items():
+            response_count = int(payload['count'])
+            quantitative_sum = Decimal(str(payload['sum']))
+            self.session.add(
+                EvaluationAnalysisSubjectQuantitativeAccumulator(
+                    run_id=run.id,
+                    period_id=None,
+                    faculty_id=faculty_id,
+                    subject_id=subject_id,
+                    template_question_id=template_question_id,
+                    criterion_id=int(payload['criterion_id']),
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    quantitative_sum=quantitative_sum,
+                    response_count=response_count,
+                    question_average=self._divide(
+                        numerator=quantitative_sum,
+                        denominator=response_count,
+                    ),
+                )
+            )
+
+        criterion_totals: dict[tuple[int, int], list[tuple[int, Decimal]]] = defaultdict(list)
+        for (faculty_id, template_question_id), payload in quantitative_totals.items():
+            response_count = int(payload['count'])
+            criterion_totals[(faculty_id, int(payload['criterion_id']))].append(
+                (
+                    template_question_id,
+                    self._divide(
+                        numerator=Decimal(str(payload['sum'])),
+                        denominator=response_count,
+                    ),
+                )
+            )
+
+        for (faculty_id, criterion_id), rows in criterion_totals.items():
+            rows.sort(key=lambda item: item[0])
+            original_weight, normalized_weight = weights_by_criterion[criterion_id]
+            criterion_average = self._divide(
+                numerator=sum((value for _, value in rows), Decimal('0')),
+                denominator=len(rows),
+            )
+            self.session.add(
+                EvaluationAnalysisQuantitativeCriterionAccumulator(
+                    run_id=run.id,
+                    period_id=None,
+                    faculty_id=faculty_id,
+                    criterion_id=criterion_id,
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    question_average_map={
+                        str(template_question_id): float(question_average)
+                        for template_question_id, question_average in rows
+                    },
+                    criterion_average=criterion_average,
+                    criterion_weight=original_weight,
+                    criterion_weight_normalized=normalized_weight,
+                    weighted_sum=self._quantize(
+                        criterion_average * normalized_weight / Decimal('100')
+                    ),
+                    question_count=len(rows),
+                )
+            )
+
+        await self._persist_historical_qualitative_responses(run=run, archive=archive)
+        await self.session.flush()
+
     async def _persist_qualitative_responses(
         self,
         *,
@@ -262,6 +454,122 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                             'run_id': run.id,
                             'response_id': submission.id,
                             'submission_item_id': item.id,
+                        },
+                    )
+                ):
+                    row.keyphrases.append(
+                        EvaluationAnalysisKeyphrase(
+                            keyphrase_index=index,
+                            keyphrase_text=keyphrase_result.keyphrase_text,
+                            normalized_keyphrase=keyphrase_result.normalized_keyphrase,
+                            sentiment_source=AnalysisKeyphraseSentimentSource(
+                                keyphrase_result.sentiment_source
+                            ),
+                            sentiment_label=AnalysisSentimentLabel(
+                                keyphrase_result.sentiment_label
+                            ),
+                            analysis_source=(
+                                AnalysisSource(keyphrase_result.analysis_source)
+                                if keyphrase_result.analysis_source is not None
+                                else None
+                            ),
+                            confidence_score=(
+                                self._quantize_probability(keyphrase_result.confidence_score)
+                                if keyphrase_result.confidence_score is not None
+                                else None
+                            ),
+                            low_confidence=keyphrase_result.low_confidence,
+                        )
+                    )
+                self.session.add(row)
+
+        await self.session.flush()
+
+    async def _persist_historical_qualitative_responses(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        archive: HistoricalEvaluationArchive,
+    ) -> None:
+        sentiment_service: AuthoritativeSentimentService | None = None
+        keyphrase_service: AnalysisKeyphraseService | None = None
+
+        for record in sorted(archive.records, key=lambda item: int(item.id)):
+            if record.faculty_user_id is None:
+                continue
+            for response in sorted(
+                record.open_responses,
+                key=lambda item: (int(item.response_order), int(item.id)),
+            ):
+                row = EvaluationAnalysisQualitativeResponse(
+                    run_id=run.id,
+                    period_id=None,
+                    response_id=None,
+                    submission_item_id=None,
+                    historical_record_id=record.id,
+                    template_question_id=response.template_question_id,
+                    faculty_id=int(record.faculty_user_id),
+                    subject_id=record.subject_id,
+                    subject_offering_id=record.subject_offering_id,
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    raw_text='',
+                    question_prompt_snapshot=response.question_prompt_snapshot,
+                    response_text_snapshot=response.response_text,
+                    skipped=False,
+                    truncated=False,
+                    analysis_source=AnalysisSource.PRIMARY,
+                    low_confidence=False,
+                )
+
+                prepared_text = self._preprocess_open_ended_text(response.response_text)
+                row.raw_text = prepared_text['raw_text']
+                row.skipped = prepared_text['skipped']
+                row.skip_reason = prepared_text['skip_reason']
+
+                if row.skipped:
+                    self.session.add(row)
+                    continue
+
+                if sentiment_service is None:
+                    from app.services.evaluations.analysis_sentiment import (
+                        AuthoritativeSentimentService,
+                    )
+
+                    sentiment_service = AuthoritativeSentimentService.from_settings(
+                        settings=self.settings
+                    )
+
+                prepared_for_model = sentiment_service.prepare_text(row.raw_text)
+                row.raw_text = prepared_for_model.text
+                row.truncated = prepared_for_model.truncated
+
+                sentiment_result = sentiment_service.analyze(
+                    row.raw_text,
+                    metadata={
+                        'run_id': run.id,
+                        'historical_record_id': int(record.id),
+                        'historical_response_id': int(response.id),
+                    },
+                )
+                self._apply_authoritative_sentiment(row=row, result=sentiment_result)
+
+                if keyphrase_service is None:
+                    from app.services.evaluations.analysis_keyphrases import (
+                        AnalysisKeyphraseService,
+                    )
+
+                    keyphrase_service = AnalysisKeyphraseService.from_settings(
+                        settings=self.settings,
+                        sentiment_service=sentiment_service,
+                    )
+                for index, keyphrase_result in enumerate(
+                    keyphrase_service.analyze_answer(
+                        row.raw_text,
+                        parent_sentiment_label=row.sentiment_label.value,
+                        metadata={
+                            'run_id': run.id,
+                            'historical_record_id': int(record.id),
+                            'historical_response_id': int(response.id),
                         },
                     )
                 ):
@@ -760,6 +1068,15 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
 
         lines = [_MULTISPACE_RE.sub(' ', line).strip() for line in normalized.split('\n')]
         return '\n'.join(lines).strip()
+
+    def _parse_historical_rating_values(self, value: str) -> list[int]:
+        tokens = [token.strip() for token in str(value or '').split(',') if token.strip()]
+        try:
+            return [int(token) for token in tokens]
+        except ValueError as exc:  # pragma: no cover - guarded by import validation
+            raise AnalysisPermanentBatchError(
+                'Historical section ratings contain a non-numeric value.'
+            ) from exc
 
     def _strip_html_and_decode_entities(self, value: str) -> str:
         extractor = _HtmlTextExtractor()

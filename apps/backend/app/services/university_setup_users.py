@@ -38,6 +38,7 @@ from app.schemas.university_setup_users import (
     UniversitySetupUsersResponse,
     UniversitySetupUserUpdateRequest,
 )
+from app.services.university_setup_import_limits import get_university_setup_import_limit
 
 PASSWORD_HELPER = PasswordHelper()
 MANAGED_ROLE_NAMES = (
@@ -95,6 +96,25 @@ class UniversitySetupUsersServiceError(Exception):
     status_code: int
     code: str
     message: str
+
+
+async def _read_import_file_bytes(file: UploadFile) -> bytes:
+    limit = get_university_setup_import_limit('users')
+    if getattr(file, 'size', None) is not None and int(file.size or 0) > limit.max_bytes:
+        raise UniversitySetupUsersServiceError(
+            status_code=413,
+            code='IMPORT_FILE_TOO_LARGE',
+            message=limit.message,
+        )
+
+    raw = await file.read()
+    if len(raw) > limit.max_bytes:
+        raise UniversitySetupUsersServiceError(
+            status_code=413,
+            code='IMPORT_FILE_TOO_LARGE',
+            message=limit.message,
+        )
+    return raw
 
 
 class UniversitySetupUsersService:
@@ -1066,7 +1086,7 @@ async def _parse_users_import_file(
     if not filename.lower().endswith('.csv'):
         return [], ['Upload a CSV file that matches the users import template.']
 
-    raw = await file.read()
+    raw = await _read_import_file_bytes(file)
     if not raw:
         return [], ['The selected CSV file is empty.']
 

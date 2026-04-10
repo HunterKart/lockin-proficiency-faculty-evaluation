@@ -6,7 +6,7 @@ from decimal import Decimal
 import app.api.v1.endpoints.evaluations_analysis as analysis_endpoint_module
 import app.services.evaluations.analysis_alerts as analysis_alerts_module
 import pytest
-from app.models.academic import SchoolTerm, Subject, SubjectOffering, SubjectType
+from app.models.academic import SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
 from app.models.audit_log import AuditLog
 from app.models.evaluations import (
     EvaluationPeriod,
@@ -26,9 +26,11 @@ from app.models.evaluations_analysis import (
     AnalysisScoreComposition,
     AnalysisSentimentLabel,
     AnalysisSource,
+    AnalysisTimeframeSourceKind,
     EvaluationAnalysisBatch,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisRun,
+    EvaluationAnalysisTimeframe,
     EvaluationFacultyResult,
 )
 from app.models.notification import Notification
@@ -46,6 +48,31 @@ from tests.integration.test_evaluation_analysis_runs import (
 )
 
 pytestmark = pytest.mark.asyncio
+
+
+async def _create_live_timeframe(
+    db_session: AsyncSession,
+    *,
+    period: EvaluationPeriod,
+) -> EvaluationAnalysisTimeframe:
+    school_year_result = await db_session.execute(
+        select(SchoolYear.year_start, SchoolYear.year_end, SchoolTerm.semester)
+        .join(SchoolTerm, SchoolTerm.school_year_id == SchoolYear.id)
+        .where(SchoolTerm.id == period.term_id)
+    )
+    school_year_start, school_year_end, semester = school_year_result.one()
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=period.university_id,
+        source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
+        source_period_id=period.id,
+        source_archive_id=None,
+        academic_year_label=f'{school_year_start}-{school_year_end}',
+        term_label=semester.value,
+        assessment_period=period.assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+    return timeframe
 
 
 @pytest.fixture(autouse=True)
@@ -134,9 +161,11 @@ async def _seed_run(
     )
     db_session.add(period)
     await db_session.flush()
+    timeframe = await _create_live_timeframe(db_session, period=period)
 
     run = EvaluationAnalysisRun(
         period_id=period.id,
+        timeframe_id=timeframe.id,
         status=status,
         batch_size=2,
         batch_count=batch_count,

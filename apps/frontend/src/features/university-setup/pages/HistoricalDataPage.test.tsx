@@ -42,8 +42,38 @@ const schedulingTemplatesQueryState: {
   isError: false,
 }
 
+const academicTermsQueryState: {
+  data: Array<{
+    id: number
+    year_start: number
+    year_end: number
+    label: string
+    is_active: boolean
+    can_retire: boolean
+    retire_lock_message: string | null
+    version: number
+    owned_by_tenant: boolean | null
+    source: 'system' | 'tenant' | null
+    terms: Array<{
+      id: number
+      semester: '1st Semester' | '2nd Semester' | 'Summer'
+      label: string
+    }>
+  }>
+  isLoading: boolean
+  isError: boolean
+} = {
+  data: [],
+  isLoading: false,
+  isError: false,
+}
+
 vi.mock('@/hooks/useEvaluationTemplates', () => ({
   useAssignmentSchedulingTemplates: () => schedulingTemplatesQueryState,
+}))
+
+vi.mock('@/hooks/useAcademicReferences', () => ({
+  useAcademicTerms: () => academicTermsQueryState,
 }))
 
 vi.mock('@/api/university-admin/historical-evaluations', () => ({
@@ -96,13 +126,12 @@ async function advanceToUploadStep(user: ReturnType<typeof userEvent.setup>): Pr
   await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
   const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
   await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
-  await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
-  await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+  await selectOptionByLabel(user, /Select academic year/i, /^2026-2027$/i)
+  await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
   await selectOptionByLabel(
     user,
     /Evaluation Form Template/i,
     /Student Faculty Evaluation · Active · v3/i,
-    dialog,
   )
   await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 }
@@ -121,6 +150,39 @@ describe('HistoricalDataPage', () => {
       buildTemplateSummary(101, 'Student Faculty Evaluation', 'active', 3),
       buildTemplateSummary(102, 'Legacy Faculty Evaluation', 'archived', 2),
       buildTemplateSummary(103, 'Department Head Evaluation', 'active', 1, 'department_head'),
+    ]
+    academicTermsQueryState.isLoading = false
+    academicTermsQueryState.isError = false
+    academicTermsQueryState.data = [
+      {
+        id: 1,
+        year_start: 2026,
+        year_end: 2027,
+        label: '2026-2027',
+        is_active: true,
+        can_retire: false,
+        retire_lock_message: null,
+        version: 1,
+        owned_by_tenant: true,
+        source: 'tenant',
+        terms: [
+          { id: 11, semester: '1st Semester', label: '1st Semester' },
+          { id: 12, semester: '2nd Semester', label: '2nd Semester' },
+        ],
+      },
+      {
+        id: 2,
+        year_start: 2025,
+        year_end: 2026,
+        label: '2025-2026',
+        is_active: false,
+        can_retire: false,
+        retire_lock_message: null,
+        version: 1,
+        owned_by_tenant: true,
+        source: 'tenant',
+        terms: [{ id: 21, semester: '1st Semester', label: '1st Semester' }],
+      },
     ]
 
     listArchivesMock.mockResolvedValue({
@@ -221,13 +283,16 @@ describe('HistoricalDataPage', () => {
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
     expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
 
-    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
-    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+    await user.click(within(dialog).getByRole('combobox', { name: /Select academic year/i }))
+    expect(screen.getByRole('option', { name: /^2025-2026$/i })).toBeVisible()
+    expect(screen.getByRole('option', { name: /^2026-2027$/i })).toBeVisible()
+
+    await user.click(screen.getByRole('option', { name: /^2026-2027$/i }))
+    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
     await selectOptionByLabel(
       user,
       /Evaluation Form Template/i,
       /Legacy Faculty Evaluation · Archived · v2/i,
-      dialog,
     )
 
     expect(
@@ -251,8 +316,8 @@ describe('HistoricalDataPage', () => {
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
     await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
-    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i, dialog)
-    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i, dialog)
+    await selectOptionByLabel(user, /Select academic year/i, /^2026-2027$/i)
+    await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
     await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 
     expect(within(dialog).getByText(/Evaluation form template is required\./i)).toBeVisible()
@@ -299,6 +364,34 @@ describe('HistoricalDataPage', () => {
       templateId: 101,
       templateVersionNumber: 3,
     })
+  })
+
+  it('shows the updated 50 MB helper copy and rejects oversized historical files', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+    await advanceToUploadStep(user)
+
+    expect(screen.getByText(/CSV or XLSX files only \(Max\. 50MB\)/i)).toBeVisible()
+
+    const oversizedFile = new File(['header\nvalue\n'], 'BasicEd.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    Object.defineProperty(oversizedFile, 'size', {
+      configurable: true,
+      value: 50 * 1024 * 1024 + 1,
+    })
+
+    const fileInput = screen
+      .getByRole('dialog', { name: /Import Historical Evaluations/i })
+      .ownerDocument.getElementById('historical-import-file') as HTMLInputElement
+
+    await user.upload(fileInput, oversizedFile)
+
+    expect(
+      screen.getByText(/Upload a CSV or XLSX historical evaluation file up to 50 MB\./i),
+    ).toBeVisible()
+    expect(analyzeImportMock).not.toHaveBeenCalled()
   })
 
   it('analyzes and applies the import using the normalized historical payload', async () => {

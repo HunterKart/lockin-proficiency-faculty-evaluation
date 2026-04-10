@@ -64,6 +64,7 @@ class _FacultyPeriodRow:
     full_name: str
     department_id: int | None
     department_name: str | None
+    timeframe_id: int
     period_id: int
     academic_year_id: int
     academic_year_label: str
@@ -204,8 +205,11 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             department_name=selected_row.department_name,
         )
         subject_options = await self._subject_options_for_faculty_period(
+            resolved=await self._resolve_run_for_university(
+                university_id=user.university_id,
+                timeframe_id=selected_row.timeframe_id,
+            ),
             faculty_id=faculty_user_id,
-            period_id=selected_row.period_id,
         )
         valid_subject_ids = {option.subject_id for option in subject_options}
         resolved_subject_id = subject_id if subject_id in valid_subject_ids else None
@@ -215,7 +219,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         report = await self._build_template_detail_for_faculty_scope(
             scope=faculty_scope,
             university_id=user.university_id,
-            period_id=selected_row.period_id,
+            timeframe_id=selected_row.timeframe_id,
             faculty_id=faculty_user_id,
             evaluator_source=evaluation_source,
             subject_id=resolved_subject_id,
@@ -345,6 +349,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                 EvaluationFacultyResult.overall_score,
                 EvaluationAnalysisRun.triggered_at,
                 EvaluationAnalysisRun.id,
+                EvaluationAnalysisRun.timeframe_id,
             )
             .join(EvaluationAnalysisRun, EvaluationAnalysisRun.id == EvaluationFacultyResult.run_id)
             .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationFacultyResult.period_id)
@@ -376,6 +381,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                 full_name=f'{first_name} {last_name}'.strip(),
                 department_id=int(department_id) if department_id is not None else None,
                 department_name=department_name,
+                timeframe_id=int(timeframe_id),
                 period_id=int(period_id),
                 academic_year_id=int(academic_year_id),
                 academic_year_label=f'{int(year_start)} - {int(year_end)}',
@@ -403,6 +409,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                 latest_score,
                 triggered_at,
                 run_id,
+                timeframe_id,
             ) in rows
         ]
         materialized_rows.sort(key=self._faculty_period_sort_key, reverse=True)

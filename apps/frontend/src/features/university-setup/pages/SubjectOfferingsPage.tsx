@@ -56,6 +56,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  getUniversitySetupImportHelperText,
+  validateUniversitySetupImportFile,
+} from '@/features/university-setup/import-file-limits'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
@@ -153,10 +157,6 @@ function resolveApiErrorMessage(error: unknown, fallback: string): string {
     return `${fallback} ${error.message.trim()}`
   }
   return fallback
-}
-
-function isAllowedImportFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.csv')
 }
 
 function toMinutes(time: string): number {
@@ -281,7 +281,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
   })
   const termsQuery = useQuery({
     queryKey: ACADEMIC_TERMS_QUERY_KEY,
-    queryFn: fetchAcademicTerms,
+    queryFn: () => fetchAcademicTerms(),
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -486,8 +486,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
       if (importState.file == null) {
         throw new Error('Choose a CSV file to analyze.')
       }
-      if (!isAllowedImportFile(importState.file)) {
-        throw new Error('Upload a CSV file that matches the subject offerings import template.')
+      const validation = validateUniversitySetupImportFile('subject-offerings', importState.file)
+      if (!validation.ok) {
+        throw new Error(validation.error)
       }
       return analyzeUniversitySetupSubjectOfferingsImport(importState.file)
     },
@@ -580,13 +581,14 @@ export default function SubjectOfferingsPage(): JSX.Element {
       }))
       return
     }
-    if (!isAllowedImportFile(file)) {
+    const validation = validateUniversitySetupImportFile('subject-offerings', file)
+    if (!validation.ok) {
       setImportState((current) => ({
         ...current,
         file: null,
         analysis: null,
         step: 'select',
-        error: 'Upload a CSV file that matches the subject offerings import template.',
+        error: validation.error,
       }))
       return
     }
@@ -903,7 +905,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                               Click to upload or drag and drop
                             </p>
                             <p className="text-sm text-muted-foreground">
-                              CSV files only (Max. 10MB)
+                              {getUniversitySetupImportHelperText('subject-offerings')}
                             </p>
                           </div>
                           <Button type="button" variant="outline">

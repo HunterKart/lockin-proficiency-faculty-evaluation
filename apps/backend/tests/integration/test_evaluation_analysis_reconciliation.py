@@ -8,12 +8,15 @@ import pytest
 from app.core.config import settings
 from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone
 from app.core.timezone import now as timezone_now
-from app.models.evaluations import EvaluationSubmission, PeriodState
+from app.models.academic import SchoolTerm, SchoolYear
+from app.models.evaluations import EvaluationPeriod, EvaluationSubmission, PeriodState
 from app.models.evaluations_analysis import (
     AnalysisBatchStatus,
     AnalysisRunStatus,
+    AnalysisTimeframeSourceKind,
     EvaluationAnalysisBatch,
     EvaluationAnalysisRun,
+    EvaluationAnalysisTimeframe,
 )
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -70,8 +73,31 @@ async def _create_analysis_run(
             )
         else:
             normalized_started_at = started_at
+    period = await db_session.scalar(
+        select(EvaluationPeriod).where(EvaluationPeriod.id == period_id)
+    )
+    assert period is not None
+    school_year_result = await db_session.execute(
+        select(SchoolYear.year_start, SchoolYear.year_end, SchoolTerm.semester)
+        .join(SchoolTerm, SchoolTerm.school_year_id == SchoolYear.id)
+        .where(SchoolTerm.id == period.term_id)
+    )
+    school_year_start, school_year_end, semester = school_year_result.one()
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=period.university_id,
+        source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
+        source_period_id=period.id,
+        source_archive_id=None,
+        academic_year_label=f'{school_year_start}-{school_year_end}',
+        term_label=semester.value,
+        assessment_period=period.assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
     run = EvaluationAnalysisRun(
         period_id=period_id,
+        timeframe_id=timeframe.id,
+        timeframe=timeframe,
         status=status,
         batch_size=1,
         started_at=(normalized_started_at if status is AnalysisRunStatus.IN_PROGRESS else None),

@@ -34,7 +34,13 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
   })
 
   const recordsQuery = useFacultyAnalysisRecords()
-  const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const records = useMemo(
+    () =>
+      (recordsQuery.data?.records ?? EMPTY_RECORDS).filter(
+        (record) => record.period.period_id != null,
+      ),
+    [recordsQuery.data?.records],
+  )
   const currentRecord = records[0] ?? null
 
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])

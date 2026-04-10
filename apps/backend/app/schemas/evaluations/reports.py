@@ -132,7 +132,8 @@ class ReportSummaryPreviewTemplateDetail(BaseModel):
 
 
 class ReportSummaryPreviewPeriod(BaseModel):
-    period_id: int
+    timeframe_id: int
+    period_id: int | None = None
     title: str
     template_detail: ReportSummaryPreviewTemplateDetail
 

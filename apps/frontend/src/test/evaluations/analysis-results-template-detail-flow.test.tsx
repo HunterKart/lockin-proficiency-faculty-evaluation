@@ -149,7 +149,7 @@ describe('evaluation results template-detail flow', () => {
 
     await waitFor(() => {
       const request = templateDetailRequests.at(-1) ?? ''
-      expect(request).toContain('period_id=300')
+      expect(request).toContain('timeframe_id=300')
       expect(request).toContain('scope=self')
       expect(request).toContain('evaluator_source=student')
       expect(request).toContain('subject_id=77')

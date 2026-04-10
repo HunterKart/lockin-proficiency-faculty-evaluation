@@ -54,8 +54,8 @@ Step 2 remains the source of truth for:
 - scope
 - department
 - academic year
-- semester
-- assessment period
+- optional term
+- optional assessment period
 
 Step 3 behavior:
 
@@ -82,11 +82,11 @@ Preview data comes from the backend `POST /api/v1/reports/summary-preview`
 endpoint. The generated PDF uses the same summary-preview view model so the UI and
 PDF stay aligned.
 
-If the selected filters match multiple periods:
+If the selected filters match multiple timeframes:
 
-- the preview shows one period bundle at a time
-- periods are paged newest to oldest in the UI
-- the generated PDF still includes every matched period in the same order
+- the preview shows one timeframe bundle at a time
+- timeframes are paged newest to oldest in the UI
+- the generated PDF still includes every matched timeframe in the same order
 
 Open-ended handling for this module:
 
@@ -127,13 +127,17 @@ Current backend contracts used by the module:
 
 Summary preview and summary PDF generation both depend on the existing analysis
 template-detail data model for section and footer content.
+The report APIs treat academic year as required and term or assessment period as
+optional so both live-period and historical-archive timeframes can be queried
+without fabricating missing schedule metadata.
 
 ## Implementation Notes
 
 - Preserve the shared Reports Center page and role-prop pattern instead of splitting
   the module into role-specific pages.
 - Keep the Dashboard period and scope selector behavior as the canonical reference
-  for step-2 filter controls.
+  for step-2 filter controls, while allowing Reports Center to resolve historical
+  timeframes that only provide academic year or academic year plus term.
 - Keep prefill compatibility with Evaluation Results and Faculty Directory.
 - Do not conflate Reports Center self-context support with Dashboard scope
   definitions.

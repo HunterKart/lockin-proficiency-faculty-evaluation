@@ -174,7 +174,7 @@ function combineOverallFeedbackBuckets(
 export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [selectedTimeframeId, setSelectedTimeframeId] = useState<number | null>(null)
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -199,8 +199,8 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   const recordsQuery = useUniversityAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
   const selectedRecord = useMemo(
-    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
-    [records, selectedPeriodId],
+    () => records.find((record) => record.period.timeframe_id === selectedTimeframeId) ?? null,
+    [records, selectedTimeframeId],
   )
 
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
@@ -275,19 +275,19 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
 
   const selectorQuery = useQuery({
     ...universityAnalysisOverviewQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      timeframeId: selectedTimeframeId ?? 0,
       scope: 'university',
     }),
-    enabled: selectedPeriodId != null && (viewMode === 'summary' || viewMode === 'report'),
+    enabled: selectedTimeframeId != null && (viewMode === 'summary' || viewMode === 'report'),
   })
 
   const summaryQueryEnabled =
     viewMode === 'summary' &&
-    selectedPeriodId != null &&
+    selectedTimeframeId != null &&
     (selectionState.scope === 'university' || selectionState.departmentId != null)
   const summaryQuery = useQuery({
     ...universityAnalysisOverviewQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      timeframeId: selectedTimeframeId ?? 0,
       scope: selectionState.scope,
       departmentId:
         selectionState.scope === 'department' && selectionState.departmentId
@@ -299,11 +299,11 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
 
   const reportQueryEnabled =
     viewMode === 'report' &&
-    selectedPeriodId != null &&
+    selectedTimeframeId != null &&
     (selectionState.scope === 'university' || selectionState.departmentId != null)
   const reportQuery = useQuery({
     ...universityAnalysisTemplateDetailQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      timeframeId: selectedTimeframeId ?? 0,
       scope: selectionState.scope,
       departmentId:
         selectionState.scope === 'department' && selectionState.departmentId
@@ -365,7 +365,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   )
 
   function openRecord(record: UniversityRecordItem): void {
-    setSelectedPeriodId(record.period.period_id ?? null)
+    setSelectedTimeframeId(record.period.timeframe_id ?? null)
     setSelectionState(createDefaultSelectionState())
     setSummaryState(createDefaultSummaryState())
     setReportState(createDefaultReportState())
@@ -563,7 +563,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                 ) : (
                   paginatedRecords.map((record) => (
                     <TableRow
-                      key={record.period.period_id ?? record.period.run_id}
+                      key={record.period.timeframe_id ?? record.period.run_id}
                       className="h-[4.9rem]"
                     >
                       <TableCell className="px-5 py-4 font-medium text-foreground">
@@ -669,7 +669,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                 )
                 setViewMode('report')
               }}
-              disabled={selectedPeriodId == null}
+              disabled={selectedTimeframeId == null}
               className="h-11 rounded-xl px-5 self-start lg:self-center"
             >
               View Detailed Results
@@ -911,7 +911,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       profileQuery.isPending || (reportQueryEnabled && reportQuery.isPending)
     const showReportError = reportQueryEnabled && reportQuery.error != null
     const canGenerateReport =
-      selectedPeriodId != null &&
+      selectedTimeframeId != null &&
       !showReportLoading &&
       !showReportError &&
       profileQuery.error == null &&

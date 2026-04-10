@@ -52,13 +52,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useAcademicTerms } from '@/hooks/useAcademicReferences'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { useAssignmentSchedulingTemplates } from '@/hooks/useEvaluationTemplates'
+import {
+  getUniversitySetupImportHelperText,
+  validateUniversitySetupImportFile,
+} from '@/features/university-setup/import-file-limits'
 import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'historical-evaluation-archives'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
-const IMPORT_ACADEMIC_YEAR_SEED = ['2026-2027', '2025-2026', '2024-2025', '2023-2024']
 
 type HistoricalRowType = 'basic_ed' | 'senior_high' | 'college'
 type ImportStep = 'meta' | 'upload' | 'analyze' | 'success'
@@ -141,12 +145,6 @@ function formatUploadDate(value: string): string {
     day: 'numeric',
     year: 'numeric',
   }).format(parsed)
-}
-
-function isAllowedImportFile(file: File): boolean {
-  const lower = file.name.toLowerCase()
-  const maxBytes = 10 * 1024 * 1024
-  return (lower.endsWith('.csv') || lower.endsWith('.xlsx')) && file.size <= maxBytes
 }
 
 function resolveApiErrorMessage(error: unknown, fallback: string): string {
@@ -397,6 +395,7 @@ export default function HistoricalDataPage(): JSX.Element {
   const navigate = useNavigate()
   const location = useRouterState({ select: (state) => state.location })
   const schedulingTemplatesQuery = useAssignmentSchedulingTemplates()
+  const academicTermsQuery = useAcademicTerms({ includeInactive: true })
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
@@ -437,15 +436,43 @@ export default function HistoricalDataPage(): JSX.Element {
     importState.semesterLabel !== '' &&
     selectedTemplate != null
 
+  const academicSchoolYears = useMemo(
+    () => academicTermsQuery.data ?? [],
+    [academicTermsQuery.data],
+  )
   const importAcademicYearOptions = useMemo(() => {
     const years = Array.from(
       new Set([
-        ...IMPORT_ACADEMIC_YEAR_SEED,
+        ...academicSchoolYears.map((year) => `${year.year_start}-${year.year_end}`),
         ...archives.map((archive) => archive.academicYearLabel),
       ]),
     ).sort((a, b) => b.localeCompare(a))
     return years.map((academicYear) => ({ value: academicYear, label: academicYear }))
-  }, [archives])
+  }, [academicSchoolYears, archives])
+
+  const importSemesterOptions = useMemo(() => {
+    const selectedYear = academicSchoolYears.find(
+      (year) => `${year.year_start}-${year.year_end}` === importState.academicYearLabel,
+    )
+    const values = new Set<string>()
+    if (selectedYear) {
+      selectedYear.terms.forEach((term) => values.add(term.label))
+    }
+    archives
+      .filter((archive) => archive.academicYearLabel === importState.academicYearLabel)
+      .forEach((archive) => {
+        if (archive.semesterLabel.trim().length > 0) {
+          values.add(archive.semesterLabel)
+        }
+      })
+    if (!values.size) {
+      SEMESTER_OPTIONS.slice(1).forEach((option) => values.add(option.label))
+    }
+    return [
+      { value: '', label: 'Select semester' },
+      ...Array.from(values).map((value) => ({ value, label: value })),
+    ]
+  }, [academicSchoolYears, archives, importState.academicYearLabel])
 
   const templateOptions = useMemo(
     () =>
@@ -487,6 +514,19 @@ export default function HistoricalDataPage(): JSX.Element {
     setPage(1)
   }, [academicYearFilter, debouncedSearch])
 
+  useEffect(() => {
+    if (!importState.semesterLabel) {
+      return
+    }
+    const stillAvailable = importSemesterOptions.some(
+      (option) => option.value === importState.semesterLabel,
+    )
+    if (stillAvailable) {
+      return
+    }
+    setImportState((current) => ({ ...current, semesterLabel: '' }))
+  }, [importSemesterOptions, importState.semesterLabel])
+
   const totalPages = Math.max(1, Math.ceil(filteredArchives.length / pageSize))
   const safePage = Math.min(page, totalPages)
   const pageRows = filteredArchives.slice((safePage - 1) * pageSize, safePage * pageSize)
@@ -508,8 +548,12 @@ export default function HistoricalDataPage(): JSX.Element {
       if (importState.educationLevel === '') {
         throw new Error('Select a historical evaluation type before analyzing the file.')
       }
-      if (!isAllowedImportFile(importState.file)) {
-        throw new Error('Upload a CSV or XLSX file for historical evaluations.')
+      const validation = validateUniversitySetupImportFile(
+        'historical-evaluations',
+        importState.file,
+      )
+      if (!validation.ok) {
+        throw new Error(validation.error)
       }
       return analyzeHistoricalEvaluationsImport(
         {
@@ -671,11 +715,12 @@ export default function HistoricalDataPage(): JSX.Element {
       }))
       return
     }
-    if (!isAllowedImportFile(file)) {
+    const validation = validateUniversitySetupImportFile('historical-evaluations', file)
+    if (!validation.ok) {
       setImportState((current) => ({
         ...current,
         file: null,
-        error: 'Unsupported file type. Upload a CSV or XLSX historical evaluation file.',
+        error: validation.error,
         analysis: null,
       }))
       return
@@ -1106,7 +1151,7 @@ export default function HistoricalDataPage(): JSX.Element {
                                 semesterLabel: value,
                               }))
                             }
-                            options={SEMESTER_OPTIONS}
+                            options={importSemesterOptions}
                             placeholder="Select semester"
                             ariaInvalid={
                               importState.showMetaValidation && !importState.semesterLabel
@@ -1285,7 +1330,7 @@ export default function HistoricalDataPage(): JSX.Element {
                               Click to upload or drag and drop
                             </p>
                             <p className="text-sm text-muted-foreground">
-                              CSV or XLSX files only (Max. 10MB)
+                              {getUniversitySetupImportHelperText('historical-evaluations')}
                             </p>
                           </div>
                           <Button type="button" variant="outline">

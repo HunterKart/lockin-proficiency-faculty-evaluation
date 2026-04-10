@@ -61,6 +61,11 @@ class HistoricalEvaluationArchive(Base):
             'academic_year_label',
             'semester_label',
         ),
+        UniqueConstraint(
+            'university_id',
+            'archive_fingerprint',
+            name='uq_hist_eval_archives_university_fingerprint',
+        ),
         Index('ix_hist_eval_archives_source_period_id', 'source_period_id'),
     )
 
@@ -90,6 +95,7 @@ class HistoricalEvaluationArchive(Base):
     )
     academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
     semester_label: Mapped[str] = mapped_column(String(32), nullable=False)
+    archive_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_id: Mapped[int] = mapped_column(
         SQLBigInt,
         ForeignKey('evaluation_templates.id', ondelete='RESTRICT'),

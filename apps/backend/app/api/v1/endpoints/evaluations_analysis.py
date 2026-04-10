@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.db.session import get_session
 from app.jobs.evaluation_analysis import (
     mark_analysis_run_enqueue_failure,
+    queue_analysis_run_job,
     queue_period_analysis_job,
 )
 from app.models.audit_log import AuditLog
@@ -118,15 +119,24 @@ def _service_error_response(request: Request, exc: AnalysisRunAdminError) -> Res
     )
 
 
+def _run_assessment_period(run) -> str | None:
+    if getattr(run.timeframe, 'assessment_period', None) is not None:
+        return run.timeframe.assessment_period
+    return run.period.assessment_period if run.period is not None else None
+
+
 def _serialize_list_item(item) -> AnalysisRunListItem:
     run = item.run
     return AnalysisRunListItem(
         id=run.id,
+        timeframe_id=item.timeframe_id,
         period_id=run.period_id,
+        source_kind=item.source_kind,
+        archive_id=item.archive_id,
         period_label=item.period_label,
         school_year_label=item.school_year_label,
         semester=item.semester,
-        assessment_period=run.period.assessment_period,
+        assessment_period=_run_assessment_period(run),
         status=run.status,
         triggered_at=run.triggered_at,
         completed_at=run.completed_at,
@@ -142,7 +152,10 @@ def _serialize_list_item(item) -> AnalysisRunListItem:
 def _serialize_detail(detail) -> AnalysisRunDetail:
     return AnalysisRunDetail(
         id=detail.run_id,
+        timeframe_id=detail.timeframe_id,
         period_id=detail.period_id,
+        source_kind=detail.source_kind,
+        archive_id=detail.archive_id,
         period_label=detail.period_label,
         school_year_label=detail.school_year_label,
         semester=detail.semester,
@@ -267,7 +280,7 @@ async def rerun_analysis_run(
         return access_denied
 
     run = await run_service.get_run_by_id(run_id=run_id, for_update=True)
-    if run is None or int(run.period.university_id) != int(user.university_id):
+    if run is None or int(run.timeframe.university_id) != int(user.university_id):
         return error_response(
             status_code=status.HTTP_404_NOT_FOUND,
             code='ANALYSIS_RUN_NOT_FOUND',
@@ -286,7 +299,7 @@ async def rerun_analysis_run(
 
     session.add(
         AuditLog(
-            university_id=run.period.university_id,
+            university_id=run.timeframe.university_id,
             actor_user_id=user.id,
             action='EVALUATION_ANALYSIS_RUN_RERUN_REQUESTED',
             target_entity='EvaluationAnalysisRun',
@@ -301,10 +314,14 @@ async def rerun_analysis_run(
     await session.commit()
 
     try:
-        queue_period_analysis_job(period_id=run.period_id, request_id=_request_id(request))
+        if run.period_id is not None:
+            queue_period_analysis_job(period_id=run.period_id, request_id=_request_id(request))
+        else:
+            queue_analysis_run_job(run_id=run.id, request_id=_request_id(request))
     except Exception as exc:
         await mark_analysis_run_enqueue_failure(
             period_id=run.period_id,
+            run_id=run.id,
             error=exc,
             session=session,
         )

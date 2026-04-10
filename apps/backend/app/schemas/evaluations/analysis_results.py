@@ -28,6 +28,7 @@ class AnalysisResultEmptyReason(str, Enum):
 
 
 class AnalysisResultPeriodMetadata(BaseModel):
+    timeframe_id: int | None = None
     period_id: int | None = None
     run_id: int | None = None
     period_label: str | None = None
@@ -305,6 +306,7 @@ class AnalysisResultContextLabel(str, Enum):
 
 
 class AnalysisResultPeriodRecordMetadata(BaseModel):
+    timeframe_id: int | None = None
     period_id: int | None = None
     run_id: int | None = None
     period_label: str | None = None

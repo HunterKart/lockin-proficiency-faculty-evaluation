@@ -9,7 +9,7 @@ import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
 import app.services.evaluations.analysis_sentiment as analysis_sentiment_service
 import pytest
 from app.core.config import settings
-from app.models.academic import Subject, SubjectOffering, SubjectType
+from app.models.academic import SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
@@ -30,6 +30,7 @@ from app.models.evaluations_analysis import (
     AnalysisScoreComposition,
     AnalysisSentimentLabel,
     AnalysisSource,
+    AnalysisTimeframeSourceKind,
     EvaluationAnalysisBatch,
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
@@ -37,6 +38,7 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisQuantitativeCriterionAccumulator,
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
+    EvaluationAnalysisTimeframe,
     EvaluationDepartmentResult,
     EvaluationFacultyQualitativeResult,
     EvaluationFacultyQuantitativeResult,
@@ -345,14 +347,47 @@ async def _create_submission_pair(
     return student_submission, department_submission
 
 
-def _make_run(
+async def _create_live_timeframe(
+    db_session: AsyncSession,
+    *,
+    period_id: int,
+) -> EvaluationAnalysisTimeframe:
+    period = await db_session.scalar(
+        select(EvaluationPeriod).where(EvaluationPeriod.id == period_id)
+    )
+    assert period is not None
+    school_year_result = await db_session.execute(
+        select(SchoolYear.year_start, SchoolYear.year_end, SchoolTerm.semester)
+        .join(SchoolTerm, SchoolTerm.school_year_id == SchoolYear.id)
+        .where(SchoolTerm.id == period.term_id)
+    )
+    school_year_start, school_year_end, semester = school_year_result.one()
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=period.university_id,
+        source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
+        source_period_id=period.id,
+        source_archive_id=None,
+        academic_year_label=f'{school_year_start}-{school_year_end}',
+        term_label=semester.value,
+        assessment_period=period.assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+    return timeframe
+
+
+async def _make_run(
+    db_session: AsyncSession,
     *,
     period_id: int,
     score_composition: AnalysisScoreComposition,
     normalized_weights: dict[str, dict[str, float]],
 ) -> EvaluationAnalysisRun:
+    timeframe = await _create_live_timeframe(db_session, period_id=period_id)
     return EvaluationAnalysisRun(
         period_id=period_id,
+        timeframe_id=timeframe.id,
+        timeframe=timeframe,
         status=AnalysisRunStatus.IN_PROGRESS,
         form_config_type=TemplateMode.SEPARATE,
         score_composition=score_composition,
@@ -715,7 +750,8 @@ async def test_aggregation_excludes_faculty_with_no_intermediates_and_keeps_sing
         department_open_ended_text=None,
     )
 
-    run = _make_run(
+    run = await _make_run(
+        db_session,
         period_id=period.id,
         score_composition=AnalysisScoreComposition.QUANTITATIVE_ONLY,
         normalized_weights={
@@ -1003,7 +1039,8 @@ async def test_aggregation_materializes_qualitative_only_when_quantitative_rows_
     )
     assert qualitative_item is not None
 
-    run = _make_run(
+    run = await _make_run(
+        db_session,
         period_id=period.id,
         score_composition=AnalysisScoreComposition.QUALITATIVE_ONLY,
         normalized_weights={
@@ -1325,8 +1362,11 @@ async def test_subject_materialization_uses_retained_subject_intermediates(
         department_open_ended_text=None,
     )
 
+    timeframe = await _create_live_timeframe(db_session, period_id=period.id)
     run = EvaluationAnalysisRun(
         period_id=period.id,
+        timeframe_id=timeframe.id,
+        timeframe=timeframe,
         status=AnalysisRunStatus.IN_PROGRESS,
         form_config_type=TemplateMode.SEPARATE,
         score_composition=AnalysisScoreComposition.COMPOSITE,

@@ -6,7 +6,11 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from app.models.evaluations import TemplateMode
-from app.models.evaluations_analysis import AnalysisRunStatus, AnalysisScoreComposition
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    AnalysisScoreComposition,
+    AnalysisTimeframeSourceKind,
+)
 
 
 class AnalysisRunPagination(BaseModel):
@@ -18,11 +22,14 @@ class AnalysisRunPagination(BaseModel):
 
 class AnalysisRunListItem(BaseModel):
     id: int
-    period_id: int
+    timeframe_id: int
+    period_id: int | None = None
+    source_kind: AnalysisTimeframeSourceKind
+    archive_id: int | None = None
     period_label: str
     school_year_label: str
     semester: str
-    assessment_period: str
+    assessment_period: str | None = None
     status: AnalysisRunStatus
     triggered_at: datetime
     completed_at: datetime | None = None

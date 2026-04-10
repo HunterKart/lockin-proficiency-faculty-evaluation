@@ -293,20 +293,20 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
 
   const records = useMemo(() => recordsQuery.data?.records ?? [], [recordsQuery.data?.records])
   const latestRecord = records[0] ?? null
-  const activePeriodId =
+  const activeRecord =
     timeMode === 'current_period'
-      ? (latestRecord?.period.period_id ?? null)
-      : specificPeriodId
-        ? Number(specificPeriodId)
-        : null
+      ? latestRecord
+      : (records.find((record) => record.period.period_id === Number(specificPeriodId)) ?? null)
+  const activePeriodId = activeRecord?.period.period_id ?? null
+  const activeTimeframeId = activeRecord?.period.timeframe_id ?? null
 
   const templateDetailQuery = useQuery({
     ...facultyAnalysisTemplateDetailQueryOptions({
-      periodId: activePeriodId ?? 0,
+      timeframeId: activeTimeframeId ?? 0,
       evaluatorSource: evaluatorSource,
       subjectId: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
     }),
-    enabled: mode === 'generate' && activePeriodId != null,
+    enabled: mode === 'generate' && activeTimeframeId != null,
   })
   const listQuery = useQuery(
     facultyAISuggestionRunsQueryOptions({
@@ -392,7 +392,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     if (mode !== 'generate') {
       resetGenerateState()
     }
-  }, [mode])
+  }, [mode, resetGenerateState])
 
   const canGenerate =
     !generateMutation.isPending &&

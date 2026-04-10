@@ -96,6 +96,7 @@ export function createFacultySummaryResponse(
       department_name: 'College of Computer Studies',
     },
     period: {
+      timeframe_id: 300,
       period_id: 300,
       run_id: 901,
       period_label: 'AY 2025-2026 • 2nd Semester • Final',
@@ -369,6 +370,7 @@ export function createFacultyRecordsResponse(
     records: [
       {
         period: {
+          timeframe_id: 300,
           period_id: 300,
           run_id: 901,
           period_label: 'AY 2025-2026 • 2nd Semester • Finals',
@@ -384,6 +386,7 @@ export function createFacultyRecordsResponse(
       },
       {
         period: {
+          timeframe_id: 299,
           period_id: 299,
           run_id: 900,
           period_label: 'AY 2025-2026 • 1st Semester • Midterm',
@@ -399,6 +402,7 @@ export function createFacultyRecordsResponse(
       },
       {
         period: {
+          timeframe_id: 298,
           period_id: 298,
           run_id: 899,
           period_label: 'AY 2024-2025 • 2nd Semester • Finals',

@@ -223,11 +223,13 @@ describe('Role menu routing & unauthorized view redirects', () => {
       http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
         HttpResponse.json({}, { status: 200 }),
       ),
-      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/departments-programs`, () =>
-        HttpResponse.json(
-          { departments: [], majorDepartments: [], headUsers: [] },
-          { status: 200 },
-        ),
+      http.get(
+        `${API_BASE_URL}/api/v1/university-admin/university-setup/departments-programs`,
+        () =>
+          HttpResponse.json(
+            { departments: [], majorDepartments: [], headUsers: [] },
+            { status: 200 },
+          ),
       ),
     )
 

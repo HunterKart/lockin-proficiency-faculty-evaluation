@@ -302,4 +302,33 @@ describe('UsersPage', () => {
       ],
     })
   })
+
+  it('shows the updated 25 MB helper copy and rejects oversized csv imports', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+
+    await user.click(screen.getByRole('button', { name: /Import CSV/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Users/i })
+
+    expect(within(dialog).getByText(/CSV files only \(Max\. 25MB\)/i)).toBeVisible()
+
+    const oversizedFile = new File(['role,school_id\nstudent,1\n'], 'users.csv', {
+      type: 'text/csv',
+    })
+    Object.defineProperty(oversizedFile, 'size', {
+      configurable: true,
+      value: 25 * 1024 * 1024 + 1,
+    })
+
+    await user.upload(within(dialog).getByLabelText(/Users import file/i), oversizedFile)
+
+    expect(
+      within(dialog).getByText(
+        /Upload a CSV file up to 25 MB that matches the users import template\./i,
+      ),
+    ).toBeVisible()
+    expect(analyzeUniversitySetupUsersImport).not.toHaveBeenCalled()
+  })
 })

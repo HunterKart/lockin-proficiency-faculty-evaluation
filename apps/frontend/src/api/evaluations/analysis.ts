@@ -26,11 +26,14 @@ export type AnalysisResultUniversityScope = 'university' | 'department'
 
 export type AnalysisRunListItem = {
   id: number
-  period_id: number
+  timeframe_id?: number
+  period_id: number | null
+  source_kind?: 'live_period' | 'historical_archive'
+  archive_id?: number | null
   period_label: string
   school_year_label: string
   semester: string
-  assessment_period: string
+  assessment_period: string | null
   status: AnalysisRunStatus
   triggered_at: string
   completed_at: string | null
@@ -89,6 +92,7 @@ export type AnalysisRunActionResponse = {
 }
 
 export type AnalysisResultPeriodMetadata = {
+  timeframe_id?: number | null
   period_id: number | null
   run_id: number | null
   period_label: string | null
@@ -571,40 +575,41 @@ export type AnalysisRunListParams = {
 }
 
 export type AnalysisResultParams = {
+  timeframe_id?: number
   period_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
 export type FacultyOverviewParams = {
-  period_id: number
+  timeframe_id: number
 }
 
 export type DepartmentOverviewParams = {
-  period_id: number
+  timeframe_id: number
   scope?: AnalysisResultDepartmentScope
 }
 
 export type UniversityOverviewParams = {
-  period_id: number
+  timeframe_id: number
   scope?: AnalysisResultUniversityScope
   department_id?: number
 }
 
 export type FacultyTemplateDetailParams = {
-  period_id: number
+  timeframe_id: number
   evaluator_source?: AnalysisResultEvaluatorSource
   subject_id?: number
 }
 
 export type DepartmentTemplateDetailParams = {
-  period_id: number
+  timeframe_id: number
   scope?: AnalysisResultDepartmentScope
   evaluator_source?: AnalysisResultEvaluatorSource
   subject_id?: number
 }
 
 export type UniversityTemplateDetailParams = {
-  period_id: number
+  timeframe_id: number
   scope?: AnalysisResultUniversityScope
   department_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
@@ -623,6 +628,10 @@ export type UniversityDashboardParams = {
 
 function buildResultParams(params: AnalysisResultParams = {}): Record<string, string> {
   const query: Record<string, string> = {}
+
+  if (typeof params.timeframe_id === 'number') {
+    query.timeframe_id = String(params.timeframe_id)
+  }
 
   if (typeof params.period_id === 'number') {
     query.period_id = String(params.period_id)

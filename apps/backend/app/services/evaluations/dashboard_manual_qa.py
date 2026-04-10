@@ -1812,9 +1812,16 @@ async def _verify_results_visibility(
             )
         university_admin_department_verified = True
 
+        department_timeframe_id = department_records.records[0].period.timeframe_id
+        if department_timeframe_id is None:
+            raise RuntimeError(
+                'Dashboard QA department records are missing timeframe metadata for '
+                f'{department_seed.department.name}.'
+            )
+
         department_overview = await results_service.get_department_overview(
             user=department_seed.head,
-            period_id=department_records.records[0].period.period_id,
+            timeframe_id=department_timeframe_id,
             scope=AnalysisResultDepartmentScope.DEPARTMENT,
         )
         if department_overview.empty_state.is_empty:
@@ -1829,7 +1836,7 @@ async def _verify_results_visibility(
 
         department_template_detail = await results_service.get_department_template_detail(
             user=department_seed.head,
-            period_id=department_records.records[0].period.period_id,
+            timeframe_id=department_timeframe_id,
             scope=AnalysisResultDepartmentScope.DEPARTMENT,
             evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
             subject_id=None,
@@ -1847,7 +1854,7 @@ async def _verify_results_visibility(
 
         department_self_overview = await results_service.get_department_overview(
             user=department_seed.head,
-            period_id=department_records.records[0].period.period_id,
+            timeframe_id=department_timeframe_id,
             scope=AnalysisResultDepartmentScope.SELF,
         )
         if department_self_overview.empty_state.is_empty:
@@ -1863,7 +1870,7 @@ async def _verify_results_visibility(
 
         department_self_template_detail = await results_service.get_department_template_detail(
             user=department_seed.head,
-            period_id=department_records.records[0].period.period_id,
+            timeframe_id=department_timeframe_id,
             scope=AnalysisResultDepartmentScope.SELF,
             evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
             subject_id=None,
@@ -1886,7 +1893,7 @@ async def _verify_results_visibility(
 
         admin_department_overview = await results_service.get_university_overview(
             user=admin,
-            period_id=department_records.records[0].period.period_id,
+            timeframe_id=department_timeframe_id,
             scope=AnalysisResultUniversityScope.DEPARTMENT,
             department_id=department_seed.department.id,
         )
@@ -1903,7 +1910,7 @@ async def _verify_results_visibility(
 
         admin_department_template_detail = await results_service.get_university_template_detail(
             user=admin,
-            period_id=department_records.records[0].period.period_id,
+            timeframe_id=department_timeframe_id,
             scope=AnalysisResultUniversityScope.DEPARTMENT,
             department_id=department_seed.department.id,
             evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
@@ -1950,9 +1957,16 @@ async def _verify_results_visibility(
                 )
             faculty_self_verified = True
 
+            faculty_timeframe_id = faculty_records.records[0].period.timeframe_id
+            if faculty_timeframe_id is None:
+                raise RuntimeError(
+                    'Dashboard QA faculty records are missing timeframe metadata for '
+                    f'{_display_name(faculty)}.'
+                )
+
             faculty_overview = await results_service.get_faculty_overview(
                 user=faculty,
-                period_id=faculty_records.records[0].period.period_id,
+                timeframe_id=faculty_timeframe_id,
             )
             if faculty_overview.empty_state.is_empty:
                 raise RuntimeError(
@@ -1971,7 +1985,7 @@ async def _verify_results_visibility(
 
             faculty_template_detail = await results_service.get_faculty_template_detail(
                 user=faculty,
-                period_id=faculty_records.records[0].period.period_id,
+                timeframe_id=faculty_timeframe_id,
                 evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
                 subject_id=None,
             )
@@ -1992,10 +2006,13 @@ async def _verify_results_visibility(
 
         evaluation_results_verified = True
 
-    university_latest_period_id = university_records.records[0].period.period_id
+    university_latest_timeframe_id = university_records.records[0].period.timeframe_id
+    if university_latest_timeframe_id is None:
+        raise RuntimeError('Dashboard QA university records are missing timeframe metadata.')
+
     university_overview = await results_service.get_university_overview(
         user=admin,
-        period_id=university_latest_period_id,
+        timeframe_id=university_latest_timeframe_id,
         scope=AnalysisResultUniversityScope.UNIVERSITY,
         department_id=None,
     )
@@ -2006,7 +2023,7 @@ async def _verify_results_visibility(
 
     university_template_detail = await results_service.get_university_template_detail(
         user=admin,
-        period_id=university_latest_period_id,
+        timeframe_id=university_latest_timeframe_id,
         scope=AnalysisResultUniversityScope.UNIVERSITY,
         department_id=None,
         evaluator_source=AnalysisResultEvaluatorSource.COMBINED,

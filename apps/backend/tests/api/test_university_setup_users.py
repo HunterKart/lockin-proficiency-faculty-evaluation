@@ -576,6 +576,30 @@ async def test_analyze_users_import_flags_invalid_department_and_program_rules(
 
 
 @pytest.mark.asyncio
+async def test_analyze_users_import_rejects_files_above_25_mb(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={
+            'file': (
+                'users.csv',
+                b'a' * (25 * 1024 * 1024 + 1),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE, response.text
+    body = response.json()
+    assert body['error']['code'] == 'IMPORT_FILE_TOO_LARGE'
+    assert body['error']['message'] == 'Users import files must be 25 MB or smaller.'
+
+
+@pytest.mark.asyncio
 async def test_apply_users_import_replaces_duplicates_and_assigns_department_head(
     api_client: AsyncClient,
     admin_context: AdminContext,

@@ -240,6 +240,30 @@ async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes
 
 
 @pytest.mark.asyncio
+async def test_analyze_subjects_import_rejects_files_above_25_mb(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/analyze',
+        files={
+            'file': (
+                'subjects.csv',
+                b'a' * (25 * 1024 * 1024 + 1),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE, response.text
+    body = response.json()
+    assert body['error']['code'] == 'IMPORT_FILE_TOO_LARGE'
+    assert body['error']['message'] == 'Subjects import files must be 25 MB or smaller.'
+
+
+@pytest.mark.asyncio
 async def test_apply_subjects_import_replaces_duplicates(
     api_client: AsyncClient,
     admin_context: AdminContext,

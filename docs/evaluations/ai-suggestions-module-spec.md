@@ -122,7 +122,8 @@ PDF export is generated on demand from the saved snapshot and currently includes
 - saved-run status
 - actor role and scope
 - target faculty label
-- academic year, semester, and assessment period
+- academic year plus any available term and assessment-period metadata from the
+  selected analysis timeframe
 - evaluator source
 - subject or overall label
 - respondent count

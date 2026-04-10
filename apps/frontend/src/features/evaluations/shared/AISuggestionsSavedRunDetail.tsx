@@ -49,7 +49,9 @@ function buildAcademicTermLabel(detail: AISuggestionSavedRunDetail): string {
     formatAnalysisAssessmentPeriodLabel(detail.period.assessment_period),
     subjectLabel,
   ]
-    .filter((segment): segment is string => typeof segment === 'string' && segment.trim().length > 0)
+    .filter(
+      (segment): segment is string => typeof segment === 'string' && segment.trim().length > 0,
+    )
     .map((segment) => segment.trim())
     .join(' · ')
 }

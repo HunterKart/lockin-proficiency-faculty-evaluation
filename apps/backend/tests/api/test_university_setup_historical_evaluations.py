@@ -241,6 +241,10 @@ def _canonical_csv_payload(
     return ','.join(headers) + '\n' + ','.join(quoted) + '\n'
 
 
+def _oversized_payload(size_bytes: int) -> bytes:
+    return b'a' * size_bytes
+
+
 def _partner_workbook_payload(
     *,
     registered_on: str = '2024-06-23 23:56:42.000',
@@ -535,6 +539,33 @@ async def test_analyze_historical_import_rejects_open_response_slot_mismatch(
         'expects 2 open-ended response column' in message.lower()
         for message in body['rows'][0]['messages']
     )
+
+
+@pytest.mark.asyncio
+async def test_analyze_historical_import_rejects_files_above_50_mb(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'oversized.xlsx',
+                _oversized_payload(50 * 1024 * 1024 + 1),
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE, response.text
+    body = response.json()
+    assert body['error']['code'] == 'IMPORT_FILE_TOO_LARGE'
+    assert body['error']['message'] == 'Historical evaluation imports must be 50 MB or smaller.'
 
 
 @pytest.mark.asyncio

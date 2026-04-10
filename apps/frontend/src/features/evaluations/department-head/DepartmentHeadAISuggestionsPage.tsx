@@ -399,7 +399,7 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
     if (mode !== 'generate') {
       resetGenerateState()
     }
-  }, [mode])
+  }, [mode, resetGenerateState])
 
   const canGenerate =
     !generateMutation.isPending &&

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -15,7 +17,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
+from app.core.config import get_settings
 from app.core.timezone import PREFERRED_TIMEZONE
+from app.jobs.evaluation_analysis import (
+    mark_analysis_run_enqueue_failure,
+    queue_analysis_run_job,
+)
 from app.models.academic import (
     Enrollment,
     Modality,
@@ -103,6 +110,9 @@ from app.schemas.university_setup import (
     SubjectsResponse,
     SubjectUpdateRequest,
 )
+from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
+from app.services.evaluations.analysis_timeframes import EvaluationAnalysisTimeframeService
+from app.services.university_setup_import_limits import get_university_setup_import_limit
 
 DEPARTMENT_NAME_DUPLICATE_MESSAGE = 'This department name already exists for your university.'
 DEPARTMENT_CODE_DUPLICATE_MESSAGE = 'This department code already exists for your university.'
@@ -428,6 +438,25 @@ class UniversitySetupServiceError(Exception):
     status_code: int
     code: str
     message: str
+
+
+async def _read_import_file_bytes(*, file: UploadFile, import_kind: str) -> bytes:
+    limit = get_university_setup_import_limit(import_kind)
+    if getattr(file, 'size', None) is not None and int(file.size or 0) > limit.max_bytes:
+        raise UniversitySetupServiceError(
+            status_code=413,
+            code='IMPORT_FILE_TOO_LARGE',
+            message=limit.message,
+        )
+
+    raw = await file.read()
+    if len(raw) > limit.max_bytes:
+        raise UniversitySetupServiceError(
+            status_code=413,
+            code='IMPORT_FILE_TOO_LARGE',
+            message=limit.message,
+        )
+    return raw
 
 
 class UniversitySetupService:
@@ -1224,6 +1253,20 @@ class UniversitySetupService:
                 message='Resolve all import errors before applying the file.',
             )
 
+        archive_fingerprint = _historical_archive_fingerprint(metadata=metadata, rows=rows)
+        duplicate_archive_id = await self._session.scalar(
+            select(HistoricalEvaluationArchive.id).where(
+                HistoricalEvaluationArchive.university_id == university_id,
+                HistoricalEvaluationArchive.archive_fingerprint == archive_fingerprint,
+            )
+        )
+        if duplicate_archive_id is not None:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='HISTORICAL_ARCHIVE_DUPLICATE',
+                message='This historical evaluation file has already been imported.',
+            )
+
         archive = HistoricalEvaluationArchive(
             university_id=university_id,
             source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
@@ -1231,6 +1274,7 @@ class UniversitySetupService:
             education_level=metadata.education_level,
             academic_year_label=metadata.academic_year_label,
             semester_label=metadata.semester_label,
+            archive_fingerprint=archive_fingerprint,
             template_id=template.id,
             template_version_id=template_version.id if template_version is not None else None,
             template_version_number=metadata.template_version_number,
@@ -1316,7 +1360,28 @@ class UniversitySetupService:
                     )
                 )
 
+        timeframe_service = EvaluationAnalysisTimeframeService(
+            session=self._session,
+            settings=get_settings(),
+        )
+        run_service = EvaluationAnalysisRunService(
+            session=self._session,
+            settings=get_settings(),
+        )
+        await timeframe_service.get_or_create_for_archive(archive=archive)
+        run_creation = await run_service.ensure_pending_run_for_archive(archive=archive)
+
         await self._session.commit()
+
+        try:
+            queue_analysis_run_job(run_id=run_creation.run.id, request_id=None)
+        except Exception:
+            await mark_analysis_run_enqueue_failure(
+                run_id=run_creation.run.id,
+                error=RuntimeError('Failed to queue historical analysis run.'),
+                session=self._session,
+            )
+            raise
 
         return HistoricalEvaluationsImportApplyResponse(
             archive_id=int(archive.id),
@@ -4188,7 +4253,7 @@ async def _parse_departments_programs_import_file(
     if not filename.lower().endswith('.csv'):
         return [], ['Upload a CSV file that matches the departments and programs template.']
 
-    raw = await file.read()
+    raw = await _read_import_file_bytes(file=file, import_kind='departments-programs')
     if not raw:
         return [], ['The selected CSV file is empty.']
 
@@ -4245,7 +4310,7 @@ async def _parse_subjects_import_file(
     if not filename.lower().endswith('.csv'):
         return [], ['Upload a CSV file that matches the subjects import template.']
 
-    raw = await file.read()
+    raw = await _read_import_file_bytes(file=file, import_kind='subjects')
     if not raw:
         return [], ['The selected CSV file is empty.']
 
@@ -4291,7 +4356,7 @@ async def _parse_subject_offerings_import_file(
     if not filename.lower().endswith('.csv'):
         return [], ['Upload a CSV file that matches the subject offerings import template.']
 
-    raw = await file.read()
+    raw = await _read_import_file_bytes(file=file, import_kind='subject-offerings')
     if not raw:
         return [], ['The selected CSV file is empty.']
 
@@ -4350,7 +4415,7 @@ async def _parse_enrollment_import_file(
     if not filename.lower().endswith('.csv'):
         return [], ['Upload a CSV file that matches the enrollments import template.']
 
-    raw = await file.read()
+    raw = await _read_import_file_bytes(file=file, import_kind='enrollments')
     if not raw:
         return [], ['The selected CSV file is empty.']
 
@@ -4394,7 +4459,7 @@ async def _parse_historical_evaluations_import_file(
 ) -> tuple[list[_HistoricalEvaluationImportRow], list[str]]:
     filename = (file.filename or '').strip()
     lowered = filename.lower()
-    raw = await file.read()
+    raw = await _read_import_file_bytes(file=file, import_kind='historical-evaluations')
     if not raw:
         return [], ['The selected historical evaluations file is empty.']
     if lowered.endswith('.csv'):
@@ -4671,6 +4736,29 @@ def _historical_row_to_raw_json(row: _HistoricalEvaluationImportRow) -> dict[str
             for response in row.open_responses
         ],
     }
+
+
+def _historical_archive_fingerprint(
+    *,
+    metadata: _HistoricalEvaluationImportMetadata,
+    rows: list[_HistoricalEvaluationImportRow],
+) -> str:
+    payload = {
+        'source_label': metadata.source_label,
+        'education_level': metadata.education_level.value,
+        'academic_year_label': metadata.academic_year_label,
+        'semester_label': metadata.semester_label,
+        'template_id': metadata.template_id,
+        'template_version_number': metadata.template_version_number,
+        'rows': [_historical_row_to_raw_json(row) for row in rows],
+    }
+    normalized_payload = json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(',', ':'),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(normalized_payload.encode('utf-8')).hexdigest()
 
 
 def _parse_time_value(value: str, *, field_name: str) -> time:

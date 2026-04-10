@@ -1215,7 +1215,7 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         )
         evidence_rows = self._prompt_evidence_rows(qualitative_rows)
         respondent_count = await self._count_scope_responses(
-            period_id=resolved.run.period_id,
+            run=resolved.run,
             faculty_ids=[int(target_user.id)],
             evaluator_source=payload.evaluator_source,
         )
@@ -1233,7 +1233,7 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         template_detail = await self._build_template_detail_for_faculty_scope(
             scope=faculty_scope,
             university_id=user.university_id,
-            period_id=payload.period_id,
+            timeframe_id=int(resolved.run.timeframe_id),
             faculty_id=int(target_user.id),
             evaluator_source=payload.evaluator_source,
             subject_id=None,
@@ -1430,6 +1430,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             period_id=payload.period_id,
         )
         selected_subject = await self._resolve_selected_subject(
+            university_id=user.university_id,
             faculty_id=int(user.id),
             period_id=payload.period_id,
             subject_id=payload.subject_id,
@@ -1505,7 +1506,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
         )
         respondent_count = await self._count_scope_responses(
-            period_id=resolved.run.period_id,
+            run=resolved.run,
             faculty_ids=[int(user.id)],
             evaluator_source=payload.evaluator_source,
             subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
@@ -1525,7 +1526,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         template_detail = await self._build_template_detail_for_faculty_scope(
             scope=faculty_scope,
             university_id=user.university_id,
-            period_id=payload.period_id,
+            timeframe_id=int(resolved.run.timeframe_id),
             faculty_id=int(user.id),
             evaluator_source=payload.evaluator_source,
             subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
@@ -1581,15 +1582,20 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
     async def _resolve_selected_subject(
         self,
         *,
+        university_id: int,
         faculty_id: int,
         period_id: int,
         subject_id: int | None,
     ) -> AnalysisSubjectOption | None:
         if subject_id is None:
             return None
-        subject_options = await self._subject_options_for_faculty_period(
-            faculty_id=faculty_id,
+        resolved = await self._resolve_run_for_university(
+            university_id=university_id,
             period_id=period_id,
+        )
+        subject_options = await self._subject_options_for_faculty_period(
+            resolved=resolved,
+            faculty_id=faculty_id,
         )
         return next(
             (option for option in subject_options if int(option.subject_id) == int(subject_id)),

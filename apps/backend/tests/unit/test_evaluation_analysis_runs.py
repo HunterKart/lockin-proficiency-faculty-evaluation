@@ -8,7 +8,12 @@ from app.core.config import settings
 from app.jobs.evaluation_analysis import analysis_retry_intervals
 from app.models.academic import SchoolTerm, SchoolYear, TermSemester
 from app.models.evaluations import EvaluationPeriod
-from app.models.evaluations_analysis import AnalysisRunStatus, EvaluationAnalysisRun
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    AnalysisTimeframeSourceKind,
+    EvaluationAnalysisRun,
+    EvaluationAnalysisTimeframe,
+)
 from app.services.evaluations.analysis_runs import (
     AnalysisFailureSeverity,
     AnalysisFailureTier,
@@ -16,6 +21,26 @@ from app.services.evaluations.analysis_runs import (
     AnalysisTransientBatchError,
     EvaluationAnalysisRunService,
 )
+
+
+def _live_timeframe(
+    *,
+    timeframe_id: int,
+    period_id: int,
+    academic_year_label: str,
+    term_label: str,
+    assessment_period: str,
+) -> EvaluationAnalysisTimeframe:
+    return EvaluationAnalysisTimeframe(
+        id=timeframe_id,
+        university_id=1,
+        source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
+        source_period_id=period_id,
+        source_archive_id=None,
+        academic_year_label=academic_year_label,
+        term_label=term_label,
+        assessment_period=assessment_period,
+    )
 
 
 def test_terminal_status_derivation_keeps_completed_and_partial_distinct() -> None:
@@ -71,19 +96,31 @@ def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None
             'semester': '1st Semester',
         },
     )
+    timeframe = _live_timeframe(
+        timeframe_id=301,
+        period_id=55,
+        academic_year_label='2025-2026',
+        term_label='1st Semester',
+        assessment_period='midterm',
+    )
     run = EvaluationAnalysisRun(
         id=99,
         period_id=55,
+        timeframe_id=301,
         status=AnalysisRunStatus.COMPLETED_PARTIAL,
         batch_size=100,
         triggered_at=triggered_at,
         period=period,
+        timeframe=timeframe,
     )
     detail = EvaluationAnalysisRunService.build_run_detail(run=run)
 
     assert detail.to_dict() == {
         'run_id': 99,
+        'timeframe_id': 301,
         'period_id': 55,
+        'source_kind': 'live_period',
+        'archive_id': None,
         'status': 'completed_partial',
         'triggered_at': triggered_at.isoformat(),
         'completed_at': None,
@@ -127,13 +164,22 @@ def test_run_detail_uses_term_metadata_when_summary_snapshot_labels_are_missing(
             school_year=SchoolYear(year_start=2025, year_end=2026),
         ),
     )
+    timeframe = _live_timeframe(
+        timeframe_id=302,
+        period_id=77,
+        academic_year_label='2025-2026',
+        term_label='2nd Semester',
+        assessment_period='final',
+    )
     run = EvaluationAnalysisRun(
         id=101,
         period_id=77,
+        timeframe_id=302,
         status=AnalysisRunStatus.COMPLETED,
         batch_size=100,
         triggered_at=triggered_at,
         period=period,
+        timeframe=timeframe,
     )
 
     detail = EvaluationAnalysisRunService.build_run_detail(run=run)

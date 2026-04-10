@@ -54,6 +54,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  getUniversitySetupImportHelperText,
+  validateUniversitySetupImportFile,
+} from '@/features/university-setup/import-file-limits'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
@@ -114,10 +118,6 @@ function formatUploadDate(value: string): string {
     day: 'numeric',
     year: 'numeric',
   }).format(parsed)
-}
-
-function isAllowedImportFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.csv')
 }
 
 function stepLabel(step: ImportStep): string {
@@ -282,8 +282,9 @@ export default function EnrollmentsPage(): JSX.Element {
   const analyzeImportMutation = useMutation({
     mutationFn: async () => {
       if (importState.file == null) throw new Error('Choose a CSV file to analyze.')
-      if (!isAllowedImportFile(importState.file)) {
-        throw new Error('Upload a CSV file that matches the enrollments import template.')
+      const validation = validateUniversitySetupImportFile('enrollments', importState.file)
+      if (!validation.ok) {
+        throw new Error(validation.error)
       }
       return analyzeUniversitySetupEnrollmentImport(importState.file)
     },
@@ -369,11 +370,12 @@ export default function EnrollmentsPage(): JSX.Element {
       }))
       return
     }
-    if (!isAllowedImportFile(file)) {
+    const validation = validateUniversitySetupImportFile('enrollments', file)
+    if (!validation.ok) {
       setImportState((current) => ({
         ...current,
         file: null,
-        error: 'Unsupported file type. Upload a CSV enrollment file.',
+        error: validation.error,
         analysis: null,
       }))
       return
@@ -773,7 +775,7 @@ export default function EnrollmentsPage(): JSX.Element {
                               Click to upload or drag and drop
                             </p>
                             <p className="text-sm text-muted-foreground">
-                              CSV files only (Max. 10MB)
+                              {getUniversitySetupImportHelperText('enrollments')}
                             </p>
                           </div>
                           <Button type="button" variant="outline">

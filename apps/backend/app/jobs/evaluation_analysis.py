@@ -6,12 +6,19 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from rq import Retry
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.core.timezone import ensure_timezone, now
 from app.db.session import async_session_factory
-from app.models.evaluations_analysis import AnalysisBatchStatus, AnalysisRunStatus
+from app.models.evaluations_analysis import (
+    AnalysisBatchStatus,
+    AnalysisRunStatus,
+    AnalysisTimeframeSourceKind,
+    EvaluationAnalysisQualitativeResponse,
+    EvaluationAnalysisQuantitativeAccumulator,
+)
 from app.services.evaluations.analysis_aggregation import (
     EvaluationAnalysisAggregationService,
 )
@@ -28,6 +35,10 @@ from app.services.evaluations.analysis_runs import (
     AnalysisPermanentBatchError,
     EvaluationAnalysisRunService,
     normalize_analysis_run_record_datetime,
+)
+from app.services.evaluations.historical_analysis_support import (
+    derive_historical_run_configuration,
+    load_historical_template_structure,
 )
 from app.services.queue.core import (
     QueueJobError,
@@ -48,7 +59,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class EvaluationAnalysisJobResult:
-    period_id: int
+    period_id: int | None
     run_id: int | None
     action: str
     status_before: str | None
@@ -106,6 +117,10 @@ class AnalysisStartupReconciliationResult:
 
 def analysis_job_id_for_period(period_id: int) -> str:
     return f'evaluation-period-{period_id}-analysis'
+
+
+def analysis_job_id_for_run(run_id: int) -> str:
+    return f'evaluation-analysis-run-{run_id}'
 
 
 def analysis_batch_job_id(*, run_id: int, batch_id: int) -> str:
@@ -225,6 +240,27 @@ def queue_period_analysis_job(
         raise
 
 
+def queue_analysis_run_job(
+    *,
+    run_id: int,
+    request_id: str | None = None,
+) -> str:
+    return enqueue_delayed_job(
+        evaluation_analysis_job,
+        queue_name=settings.analysis_pipeline_queue_name,
+        when=ensure_timezone(now()),
+        kwargs={'run_id': run_id},
+        flow='evaluation.analysis.run',
+        request_id=request_id,
+        job_id=analysis_job_id_for_run(run_id),
+        description=f'evaluation.analysis.run:{run_id}',
+        job_timeout_seconds=ANALYSIS_JOB_TIMEOUT_SECONDS,
+        result_ttl_seconds=ANALYSIS_RESULT_TTL_SECONDS,
+        failure_ttl_seconds=ANALYSIS_FAILURE_TTL_SECONDS,
+        retry=_build_retry(),
+    )
+
+
 def queue_analysis_batch_job(
     *,
     run_id: int,
@@ -261,14 +297,17 @@ def queue_analysis_batch_job(
 
 def evaluation_analysis_job(
     *,
-    period_id: int,
+    period_id: int | None = None,
+    run_id: int | None = None,
     request_id: str | None = None,
     reference_time_iso: str | None = None,
 ) -> dict[str, bool | int | str | None]:
-    _clear_analysis_enqueue_marker(period_id=period_id)
+    if period_id is not None:
+        _clear_analysis_enqueue_marker(period_id=period_id)
     result = asyncio.run(
         _run_evaluation_analysis_coordinator_job_in_new_session(
             period_id=period_id,
+            run_id=run_id,
             request_id=request_id,
             reference_time_iso=reference_time_iso,
             session_factory=async_session_factory,
@@ -477,7 +516,7 @@ def _find_dispatchable_batch(
 def _build_result_from_run(
     *,
     action: str,
-    period_id: int,
+    period_id: int | None,
     run,
     status_before: str | None,
     queued_batch_id: int | None = None,
@@ -577,10 +616,104 @@ async def _initialize_analysis_run(
     )
 
 
+async def _run_historical_analysis_coordinator_job(
+    *,
+    session: AsyncSession,
+    run,
+    request_id: str | None,
+    aggregation_service: EvaluationAnalysisAggregationService,
+    ingestion_service: EvaluationAnalysisIngestionService,
+    result_service: EvaluationAnalysisResultsService,
+    run_service: EvaluationAnalysisRunService,
+) -> EvaluationAnalysisJobResult:
+    del request_id
+
+    status_before = run.status.value
+    if run.status in {AnalysisRunStatus.COMPLETED, AnalysisRunStatus.COMPLETED_PARTIAL}:
+        await session.commit()
+        return _build_result_from_run(
+            action='noop',
+            period_id=run.period_id,
+            run=run,
+            status_before=status_before,
+        )
+
+    try:
+        archive = run.timeframe.source_archive
+        if archive is None:
+            raise AnalysisPermanentBatchError(
+                f'Historical archive {run.timeframe.source_archive_id} is missing.'
+            )
+        if archive.template is None or archive.template_version is None:
+            await session.refresh(archive, attribute_names=['template', 'template_version'])
+        structure = load_historical_template_structure(archive)
+        config = derive_historical_run_configuration(structure)
+
+        run_service.prepare_run_for_processing(run=run)
+        run.form_config_type = config.form_config_type
+        run.score_composition = config.score_composition
+        run.batch_size = 0
+        run.batch_count = 0
+        run.batches_completed = 0
+        run.batches_skipped = 0
+        run.no_responses = False
+        run.weight_normalization_applied = config.weight_normalization_applied
+        run.original_weights = config.original_weights
+        run.normalized_weights = config.normalized_weights
+
+        await result_service.reset_materialized_results(run_id=run.id)
+        await ingestion_service.reset_quantitative_intermediates(run_id=run.id)
+        await run_service.clear_batches(run=run)
+        await ingestion_service.ingest_historical_archive(run=run)
+
+        quantitative_count = await session.scalar(
+            select(func.count(EvaluationAnalysisQuantitativeAccumulator.id)).where(
+                EvaluationAnalysisQuantitativeAccumulator.run_id == run.id
+            )
+        )
+        qualitative_count = await session.scalar(
+            select(func.count(EvaluationAnalysisQualitativeResponse.id)).where(
+                EvaluationAnalysisQualitativeResponse.run_id == run.id
+            )
+        )
+        if int(quantitative_count or 0) <= 0 and int(qualitative_count or 0) <= 0:
+            run.status = AnalysisRunStatus.COMPLETED
+            run.completed_at = now()
+            run.no_responses = True
+            await session.commit()
+            return _build_result_from_run(
+                action='completed',
+                period_id=run.period_id,
+                run=run,
+                status_before=status_before,
+            )
+
+        aggregation = await aggregation_service.aggregate_run(run=run)
+        await result_service.materialize_results(
+            run_id=run.id,
+            period_id=run.period_id,
+            aggregation=aggregation,
+        )
+        run.status = AnalysisRunStatus.COMPLETED
+        run.completed_at = now()
+        run.no_responses = False
+        await session.commit()
+        return _build_result_from_run(
+            action='completed',
+            period_id=run.period_id,
+            run=run,
+            status_before=status_before,
+        )
+    except Exception as exc:
+        await run_service.mark_run_failed(run=run, exc=exc)
+        raise
+
+
 async def run_evaluation_analysis_coordinator_job(
     *,
     session: AsyncSession,
-    period_id: int,
+    period_id: int | None = None,
+    run_id: int | None = None,
     request_id: str | None = None,
     reference_time: datetime | None = None,
     queue_follow_up: bool = True,
@@ -595,7 +728,11 @@ async def run_evaluation_analysis_coordinator_job(
         session=session,
         settings=settings,
     )
-    run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
+    if run_id is not None:
+        run = await run_service.get_run_by_id(run_id=run_id, for_update=True)
+        period_id = run.period_id if run is not None else None
+    else:
+        run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
     if run is None:
         await session.commit()
         return EvaluationAnalysisJobResult(
@@ -604,6 +741,17 @@ async def run_evaluation_analysis_coordinator_job(
             action='missing',
             status_before=None,
             status_after=None,
+        )
+
+    if run.timeframe.source_kind is AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE:
+        return await _run_historical_analysis_coordinator_job(
+            session=session,
+            run=run,
+            request_id=request_id,
+            aggregation_service=aggregation_service,
+            ingestion_service=ingestion_service,
+            result_service=result_service,
+            run_service=run_service,
         )
 
     status_before = run.status.value
@@ -1053,14 +1201,18 @@ async def run_evaluation_analysis_job(
 
 async def mark_analysis_run_enqueue_failure(
     *,
-    period_id: int,
+    period_id: int | None = None,
+    run_id: int | None = None,
     error: QueueJobError | Exception,
     session: AsyncSession | None = None,
     session_factory: async_sessionmaker[AsyncSession] = async_session_factory,
 ) -> None:
     async def _mark_failure(active_session: AsyncSession) -> None:
         run_service = EvaluationAnalysisRunService(session=active_session, settings=settings)
-        run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
+        if run_id is not None:
+            run = await run_service.get_run_by_id(run_id=run_id, for_update=True)
+        else:
+            run = await run_service.get_run_for_period(period_id=period_id, for_update=True)
         if run is None or run.status not in {
             AnalysisRunStatus.PENDING,
             AnalysisRunStatus.IN_PROGRESS,
@@ -1091,7 +1243,8 @@ async def mark_analysis_run_enqueue_failure(
 
 async def _run_evaluation_analysis_coordinator_job_in_new_session(
     *,
-    period_id: int,
+    period_id: int | None,
+    run_id: int | None,
     request_id: str | None,
     reference_time_iso: str | None,
     session_factory: async_sessionmaker[AsyncSession],
@@ -1103,6 +1256,7 @@ async def _run_evaluation_analysis_coordinator_job_in_new_session(
         return await run_evaluation_analysis_coordinator_job(
             session=session,
             period_id=period_id,
+            run_id=run_id,
             request_id=request_id,
             reference_time=reference_time,
             queue_follow_up=True,

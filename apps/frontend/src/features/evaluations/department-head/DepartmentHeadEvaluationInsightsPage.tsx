@@ -158,7 +158,7 @@ function combineOverallFeedbackBuckets(
 export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [selectedTimeframeId, setSelectedTimeframeId] = useState<number | null>(null)
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -180,8 +180,8 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const recordsQuery = useDepartmentAnalysisRecords()
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
   const selectedRecord = useMemo(
-    () => records.find((record) => record.period.period_id === selectedPeriodId) ?? null,
-    [records, selectedPeriodId],
+    () => records.find((record) => record.period.timeframe_id === selectedTimeframeId) ?? null,
+    [records, selectedTimeframeId],
   )
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
@@ -254,14 +254,14 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   const summaryQuery = useQuery({
     ...departmentAnalysisOverviewQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      timeframeId: selectedTimeframeId ?? 0,
       scope: summaryState.scope,
     }),
-    enabled: viewMode === 'summary' && selectedPeriodId != null,
+    enabled: viewMode === 'summary' && selectedTimeframeId != null,
   })
   const reportQuery = useQuery({
     ...departmentAnalysisTemplateDetailQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      timeframeId: selectedTimeframeId ?? 0,
       scope: reportState.scope,
       evaluatorSource: toAnalysisApiEvaluatorSource(
         reportState.scope === 'self' ? 'students' : reportState.evaluatorSource,
@@ -271,7 +271,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           ? Number(reportState.subjectValue)
           : undefined,
     }),
-    enabled: viewMode === 'report' && selectedPeriodId != null,
+    enabled: viewMode === 'report' && selectedTimeframeId != null,
   })
   const profileQuery = useQuery({
     queryKey: ['auth', 'me'],
@@ -331,7 +331,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }, [reportState.subjectValue, reportSubjectOptions, viewMode])
 
   function openRecord(record: DepartmentRecordItem): void {
-    setSelectedPeriodId(record.period.period_id ?? null)
+    setSelectedTimeframeId(record.period.timeframe_id ?? null)
     const nextSummaryState = createDefaultSummaryState()
     setSummaryState(nextSummaryState)
     setReportState(createDefaultReportState(nextSummaryState))
@@ -551,7 +551,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                 ) : (
                   paginatedRecords.map((record) => (
                     <TableRow
-                      key={record.period.period_id ?? record.period.run_id}
+                      key={record.period.timeframe_id ?? record.period.run_id}
                       className="h-[4.9rem]"
                     >
                       <TableCell className="px-5 py-4 font-medium text-foreground">
@@ -837,7 +837,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
         ? (response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined)
         : undefined
     const canGenerateReport =
-      selectedPeriodId != null &&
+      selectedTimeframeId != null &&
       !reportQuery.isPending &&
       !profileQuery.isPending &&
       reportQuery.error == null &&

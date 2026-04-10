@@ -63,6 +63,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  getUniversitySetupImportHelperText,
+  validateUniversitySetupImportFile,
+} from '@/features/university-setup/import-file-limits'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
@@ -189,10 +193,6 @@ function resolveApiErrorMessage(error: unknown, fallback: string): string {
   const message = payload?.error?.message
   if (typeof message === 'string' && message.trim().length > 0) return message.trim()
   return fallback
-}
-
-function isAllowedImportFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.csv')
 }
 
 function buildHeadUserOptions(headUsers: HeadUserOption[]): SelectFieldOption[] {
@@ -586,8 +586,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       if (importState.file == null) {
         throw new Error('Choose a CSV file to analyze.')
       }
-      if (!isAllowedImportFile(importState.file)) {
-        throw new Error('Upload a CSV file that matches the departments and programs template.')
+      const validation = validateUniversitySetupImportFile('departments-programs', importState.file)
+      if (!validation.ok) {
+        throw new Error(validation.error)
       }
       return analyzeDepartmentsProgramsImport(importState.file)
     },
@@ -847,13 +848,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       }))
       return
     }
-    if (!isAllowedImportFile(file)) {
+    const validation = validateUniversitySetupImportFile('departments-programs', file)
+    if (!validation.ok) {
       setImportState((current) => ({
         ...current,
         file: null,
         analysis: null,
         step: 'select',
-        error: 'Upload a CSV file that matches the departments and programs template.',
+        error: validation.error,
       }))
       return
     }
@@ -1209,7 +1211,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                               Click to upload or drag and drop
                             </p>
                             <p className="text-sm text-muted-foreground">
-                              CSV files only (Max. 10MB)
+                              {getUniversitySetupImportHelperText('departments-programs')}
                             </p>
                           </div>
                           <Button type="button" variant="outline">

@@ -24,6 +24,10 @@ from app.models.evaluations import (
     EvaluationSubmission,
     IntendedEvaluator,
 )
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationRecord,
+)
 from app.models.role import RoleName
 from app.models.university import University
 from app.models.user import User
@@ -57,6 +61,10 @@ from app.schemas.evaluations.reports import (
     ReportType,
 )
 from app.services.evaluations.faculty_directory import FacultyDirectoryService
+from app.services.evaluations.historical_analysis_support import (
+    load_historical_template_structure,
+    section_question_map,
+)
 
 
 @dataclass(slots=True)
@@ -68,7 +76,8 @@ class ReportExportResult:
 
 @dataclass(slots=True)
 class _SummaryPeriodBundle:
-    period_id: int
+    timeframe_id: int
+    period_id: int | None
     title: str
     academic_year_label: str
     semester_label: str
@@ -228,8 +237,6 @@ class EvaluationReportsService(FacultyDirectoryService):
         )
         subject_map: dict[str, ReportSubjectOption] = {}
         for resolved in matching_runs:
-            if resolved.period is None:
-                continue
             if not await self._run_has_scope_data(
                 resolved=resolved,
                 user=user,
@@ -242,8 +249,8 @@ class EvaluationReportsService(FacultyDirectoryService):
             ):
                 continue
             subject_options = await self._subject_options_for_faculty_period(
+                resolved=resolved,
                 faculty_id=target_faculty.id,
-                period_id=int(resolved.period.id),
             )
             for subject in subject_options:
                 option = self._report_subject_option(subject)
@@ -500,7 +507,7 @@ class EvaluationReportsService(FacultyDirectoryService):
         all_departments: bool,
         source: ReportEvaluationSource | None,
     ) -> bool:
-        if resolved.period is None:
+        if resolved.run is None:
             return False
         scope_faculty_id = None
         scope_department_id = None
@@ -520,44 +527,14 @@ class EvaluationReportsService(FacultyDirectoryService):
                 department_id=department_id,
             )
 
-        submission_count = await self._count_scope_submissions(
-            period_id=int(resolved.period.id),
-            scope=scope,
-            user=user,
-            role_name=role_name,
-            faculty_user_id=scope_faculty_id,
+        response_count = await self._count_scope_responses(
+            run=resolved.run,
+            faculty_ids=[int(scope_faculty_id)] if scope_faculty_id is not None else None,
             department_id=scope_department_id,
-            all_departments=all_departments,
-            source=source,
-            subjects=None,
+            evaluator_source=self._analysis_source(source) if source is not None else None,
+            subject_id=None,
         )
-        return submission_count > 0
-
-    async def _count_scope_submissions(
-        self,
-        *,
-        period_id: int,
-        scope: ReportScope,
-        user: User,
-        role_name: RoleName,
-        faculty_user_id: int | None,
-        department_id: int | None,
-        all_departments: bool,
-        source: ReportEvaluationSource | None,
-        subjects: list[str] | None,
-    ) -> int:
-        submissions = await self._load_matching_submissions(
-            period_ids=[period_id],
-            scope=scope,
-            user=user,
-            role_name=role_name,
-            faculty_user_id=faculty_user_id,
-            department_id=department_id,
-            all_departments=all_departments,
-            source=source,
-            subjects=subjects or [],
-        )
-        return len(submissions)
+        return response_count > 0
 
     async def _load_matching_submissions(
         self,
@@ -626,6 +603,84 @@ class EvaluationReportsService(FacultyDirectoryService):
                 filtered.append(submission)
         return filtered
 
+    async def _load_matching_historical_records(
+        self,
+        *,
+        archive_ids: list[int],
+        scope: ReportScope,
+        user: User,
+        role_name: RoleName,
+        faculty_user_id: int | None,
+        department_id: int | None,
+        all_departments: bool,
+        source: ReportEvaluationSource | None,
+        subjects: list[str],
+    ) -> list[HistoricalEvaluationRecord]:
+        if not archive_ids or self._enum_matches(source, ReportEvaluationSource.DEPARTMENT_HEAD):
+            return []
+
+        stmt = (
+            select(HistoricalEvaluationRecord)
+            .options(
+                selectinload(HistoricalEvaluationRecord.archive).selectinload(
+                    HistoricalEvaluationArchive.template
+                ),
+                selectinload(HistoricalEvaluationRecord.archive).selectinload(
+                    HistoricalEvaluationArchive.template_version
+                ),
+                selectinload(HistoricalEvaluationRecord.sections),
+                selectinload(HistoricalEvaluationRecord.open_responses),
+                selectinload(HistoricalEvaluationRecord.faculty_user),
+            )
+            .where(
+                HistoricalEvaluationRecord.archive_id.in_(archive_ids),
+                HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+            )
+            .order_by(
+                HistoricalEvaluationRecord.registered_on.asc(), HistoricalEvaluationRecord.id.asc()
+            )
+        )
+
+        if self._enum_matches(scope, ReportScope.SELF):
+            target_faculty_id = (
+                await self._resolve_target_faculty_user(
+                    user=user,
+                    role_name=role_name,
+                    faculty_user_id=faculty_user_id,
+                )
+            ).id
+            stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id == target_faculty_id)
+        elif self._enum_matches(scope, ReportScope.DEPARTMENT) and not all_departments:
+            resolved_department_id = await self._resolve_department_scope_id(
+                user=user,
+                role_name=role_name,
+                department_id=department_id,
+            )
+            faculty_ids = await self._faculty_ids_for_department(
+                department_id=resolved_department_id
+            )
+            if not faculty_ids:
+                return []
+            stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id.in_(faculty_ids))
+
+        records = list((await self.session.execute(stmt)).scalars().all())
+        if not subjects:
+            return records
+
+        normalized_subjects = {self._normalize_subject_value(subject) for subject in subjects}
+        subject_map = await self._subject_map(
+            [int(record.subject_id) for record in records if record.subject_id is not None]
+        )
+        return [
+            record
+            for record in records
+            if self._historical_record_matches_subjects(
+                record=record,
+                subject_map=subject_map,
+                subjects=normalized_subjects,
+            )
+        ]
+
     def _submission_role(
         self,
         source: ReportEvaluationSource | None,
@@ -652,6 +707,26 @@ class EvaluationReportsService(FacultyDirectoryService):
         subject_values = {
             self._normalize_subject_value(getattr(subject, 'subject_name_abbreviated', None)),
             self._normalize_subject_value(getattr(subject, 'subject_full_name', None)),
+        }
+        subject_values.discard('')
+        return any(value in subjects for value in subject_values)
+
+    def _historical_record_matches_subjects(
+        self,
+        *,
+        record: HistoricalEvaluationRecord,
+        subject_map: dict[int, dict[str, str | None]],
+        subjects: set[str],
+    ) -> bool:
+        if not subjects:
+            return True
+        subject_meta = (
+            subject_map.get(int(record.subject_id), {}) if record.subject_id is not None else {}
+        )
+        subject_values = {
+            self._normalize_subject_value(subject_meta.get('code')),
+            self._normalize_subject_value(subject_meta.get('name')),
+            self._normalize_subject_value(record.subject_title),
         }
         subject_values.discard('')
         return any(value in subjects for value in subject_values)
@@ -684,22 +759,18 @@ class EvaluationReportsService(FacultyDirectoryService):
         semester: str | None,
         period: str | None,
     ) -> bool:
-        if resolved.period is None:
+        if resolved.run is None:
             return False
-        school_year = resolved.period.term.school_year
-        period_academic_year = self._to_report_center_academic_year(
-            f'AY {school_year.year_start} - {school_year.year_end}'
-            if getattr(school_year, 'year_start', None)
-            else None
-        )
-        if period_academic_year != academic_year:
+        period_label, school_year_label, semester_label = self._resolved_timeframe_labels(resolved)
+        del period_label
+        timeframe_academic_year = self._to_report_center_academic_year(school_year_label)
+        if timeframe_academic_year != academic_year:
             return False
-        if (
-            semester
-            and self._to_report_center_semester(resolved.period.term.semester.value) != semester
-        ):
+        timeframe_semester = self._to_report_center_semester(semester_label)
+        if semester and timeframe_semester != semester:
             return False
-        if period and self._to_report_center_period(resolved.period.assessment_period) != period:
+        timeframe_period = self._to_report_center_period(self._resolved_assessment_period(resolved))
+        if period and timeframe_period != period:
             return False
         return True
 
@@ -711,16 +782,26 @@ class EvaluationReportsService(FacultyDirectoryService):
 
         grouped: dict[str, dict[str, set[str]]] = {}
         for resolved in runs:
-            if resolved.period is None:
+            if resolved.run is None:
                 continue
-            year_label = self._report_academic_year_label(resolved.period)
+            _period_label, school_year_label, semester_label = self._resolved_timeframe_labels(
+                resolved
+            )
+            year_label = school_year_label
             year_value = self._to_report_center_academic_year(year_label)
-            semester_value = self._to_report_center_semester(resolved.period.term.semester.value)
-            period_value = self._to_report_center_period(resolved.period.assessment_period)
+            semester_value = self._to_report_center_semester(semester_label)
+            period_value = self._to_report_center_period(self._resolved_assessment_period(resolved))
+            if not year_value:
+                continue
             if year_value not in year_seen:
                 academic_years.append(ReportOption(value=year_value, label=year_label))
                 year_seen.add(year_value)
-            grouped.setdefault(year_value, {}).setdefault(semester_value, set()).add(period_value)
+            if semester_value:
+                grouped.setdefault(year_value, {}).setdefault(semester_value, set()).add(
+                    period_value
+                )
+            else:
+                grouped.setdefault(year_value, {})
 
         for year_option in academic_years:
             year_value = year_option.value
@@ -792,16 +873,21 @@ class EvaluationReportsService(FacultyDirectoryService):
                 status_code=403,
             )
 
-        rows = await self._faculty_period_rows(user=user, role_name=role_name)
-        if not any(int(row.faculty_user_id) == int(target_user_id) for row in rows):
+        target_user = await self.session.scalar(
+            select(User).where(
+                User.id == target_user_id,
+                User.university_id == user.university_id,
+            )
+        )
+        if target_user is None:
             raise ReportsAccessError(
                 code='REPORT_TARGET_UNAVAILABLE',
                 message='The selected faculty member is not available in your report scope.',
                 status_code=404,
             )
-
-        target_user = await self.session.get(User, target_user_id)
-        if target_user is None:
+        if role_name == RoleName.DEPARTMENT_HEAD and (
+            user.department_id is None or target_user.department_id != user.department_id
+        ):
             raise ReportsAccessError(
                 code='REPORT_TARGET_UNAVAILABLE',
                 message='The selected faculty member is not available in your report scope.',
@@ -902,27 +988,31 @@ class EvaluationReportsService(FacultyDirectoryService):
         )
 
         for resolved in runs:
-            if resolved.period is None:
-                continue
-            period_id = int(resolved.period.id)
             template_detail = await self._build_period_template_detail(
                 user=user,
                 role_name=role_name,
                 payload=payload,
-                period_id=period_id,
+                resolved=resolved,
                 target_faculty=target_faculty,
                 department_scope_id=department_scope_id,
                 selected_subjects=selected_subjects,
             )
             summary = template_detail.summary
+            _period_label, school_year_label, semester_label = self._resolved_timeframe_labels(
+                resolved
+            )
+            assessment_period = self._resolved_assessment_period(resolved)
             bundles.append(
                 _SummaryPeriodBundle(
-                    period_id=period_id,
-                    title=self._period_title(resolved.period),
-                    academic_year_label=self._report_academic_year_label(resolved.period),
-                    semester_label=resolved.period.term.semester.value,
-                    assessment_period_label=self._assessment_period_label(
-                        resolved.period.assessment_period
+                    timeframe_id=int(resolved.run.timeframe_id),
+                    period_id=int(resolved.period.id) if resolved.period is not None else None,
+                    title=self._resolved_period_title(resolved),
+                    academic_year_label=school_year_label,
+                    semester_label=semester_label,
+                    assessment_period_label=(
+                        self._assessment_period_label(assessment_period)
+                        if assessment_period
+                        else '—'
                     ),
                     respondents_count=int(summary.respondents_count),
                     overall_score=self._as_float(summary.overall_evaluation_score),
@@ -988,6 +1078,7 @@ class EvaluationReportsService(FacultyDirectoryService):
         bundle: _SummaryPeriodBundle,
     ) -> ReportSummaryPreviewPeriod:
         return ReportSummaryPreviewPeriod(
+            timeframe_id=bundle.timeframe_id,
             period_id=bundle.period_id,
             title=bundle.title,
             template_detail=ReportSummaryPreviewTemplateDetail(
@@ -1007,23 +1098,29 @@ class EvaluationReportsService(FacultyDirectoryService):
         user: User,
         role_name: RoleName,
         payload: ReportGenerateRequest,
-        period_id: int,
+        resolved,
         target_faculty: User | None,
         department_scope_id: int | None,
         selected_subjects: list[str],
     ):
+        if resolved.run is None:
+            raise ReportsAccessError(
+                code='REPORT_DATA_UNAVAILABLE',
+                message='No report data is available for the selected configuration.',
+                status_code=404,
+            )
         analysis_source = self._analysis_source(payload.source)
         if self._enum_matches(payload.scope, ReportScope.SELF):
             assert target_faculty is not None
             subject_id = await self._period_subject_id_for_values(
+                resolved=resolved,
                 faculty_id=target_faculty.id,
-                period_id=period_id,
                 subject_values=selected_subjects,
             )
             return await self._build_template_detail_for_faculty_scope(
                 scope=await self._build_target_faculty_scope(target_faculty),
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=int(resolved.run.timeframe_id),
                 faculty_id=target_faculty.id,
                 evaluator_source=analysis_source,
                 subject_id=subject_id,
@@ -1037,12 +1134,12 @@ class EvaluationReportsService(FacultyDirectoryService):
                 return await self._build_template_detail_for_department_scope(
                     scope=await self._build_department_scope(user=user),
                     university_id=user.university_id,
-                    period_id=period_id,
+                    timeframe_id=int(resolved.run.timeframe_id),
                     department_id=department_scope_id,
                     evaluator_source=analysis_source,
                     self_available=await self._self_available(
                         university_id=user.university_id,
-                        period_id=period_id,
+                        timeframe_id=int(resolved.run.timeframe_id),
                         faculty_id=user.id,
                     ),
                 )
@@ -1055,7 +1152,7 @@ class EvaluationReportsService(FacultyDirectoryService):
                     department_name=department_name or f'Department {department_scope_id}',
                 ),
                 university_id=user.university_id,
-                period_id=period_id,
+                timeframe_id=int(resolved.run.timeframe_id),
                 department_id=department_scope_id,
                 evaluator_source=analysis_source,
                 available_departments=await self._department_options(user.university_id),
@@ -1063,7 +1160,7 @@ class EvaluationReportsService(FacultyDirectoryService):
         return await self._build_template_detail_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
             university_id=user.university_id,
-            period_id=period_id,
+            timeframe_id=int(resolved.run.timeframe_id),
             evaluator_source=analysis_source,
             available_departments=await self._department_options(user.university_id),
         )
@@ -1084,16 +1181,16 @@ class EvaluationReportsService(FacultyDirectoryService):
     async def _period_subject_id_for_values(
         self,
         *,
+        resolved,
         faculty_id: int,
-        period_id: int,
         subject_values: list[str],
     ) -> int | None:
         if not subject_values:
             return None
         normalized = {self._normalize_subject_value(value) for value in subject_values}
         subject_options = await self._subject_options_for_faculty_period(
+            resolved=resolved,
             faculty_id=faculty_id,
-            period_id=period_id,
         )
         for subject in subject_options:
             values = {
@@ -1819,9 +1916,31 @@ class EvaluationReportsService(FacultyDirectoryService):
         runs: list[object],
         selected_subjects: list[str],
     ) -> bytes:
-        period_ids = [int(resolved.period.id) for resolved in runs if resolved.period is not None]
+        live_runs = [resolved for resolved in runs if resolved.period is not None]
+        historical_runs = [
+            resolved
+            for resolved in runs
+            if resolved.run is not None and resolved.run.timeframe.source_archive_id is not None
+        ]
         submissions = await self._load_matching_submissions(
-            period_ids=period_ids,
+            period_ids=[
+                int(resolved.period.id) for resolved in live_runs if resolved.period is not None
+            ],
+            scope=payload.scope,
+            user=user,
+            role_name=role_name,
+            faculty_user_id=payload.faculty_user_id,
+            department_id=payload.department_id,
+            all_departments=payload.all_departments,
+            source=payload.source,
+            subjects=selected_subjects,
+        )
+        historical_records = await self._load_matching_historical_records(
+            archive_ids=[
+                int(resolved.run.timeframe.source_archive_id)
+                for resolved in historical_runs
+                if resolved.run is not None and resolved.run.timeframe.source_archive_id is not None
+            ],
             scope=payload.scope,
             user=user,
             role_name=role_name,
@@ -1832,11 +1951,18 @@ class EvaluationReportsService(FacultyDirectoryService):
             subjects=selected_subjects,
         )
         workbook = Workbook()
-        raw_sheet = workbook.active
-        raw_sheet.title = 'Raw Evaluation Results'
-        faculty_map = await self._faculty_and_department_maps(submissions)
-        self._populate_raw_sheet(raw_sheet, submissions=submissions, faculty_map=faculty_map)
+        first_sheet = workbook.active
+        if submissions:
+            first_sheet.title = 'Raw Evaluation Results'
+            faculty_map = await self._faculty_and_department_maps(submissions)
+            self._populate_raw_sheet(first_sheet, submissions=submissions, faculty_map=faculty_map)
+        elif historical_records:
+            first_sheet.title = 'Raw Evaluation Results'
+            await self._populate_historical_raw_sheet(first_sheet, records=historical_records)
         summary_sheet = workbook.create_sheet('Summary and Analysis')
+        if submissions and historical_records:
+            historical_sheet = workbook.create_sheet('Historical Evaluation Results')
+            await self._populate_historical_raw_sheet(historical_sheet, records=historical_records)
         bundles = await self._build_summary_period_bundles(
             user=user,
             role_name=role_name,
@@ -1898,6 +2024,178 @@ class EvaluationReportsService(FacultyDirectoryService):
 
         self._autosize_columns(sheet)
         self._apply_compact_raw_sheet_layout(sheet)
+
+    async def _populate_historical_raw_sheet(
+        self,
+        sheet,
+        *,
+        records: list[HistoricalEvaluationRecord],
+    ) -> None:
+        structures_by_archive = {
+            int(record.archive_id): load_historical_template_structure(record.archive)
+            for record in records
+        }
+        question_columns = self._historical_question_columns(
+            records=records,
+            structures_by_archive=structures_by_archive,
+        )
+        headers = [
+            'Academic Year',
+            'Semester',
+            'Assessment Period',
+            'Evaluator Type',
+            'Faculty Name',
+            'Department',
+            'Subject Code',
+            'Subject Name',
+            'Submitted At',
+            *[column.header for column in question_columns],
+        ]
+        sheet.append(headers)
+        self._style_header_row(sheet, row_index=1)
+
+        faculty_map = await self._historical_faculty_and_department_map(records)
+        subject_map = await self._subject_map(
+            [int(record.subject_id) for record in records if record.subject_id is not None]
+        )
+
+        for record in records:
+            faculty_meta = faculty_map.get(int(record.faculty_user_id), {})
+            subject_meta = (
+                subject_map.get(int(record.subject_id), {}) if record.subject_id is not None else {}
+            )
+            item_map = self._historical_record_item_map(
+                record=record,
+                question_columns=question_columns,
+                structures_by_archive=structures_by_archive,
+            )
+            row = [
+                getattr(record.archive, 'academic_year_label', None) or '—',
+                getattr(record.archive, 'semester_label', None) or '—',
+                '—',
+                'Student',
+                faculty_meta.get('faculty_name')
+                or self._historical_faculty_name(record)
+                or f'Faculty {record.faculty_user_id}',
+                faculty_meta.get('department_name') or record.department_label or '—',
+                subject_meta.get('code') or '—',
+                subject_meta.get('name') or record.subject_title or '—',
+                self._format_timestamp(record.registered_on),
+                *[item_map.get(column.key, '') for column in question_columns],
+            ]
+            sheet.append(row)
+
+        self._autosize_columns(sheet)
+        self._apply_compact_raw_sheet_layout(sheet)
+
+    def _historical_question_columns(
+        self,
+        *,
+        records: list[HistoricalEvaluationRecord],
+        structures_by_archive: dict[int, object],
+    ) -> list[_QuestionColumn]:
+        columns: list[_QuestionColumn] = []
+        seen: set[str] = set()
+        for record in records:
+            structure = structures_by_archive.get(int(record.archive_id))
+            if structure is None:
+                continue
+            for question in structure.questions:
+                prompt = str(question.prompt or '').strip()
+                if not prompt:
+                    continue
+                key = (
+                    f'id:{question.template_question_id}'
+                    if question.template_question_id is not None
+                    else f'prompt:{self._normalize_subject_value(prompt)}'
+                )
+                if key in seen:
+                    continue
+                seen.add(key)
+                columns.append(
+                    _QuestionColumn(
+                        key=key,
+                        header=self._unique_header(columns=columns, prompt=prompt),
+                    )
+                )
+        return columns
+
+    def _historical_record_item_map(
+        self,
+        *,
+        record: HistoricalEvaluationRecord,
+        question_columns: list[_QuestionColumn],
+        structures_by_archive: dict[int, object],
+    ) -> dict[str, object]:
+        header_keys = {column.key for column in question_columns}
+        values: dict[str, object] = {}
+        structure = structures_by_archive.get(int(record.archive_id))
+        if structure is not None:
+            questions_by_section = section_question_map(structure)
+            for section in record.sections:
+                questions = questions_by_section.get(int(section.section_number), ())
+                rating_values = self._parse_historical_rating_values(section.rating_values_csv)
+                for question, rating_value in zip(questions, rating_values, strict=False):
+                    key = f'id:{question.template_question_id}'
+                    if key in header_keys:
+                        values[key] = rating_value
+        for response in record.open_responses:
+            prompt = str(response.question_prompt_snapshot or '').strip()
+            key = (
+                f'id:{response.template_question_id}'
+                if response.template_question_id is not None
+                else f'prompt:{self._normalize_subject_value(prompt)}'
+            )
+            if key in header_keys:
+                values[key] = response.response_text
+        return {column.key: values.get(column.key, '') for column in question_columns}
+
+    async def _historical_faculty_and_department_map(
+        self,
+        records: list[HistoricalEvaluationRecord],
+    ) -> dict[int, dict[str, str | None]]:
+        faculty_ids = sorted(
+            {
+                int(record.faculty_user_id)
+                for record in records
+                if record.faculty_user_id is not None
+            }
+        )
+        faculty_map = await self._faculty_user_map(faculty_ids)
+        department_ids = sorted(
+            {
+                int(meta['department_id'])
+                for meta in faculty_map.values()
+                if meta.get('department_id') is not None
+            }
+        )
+        department_map = await self._department_name_map(department_ids)
+        return {
+            faculty_id: {
+                'faculty_name': str(meta['faculty_name']),
+                'department_name': (
+                    None
+                    if meta.get('department_id') is None
+                    else department_map.get(int(meta['department_id']))
+                ),
+            }
+            for faculty_id, meta in faculty_map.items()
+        }
+
+    def _historical_faculty_name(self, record: HistoricalEvaluationRecord) -> str | None:
+        full_name = ' '.join(
+            part
+            for part in (
+                str(record.faculty_first_name or '').strip(),
+                str(record.faculty_last_name or '').strip(),
+            )
+            if part
+        ).strip()
+        return full_name or None
+
+    def _parse_historical_rating_values(self, value: str) -> list[int]:
+        parts = [part.strip() for part in value.split(',')]
+        return [int(part) for part in parts if part]
 
     def _populate_summary_sheet(
         self,
@@ -2208,6 +2506,20 @@ class EvaluationReportsService(FacultyDirectoryService):
                 self._assessment_period_label(period.assessment_period),
             ]
         )
+
+    def _resolved_period_title(self, resolved) -> str:
+        if resolved.run is None:
+            return 'Unknown Period'
+        if resolved.period is not None:
+            return self._period_title(resolved.period)
+        _period_label, school_year_label, semester_label = self._resolved_timeframe_labels(resolved)
+        assessment_period = self._resolved_assessment_period(resolved)
+        fragments = [school_year_label]
+        if semester_label:
+            fragments.append(semester_label)
+        if assessment_period:
+            fragments.append(self._assessment_period_label(assessment_period))
+        return ' · '.join(fragment for fragment in fragments if fragment) or 'Historical Evaluation'
 
     def _report_academic_year_label(self, period: EvaluationPeriod) -> str:
         school_year = period.term.school_year

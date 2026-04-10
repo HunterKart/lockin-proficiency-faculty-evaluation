@@ -27,10 +27,10 @@ const SCHOOL_YEAR_MANAGER_KEY = ['academic', 'school-years'] as const
 const SCHOOL_YEAR_CREATE_VALIDATION_KEY = ['academic', 'school-years', 'create-validation'] as const
 const SCHOOL_YEAR_TERMS_EDIT_STATE_KEY = ['academic', 'school-years', 'terms-edit-state'] as const
 
-export const academicTermsQueryOptions = () =>
+export const academicTermsQueryOptions = (params: { includeInactive?: boolean } = {}) =>
   queryOptions({
-    queryKey: ACADEMIC_TERMS_KEY,
-    queryFn: fetchAcademicTerms,
+    queryKey: [...ACADEMIC_TERMS_KEY, params.includeInactive ? 'include-inactive' : 'active-only'],
+    queryFn: () => fetchAcademicTerms(params),
   })
 
 export const academicModalitiesQueryOptions = () =>
@@ -39,8 +39,8 @@ export const academicModalitiesQueryOptions = () =>
     queryFn: fetchAcademicModalities,
   })
 
-export function useAcademicTerms() {
-  return useQuery(academicTermsQueryOptions())
+export function useAcademicTerms(params: { includeInactive?: boolean } = {}) {
+  return useQuery(academicTermsQueryOptions(params))
 }
 
 export function useAcademicModalities() {
