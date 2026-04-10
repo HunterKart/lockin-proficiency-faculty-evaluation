@@ -542,6 +542,39 @@ async def test_analyze_historical_import_rejects_open_response_slot_mismatch(
 
 
 @pytest.mark.asyncio
+async def test_analyze_historical_import_returns_row_error_for_blank_registered_on(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(registered_on=''),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['rowsDetected'] == 1
+    assert body['validRows'] == 0
+    assert body['warningCount'] == 0
+    assert body['errorCount'] == 1
+    assert body['rows'][0]['registeredOn'] == ''
+    assert 'registered on must be a valid date and time.' in [
+        message.lower() for message in body['rows'][0]['messages']
+    ]
+
+
+@pytest.mark.asyncio
 async def test_analyze_historical_import_rejects_files_above_50_mb(
     api_client: AsyncClient,
     admin_context: AdminContext,

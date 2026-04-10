@@ -299,6 +299,7 @@ class HistoricalEvaluationsImportRowInput(CamelCaseModel):
 
 
 class HistoricalEvaluationsImportRowPreview(HistoricalEvaluationsImportRowInput):
+    registered_on: str = Field(..., max_length=64)
     status: Literal['valid', 'warning', 'error']
     messages: list[str] = Field(default_factory=list)
     matched_student_id: int | None = Field(default=None, ge=1)
