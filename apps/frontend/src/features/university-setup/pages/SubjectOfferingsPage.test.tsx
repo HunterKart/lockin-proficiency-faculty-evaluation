@@ -217,7 +217,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     ])
 
     expect(screen.queryByRole('columnheader', { name: /^Program$/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Import offerings/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Import$/i })).toBeEnabled()
     expect(screen.getByText('TTHSU • 2:30 PM – 3:30 PM')).toBeInTheDocument()
   })
 
@@ -338,7 +338,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     renderWithQueryClient(<SubjectOfferingsPage />)
     await screen.findByText('00049626')
 
-    await user.click(screen.getByRole('button', { name: /Import offerings/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /Download Template/i }))
 
     expect(downloadSubjectOfferingsTemplate).toHaveBeenCalledTimes(1)
@@ -350,7 +350,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     renderWithQueryClient(<SubjectOfferingsPage />)
     await screen.findByText('00049626')
 
-    await user.click(screen.getByRole('button', { name: /Import offerings/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
 
     const fileInput = within(dialog).getByLabelText(/CSV File/i)

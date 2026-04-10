@@ -60,6 +60,12 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
+import {
+  UniversitySetupImportIssueSummary,
+  type UniversitySetupImportIssueRow,
+} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
@@ -394,6 +400,21 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const importHasBlockingErrors =
     importAnalysis != null &&
     (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+  const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importAnalysis?.rows ?? [])
+        .filter((row) => row.status === 'error')
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: 'error' as const,
+          messages: row.messages,
+        })),
+    [importAnalysis],
+  )
+  const importReviewPagination = useImportReviewPagination({
+    items: importAnalysis?.rows ?? [],
+    resetKey: importAnalysis,
+  })
 
   const requiredErrors = useMemo(() => {
     const errors: Partial<Record<keyof OfferingFormState | 'timeRange', string>> = {}
@@ -620,7 +641,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
               onClick={() => setImportState((current) => ({ ...current, open: true }))}
             >
               <Upload className="mr-2 size-4" />
-              Import offerings
+              Import
             </Button>
             <Button onClick={openAddOffering}>
               <Plus className="mr-2 size-4" />
@@ -800,69 +821,82 @@ export default function SubjectOfferingsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                    <div className="mb-4 flex items-start gap-4">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-2 text-sm text-muted-foreground">
-                        <p className="font-medium text-foreground">CSV import format</p>
-                        <p>
-                          Use one row per subject offering. The template includes beginner-friendly
-                          examples you can replace with your own schedule data.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-4 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">What each column means</p>
-                        <p>
-                          <span className="font-medium text-foreground">academic_year_label</span>:
-                          the school year label exactly as used in the system, like `2025-2026`.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">semester</span>: the
-                          semester name exactly as used in the system, like `1st Semester`.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">modality</span>: the class
-                          delivery mode, like `Face-to-Face`, `Hybrid`, or `Online`.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">edp_code</span>: the unique
-                          offering code for that class section.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">subject_code</span>: an
-                          existing subject code from the Subjects page.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">faculty_school_id</span>:
-                          the School ID of an existing faculty user.
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">Before you upload</p>
-                        <p>`subject_type` must be `Standard`, `Elective`, `Lab`, or `Other`.</p>
-                        <p>
-                          `days` should match your usual meeting pattern, like `MWF`, `MW`, or
-                          `TTh`.
-                        </p>
-                        <p>
-                          `start_time` and `end_time` must use 24-hour time like `08:00` or `13:30`.
-                        </p>
-                        <p>
-                          Subject codes, faculty School IDs, modalities, and academic terms must
-                          already exist in the system.
-                        </p>
-                        <p>
-                          Keep the header row exactly as it is in the template, and save the file as
-                          CSV before uploading.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <UniversitySetupImportGuidanceCard
+                    summary="Use one row per subject offering. The template includes beginner-friendly examples you can replace with your own schedule data."
+                    columnEntries={[
+                      {
+                        label: 'academic_year_label',
+                        content: (
+                          <>
+                            the school year label exactly as used in the system, like `2025-2026`.
+                          </>
+                        ),
+                      },
+                      {
+                        label: 'semester',
+                        content: (
+                          <>the semester name exactly as used in the system, like `1st Semester`.</>
+                        ),
+                      },
+                      {
+                        label: 'modality',
+                        content: (
+                          <>the class delivery mode, like `Face-to-Face`, `Hybrid`, or `Online`.</>
+                        ),
+                      },
+                      {
+                        label: 'edp_code',
+                        content: <>the unique offering code for that class section.</>,
+                      },
+                      {
+                        label: 'subject_code',
+                        content: <>an existing subject code from the Subjects page.</>,
+                      },
+                      {
+                        label: 'faculty_school_id',
+                        content: <>the School ID of an existing faculty user.</>,
+                      },
+                    ]}
+                    beforeUploadEntries={[
+                      {
+                        content: (
+                          <>`subject_type` must be `Standard`, `Elective`, `Lab`, or `Other`.</>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            `days` should match your usual meeting pattern, like `MWF`, `MW`, or
+                            `TTh`.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            `start_time` and `end_time` must use 24-hour time like `08:00` or
+                            `13:30`.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            Subject codes, faculty School IDs, modalities, and academic terms must
+                            already exist in the system.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            Keep the header row exactly as it is in the template, and save the file
+                            as CSV before uploading.
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
 
                   <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
                     {!importState.file ? (
@@ -1046,6 +1080,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     </div>
                   </div>
 
+                  <UniversitySetupImportIssueSummary rows={importErrorRows} />
+
                   {importAnalysis?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
                       {importAnalysis.globalErrors.map((message) => (
@@ -1054,35 +1090,35 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     </div>
                   ) : null}
 
-                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <p className="font-medium text-foreground">Duplicate handling</p>
-                        <p className="text-sm text-muted-foreground">
-                          Existing offerings matched by EDP code will follow one global action.
-                        </p>
+                  {importAnalysis?.duplicateMatches.length ? (
+                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div>
+                          <p className="font-medium text-foreground">Duplicate handling</p>
+                          <p className="text-sm text-muted-foreground">
+                            Existing offerings matched by EDP code will follow one global action.
+                          </p>
+                        </div>
+                        <div className="w-full lg:w-72">
+                          <SharedSelectField
+                            id="offering-import-duplicate-mode"
+                            label="Duplicate mode"
+                            value={importState.duplicateMode}
+                            onValueChange={(value) =>
+                              setImportState((current) => ({
+                                ...current,
+                                duplicateMode: value as ImportDuplicateMode,
+                              }))
+                            }
+                            options={[
+                              { value: 'replace', label: 'Replace existing' },
+                              { value: 'skip', label: 'Skip duplicates' },
+                            ]}
+                            placeholder="Select duplicate mode"
+                          />
+                        </div>
                       </div>
-                      <div className="w-full lg:w-72">
-                        <SharedSelectField
-                          id="offering-import-duplicate-mode"
-                          label="Duplicate mode"
-                          value={importState.duplicateMode}
-                          onValueChange={(value) =>
-                            setImportState((current) => ({
-                              ...current,
-                              duplicateMode: value as ImportDuplicateMode,
-                            }))
-                          }
-                          options={[
-                            { value: 'replace', label: 'Replace existing' },
-                            { value: 'skip', label: 'Skip duplicates' },
-                          ]}
-                          placeholder="Select duplicate mode"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                      {importAnalysis?.duplicateMatches.length ? (
+                      <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
                             {importAnalysis.duplicateMatches.length} duplicate match
@@ -1096,11 +1132,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
                             </p>
                           ))}
                         </div>
-                      ) : (
-                        <p>No duplicate EDP codes were found.</p>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <div className="rounded-xl border border-border bg-card shadow-sm">
                     <div className="max-h-[38vh] overflow-auto">
@@ -1117,7 +1151,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importAnalysis?.rows.map((row) => (
+                          {importReviewPagination.pagedItems.map((row) => (
                             <TableRow key={`${row.rowNumber}-${row.edpCode}`}>
                               <TableCell>{row.rowNumber}</TableCell>
                               <TableCell className="font-semibold text-foreground tabular-nums">
@@ -1159,6 +1193,15 @@ export default function SubjectOfferingsPage(): JSX.Element {
                           ))}
                         </TableBody>
                       </Table>
+                    </div>
+                    <div className="border-t border-border px-4 py-3">
+                      <TablePagination
+                        pagination={importReviewPagination.pagination}
+                        onPageChange={importReviewPagination.setPage}
+                        onPageSizeChange={importReviewPagination.setPageSize}
+                        pageSizeOptions={PAGE_SIZE_OPTIONS}
+                        showFirstLastButtons={false}
+                      />
                     </div>
                   </div>
                 </div>

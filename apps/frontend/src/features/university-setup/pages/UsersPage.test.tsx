@@ -153,7 +153,7 @@ describe('UsersPage', () => {
 
     expect(await screen.findByText('Bautista')).toBeInTheDocument()
     expect(screen.getByText('BS Information Technology')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Import CSV/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Import$/i })).toBeEnabled()
   })
 
   it('does not expose Admin as an add-user role option', async () => {
@@ -241,7 +241,7 @@ describe('UsersPage', () => {
     renderWithQueryClient(<UsersPage />)
     await screen.findByText('Bautista')
 
-    await user.click(screen.getByRole('button', { name: /Import CSV/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /Download Template/i }))
 
     expect(downloadUniversityUsersTemplate).toHaveBeenCalledTimes(1)
@@ -253,7 +253,7 @@ describe('UsersPage', () => {
     renderWithQueryClient(<UsersPage />)
     await screen.findByText('Bautista')
 
-    await user.click(screen.getByRole('button', { name: /Import CSV/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Users/i })
     await user.upload(
       within(dialog).getByLabelText(/Users import file/i),
@@ -303,15 +303,18 @@ describe('UsersPage', () => {
     })
   })
 
-  it('shows the updated 25 MB helper copy and rejects oversized csv imports', async () => {
+  it('keeps import guidance collapsed by default and rejects oversized csv imports', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<UsersPage />)
     await screen.findByText('Bautista')
 
-    await user.click(screen.getByRole('button', { name: /Import CSV/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Users/i })
 
+    expect(within(dialog).queryByText(/What each column means/i)).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: /Show CSV import guidance/i }))
+    expect(within(dialog).getByText(/What each column means/i)).toBeVisible()
     expect(within(dialog).getByText(/CSV files only \(Max\. 25MB\)/i)).toBeVisible()
 
     const oversizedFile = new File(['role,school_id\nstudent,1\n'], 'users.csv', {

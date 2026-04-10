@@ -123,7 +123,7 @@ function buildTemplateSummary(
 }
 
 async function advanceToUploadStep(user: ReturnType<typeof userEvent.setup>): Promise<void> {
-  await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+  await user.click(screen.getByRole('button', { name: /^Import$/i }))
   const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
   await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
   await selectOptionByLabel(user, /Select academic year/i, /^2026-2027$/i)
@@ -278,7 +278,7 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
 
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
     expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
@@ -312,7 +312,7 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
     await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
@@ -329,7 +329,7 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
     expect(

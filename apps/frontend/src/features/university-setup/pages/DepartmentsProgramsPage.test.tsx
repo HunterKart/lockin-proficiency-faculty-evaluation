@@ -480,7 +480,178 @@ describe('DepartmentsProgramsPage', () => {
 
     await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
+    expect(await within(dialog).findByText(/Rows with errors/i)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: /Show errored rows summary/i }))
+    expect(within(dialog).getAllByText(/Unknown major department alias "UNKNOWN"\./i)).toHaveLength(
+      2,
+    )
+
     const importButton = await screen.findByRole('button', { name: /Import Rows/i })
     expect(importButton).toBeDisabled()
+  })
+
+  it('keeps grouped department import rows together when paginating the review table', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValueOnce({
+      rowsDetected: 12,
+      validRows: 12,
+      warningCount: 0,
+      errorCount: 0,
+      globalErrors: [],
+      rows: [
+        {
+          rowNumber: 2,
+          rowType: 'department',
+          entityCode: 'DEP1',
+          entityName: 'Department 1',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 3,
+          rowType: 'program',
+          entityCode: 'PROG1',
+          entityName: 'Program 1',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP1',
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 4,
+          rowType: 'department',
+          entityCode: 'DEP2',
+          entityName: 'Department 2',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 5,
+          rowType: 'program',
+          entityCode: 'PROG2',
+          entityName: 'Program 2',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP2',
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 6,
+          rowType: 'department',
+          entityCode: 'DEP3',
+          entityName: 'Department 3',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 7,
+          rowType: 'program',
+          entityCode: 'PROG3',
+          entityName: 'Program 3',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP3',
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 8,
+          rowType: 'department',
+          entityCode: 'DEP4',
+          entityName: 'Department 4',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 9,
+          rowType: 'program',
+          entityCode: 'PROG4',
+          entityName: 'Program 4',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP4',
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 10,
+          rowType: 'department',
+          entityCode: 'DEP5',
+          entityName: 'Department 5',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 11,
+          rowType: 'program',
+          entityCode: 'PROG5',
+          entityName: 'Program 5',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP5',
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 12,
+          rowType: 'department',
+          entityCode: 'DEP6',
+          entityName: 'Department 6',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 13,
+          rowType: 'program',
+          entityCode: 'PROG6',
+          entityName: 'Program 6',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP6',
+          status: 'valid',
+          messages: [],
+        },
+      ],
+      duplicateMatches: [],
+    })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(
+        [
+          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
+            'department,DEP1,Department 1,COL,\n',
+        ],
+        'departments_programs.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    expect(await within(dialog).findByText(/Page 1 of 2 \(6 total\)/i)).toBeInTheDocument()
+    expect(within(dialog).getByText('Department 1')).toBeVisible()
+    expect(within(dialog).getByText('Program 1')).toBeVisible()
+    expect(within(dialog).queryByText('Department 6')).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: /Go to next page/i }))
+
+    expect(await within(dialog).findByText(/Page 2 of 2 \(6 total\)/i)).toBeInTheDocument()
+    expect(within(dialog).getByText('Department 6')).toBeVisible()
+    expect(within(dialog).getByText('Program 6')).toBeVisible()
+    expect(within(dialog).queryByText('Department 1')).not.toBeInTheDocument()
   })
 })

@@ -56,6 +56,12 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
+import {
+  UniversitySetupImportIssueSummary,
+  type UniversitySetupImportIssueRow,
+} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
@@ -201,6 +207,21 @@ export default function SubjectsPage(): JSX.Element {
   const importHasBlockingErrors =
     importAnalysis != null &&
     (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+  const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importAnalysis?.rows ?? [])
+        .filter((row) => row.status === 'error')
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: 'error' as const,
+          messages: row.messages,
+        })),
+    [importAnalysis],
+  )
+  const importReviewPagination = useImportReviewPagination({
+    items: importAnalysis?.rows ?? [],
+    resetKey: importAnalysis,
+  })
 
   const duplicateCourseCode = useMemo(() => {
     const normalized = subjectForm.courseCode.trim().toLowerCase()
@@ -395,7 +416,7 @@ export default function SubjectsPage(): JSX.Element {
               onClick={() => setImportState((current) => ({ ...current, open: true }))}
             >
               <Upload className="mr-2 size-4" />
-              Import subject
+              Import
             </Button>
             <Button onClick={openAddSubject}>
               <Plus className="mr-2 size-4" />
@@ -546,43 +567,39 @@ export default function SubjectsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                    <div className="mb-4 flex items-start gap-4">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-2 text-sm text-muted-foreground">
-                        <p className="font-medium text-foreground">CSV import format</p>
-                        <p>
-                          Use one row per subject. This template is beginner-friendly and already
-                          includes example rows you can replace with your own subject list.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-4 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">What each column means</p>
-                        <p>
-                          <span className="font-medium text-foreground">subject_code</span>: the
-                          short subject code used by the school, like `CHEM101`.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">subject_title</span>: the
-                          full name students and faculty should see, like `General Chemistry`.
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">Before you upload</p>
-                        <p>Use one row per subject and keep the first row exactly as the header.</p>
-                        <p>Save the file as CSV before uploading.</p>
-                        <p>
-                          If a subject code already exists, you can choose to replace it or skip it
-                          after analysis.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <UniversitySetupImportGuidanceCard
+                    summary="Use one row per subject. This template is beginner-friendly and already includes example rows you can replace with your own subject list."
+                    columnEntries={[
+                      {
+                        label: 'subject_code',
+                        content: <>the short subject code used by the school, like `CHEM101`.</>,
+                      },
+                      {
+                        label: 'subject_title',
+                        content: (
+                          <>
+                            the full name students and faculty should see, like `General Chemistry`.
+                          </>
+                        ),
+                      },
+                    ]}
+                    beforeUploadEntries={[
+                      {
+                        content: (
+                          <>Use one row per subject and keep the first row exactly as the header.</>
+                        ),
+                      },
+                      { content: <>Save the file as CSV before uploading.</> },
+                      {
+                        content: (
+                          <>
+                            If a subject code already exists, you can choose to replace it or skip
+                            it after analysis.
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
 
                   <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
                     {!importState.file ? (
@@ -766,6 +783,8 @@ export default function SubjectsPage(): JSX.Element {
                     </div>
                   </div>
 
+                  <UniversitySetupImportIssueSummary rows={importErrorRows} />
+
                   {importAnalysis?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
                       {importAnalysis.globalErrors.map((message) => (
@@ -774,35 +793,35 @@ export default function SubjectsPage(): JSX.Element {
                     </div>
                   ) : null}
 
-                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <p className="font-medium text-foreground">Duplicate handling</p>
-                        <p className="text-sm text-muted-foreground">
-                          Existing subjects matched by code will follow one global action.
-                        </p>
+                  {importAnalysis?.duplicateMatches.length ? (
+                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div>
+                          <p className="font-medium text-foreground">Duplicate handling</p>
+                          <p className="text-sm text-muted-foreground">
+                            Existing subjects matched by code will follow one global action.
+                          </p>
+                        </div>
+                        <div className="w-full lg:w-72">
+                          <SelectField
+                            id="subject-import-duplicate-mode"
+                            label="Duplicate mode"
+                            value={importState.duplicateMode}
+                            onValueChange={(value) =>
+                              setImportState((current) => ({
+                                ...current,
+                                duplicateMode: value as ImportDuplicateMode,
+                              }))
+                            }
+                            options={[
+                              { value: 'replace', label: 'Replace existing' },
+                              { value: 'skip', label: 'Skip duplicates' },
+                            ]}
+                            placeholder="Select duplicate mode"
+                          />
+                        </div>
                       </div>
-                      <div className="w-full lg:w-72">
-                        <SelectField
-                          id="subject-import-duplicate-mode"
-                          label="Duplicate mode"
-                          value={importState.duplicateMode}
-                          onValueChange={(value) =>
-                            setImportState((current) => ({
-                              ...current,
-                              duplicateMode: value as ImportDuplicateMode,
-                            }))
-                          }
-                          options={[
-                            { value: 'replace', label: 'Replace existing' },
-                            { value: 'skip', label: 'Skip duplicates' },
-                          ]}
-                          placeholder="Select duplicate mode"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                      {importAnalysis?.duplicateMatches.length ? (
+                      <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
                             {importAnalysis.duplicateMatches.length} duplicate match
@@ -819,11 +838,9 @@ export default function SubjectsPage(): JSX.Element {
                             </p>
                           ))}
                         </div>
-                      ) : (
-                        <p>No duplicate subject codes were found.</p>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <div className="rounded-xl border border-border bg-card shadow-sm">
                     <div className="max-h-[38vh] overflow-auto">
@@ -838,7 +855,7 @@ export default function SubjectsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importAnalysis?.rows.map((row) => (
+                          {importReviewPagination.pagedItems.map((row) => (
                             <TableRow key={`${row.rowNumber}-${row.subjectCode}`}>
                               <TableCell>{row.rowNumber}</TableCell>
                               <TableCell className="font-medium text-foreground">
@@ -866,6 +883,15 @@ export default function SubjectsPage(): JSX.Element {
                           ))}
                         </TableBody>
                       </Table>
+                    </div>
+                    <div className="border-t border-border px-4 py-3">
+                      <TablePagination
+                        pagination={importReviewPagination.pagination}
+                        onPageChange={importReviewPagination.setPage}
+                        onPageSizeChange={importReviewPagination.setPageSize}
+                        pageSizeOptions={PAGE_SIZE_OPTIONS}
+                        showFirstLastButtons={false}
+                      />
                     </div>
                   </div>
                 </div>

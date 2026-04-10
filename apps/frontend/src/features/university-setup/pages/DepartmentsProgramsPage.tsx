@@ -67,6 +67,12 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
+import {
+  UniversitySetupImportIssueSummary,
+  type UniversitySetupImportIssueRow,
+} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
@@ -727,6 +733,21 @@ export default function DepartmentsProgramsPage(): JSX.Element {
 
     return grouped
   }, [importAnalysis])
+  const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importAnalysis?.rows ?? [])
+        .filter((row) => row.status === 'error')
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: 'error' as const,
+          messages: row.messages,
+        })),
+    [importAnalysis],
+  )
+  const importReviewPagination = useImportReviewPagination({
+    items: importRowsGroupedForDisplay,
+    resetKey: importAnalysis,
+  })
 
   useEffect(() => {
     if (!importAnalysis) {
@@ -1122,53 +1143,53 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                    <div className="flex items-start gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">CSV import format</p>
-                        <p className="text-sm text-muted-foreground">
-                          Use one row per department or program. The template already includes
-                          sample rows you can copy and replace with your own department and program
-                          names.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">What each column means</p>
-                        <p>
-                          <span className="font-medium text-foreground">row_type</span>: use
-                          `department` for a department row or `program` for a program row.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">entity_code</span>: the
-                          short code for that department or program, like `COE` or `BSCE`.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">entity_name</span>: the full
-                          name that should appear in the system.
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">Before you upload</p>
-                        <p>
-                          For department rows, fill in `major_department_alias` with an existing
-                          major department code, like `COL`.
-                        </p>
-                        <p>
-                          For program rows, leave `major_department_alias` blank and put the
-                          department code in `department_alias`, like `COE`.
-                        </p>
-                        <p>
-                          Keep the header row exactly as it is in the template, and save the file as
-                          CSV before uploading.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <UniversitySetupImportGuidanceCard
+                    summary="Use one row per department or program. The template already includes sample rows you can copy and replace with your own department and program names."
+                    columnEntries={[
+                      {
+                        label: 'row_type',
+                        content: (
+                          <>use `department` for a department row or `program` for a program row.</>
+                        ),
+                      },
+                      {
+                        label: 'entity_code',
+                        content: (
+                          <>the short code for that department or program, like `COE` or `BSCE`.</>
+                        ),
+                      },
+                      {
+                        label: 'entity_name',
+                        content: <>the full name that should appear in the system.</>,
+                      },
+                    ]}
+                    beforeUploadEntries={[
+                      {
+                        content: (
+                          <>
+                            For department rows, fill in `major_department_alias` with an existing
+                            major department code, like `COL`.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            For program rows, leave `major_department_alias` blank and put the
+                            department code in `department_alias`, like `COE`.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            Keep the header row exactly as it is in the template, and save the file
+                            as CSV before uploading.
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
 
                   <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
                     {!importState.file ? (
@@ -1358,6 +1379,8 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     </div>
                   </div>
 
+                  <UniversitySetupImportIssueSummary rows={importErrorRows} />
+
                   {importAnalysis?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
                       {importAnalysis.globalErrors.map((message) => (
@@ -1366,36 +1389,36 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     </div>
                   ) : null}
 
-                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <p className="font-medium text-foreground">Duplicate handling</p>
-                        <p className="text-sm text-muted-foreground">
-                          Existing departments or programs matched by code will follow one global
-                          action.
-                        </p>
+                  {importAnalysis?.duplicateMatches.length ? (
+                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div>
+                          <p className="font-medium text-foreground">Duplicate handling</p>
+                          <p className="text-sm text-muted-foreground">
+                            Existing departments or programs matched by code will follow one global
+                            action.
+                          </p>
+                        </div>
+                        <div className="w-full lg:w-72">
+                          <SelectField
+                            id="import-duplicate-mode"
+                            label="Duplicate mode"
+                            value={importState.duplicateMode}
+                            onValueChange={(value) =>
+                              setImportState((current) => ({
+                                ...current,
+                                duplicateMode: value as ImportDuplicateMode,
+                              }))
+                            }
+                            options={[
+                              { value: 'replace', label: 'Replace existing' },
+                              { value: 'skip', label: 'Skip duplicates' },
+                            ]}
+                            placeholder="Select duplicate mode"
+                          />
+                        </div>
                       </div>
-                      <div className="w-full lg:w-72">
-                        <SelectField
-                          id="import-duplicate-mode"
-                          label="Duplicate mode"
-                          value={importState.duplicateMode}
-                          onValueChange={(value) =>
-                            setImportState((current) => ({
-                              ...current,
-                              duplicateMode: value as ImportDuplicateMode,
-                            }))
-                          }
-                          options={[
-                            { value: 'replace', label: 'Replace existing' },
-                            { value: 'skip', label: 'Skip duplicates' },
-                          ]}
-                          placeholder="Select duplicate mode"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                      {importAnalysis?.duplicateMatches.length ? (
+                      <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
                             {importAnalysis.duplicateMatches.length} duplicate match
@@ -1409,11 +1432,9 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                             </p>
                           ))}
                         </div>
-                      ) : (
-                        <p>No duplicate department or program codes were found.</p>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <div className="rounded-xl border border-border bg-card shadow-sm">
                     <div className="max-h-[38vh] overflow-auto">
@@ -1430,7 +1451,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importRowsGroupedForDisplay.map((entry) => {
+                          {importReviewPagination.pagedItems.map((entry) => {
                             if (entry.kind === 'program') {
                               const row = entry.row
                               const parentDepartmentName =
@@ -1583,6 +1604,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           })}
                         </TableBody>
                       </Table>
+                    </div>
+                    <div className="border-t border-border px-4 py-3">
+                      <TablePagination
+                        pagination={importReviewPagination.pagination}
+                        onPageChange={importReviewPagination.setPage}
+                        onPageSizeChange={importReviewPagination.setPageSize}
+                        pageSizeOptions={PAGE_SIZE_OPTIONS}
+                        showFirstLastButtons={false}
+                      />
                     </div>
                   </div>
                 </div>
