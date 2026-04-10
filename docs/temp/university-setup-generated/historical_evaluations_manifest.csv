@@ -1,0 +1,25 @@
+source_path,source_label,education_level,academic_year_label,semester_label,sheet_row_tags,data_rows,compatible_rows,action,recommended_chunk_count,missing_headers,section_numbers,open_response_orders
+docs/temp/1. 2020-2021 2nd sem/BasicED.xlsx,BasicED.xlsx,Basic Ed,2020-2021,2nd Semester,1031899,287,284,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/1. 2020-2021 2nd sem/College.xlsx,College.xlsx,College,2020-2021,2nd Semester,1044,1043,1043,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/1. 2020-2021 2nd sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2020-2021,2nd Semester,979557,593,593,split_required,10,,"1, 2, 3, 4, 5",1
+docs/temp/2. 2021-2022 1st sem/BasicEd.xlsx,BasicEd.xlsx,Basic Ed,2021-2022,1st Semester,396,395,395,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/2. 2021-2022 1st sem/College.xlsx,College.xlsx,College,2021-2022,1st Semester,1556,1555,1555,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/2. 2021-2022 1st sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2021-2022,1st Semester,1022380,932,932,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/3. 2021-2022 2nd sem/College.xlsx,College.xlsx,College,2021-2022,2nd Semester,976746,999,999,split_required,10,,"1, 2, 3, 4, 5",1
+docs/temp/3. 2021-2022 2nd sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2021-2022,2nd Semester,1025111,549,549,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/4. 2022-2023 1st sem/College.xlsx,College.xlsx,College,2022-2023,1st Semester,1085,1084,1084,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/4. 2022-2023 1st sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2022-2023,1st Semester,1024274,661,661,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/5. 2022-2023 2nd sem/BasicEd.xlsx,BasicEd.xlsx,Basic Ed,2022-2023,2nd Semester,500,499,499,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/5. 2022-2023 2nd sem/College.xlsx,College.xlsx,College,2022-2023,2nd Semester,1127,1126,1126,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/5. 2022-2023 2nd sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2022-2023,2nd Semester,995563,509,509,split_required,10,,"1, 2, 3, 4, 5",1
+docs/temp/6. 2023-2024 1st sem/College.xlsx,College.xlsx,College,2023-2024,1st Semester,1756,1755,1755,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/6. 2023-2024 1st sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2023-2024,1st Semester,618,617,617,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/7. 2023-2024 2nd sem/BasicEd.xlsx,BasicEd.xlsx,Basic Ed,2023-2024,2nd Semester,1035717,488,488,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/7. 2023-2024 2nd sem/College.xlsx,College.xlsx,College,2023-2024,2nd Semester,874,873,873,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/7. 2023-2024 2nd sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2023-2024,2nd Semester,682,681,681,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/8. Summer 2024/BE.xlsx,BE.xlsx,Basic Ed,2023-2024,Summer,1047264,425,425,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/8. Summer 2024/CL.xlsx,CL.xlsx,College,2023-2024,Summer,1040492,158,158,split_required,11,,"1, 2, 3, 4, 5",1
+docs/temp/8. Summer 2024/SH.xlsx,SH.xlsx,Senior High,2023-2024,Summer,125,124,124,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/9. 2024-2025 1st sem/BasicEd.xlsx,BasicEd.xlsx,Basic Ed,2024-2025,1st Semester,545,544,544,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/9. 2024-2025 1st sem/College.xlsx,College.xlsx,College,2024-2025,1st Semester,1637,1636,1636,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
+docs/temp/9. 2024-2025 1st sem/SeniorHigh.xlsx,SeniorHigh.xlsx,Senior High,2024-2025,1st Semester,1197,1196,1196,direct_xlsx_safe,1,,"1, 2, 3, 4, 5",1
