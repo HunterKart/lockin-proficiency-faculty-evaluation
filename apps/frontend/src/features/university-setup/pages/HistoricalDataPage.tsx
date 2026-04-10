@@ -782,7 +782,7 @@ export default function HistoricalDataPage(): JSX.Element {
         actions={
           <Button onClick={openImportDialog}>
             <Upload className="mr-2 size-4" />
-            Import Historical Evaluations
+            Import
           </Button>
         }
       />
@@ -855,7 +855,7 @@ export default function HistoricalDataPage(): JSX.Element {
                       </div>
                       <Button onClick={openImportDialog}>
                         <Upload className="mr-2 size-4" />
-                        Import Historical Evaluations
+                        Import
                       </Button>
                     </div>
                   ) : (

@@ -126,7 +126,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
       'Date Uploaded',
       'Actions',
     ])
-    expect(screen.getByRole('button', { name: /Import Enrollments/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Import$/i })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Add Enrollment/i })).not.toBeInTheDocument()
     expect(
       await screen.findByRole('button', {
@@ -153,7 +153,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: /Import Enrollments/i }))
+    await user.click(await screen.findByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /^Continue$/i }))
     await user.click(screen.getByRole('button', { name: /Download Template/i }))
 
@@ -164,7 +164,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     renderPage()
 
-    await user.click(await screen.findByRole('button', { name: /Import Enrollments/i }))
+    await user.click(await screen.findByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /^Continue$/i }))
 
     const dialog = screen.getByRole('dialog', { name: /Import Enrollments/i })

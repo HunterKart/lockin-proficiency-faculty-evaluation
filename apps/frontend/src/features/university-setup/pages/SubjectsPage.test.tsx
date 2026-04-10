@@ -102,7 +102,7 @@ describe('SubjectsPage', () => {
     renderWithQueryClient(<SubjectsPage />)
 
     expect(await screen.findByText('ENGL 100')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Import subject/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Import$/i })).toBeEnabled()
     expect(screen.queryByRole('columnheader', { name: /^Department$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Filter by Department/i })).not.toBeInTheDocument()
   })
@@ -180,7 +180,7 @@ describe('SubjectsPage', () => {
     renderWithQueryClient(<SubjectsPage />)
     await screen.findByText('ENGL 100')
 
-    await user.click(screen.getByRole('button', { name: /Import subject/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /Download Template/i }))
 
     expect(downloadSubjectImportTemplate).toHaveBeenCalledTimes(1)
@@ -192,7 +192,7 @@ describe('SubjectsPage', () => {
     renderWithQueryClient(<SubjectsPage />)
     await screen.findByText('ENGL 100')
 
-    await user.click(screen.getByRole('button', { name: /Import subject/i }))
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = await screen.findByRole('dialog', { name: /Import Subjects/i })
 
     const fileInput = within(dialog).getByLabelText(/CSV File/i)

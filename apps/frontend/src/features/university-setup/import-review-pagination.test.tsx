@@ -78,13 +78,11 @@ async function openImportReview(params: {
   await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
   expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
-  expect(within(dialog).queryByText(/Showing .* results/i)).not.toBeInTheDocument()
-  expect(within(dialog).queryByText(/Rows per page/i)).not.toBeInTheDocument()
-  expect(within(dialog).queryByText(/Page \d+ of \d+ \(\d+ total\)/i)).not.toBeInTheDocument()
-  expect(
-    within(dialog).queryByRole('button', { name: /Go to previous page/i }),
-  ).not.toBeInTheDocument()
-  expect(within(dialog).queryByRole('button', { name: /Go to next page/i })).not.toBeInTheDocument()
+  expect(within(dialog).queryByText(/Duplicate handling/i)).not.toBeInTheDocument()
+  expect(within(dialog).getByText(/Rows per page/i)).toBeInTheDocument()
+  expect(within(dialog).getByText(/Page 1 of 2 \(6 total\)/i)).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: /Go to previous page/i })).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: /Go to next page/i })).toBeEnabled()
 }
 
 describe('University setup import review surfaces', () => {
@@ -104,50 +102,46 @@ describe('University setup import review surfaces', () => {
       },
     })
     vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValue({
-      rowsDetected: 1,
-      validRows: 1,
+      rowsDetected: 6,
+      validRows: 6,
       warningCount: 0,
       errorCount: 0,
       globalErrors: [],
       duplicateMatches: [],
-      rows: [
-        {
-          rowNumber: 2,
-          role: 'student',
-          schoolId: '2024001',
-          lastName: 'Dela Cruz',
-          firstName: 'Ana',
-          middleName: null,
-          departmentAlias: 'CCS',
-          programCode: null,
-          assignAsDepartmentHead: false,
-          status: 'valid',
-          messages: [],
-          departmentName: 'College of Computer Science',
-          programName: null,
-        },
-      ],
+      rows: Array.from({ length: 6 }, (_, index) => ({
+        rowNumber: index + 2,
+        role: 'student' as const,
+        schoolId: `202400${index + 1}`,
+        lastName: `Dela Cruz ${index + 1}`,
+        firstName: 'Ana',
+        middleName: null,
+        departmentAlias: 'CCS',
+        programCode: null,
+        assignAsDepartmentHead: false,
+        status: 'valid' as const,
+        messages: [],
+        departmentName: 'College of Computer Science',
+        programName: null,
+      })),
     })
 
     vi.mocked(listUniversitySetupSubjects).mockResolvedValue({
       subjects: [],
     })
     vi.mocked(analyzeUniversitySetupSubjectsImport).mockResolvedValue({
-      rowsDetected: 1,
-      validRows: 1,
+      rowsDetected: 6,
+      validRows: 6,
       warningCount: 0,
       errorCount: 0,
       globalErrors: [],
       duplicateMatches: [],
-      rows: [
-        {
-          rowNumber: 2,
-          subjectCode: 'CHEM101',
-          subjectTitle: 'General Chemistry',
-          status: 'valid',
-          messages: [],
-        },
-      ],
+      rows: Array.from({ length: 6 }, (_, index) => ({
+        rowNumber: index + 2,
+        subjectCode: `CHEM10${index + 1}`,
+        subjectTitle: `General Chemistry ${index + 1}`,
+        status: 'valid' as const,
+        messages: [],
+      })),
     })
 
     vi.mocked(listUniversitySetupSubjectOfferings).mockResolvedValue({
@@ -174,61 +168,59 @@ describe('University setup import review surfaces', () => {
       { id: 401, name: 'Face-to-Face', label: 'Face-to-Face' },
     ])
     vi.mocked(analyzeUniversitySetupSubjectOfferingsImport).mockResolvedValue({
-      rowsDetected: 1,
-      validRows: 1,
+      rowsDetected: 6,
+      validRows: 6,
       warningCount: 0,
       errorCount: 0,
       globalErrors: [],
       duplicateMatches: [],
-      rows: [
-        {
-          rowNumber: 2,
-          academicYearLabel: '2025-2026',
-          semester: '1st Semester',
-          modality: 'Face-to-Face',
-          edpCode: '00016',
-          subjectCode: 'CHEM101',
-          facultySchoolId: '20240021',
-          subjectType: 'Standard',
-          days: 'MWF',
-          startTime: '08:00',
-          endTime: '09:00',
-          room: 'RM-201',
-          status: 'valid',
-          messages: [],
-          courseCode: 'CHEM101',
-          descriptiveTitle: 'General Chemistry',
-          instructorName: 'Prof. Maria Santos',
-          academicTermLabel: '2025-2026 · 1st Semester',
-        },
-      ],
+      rows: Array.from({ length: 6 }, (_, index) => ({
+        rowNumber: index + 2,
+        academicYearLabel: '2025-2026',
+        semester: '1st Semester',
+        modality: 'Face-to-Face',
+        edpCode: `${index + 16}`.padStart(5, '0'),
+        subjectCode: 'CHEM101',
+        facultySchoolId: '20240021',
+        subjectType: 'Standard',
+        days: 'MWF',
+        startTime: '08:00',
+        endTime: '09:00',
+        room: `RM-20${index + 1}`,
+        status: 'valid' as const,
+        messages: [],
+        courseCode: 'CHEM101',
+        descriptiveTitle: `General Chemistry ${index + 1}`,
+        instructorName: 'Prof. Maria Santos',
+        academicTermLabel: '2025-2026 · 1st Semester',
+      })),
     })
   })
 
-  it('removes mock pagination from the users import review preview', async () => {
+  it('shows pagination in the users import review preview', async () => {
     await openImportReview({
       ui: <UsersPage />,
-      openLabel: /Import CSV/i,
+      openLabel: /^Import$/i,
       dialogName: /Import Users/i,
       fileLabel: /Users import file/i,
       fileName: 'users.csv',
     })
   })
 
-  it('removes mock pagination from the subjects import review preview', async () => {
+  it('shows pagination in the subjects import review preview', async () => {
     await openImportReview({
       ui: <SubjectsPage />,
-      openLabel: /Import subject/i,
+      openLabel: /^Import$/i,
       dialogName: /Import Subjects/i,
       fileLabel: /CSV File/i,
       fileName: 'subjects.csv',
     })
   })
 
-  it('removes mock pagination from the subject offerings import review preview', async () => {
+  it('shows pagination in the subject offerings import review preview', async () => {
     await openImportReview({
       ui: <SubjectOfferingsPage />,
-      openLabel: /Import offerings/i,
+      openLabel: /^Import$/i,
       dialogName: /Import Subject Offerings/i,
       fileLabel: /CSV File/i,
       fileName: 'offerings.csv',

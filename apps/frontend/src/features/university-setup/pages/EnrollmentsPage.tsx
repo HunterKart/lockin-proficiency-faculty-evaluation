@@ -58,6 +58,12 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
+import {
+  UniversitySetupImportIssueSummary,
+  type UniversitySetupImportIssueRow,
+} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
@@ -278,6 +284,21 @@ export default function EnrollmentsPage(): JSX.Element {
   const importHasBlockingErrors =
     importAnalysis != null &&
     (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+  const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importAnalysis?.rows ?? [])
+        .filter((row) => row.status === 'error')
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: 'error' as const,
+          messages: row.messages,
+        })),
+    [importAnalysis],
+  )
+  const importReviewPagination = useImportReviewPagination({
+    items: importAnalysis?.rows ?? [],
+    resetKey: importAnalysis,
+  })
 
   const analyzeImportMutation = useMutation({
     mutationFn: async () => {
@@ -423,7 +444,7 @@ export default function EnrollmentsPage(): JSX.Element {
             }
           >
             <Upload className="mr-2 size-4" />
-            Import Enrollments
+            Import
           </Button>
         }
       />
@@ -525,7 +546,7 @@ export default function EnrollmentsPage(): JSX.Element {
                         }
                       >
                         <Upload className="mr-2 size-4" />
-                        Import Enrollments
+                        Import
                       </Button>
                     </div>
                   ) : (
@@ -663,51 +684,55 @@ export default function EnrollmentsPage(): JSX.Element {
             <>
               <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
                 <div className="space-y-6 px-6 py-6">
-                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                    <div className="mb-4 flex items-start gap-4">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-2 text-sm text-muted-foreground">
-                        <p className="font-medium text-foreground">CSV import format</p>
-                        <p>
-                          Use one row for one student enrolled in one subject offering. The template
-                          includes simple sample rows you can replace with your own data.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-4 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">What each column means</p>
-                        <p>
-                          <span className="font-medium text-foreground">student_school_id</span>:
-                          the student’s School ID exactly as it appears in the Users page.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">edp_code</span>: the class
-                          offering code exactly as it appears in Subject Offerings.
-                        </p>
-                        <p>One row means one student enrolled in one subject offering.</p>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">Before you upload</p>
-                        <p>
-                          If one student is enrolled in 3 offerings, that student should appear on 3
-                          separate rows.
-                        </p>
-                        <p>Both the student and the EDP code must already exist in the system.</p>
-                        <p>
-                          Academic year and semester are filled in automatically from the matched
-                          offering.
-                        </p>
-                        <p>
-                          Keep the first header row exactly as it is in the template and save the
-                          file as CSV before uploading.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <UniversitySetupImportGuidanceCard
+                    summary="Use one row for one student enrolled in one subject offering. The template includes simple sample rows you can replace with your own data."
+                    columnEntries={[
+                      {
+                        label: 'student_school_id',
+                        content: (
+                          <>the student&apos;s School ID exactly as it appears in the Users page.</>
+                        ),
+                      },
+                      {
+                        label: 'edp_code',
+                        content: (
+                          <>the class offering code exactly as it appears in Subject Offerings.</>
+                        ),
+                      },
+                      { content: <>One row means one student enrolled in one subject offering.</> },
+                    ]}
+                    beforeUploadEntries={[
+                      {
+                        content: (
+                          <>
+                            If one student is enrolled in 3 offerings, that student should appear on
+                            3 separate rows.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>Both the student and the EDP code must already exist in the system.</>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            Academic year and semester are filled in automatically from the matched
+                            offering.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            Keep the first header row exactly as it is in the template and save the
+                            file as CSV before uploading.
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -946,6 +971,8 @@ export default function EnrollmentsPage(): JSX.Element {
                     </div>
                   </div>
 
+                  <UniversitySetupImportIssueSummary rows={importErrorRows} />
+
                   {importAnalysis?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
                       {importAnalysis.globalErrors.map((message) => (
@@ -954,35 +981,35 @@ export default function EnrollmentsPage(): JSX.Element {
                     </div>
                   ) : null}
 
-                  <div className="rounded-xl border border-border bg-background p-4">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <p className="font-medium text-foreground">Duplicate handling</p>
-                        <p className="text-sm text-muted-foreground">
-                          Existing student-to-offering enrollments will follow one global action.
-                        </p>
+                  {importAnalysis?.duplicateMatches.length ? (
+                    <div className="rounded-xl border border-border bg-background p-4">
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div>
+                          <p className="font-medium text-foreground">Duplicate handling</p>
+                          <p className="text-sm text-muted-foreground">
+                            Existing student-to-offering enrollments will follow one global action.
+                          </p>
+                        </div>
+                        <div className="w-full lg:w-72">
+                          <SharedSelectField
+                            id="enrollment-import-duplicate-mode"
+                            label="Duplicate mode"
+                            value={importState.duplicateMode}
+                            onValueChange={(value) =>
+                              setImportState((current) => ({
+                                ...current,
+                                duplicateMode: value as ImportDuplicateMode,
+                              }))
+                            }
+                            options={[
+                              { value: 'skip', label: 'Skip duplicates' },
+                              { value: 'replace', label: 'Replace existing' },
+                            ]}
+                            placeholder="Select duplicate mode"
+                          />
+                        </div>
                       </div>
-                      <div className="w-full lg:w-72">
-                        <SharedSelectField
-                          id="enrollment-import-duplicate-mode"
-                          label="Duplicate mode"
-                          value={importState.duplicateMode}
-                          onValueChange={(value) =>
-                            setImportState((current) => ({
-                              ...current,
-                              duplicateMode: value as ImportDuplicateMode,
-                            }))
-                          }
-                          options={[
-                            { value: 'skip', label: 'Skip duplicates' },
-                            { value: 'replace', label: 'Replace existing' },
-                          ]}
-                          placeholder="Select duplicate mode"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
-                      {importAnalysis?.duplicateMatches.length ? (
+                      <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
                             {importAnalysis.duplicateMatches.length} duplicate match
@@ -996,11 +1023,9 @@ export default function EnrollmentsPage(): JSX.Element {
                             </p>
                           ))}
                         </div>
-                      ) : (
-                        <p>No duplicate student-to-offering enrollments were found.</p>
-                      )}
+                      </div>
                     </div>
-                  </div>
+                  ) : null}
 
                   <div className="rounded-xl border border-border bg-background">
                     <div className="max-h-[38vh] overflow-auto">
@@ -1017,7 +1042,7 @@ export default function EnrollmentsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importAnalysis?.rows.map((row) => (
+                          {importReviewPagination.pagedItems.map((row) => (
                             <TableRow
                               key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}
                             >
@@ -1069,6 +1094,15 @@ export default function EnrollmentsPage(): JSX.Element {
                           ))}
                         </TableBody>
                       </Table>
+                    </div>
+                    <div className="border-t border-border px-4 py-3">
+                      <TablePagination
+                        pagination={importReviewPagination.pagination}
+                        onPageChange={importReviewPagination.setPage}
+                        onPageSizeChange={importReviewPagination.setPageSize}
+                        pageSizeOptions={PAGE_SIZE_OPTIONS}
+                        showFirstLastButtons={false}
+                      />
                     </div>
                   </div>
                 </div>
