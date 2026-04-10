@@ -197,13 +197,8 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
       )
     }
     // group with Collapsible
-    const isGroupActive =
-      item.children.some((c) => c.view === activeView) ||
-      (item.label === 'University Setup' && activeView === 'university_setup')
-    const shouldHighlightGroupTrigger =
-      sidebarState === 'collapsed'
-        ? isGroupActive
-        : item.label === 'University Setup' && activeView === 'university_setup'
+    const isGroupActive = item.children.some((c) => c.view === activeView)
+    const shouldHighlightGroupTrigger = sidebarState === 'collapsed' ? isGroupActive : false
     const open = groupState[item.label] ?? isGroupActive
     const GroupIcon = iconForGroupLabel(item.label)
     return (
@@ -226,13 +221,6 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
               size="lg"
               isActive={shouldHighlightGroupTrigger}
               className="text-sm font-medium group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:gap-0"
-              onClick={() => {
-                if (item.label !== 'University Setup') return
-                navigate({
-                  to: pathname,
-                  search: buildViewSearch('university_setup'),
-                } as { to: string; search: Record<string, unknown> })
-              }}
             >
               <GroupIcon />
               <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>

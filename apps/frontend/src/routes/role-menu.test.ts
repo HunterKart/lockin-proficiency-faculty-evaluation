@@ -91,6 +91,7 @@ describe('role-menu', () => {
     expect(allowedViews).toContain('faculty_directory')
     expect(allowedViews).toContain('reports_center')
     expect(allowedViews).toContain('university_setup_enrollments')
+    expect(allowedViews).not.toContain('university_setup')
     expect(allowedViews).not.toContain('ai_suggestions')
     expect(allowedViews).not.toContain('flagged_evaluations')
     expect(allowedViews).not.toContain('performance_trends')

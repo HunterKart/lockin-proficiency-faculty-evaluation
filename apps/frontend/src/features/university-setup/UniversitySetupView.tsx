@@ -22,7 +22,7 @@ export default function UniversitySetupView(): JSX.Element {
   const view =
     typeof searchObject.view === 'string' && hasUniversitySetupView(searchObject.view)
       ? searchObject.view
-      : 'university_setup'
+      : 'university_setup_departments_programs'
 
   return renderUniversitySetupView(view)
 }

@@ -1,7 +1,6 @@
 import type { JSX } from 'react'
 import {
   Archive,
-  ArrowLeft,
   Download,
   LoaderCircle,
   Sparkles,
@@ -17,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import {
   formatAnalysisCount,
+  formatAnalysisAssessmentPeriodLabel,
   formatAnalysisPeriodLine,
   formatAnalysisTimestamp,
 } from '@/features/evaluations/shared/analysis-contract'
@@ -36,6 +36,22 @@ function humanizeEvaluatorSource(value: string): string {
   if (value === 'department_head') return 'Department Head'
   if (value === 'student') return 'Students'
   return 'Combined'
+}
+
+function buildAcademicTermLabel(detail: AISuggestionSavedRunDetail): string {
+  const subjectLabel = detail.selected_subject
+    ? detail.selected_subject.subject_code || detail.selected_subject.subject_name
+    : 'Overall'
+
+  return [
+    detail.period.school_year_label,
+    detail.period.semester,
+    formatAnalysisAssessmentPeriodLabel(detail.period.assessment_period),
+    subjectLabel,
+  ]
+    .filter((segment): segment is string => typeof segment === 'string' && segment.trim().length > 0)
+    .map((segment) => segment.trim())
+    .join(' · ')
 }
 
 function ResultListCard({
@@ -65,7 +81,6 @@ function ResultListCard({
 
 export function AISuggestionsSavedRunDetailPanel({
   detail,
-  onBack,
   onGenerateAnother,
   onExport,
   onArchive,
@@ -75,7 +90,6 @@ export function AISuggestionsSavedRunDetailPanel({
   isDeleting = false,
 }: {
   detail: AISuggestionSavedRunDetail
-  onBack: () => void
   onGenerateAnother: () => void
   onExport: () => void
   onArchive: () => void
@@ -88,6 +102,7 @@ export function AISuggestionsSavedRunDetailPanel({
   const subjectLabel = detail.selected_subject
     ? detail.selected_subject.subject_code || detail.selected_subject.subject_name
     : 'Overall'
+  const academicTermLabel = buildAcademicTermLabel(detail)
 
   return (
     <section className="space-y-6">
@@ -99,13 +114,11 @@ export function AISuggestionsSavedRunDetailPanel({
               Generated {formatAnalysisTimestamp(detail.generated_at)}
             </span>
           </div>
-          <p className="text-sm text-muted-foreground">{formatAnalysisPeriodLine(detail.period)}</p>
+          <p className="truncate text-sm text-muted-foreground" title={academicTermLabel}>
+            {academicTermLabel || formatAnalysisPeriodLine(detail.period)}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onBack}>
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to saved runs
-          </Button>
           <Button type="button" variant="outline" size="sm" onClick={onGenerateAnother}>
             <Sparkles className="size-4" aria-hidden="true" />
             Generate another

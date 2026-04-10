@@ -140,9 +140,6 @@ export function allowedViewsForRole(role: RoleName): string[] {
       if ('view' in item) views.push(item.view)
       if ('children' in item) {
         views.push(...item.children.map((c) => c.view))
-        if (item.label === 'University Setup') {
-          views.push('university_setup')
-        }
       }
     }
   }

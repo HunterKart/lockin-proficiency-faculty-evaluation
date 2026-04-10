@@ -217,8 +217,10 @@ describe('FacultyAISuggestionsPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeInTheDocument()
     expect(
-      await screen.findByText('AY 2025-2026 · 1st Semester · midterm · CS101'),
+      await screen.findByText('AY 2025 - 2026 · 1st Semester · Midterm · CS101'),
     ).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Academic Term' })).toBeInTheDocument()
+    expect(screen.queryByText('Summary text')).not.toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: /view saved ai suggestion 9101/i }),
     ).toBeInTheDocument()
@@ -237,6 +239,26 @@ describe('FacultyAISuggestionsPage', () => {
       'true',
     )
     expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeEnabled()
+  })
+
+  it('does not loop-reset in list mode when the mutation object identity changes', async () => {
+    const resetSpy = vi.fn()
+    generateMutationMock.mockImplementation(() => ({
+      isPending: false,
+      isError: false,
+      error: null,
+      mutateAsync: vi.fn().mockResolvedValue({
+        saved_suggestion: { id: 9101, generated_at: '2026-03-24T08:10:00+08:00' },
+      }),
+      reset: resetSpy,
+    }))
+
+    renderPage()
+
+    expect(
+      await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
+    ).toBeInTheDocument()
+    expect(resetSpy).toHaveBeenCalledTimes(1)
   })
 
   it('navigates to the saved detail route after a successful generation', async () => {
@@ -263,6 +285,7 @@ describe('FacultyAISuggestionsPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'AI Evaluation Summary', level: 3 }),
     ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Back to saved runs' })).toHaveLength(2)
+    expect(screen.getByText('AY 2025-2026 · 1st Semester · Midterm · CS101')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Back to saved runs' })).toHaveLength(1)
   })
 })

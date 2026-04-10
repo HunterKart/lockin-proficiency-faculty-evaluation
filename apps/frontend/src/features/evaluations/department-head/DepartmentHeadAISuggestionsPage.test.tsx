@@ -201,8 +201,10 @@ describe('DepartmentHeadAISuggestionsPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeInTheDocument()
     expect(
-      await screen.findByText('Self · AY 2025 - 2026 · 1st Semester · midterm'),
+      await screen.findByText('AY 2025 - 2026 · 1st Semester · Midterm · Overall'),
     ).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Academic Term' })).toBeInTheDocument()
+    expect(screen.queryByText('Summary text')).not.toBeInTheDocument()
   })
 
   it('renders the generate mode controls and keeps faculty selector disabled for self scope', async () => {
@@ -218,6 +220,26 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       'true',
     )
     expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeDisabled()
+  })
+
+  it('does not loop-reset in list mode when the mutation object identity changes', async () => {
+    const resetSpy = vi.fn()
+    generateMutationMock.mockImplementation(() => ({
+      mutateAsync: vi.fn().mockResolvedValue({
+        saved_suggestion: { id: 9201, generated_at: '2026-03-24T08:15:00+08:00' },
+      }),
+      reset: resetSpy,
+      isPending: false,
+      isError: false,
+      error: null,
+    }))
+
+    renderPage()
+
+    expect(
+      await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 }),
+    ).toBeInTheDocument()
+    expect(resetSpy).toHaveBeenCalledTimes(1)
   })
 
   it('navigates to the saved detail route after a successful generation', async () => {
@@ -250,6 +272,9 @@ describe('DepartmentHeadAISuggestionsPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'AI Evaluation Summary', level: 3 }),
     ).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Back to saved runs' })).toHaveLength(2)
+    expect(
+      screen.getByText('AY 2025 - 2026 · 1st Semester · Midterm · Overall'),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Back to saved runs' })).toHaveLength(1)
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { Archive, Download, Eye, LoaderCircle, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
@@ -195,6 +195,18 @@ function buildPaginationState(
   return { page, pageSize, totalItems, totalPages }
 }
 
+function buildAcademicTermLabel(run: AISuggestionSavedRunSummary): string {
+  const subjectLabel =
+    run.selected_subject?.subject_code || run.selected_subject?.subject_name || 'Overall'
+
+  return [
+    formatAcademicYearLabel(run.period.school_year_label),
+    run.period.semester ?? '—',
+    formatShortPeriodLabel(run.period.assessment_period),
+    subjectLabel,
+  ].join(' · ')
+}
+
 function normalizeRouteSearch(
   search: FacultyAISuggestionsRouteSearch,
 ): FacultyAISuggestionsRouteSearch {
@@ -371,12 +383,16 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     })
   }
 
+  const resetGenerateState = useEffectEvent(() => {
+    setEmptyResult(null)
+    generateMutation.reset()
+  })
+
   useEffect(() => {
     if (mode !== 'generate') {
-      setEmptyResult(null)
-      generateMutation.reset()
+      resetGenerateState()
     }
-  }, [generateMutation, mode])
+  }, [mode])
 
   const canGenerate =
     !generateMutation.isPending &&
@@ -522,7 +538,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
               <TableHeader>
                 <TableRow>
                   <TableHead>Generated</TableHead>
-                  <TableHead>Context</TableHead>
+                  <TableHead>Academic Term</TableHead>
                   <TableHead>Source</TableHead>
                   <TableHead>Respondents</TableHead>
                   <TableHead>Status</TableHead>
@@ -536,12 +552,9 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                       {new Date(run.generated_at).toLocaleString()}
                     </TableCell>
                     <TableCell className="align-top">
-                      <div className="space-y-1">
-                        <p className="text-sm font-medium text-foreground">
-                          {run.filter_context_label}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{run.summary}</p>
-                      </div>
+                      <p className="text-sm font-medium text-foreground">
+                        {buildAcademicTermLabel(run)}
+                      </p>
                     </TableCell>
                     <TableCell className="align-top text-sm text-muted-foreground">
                       {run.evaluator_source.selected === 'department_head'
@@ -798,15 +811,6 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     return (
       <AISuggestionsSavedRunDetailPanel
         detail={detailQuery.data}
-        onBack={() =>
-          updateRouteSearch(
-            {
-              aiSuggestionsMode: 'list',
-              aiSuggestionId: undefined,
-            },
-            false,
-          )
-        }
         onGenerateAnother={() =>
           updateRouteSearch(
             {

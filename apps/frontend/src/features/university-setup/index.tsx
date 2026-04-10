@@ -2,14 +2,12 @@ import type { JSX } from 'react'
 
 import DepartmentsProgramsPage from '@/features/university-setup/pages/DepartmentsProgramsPage'
 import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
-import OverviewPage from '@/features/university-setup/pages/OverviewPage'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
 import SubjectsPage from '@/features/university-setup/pages/SubjectsPage'
 import UsersPage from '@/features/university-setup/pages/UsersPage'
 
 type UniversitySetupViewId =
-  | 'university_setup'
   | 'university_setup_departments_programs'
   | 'university_setup_users'
   | 'university_setup_subjects'
@@ -23,11 +21,6 @@ type UniversitySetupViewConfig = {
 }
 
 const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetupViewConfig> = {
-  university_setup: {
-    title: 'University Setup',
-    description:
-      'Configure your university’s academic structure and foundational data used across the system.',
-  },
   university_setup_departments_programs: {
     title: 'Departments & Programs',
     description:
@@ -65,9 +58,6 @@ export function hasUniversitySetupView(view: string): view is UniversitySetupVie
 }
 
 export function renderUniversitySetupView(view: UniversitySetupViewId): JSX.Element {
-  if (view === 'university_setup') {
-    return <OverviewPage />
-  }
   if (view === 'university_setup_departments_programs') {
     return <DepartmentsProgramsPage />
   }

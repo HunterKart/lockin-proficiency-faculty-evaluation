@@ -12,6 +12,15 @@ import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
 
+function getSearchObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  return search as Record<string, unknown>
+}
+
 function setupRouter(initial: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const history = createMemoryHistory({ initialEntries: [initial] })
@@ -21,7 +30,7 @@ function setupRouter(initial: string) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   )
-  return { queryClient }
+  return { queryClient, router }
 }
 
 describe('Sidebar collapsed indicator and group state persistence', () => {
@@ -52,7 +61,7 @@ describe('Sidebar collapsed indicator and group state persistence', () => {
       ),
     )
 
-    setupRouter('/university-admin/dashboard?view=home')
+    const { router } = setupRouter('/university-admin/dashboard?view=home')
 
     // Wait for the university admin evaluation results dashboard home screen
     await screen.findByRole('heading', { name: /Evaluation Results/i }, { timeout: 5000 })
@@ -66,6 +75,9 @@ describe('Sidebar collapsed indicator and group state persistence', () => {
     // Expand University Setup and navigate to a sub-item to test collapsed indicator
     const setupGroup = await screen.findByRole('button', { name: 'University Setup' })
     await user.click(setupGroup)
+    await waitFor(() =>
+      expect(getSearchObject(router.state.location.search)).toMatchObject({ view: 'home' }),
+    )
     const departmentsLink = await screen.findByRole('link', { name: 'Departments & Programs' })
     await user.click(departmentsLink)
 

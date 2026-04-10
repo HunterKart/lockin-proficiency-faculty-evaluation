@@ -501,6 +501,16 @@ const dashboardRoute = new Route({
         })
       }
 
+      if (view === 'university_setup') {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...cleanedSearch, view: 'university_setup_departments_programs' },
+          replace: true,
+        })
+      }
+
       if (view !== 'registration_management' && currentSearch.registrationMode) {
         const cleanedSearch = { ...currentSearch }
         delete cleanedSearch.registrationMode
