@@ -484,11 +484,14 @@ class DepartmentsProgramsResponse(CamelCaseModel):
 
 class DepartmentsProgramsImportRowInput(CamelCaseModel):
     row_number: int = Field(..., ge=2)
-    row_type: Literal['department', 'program']
+    row_type: Literal['major_department', 'department', 'program']
     entity_code: str = Field(..., min_length=1, max_length=50)
     entity_name: str = Field(..., min_length=1, max_length=255)
     major_department_alias: str | None = Field(default=None, max_length=50)
     department_alias: str | None = Field(default=None, max_length=50)
+    head_school_id: str | None = Field(default=None, max_length=100)
+    head_first_name: str | None = Field(default=None, max_length=100)
+    head_last_name: str | None = Field(default=None, max_length=100)
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -500,7 +503,8 @@ class DepartmentsProgramsImportRowPreview(DepartmentsProgramsImportRowInput):
 
 class DepartmentsProgramsImportDuplicateMatch(CamelCaseModel):
     row_number: int = Field(..., ge=2)
-    row_type: Literal['department', 'program']
+    row_type: Literal['major_department', 'department', 'program']
+    duplicate_kind: Literal['major_department', 'department', 'program', 'head_user']
     entity_code: str
     entity_name: str
     existing_id: int = Field(..., ge=1)
@@ -527,12 +531,18 @@ class DepartmentsProgramsImportApplyResponse(CamelCaseModel):
     valid_rows: int = Field(..., ge=0)
     warning_count: int = Field(..., ge=0)
     error_count: int = Field(..., ge=0)
+    major_departments_created: int = Field(..., ge=0)
+    major_departments_updated: int = Field(..., ge=0)
+    major_departments_skipped: int = Field(..., ge=0)
     departments_created: int = Field(..., ge=0)
     departments_updated: int = Field(..., ge=0)
     departments_skipped: int = Field(..., ge=0)
     programs_created: int = Field(..., ge=0)
     programs_updated: int = Field(..., ge=0)
     programs_skipped: int = Field(..., ge=0)
+    head_users_created: int = Field(..., ge=0)
+    head_users_updated: int = Field(..., ge=0)
+    head_users_skipped: int = Field(..., ge=0)
 
 
 class DepartmentsProgramsImportSessionResponse(UniversitySetupImportSessionBase):

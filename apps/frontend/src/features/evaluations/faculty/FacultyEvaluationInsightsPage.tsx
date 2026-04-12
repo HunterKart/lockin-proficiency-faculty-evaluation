@@ -6,7 +6,12 @@ import { fetchCurrentUserProfile } from '@/api/auth'
 import type { FacultyRecordItem, AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import {
+  TablePagination,
+  shouldRenderTablePagination,
+  type TablePaginationState,
+} from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
@@ -475,92 +480,96 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
               </TableHeader>
               <TableBody>
                 {recordsQuery.isPending ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="px-5 py-10">
-                      <AnalysisLoadingState label="Loading faculty evaluation result records." />
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow colSpan={7} pageSize={screen1State.pageSize}>
+                    <AnalysisLoadingState label="Loading faculty evaluation result records." />
+                  </PageTableMessageRow>
                 ) : recordsQuery.isError ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="px-5 py-10">
-                      <AnalysisSurfaceState
-                        title="We couldn’t load the faculty evaluation results"
-                        description="Try again after confirming the evaluation analysis results API is reachable."
-                        tone="error"
-                      />
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow colSpan={7} pageSize={screen1State.pageSize}>
+                    <AnalysisSurfaceState
+                      title="We couldn’t load the faculty evaluation results"
+                      description="Try again after confirming the evaluation analysis results API is reachable."
+                      tone="error"
+                    />
+                  </PageTableMessageRow>
                 ) : paginatedRecords.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={7}
-                      className="px-5 py-12 text-center text-sm text-muted-foreground"
-                    >
-                      No evaluation result records matched the current search and filters.
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow
+                    colSpan={7}
+                    pageSize={screen1State.pageSize}
+                    className="text-center text-sm text-muted-foreground"
+                  >
+                    No evaluation result records matched the current search and filters.
+                  </PageTableMessageRow>
                 ) : (
-                  paginatedRecords.map((record) => (
-                    <TableRow
-                      key={record.period.timeframe_id ?? record.period.run_id}
-                      className="h-[4.9rem]"
-                    >
-                      <TableCell className="px-5 py-4 font-medium text-foreground">
-                        {record.period.school_year_label ?? '—'}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">{record.period.semester ?? '—'}</TableCell>
-                      <TableCell className="px-5 py-4">
-                        {record.period.assessment_period_label ?? '—'}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">
-                        {formatNormalizedResultsScore(record.student_overall_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">
-                        {formatNormalizedResultsScore(record.department_head_overall_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
-                        {formatNormalizedResultsScore(record.overall_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          title="View Evaluation Results"
-                          aria-label={`View details for ${formatResultsPeriodTerm(record.period)}`}
-                          onClick={() => openRecord(record)}
-                          className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                        >
-                          <Eye className="size-5" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  <>
+                    {paginatedRecords.map((record) => (
+                      <TableRow
+                        key={record.period.timeframe_id ?? record.period.run_id}
+                        className="h-[4.9rem]"
+                      >
+                        <TableCell className="px-5 py-4 font-medium text-foreground">
+                          {record.period.school_year_label ?? '—'}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">{record.period.semester ?? '—'}</TableCell>
+                        <TableCell className="px-5 py-4">
+                          {record.period.assessment_period_label ?? '—'}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">
+                          {formatNormalizedResultsScore(record.student_overall_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">
+                          {formatNormalizedResultsScore(record.department_head_overall_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
+                          {formatNormalizedResultsScore(record.overall_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="View Evaluation Results"
+                            aria-label={`View details for ${formatResultsPeriodTerm(record.period)}`}
+                            onClick={() => openRecord(record)}
+                            className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                          >
+                            <Eye className="size-5" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {PageTableFillerRows({
+                      colSpan: 7,
+                      rowCount: paginatedRecords.length,
+                      pageSize: screen1State.pageSize,
+                    })}
+                  </>
                 )}
               </TableBody>
             </Table>
           </div>
 
-          <div className="border-t border-border px-5 py-4">
-            <TablePagination
-              pagination={pagination}
-              onPageChange={(page) =>
-                setScreen1State((current) => ({
-                  ...current,
-                  page,
-                }))
-              }
-              onPageSizeChange={(pageSize) =>
-                setScreen1State((current) => ({
-                  ...current,
-                  pageSize,
-                }))
-              }
-              disabled={filteredRecords.length === 0}
-              isUpdating={screen1State.search.trim().toLowerCase() !== deferredSearch}
-              updatingLabel="Refreshing results"
-            />
-          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-5 py-4">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={(page) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    page,
+                  }))
+                }
+                onPageSizeChange={(pageSize) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    pageSize,
+                  }))
+                }
+                disabled={filteredRecords.length === 0}
+                isUpdating={screen1State.search.trim().toLowerCase() !== deferredSearch}
+                updatingLabel="Refreshing results"
+              />
+            </div>
+          ) : null}
         </section>
       </section>
     )

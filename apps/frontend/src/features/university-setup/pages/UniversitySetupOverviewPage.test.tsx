@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -80,6 +80,15 @@ describe('UniversitySetupOverviewPage', () => {
     vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
       items: [
         {
+          view: 'university_setup_subjects',
+          title: 'Subjects',
+          status: 'recommended',
+          message: 'Create subjects before loading offerings that reference course codes.',
+          count: 0,
+          actionLabel: 'Manage subjects',
+          actionView: 'university_setup_subjects',
+        },
+        {
           view: 'university_setup_users',
           title: 'Users',
           status: 'ready',
@@ -108,6 +117,31 @@ describe('UniversitySetupOverviewPage', () => {
       search: {
         view: 'university_setup_users',
         importSessionId: '14',
+      },
+    })
+  })
+
+  it('opens the setup checklist and allows navigation to the users step', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<UniversitySetupOverviewPage />)
+
+    await screen.findByText(/users\.csv/i)
+    await user.click(screen.getByRole('button', { name: /Setup checklist/i }))
+
+    const dialog = await screen.findByRole('dialog', { name: /Setup Checklist/i })
+    expect(within(dialog).getByText(/^Subjects$/i)).toBeVisible()
+    expect(within(dialog).getByText(/^Recommended$/i)).toBeVisible()
+    expect(within(dialog).getByRole('button', { name: /Manage subjects/i })).toBeVisible()
+    expect(within(dialog).getByText(/^Users$/i)).toBeVisible()
+    expect(within(dialog).getByText(/Current count: 1/i)).toBeVisible()
+
+    await user.click(within(dialog).getByRole('button', { name: /Manage users/i }))
+
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/university-admin/dashboard',
+      search: {
+        view: 'university_setup_users',
       },
     })
   })

@@ -32,9 +32,15 @@ import {
   type UniversitySetupUsersResponse,
 } from '@/api/university-admin/users'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import {
+  PageTableFillerRows,
+  PageTableMessageRow,
+  PageTableStateCard,
+} from '@/components/common/page-table'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
-import { TablePagination } from '@/components/common/TablePagination'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -61,6 +67,7 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
@@ -346,6 +353,9 @@ export default function UsersPage(): JSX.Element {
     setPage(1)
   }, [debouncedSearch, roleFilter, departmentFilter])
 
+  const hasActiveTableFilters =
+    search.trim().length > 0 || roleFilter !== 'all' || departmentFilter !== 'all'
+
   const bulkSelection = usePageBulkSelection(
     users.map((user) => String(user.id)),
     {
@@ -497,12 +507,15 @@ export default function UsersPage(): JSX.Element {
     },
     onSuccess: (session) => {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
-      setImportState(emptyImportState())
+      setImportState((current) => ({
+        ...current,
+        open: true,
+        step: 'review',
+        sessionId: session.sessionId,
+        error: null,
+        rowPage: 1,
+      }))
       setImportDragging(false)
-      toast.success('Users import queued. Track progress in University Setup Overview.')
-      void queryClient.invalidateQueries({ queryKey: [...QUERY_KEY, 'import'] })
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
-      void queryClient.invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
@@ -527,10 +540,14 @@ export default function UsersPage(): JSX.Element {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       setImportState(emptyImportState())
       setImportDragging(false)
+      await refreshUsers()
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+      })
       toast.success(
         'Users import is continuing in the background. Monitor it from University Setup Overview.',
       )
-      await queryClient.invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
@@ -597,6 +614,13 @@ export default function UsersPage(): JSX.Element {
     ;(document.getElementById('users-import-file') as HTMLInputElement | null)?.click()
   }
 
+  function clearTableFilters(): void {
+    setSearch('')
+    setRoleFilter('all')
+    setDepartmentFilter('all')
+    setPage(1)
+  }
+
   return (
     <section aria-label="University setup users management" className="space-y-6">
       <PageSectionIntro
@@ -658,13 +682,19 @@ export default function UsersPage(): JSX.Element {
       />
 
       {usersQuery.isLoading ? (
-        <div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-card">
-          <Loader2 className="mr-3 h-5 w-5 animate-spin" />
-          Loading users...
+        <div className="rounded-xl border border-border bg-card shadow-sm">
+          <PageTableStateCard pageSize={pageSize}>
+            <div className="flex items-center justify-center text-sm text-foreground">
+              <Loader2 className="mr-3 h-5 w-5 animate-spin" />
+              Loading users...
+            </div>
+          </PageTableStateCard>
         </div>
       ) : usersQuery.isError ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
-          {resolveApiErrorMessage(usersQuery.error, 'Unable to load users.')}
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 shadow-sm">
+          <PageTableStateCard pageSize={pageSize} className="text-center text-sm text-destructive">
+            {resolveApiErrorMessage(usersQuery.error, 'Unable to load users.')}
+          </PageTableStateCard>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-background">
@@ -693,11 +723,22 @@ export default function UsersPage(): JSX.Element {
               {usersQuery.isFetching ? (
                 <SkeletonRows count={Math.min(pageSize, 5)} />
               ) : users.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="p-6 text-center text-sm text-muted-foreground">
-                    No matching users found.
-                  </TableCell>
-                </TableRow>
+                <PageTableMessageRow colSpan={8} pageSize={pageSize}>
+                  <OperationalDataEmptyState
+                    title={
+                      hasActiveTableFilters ? 'No users match current filters' : 'No users yet'
+                    }
+                    description={
+                      hasActiveTableFilters
+                        ? 'Clear search or filters to review more user records.'
+                        : 'Add or import users to start managing faculty, students, and department heads.'
+                    }
+                    icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                    actionLabel={hasActiveTableFilters ? 'Clear filters' : 'Add user'}
+                    actionVariant={hasActiveTableFilters ? 'outline' : 'default'}
+                    onAction={hasActiveTableFilters ? clearTableFilters : openAddUser}
+                  />
+                </PageTableMessageRow>
               ) : (
                 users.map((user) => (
                   <TableRow key={user.id}>
@@ -747,28 +788,44 @@ export default function UsersPage(): JSX.Element {
                   </TableRow>
                 ))
               )}
+              {!usersQuery.isFetching && users.length > 0
+                ? PageTableFillerRows({
+                    colSpan: 8,
+                    rowCount: users.length,
+                    pageSize,
+                  })
+                : null}
             </TableBody>
           </Table>
 
-          <div className="border-t border-border px-4 py-3">
-            <TablePagination
-              pagination={
-                usersQuery.data?.pagination ?? {
-                  page,
-                  pageSize,
-                  totalItems: 0,
-                  totalPages: 1,
+          {shouldRenderTablePagination(
+            usersQuery.data?.pagination ?? {
+              page,
+              pageSize,
+              totalItems: 0,
+              totalPages: 1,
+            },
+          ) ? (
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={
+                  usersQuery.data?.pagination ?? {
+                    page,
+                    pageSize,
+                    totalItems: 0,
+                    totalPages: 1,
+                  }
                 }
-              }
-              onPageChange={setPage}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize)
-                setPage(1)
-              }}
-              pageSizeOptions={PAGE_SIZE_OPTIONS}
-              showFirstLastButtons={false}
-            />
-          </div>
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize)
+                  setPage(1)
+                }}
+                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                showFirstLastButtons={false}
+              />
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -1219,30 +1276,39 @@ export default function UsersPage(): JSX.Element {
                         </TableBody>
                       </Table>
                     </div>
-                    <div className="border-t border-border px-4 py-3">
-                      <TablePagination
-                        pagination={
-                          importRowsQuery.data?.pagination ?? {
-                            page: 1,
-                            pageSize: importState.rowPageSize,
-                            totalItems: 0,
-                            totalPages: 1,
+                    {shouldRenderTablePagination(
+                      importRowsQuery.data?.pagination ?? {
+                        page: 1,
+                        pageSize: importState.rowPageSize,
+                        totalItems: 0,
+                        totalPages: 1,
+                      },
+                    ) ? (
+                      <div className="border-t border-border px-4 py-3">
+                        <TablePagination
+                          pagination={
+                            importRowsQuery.data?.pagination ?? {
+                              page: 1,
+                              pageSize: importState.rowPageSize,
+                              totalItems: 0,
+                              totalPages: 1,
+                            }
                           }
-                        }
-                        onPageChange={(nextPage) =>
-                          setImportState((current) => ({ ...current, rowPage: nextPage }))
-                        }
-                        onPageSizeChange={(nextPageSize) =>
-                          setImportState((current) => ({
-                            ...current,
-                            rowPageSize: nextPageSize,
-                            rowPage: 1,
-                          }))
-                        }
-                        pageSizeOptions={IMPORT_PAGE_SIZE_OPTIONS}
-                        showFirstLastButtons={false}
-                      />
-                    </div>
+                          onPageChange={(nextPage) =>
+                            setImportState((current) => ({ ...current, rowPage: nextPage }))
+                          }
+                          onPageSizeChange={(nextPageSize) =>
+                            setImportState((current) => ({
+                              ...current,
+                              rowPageSize: nextPageSize,
+                              rowPage: 1,
+                            }))
+                          }
+                          pageSizeOptions={IMPORT_PAGE_SIZE_OPTIONS}
+                          showFirstLastButtons={false}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>

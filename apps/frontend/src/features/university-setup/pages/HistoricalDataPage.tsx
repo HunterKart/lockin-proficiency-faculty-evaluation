@@ -29,8 +29,10 @@ import {
 } from '@/api/university-admin/historical-evaluations'
 import type { TemplateStatus, TemplateSummary } from '@/api/evaluations/templates'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -64,6 +66,7 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
 import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'historical-evaluation-archives'] as const
@@ -71,7 +74,7 @@ const PAGE_SIZE_OPTIONS = [5, 10, 25]
 const IMPORT_PAGE_SIZE_OPTIONS = [10, 25, 50]
 
 type HistoricalRowType = 'basic_ed' | 'senior_high' | 'college'
-type ImportStep = 'meta' | 'upload' | 'analyze' | 'success'
+type ImportStep = 'meta' | 'upload' | 'analyze'
 type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
 
 type HistoricalTemplateBinding = {
@@ -95,15 +98,6 @@ type ImportState = {
   rowStatusFilter: ImportRowStatusFilter
   rowPage: number
   rowPageSize: number
-  completed: {
-    sourceLabel: string
-    uploadedAt: string
-    academicYearLabel: string
-    semesterLabel: string
-    evaluationTemplate: HistoricalTemplateBinding
-    rowsDetected: number
-    warningCount: number
-  } | null
 }
 
 const TYPE_OPTIONS: Array<{ value: HistoricalRowType; label: string; description: string }> = [
@@ -138,7 +132,6 @@ function emptyImportState(): ImportState {
     rowStatusFilter: 'all',
     rowPage: 1,
     rowPageSize: 10,
-    completed: null,
   }
 }
 
@@ -516,6 +509,7 @@ export default function HistoricalDataPage(): JSX.Element {
     [selectedTemplate],
   )
   const importSession = importSessionQuery.data
+  const hasActiveTableFilters = search.trim().length > 0 || academicYearFilter !== 'all'
   const metaReady =
     importState.educationLevel !== '' &&
     importState.academicYearLabel !== '' &&
@@ -648,12 +642,19 @@ export default function HistoricalDataPage(): JSX.Element {
     },
     onSuccess: (session) => {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
-      closeImportDialog()
-      toast.success(
-        'Historical evaluations import queued. Track progress in University Setup Overview.',
-      )
-      void queryClient.invalidateQueries({ queryKey: [...QUERY_KEY, 'import'] })
-      void queryClient.invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
+      setImportState((current) => ({
+        ...current,
+        open: true,
+        step: 'analyze',
+        sessionId: session.sessionId,
+        error: null,
+        rowPage: 1,
+      }))
+      void refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
+      })
     },
     onError: (error) => {
       const fallback =
@@ -677,10 +678,14 @@ export default function HistoricalDataPage(): JSX.Element {
     onSuccess: async (session) => {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       closeImportDialog()
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
+      })
       toast.success(
         'Historical evaluations import is continuing in the background. Monitor it from University Setup Overview.',
       )
-      await queryClient.invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to import the file.'
@@ -873,40 +878,38 @@ export default function HistoricalDataPage(): JSX.Element {
             {archivesQuery.isLoading ? (
               <SkeletonRows count={5} />
             ) : archivesQuery.isError ? (
-              <TableRow>
-                <TableCell colSpan={6} className="px-6 py-16 text-center text-sm text-destructive">
-                  Unable to load historical evaluation archives.
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow
+                colSpan={6}
+                pageSize={pageSize}
+                className="text-center text-sm text-destructive"
+              >
+                Unable to load historical evaluation archives.
+              </PageTableMessageRow>
             ) : archives.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={6} className="px-6 py-16">
-                  {archives.length === 0 ? (
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
-                      <div className="grid size-12 place-items-center rounded-lg bg-muted/40 text-muted-foreground">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-base font-semibold text-foreground">
-                          No historical evaluation archives yet
-                        </p>
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Import past evaluation spreadsheets to create normalized historical
-                          archives for analysis and download.
-                        </p>
-                      </div>
-                      <Button onClick={openImportDialog}>
-                        <Upload className="mr-2 size-4" />
-                        Import
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="text-center text-sm text-muted-foreground">
-                      No historical evaluation archives match the current search or filters.
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow colSpan={6} pageSize={pageSize}>
+                {hasActiveTableFilters ? (
+                  <OperationalDataEmptyState
+                    title="No historical evaluation archives match current filters"
+                    description="Clear search or filters to review more archived imports."
+                    icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                    actionLabel="Clear filters"
+                    actionVariant="outline"
+                    onAction={() => {
+                      setSearch('')
+                      setAcademicYearFilter('all')
+                      setPage(1)
+                    }}
+                  />
+                ) : (
+                  <OperationalDataEmptyState
+                    title="No historical evaluation archives yet"
+                    description="Import past evaluation spreadsheets to create normalized historical archives for analysis and download."
+                    icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                    actionLabel={historicalBlockedReason == null ? 'Import' : undefined}
+                    onAction={historicalBlockedReason == null ? openImportDialog : undefined}
+                  />
+                )}
+              </PageTableMessageRow>
             ) : (
               pageRows.map((archive) => (
                 <TableRow key={archive.id}>
@@ -945,28 +948,44 @@ export default function HistoricalDataPage(): JSX.Element {
                 </TableRow>
               ))
             )}
+            {!archivesQuery.isLoading && !archivesQuery.isError && archives.length > 0
+              ? PageTableFillerRows({
+                  colSpan: 6,
+                  rowCount: pageRows.length,
+                  pageSize,
+                })
+              : null}
           </TableBody>
         </Table>
 
-        <div className="border-t border-border px-4 py-3">
-          <TablePagination
-            pagination={
-              archivesQuery.data?.pagination ?? {
-                page,
-                pageSize,
-                totalItems: 0,
-                totalPages: 1,
+        {shouldRenderTablePagination(
+          archivesQuery.data?.pagination ?? {
+            page,
+            pageSize,
+            totalItems: 0,
+            totalPages: 1,
+          },
+        ) ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={
+                archivesQuery.data?.pagination ?? {
+                  page,
+                  pageSize,
+                  totalItems: 0,
+                  totalPages: 1,
+                }
               }
-            }
-            onPageChange={setPage}
-            onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize)
-              setPage(1)
-            }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            showFirstLastButtons={false}
-          />
-        </div>
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+            />
+          </div>
+        ) : null}
       </div>
 
       <Dialog
@@ -979,708 +998,622 @@ export default function HistoricalDataPage(): JSX.Element {
           setImportState((current) => ({ ...current, open: true }))
         }}
       >
-        {importState.step === 'success' ? (
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
-              <DialogTitle>Historical Archive Created</DialogTitle>
-            </DialogHeader>
+        <DialogContent
+          className={cn(
+            'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
+            importState.step === 'meta' ? 'sm:max-w-4xl' : 'lg:max-w-5xl',
+          )}
+        >
+          <DialogHeader className="border-b px-6 py-5">
+            <DialogTitle>Import Historical Evaluations</DialogTitle>
+            <DialogDescription>
+              Upload a historical evaluation file, validate it against the selected student
+              evaluation form template, and store the normalized archive for later download.
+            </DialogDescription>
+          </DialogHeader>
 
-            <div className="space-y-4 text-center">
-              <div className="mx-auto grid size-14 place-items-center rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                <Check className="size-7" />
-              </div>
-              <div className="space-y-1">
-                <p className="text-lg font-semibold text-foreground">
-                  Historical evaluations archived
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  The selected file was normalized into a historical archive. The original
-                  spreadsheet file is not stored.
-                </p>
-              </div>
-              <div className="rounded-xl border border-border bg-muted/10 p-4 text-left">
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">DATE UPLOADED</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed?.uploadedAt ?? '-'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">ROWS ARCHIVED</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed?.rowsDetected ?? 0}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">TYPE</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed
-                        ? formatEducationLevel(importState.educationLevel as HistoricalRowType)
-                        : '-'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed?.warningCount ?? 0}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed?.academicYearLabel ?? '-'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed?.semesterLabel ?? '-'}
-                    </p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-xs font-semibold text-muted-foreground">SOURCE LABEL</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed?.sourceLabel ?? '-'}
-                    </p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-xs font-semibold text-muted-foreground">EVALUATION FORM</p>
-                    <p className="font-medium text-foreground">
-                      {importState.completed
-                        ? formatTemplateLabel(importState.completed.evaluationTemplate)
-                        : '-'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
+          <HistoricalImportStepIndicator currentStep={importState.step} />
 
-            <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
-              <Button variant="outline" onClick={closeImportDialog}>
-                Close
-              </Button>
-              <Button onClick={closeImportDialog}>Back to Historical Evaluations</Button>
-            </DialogFooter>
-          </DialogContent>
-        ) : (
-          <DialogContent
-            className={cn(
-              'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
-              importState.step === 'meta' ? 'sm:max-w-4xl' : 'lg:max-w-5xl',
-            )}
-          >
-            <DialogHeader className="border-b px-6 py-5">
-              <DialogTitle>Import Historical Evaluations</DialogTitle>
-              <DialogDescription>
-                Upload a historical evaluation file, validate it against the selected student
-                evaluation form template, and store the normalized archive for later download.
-              </DialogDescription>
-            </DialogHeader>
+          <input
+            id="historical-import-file"
+            type="file"
+            accept=".csv,.xlsx"
+            className="hidden"
+            onChange={handleFileInput}
+          />
 
-            <HistoricalImportStepIndicator currentStep={importState.step} />
-
-            <input
-              id="historical-import-file"
-              type="file"
-              accept=".csv,.xlsx"
-              className="hidden"
-              onChange={handleFileInput}
-            />
-
-            {importState.step === 'meta' ? (
-              <>
-                <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
-                  <div className="divide-y divide-border">
-                    <div className="space-y-3 px-6 py-5">
-                      <div className="space-y-1">
-                        <p className="text-sm font-semibold text-foreground">Type</p>
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Choose which historical archive collection this upload belongs to.
-                        </p>
-                      </div>
-
-                      <RadioGroup
-                        value={importState.educationLevel}
-                        onValueChange={(value) =>
-                          setImportState((current) => ({
-                            ...current,
-                            educationLevel: value as HistoricalRowType,
-                          }))
-                        }
-                        className="grid gap-3 md:grid-cols-3"
-                      >
-                        {TYPE_OPTIONS.map((option) => {
-                          const active = importState.educationLevel === option.value
-                          return (
-                            <label
-                              key={option.value}
-                              htmlFor={`historical-type-${option.value}`}
-                              className={cn(
-                                'flex min-h-[6.75rem] cursor-pointer flex-col justify-between rounded-lg border px-4 py-3 transition-colors',
-                                active
-                                  ? 'border-primary bg-primary/5'
-                                  : 'border-border bg-background hover:border-muted-foreground/40 hover:bg-muted/20',
-                              )}
-                            >
-                              <div className="flex items-start justify-between gap-4">
-                                <p className="font-semibold text-foreground">{option.label}</p>
-                                <RadioGroupItem
-                                  id={`historical-type-${option.value}`}
-                                  value={option.value}
-                                  aria-label={option.label}
-                                />
-                              </div>
-                              <p className="text-sm leading-5 text-muted-foreground">
-                                {option.description}
-                              </p>
-                            </label>
-                          )
-                        })}
-                      </RadioGroup>
-
-                      <div className="min-h-4">
-                        {importState.showMetaValidation && !importState.educationLevel ? (
-                          <p className="text-xs text-destructive">Type is required.</p>
-                        ) : null}
-                      </div>
+          {importState.step === 'meta' ? (
+            <>
+              <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="divide-y divide-border">
+                  <div className="space-y-3 px-6 py-5">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-foreground">Type</p>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        Choose which historical archive collection this upload belongs to.
+                      </p>
                     </div>
 
-                    <div className="px-6 py-5">
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <Label htmlFor="historical-academic-year">Academic Year</Label>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className="h-auto p-0 text-xs font-medium text-primary underline underline-offset-2 hover:bg-transparent hover:text-primary/80"
-                              onClick={openSchoolYearManager}
-                            >
-                              Manage school years
-                            </Button>
-                          </div>
-                          <SharedSelectField
-                            id="historical-academic-year"
-                            value={importState.academicYearLabel}
-                            onValueChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                academicYearLabel: value,
-                              }))
-                            }
-                            options={importAcademicYearOptions}
-                            placeholder="Select academic year"
-                            ariaInvalid={
-                              importState.showMetaValidation && importState.academicYearLabel === ''
-                            }
-                            triggerClassName="h-11 px-4"
-                          />
-                          <div className="min-h-4">
-                            {importState.showMetaValidation &&
-                            importState.academicYearLabel === '' ? (
-                              <p className="text-xs text-destructive">Academic year is required.</p>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          <SelectField
-                            id="historical-semester"
-                            label="Semester"
-                            value={importState.semesterLabel}
-                            onChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                semesterLabel: value,
-                              }))
-                            }
-                            options={importSemesterOptions}
-                            placeholder="Select semester"
-                            ariaInvalid={
-                              importState.showMetaValidation && !importState.semesterLabel
-                            }
-                          />
-                          <div className="min-h-4">
-                            {importState.showMetaValidation && !importState.semesterLabel ? (
-                              <p className="text-xs text-destructive">Semester is required.</p>
-                            ) : null}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="px-6 py-5">
-                      <div className="space-y-1.5">
-                        {schedulingTemplatesQuery.isLoading ? (
-                          <SharedSelectField
-                            id="historical-template"
-                            value=""
-                            onValueChange={() => undefined}
-                            options={[]}
-                            disabled
-                            placeholder="Loading evaluation form templates"
-                            triggerClassName="h-11 px-4"
-                          />
-                        ) : schedulingTemplatesQuery.isError ? (
-                          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                            Unable to load evaluation form templates right now. Close this dialog
-                            and try again.
-                          </div>
-                        ) : eligibleTemplates.length === 0 ? (
-                          <EvaluationFormAvailabilityNotice
-                            title="A student evaluation form template is required before you can import historical evaluations."
-                            description="This university does not have a student evaluation form template available for historical imports yet. Open Evaluation Form to import one or create one, then return here to continue."
-                            actionLabel="Open Evaluation Form"
-                            onOpenTemplates={() => setTemplateRecoveryChoiceOpen(true)}
-                          />
-                        ) : (
-                          <>
-                            <SelectField
-                              id="historical-template"
-                              label="Evaluation Form Template"
-                              value={importState.templateId}
-                              onChange={(value) =>
-                                setImportState((current) => ({
-                                  ...current,
-                                  templateId: value,
-                                }))
-                              }
-                              options={templateOptions}
-                              placeholder="Select an evaluation form template"
-                              ariaInvalid={
-                                importState.showMetaValidation && importState.templateId === ''
-                              }
-                            />
-                            <p className="pt-1 text-sm text-muted-foreground">
-                              Historical evaluations currently support student evaluation forms
-                              only.
+                    <RadioGroup
+                      value={importState.educationLevel}
+                      onValueChange={(value) =>
+                        setImportState((current) => ({
+                          ...current,
+                          educationLevel: value as HistoricalRowType,
+                        }))
+                      }
+                      className="grid gap-3 md:grid-cols-3"
+                    >
+                      {TYPE_OPTIONS.map((option) => {
+                        const active = importState.educationLevel === option.value
+                        return (
+                          <label
+                            key={option.value}
+                            htmlFor={`historical-type-${option.value}`}
+                            className={cn(
+                              'flex min-h-[6.75rem] cursor-pointer flex-col justify-between rounded-lg border px-4 py-3 transition-colors',
+                              active
+                                ? 'border-primary bg-primary/5'
+                                : 'border-border bg-background hover:border-muted-foreground/40 hover:bg-muted/20',
+                            )}
+                          >
+                            <div className="flex items-start justify-between gap-4">
+                              <p className="font-semibold text-foreground">{option.label}</p>
+                              <RadioGroupItem
+                                id={`historical-type-${option.value}`}
+                                value={option.value}
+                                aria-label={option.label}
+                              />
+                            </div>
+                            <p className="text-sm leading-5 text-muted-foreground">
+                              {option.description}
                             </p>
-                          </>
-                        )}
+                          </label>
+                        )
+                      })}
+                    </RadioGroup>
+
+                    <div className="min-h-4">
+                      {importState.showMetaValidation && !importState.educationLevel ? (
+                        <p className="text-xs text-destructive">Type is required.</p>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="px-6 py-5">
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor="historical-academic-year">Academic Year</Label>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="h-auto p-0 text-xs font-medium text-primary underline underline-offset-2 hover:bg-transparent hover:text-primary/80"
+                            onClick={openSchoolYearManager}
+                          >
+                            Manage school years
+                          </Button>
+                        </div>
+                        <SharedSelectField
+                          id="historical-academic-year"
+                          value={importState.academicYearLabel}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              academicYearLabel: value,
+                            }))
+                          }
+                          options={importAcademicYearOptions}
+                          placeholder="Select academic year"
+                          ariaInvalid={
+                            importState.showMetaValidation && importState.academicYearLabel === ''
+                          }
+                          triggerClassName="h-11 px-4"
+                        />
                         <div className="min-h-4">
                           {importState.showMetaValidation &&
-                          importState.templateId === '' &&
-                          eligibleTemplates.length > 0 ? (
-                            <p className="text-xs text-destructive">
-                              Evaluation form template is required.
-                            </p>
+                          importState.academicYearLabel === '' ? (
+                            <p className="text-xs text-destructive">Academic year is required.</p>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <SelectField
+                          id="historical-semester"
+                          label="Semester"
+                          value={importState.semesterLabel}
+                          onChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              semesterLabel: value,
+                            }))
+                          }
+                          options={importSemesterOptions}
+                          placeholder="Select semester"
+                          ariaInvalid={importState.showMetaValidation && !importState.semesterLabel}
+                        />
+                        <div className="min-h-4">
+                          {importState.showMetaValidation && !importState.semesterLabel ? (
+                            <p className="text-xs text-destructive">Semester is required.</p>
                           ) : null}
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
 
-                <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                  <Button variant="outline" onClick={closeImportDialog}>
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={() =>
-                      setImportState((current) => {
-                        if (metaReady) {
-                          return {
-                            ...current,
-                            step: 'upload',
-                            showMetaValidation: true,
-                          }
-                        }
-                        return {
-                          ...current,
-                          showMetaValidation: true,
-                        }
-                      })
-                    }
-                    disabled={
-                      schedulingTemplatesQuery.isLoading ||
-                      schedulingTemplatesQuery.isError ||
-                      eligibleTemplates.length === 0
-                    }
-                  >
-                    Continue
-                  </Button>
-                </DialogFooter>
-              </>
-            ) : importState.step === 'upload' ? (
-              <>
-                <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
-                  <div className="space-y-6 px-6 py-6">
-                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/10 p-4 text-sm sm:grid-cols-3">
-                      <div>
-                        <p className="text-xs font-semibold text-muted-foreground">TYPE</p>
-                        <p className="font-medium text-foreground">
-                          {importState.educationLevel
-                            ? formatEducationLevel(importState.educationLevel)
-                            : '-'}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
-                        <p className="font-medium text-foreground">
-                          {importState.academicYearLabel || '-'}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
-                        <p className="font-medium text-foreground">
-                          {importState.semesterLabel || '-'}
-                        </p>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <p className="text-xs font-semibold text-muted-foreground">
-                          EVALUATION FORM
-                        </p>
-                        <p className="font-medium text-foreground">
-                          {selectedTemplateBinding
-                            ? formatTemplateLabel(selectedTemplateBinding)
-                            : '-'}
-                        </p>
-                      </div>
-                    </div>
-
-                    {!importState.file ? (
-                      <div
-                        role="button"
-                        tabIndex={0}
-                        aria-label="Upload historical evaluation file"
-                        onClick={() =>
-                          (
-                            document.getElementById(
-                              'historical-import-file',
-                            ) as HTMLInputElement | null
-                          )?.click()
-                        }
-                        onKeyDown={handleDropzoneKeyDown}
-                        onDragOver={(event) => {
-                          event.preventDefault()
-                          setIsDragging(true)
-                        }}
-                        onDragLeave={() => setIsDragging(false)}
-                        onDrop={handleDrop}
-                        className={cn(
-                          'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
-                          isDragging
-                            ? 'border-primary bg-primary/5'
-                            : 'border-border bg-muted/10 hover:border-muted-foreground/40',
-                        )}
-                      >
-                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
-                          <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
-                            <Upload className="size-5" />
-                          </div>
-                          <div className="space-y-1">
-                            <p className="text-sm font-semibold text-foreground">
-                              Click to upload or drag and drop
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              {getUniversitySetupImportHelperText('historical-evaluations')}
-                            </p>
-                          </div>
-                          <Button type="button" variant="outline">
-                            Browse File
-                          </Button>
+                  <div className="px-6 py-5">
+                    <div className="space-y-1.5">
+                      {schedulingTemplatesQuery.isLoading ? (
+                        <SharedSelectField
+                          id="historical-template"
+                          value=""
+                          onValueChange={() => undefined}
+                          options={[]}
+                          disabled
+                          placeholder="Loading evaluation form templates"
+                          triggerClassName="h-11 px-4"
+                        />
+                      ) : schedulingTemplatesQuery.isError ? (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                          Unable to load evaluation form templates right now. Close this dialog and
+                          try again.
                         </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                              <FileSpreadsheet className="size-5" />
-                            </div>
-                            <div>
-                              <p className="text-sm font-semibold text-foreground">
-                                {importState.file.name}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {formatBytes(importState.file.size)} · READY TO ANALYZE
-                              </p>
-                            </div>
-                          </div>
-                          <Button size="sm" variant="ghost" onClick={() => selectFile(null)}>
-                            Replace
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    {importState.error ? (
-                      <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                        {importState.error}
-                      </div>
-                    ) : null}
-
-                    <div className="flex flex-col gap-3 rounded-xl border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                          <Download className="size-5" />
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground">Need a template?</p>
-                          <p className="text-sm text-muted-foreground">
-                            Download the canonical import template for the selected evaluation form.
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        className="text-primary"
-                        onClick={() => downloadTemplateMutation.mutate()}
-                        disabled={selectedTemplate == null || downloadTemplateMutation.isPending}
-                      >
-                        Download Template
-                        <Download className="ml-2 size-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-
-                <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                  <Button variant="outline" onClick={closeImportDialog}>
-                    Cancel
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        setImportState((current) => ({
-                          ...current,
-                          step: 'meta',
-                        }))
-                      }
-                    >
-                      <ChevronLeft className="mr-2 size-4" />
-                      Back
-                    </Button>
-                    <Button
-                      onClick={() => analyzeImportMutation.mutate()}
-                      disabled={importState.file == null || analyzeImportMutation.isPending}
-                    >
-                      Analyze File
-                    </Button>
-                  </div>
-                </DialogFooter>
-              </>
-            ) : (
-              <>
-                <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
-                  <div className="space-y-6 px-6 py-6">
-                    <div className="rounded-xl border border-border bg-muted/10 p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-foreground">Validation summary</p>
-                          <p className="text-sm text-muted-foreground">
-                            Review template-driven section checks, rating-count validation, and
-                            open-ended response slot alignment before importing.
-                          </p>
-                        </div>
-                        <span
-                          className={cn(
-                            'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
-                            importSession?.errorCount
-                              ? 'bg-destructive/10 text-destructive'
-                              : importSession?.warningCount
-                                ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-                          )}
-                        >
-                          {importSession?.errorCount
-                            ? 'Validation errors'
-                            : importSession?.warningCount
-                              ? 'Warnings detected'
-                              : 'Ready to import'}
-                        </span>
-                      </div>
-
-                      <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                        <div className="rounded-lg border border-border bg-background px-4 py-3">
-                          <p className="text-xs font-semibold text-muted-foreground">
-                            ROWS DETECTED
-                          </p>
-                          <p className="mt-1 text-lg font-semibold text-foreground">
-                            {importSession?.rowsDetected ?? 0}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-border bg-background px-4 py-3">
-                          <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                          <p className="mt-1 text-lg font-semibold text-foreground">
-                            {importSession?.validRows ?? 0}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-border bg-background px-4 py-3">
-                          <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                          <p className="mt-1 text-lg font-semibold text-foreground">
-                            {importSession?.warningCount ?? 0}
-                          </p>
-                        </div>
-                        <div className="rounded-lg border border-border bg-background px-4 py-3">
-                          <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                          <p className="mt-1 text-lg font-semibold text-foreground">
-                            {importSession?.errorCount ?? 0}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {importSession?.globalErrors.length ? (
-                      <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                        {importSession.globalErrors.map((message) => (
-                          <p key={message}>{message}</p>
-                        ))}
-                      </div>
-                    ) : null}
-
-                    {importSession?.status === 'analysis_queued' ||
-                    importSession?.status === 'analyzing' ? (
-                      <div className="flex min-h-56 items-center justify-center rounded-xl border border-border bg-background">
-                        <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-                          <Loader2 className="size-5 animate-spin text-primary" />
-                          <div className="space-y-1">
-                            <p className="font-medium text-foreground">Analyzing import file</p>
-                            <p className="text-sm text-muted-foreground">
-                              The spreadsheet is being validated in the background. This dialog will
-                              update automatically.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {importSession?.status === 'apply_queued' ||
-                    importSession?.status === 'applying' ? (
-                      <div className="flex min-h-40 items-center justify-center rounded-xl border border-border bg-background">
-                        <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-                          <Loader2 className="size-5 animate-spin text-primary" />
-                          <div className="space-y-1">
-                            <p className="font-medium text-foreground">Importing archive</p>
-                            <p className="text-sm text-muted-foreground">
-                              Historical records are being archived in the background. Monitor the
-                              latest progress from University Setup Overview.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {importSession?.duplicateCandidates.length ? (
-                      <div className="rounded-xl border border-border bg-background p-4">
-                        <p className="font-medium text-foreground">Potential duplicate rows</p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          These rows match an earlier row in the same file by student, offering, and
-                          registration timestamp.
-                        </p>
-                        <div className="mt-4 space-y-2 text-sm">
-                          {importSession.duplicateCandidates.map((candidate) => (
-                            <div
-                              key={candidate.rowNumber}
-                              className="rounded-lg border border-border bg-muted/10 px-4 py-3"
-                            >
-                              <p className="font-medium text-foreground">
-                                Row {candidate.rowNumber}
-                              </p>
-                              <p className="text-muted-foreground">
-                                Matches earlier row(s): {candidate.matchingRowNumbers.join(', ')}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <div className="rounded-xl border border-border bg-background p-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-medium text-foreground">Row feedback</p>
-                          <p className="mt-1 text-sm text-muted-foreground">
-                            Review the analyzed rows from the server and narrow the list when you
-                            need to inspect only warnings or errors.
-                          </p>
-                        </div>
-                        <div className="w-full max-w-56">
+                      ) : eligibleTemplates.length === 0 ? (
+                        <EvaluationFormAvailabilityNotice
+                          title="A student evaluation form template is required before you can import historical evaluations."
+                          description="This university does not have a student evaluation form template available for historical imports yet. Open Evaluation Form to import one or create one, then return here to continue."
+                          actionLabel="Open Evaluation Form"
+                          onOpenTemplates={() => setTemplateRecoveryChoiceOpen(true)}
+                        />
+                      ) : (
+                        <>
                           <SelectField
-                            id="historical-import-row-status-filter"
-                            label="Review filter"
-                            value={importState.rowStatusFilter}
+                            id="historical-template"
+                            label="Evaluation Form Template"
+                            value={importState.templateId}
                             onChange={(value) =>
                               setImportState((current) => ({
                                 ...current,
-                                rowStatusFilter: value as ImportRowStatusFilter,
-                                rowPage: 1,
+                                templateId: value,
                               }))
                             }
-                            options={[
-                              { value: 'all', label: 'All rows' },
-                              { value: 'issue', label: 'Errors & warnings' },
-                              { value: 'error', label: 'Errors only' },
-                              { value: 'warning', label: 'Warnings only' },
-                              { value: 'valid', label: 'Valid only' },
-                            ]}
-                            placeholder="Select review filter"
+                            options={templateOptions}
+                            placeholder="Select an evaluation form template"
+                            ariaInvalid={
+                              importState.showMetaValidation && importState.templateId === ''
+                            }
                           />
+                          <p className="pt-1 text-sm text-muted-foreground">
+                            Historical evaluations currently support student evaluation forms only.
+                          </p>
+                        </>
+                      )}
+                      <div className="min-h-4">
+                        {importState.showMetaValidation &&
+                        importState.templateId === '' &&
+                        eligibleTemplates.length > 0 ? (
+                          <p className="text-xs text-destructive">
+                            Evaluation form template is required.
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={closeImportDialog}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() =>
+                    setImportState((current) => {
+                      if (metaReady) {
+                        return {
+                          ...current,
+                          step: 'upload',
+                          showMetaValidation: true,
+                        }
+                      }
+                      return {
+                        ...current,
+                        showMetaValidation: true,
+                      }
+                    })
+                  }
+                  disabled={
+                    schedulingTemplatesQuery.isLoading ||
+                    schedulingTemplatesQuery.isError ||
+                    eligibleTemplates.length === 0
+                  }
+                >
+                  Continue
+                </Button>
+              </DialogFooter>
+            </>
+          ) : importState.step === 'upload' ? (
+            <>
+              <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-border bg-muted/10 p-4 text-sm sm:grid-cols-3">
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground">TYPE</p>
+                      <p className="font-medium text-foreground">
+                        {importState.educationLevel
+                          ? formatEducationLevel(importState.educationLevel)
+                          : '-'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground">ACADEMIC YEAR</p>
+                      <p className="font-medium text-foreground">
+                        {importState.academicYearLabel || '-'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground">SEMESTER</p>
+                      <p className="font-medium text-foreground">
+                        {importState.semesterLabel || '-'}
+                      </p>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <p className="text-xs font-semibold text-muted-foreground">EVALUATION FORM</p>
+                      <p className="font-medium text-foreground">
+                        {selectedTemplateBinding
+                          ? formatTemplateLabel(selectedTemplateBinding)
+                          : '-'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!importState.file ? (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-label="Upload historical evaluation file"
+                      onClick={() =>
+                        (
+                          document.getElementById(
+                            'historical-import-file',
+                          ) as HTMLInputElement | null
+                        )?.click()
+                      }
+                      onKeyDown={handleDropzoneKeyDown}
+                      onDragOver={(event) => {
+                        event.preventDefault()
+                        setIsDragging(true)
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={handleDrop}
+                      className={cn(
+                        'rounded-xl border border-dashed px-6 py-14 text-center transition-colors',
+                        isDragging
+                          ? 'border-primary bg-primary/5'
+                          : 'border-border bg-muted/10 hover:border-muted-foreground/40',
+                      )}
+                    >
+                      <div className="mx-auto flex max-w-sm flex-col items-center gap-3">
+                        <div className="grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+                          <Upload className="size-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-sm font-semibold text-foreground">
+                            Click to upload or drag and drop
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            {getUniversitySetupImportHelperText('historical-evaluations')}
+                          </p>
+                        </div>
+                        <Button type="button" variant="outline">
+                          Browse File
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-4 rounded-xl border border-border bg-muted/10 p-5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
+                            <FileSpreadsheet className="size-5" />
+                          </div>
+                          <div>
+                            <p className="text-sm font-semibold text-foreground">
+                              {importState.file.name}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatBytes(importState.file.size)} · READY TO ANALYZE
+                            </p>
+                          </div>
+                        </div>
+                        <Button size="sm" variant="ghost" onClick={() => selectFile(null)}>
+                          Replace
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {importState.error ? (
+                    <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                      {importState.error}
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-col gap-3 rounded-xl border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
+                        <Download className="size-5" />
+                      </div>
+                      <div>
+                        <p className="font-medium text-foreground">Need a template?</p>
+                        <p className="text-sm text-muted-foreground">
+                          Download the canonical import template for the selected evaluation form.
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="text-primary"
+                      onClick={() => downloadTemplateMutation.mutate()}
+                      disabled={selectedTemplate == null || downloadTemplateMutation.isPending}
+                    >
+                      Download Template
+                      <Download className="ml-2 size-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={closeImportDialog}>
+                  Cancel
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'meta',
+                      }))
+                    }
+                  >
+                    <ChevronLeft className="mr-2 size-4" />
+                    Back
+                  </Button>
+                  <Button
+                    onClick={() => analyzeImportMutation.mutate()}
+                    disabled={importState.file == null || analyzeImportMutation.isPending}
+                  >
+                    Analyze File
+                  </Button>
+                </div>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  <div className="rounded-xl border border-border bg-muted/10 p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Validation summary</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review template-driven section checks, rating-count validation, and
+                          open-ended response slot alignment before importing.
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
+                          importSession?.errorCount
+                            ? 'bg-destructive/10 text-destructive'
+                            : importSession?.warningCount
+                              ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                              : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                        )}
+                      >
+                        {importSession?.errorCount
+                          ? 'Validation errors'
+                          : importSession?.warningCount
+                            ? 'Warnings detected'
+                            : 'Ready to import'}
+                      </span>
+                    </div>
+
+                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importSession?.rowsDetected ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importSession?.validRows ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importSession?.warningCount ?? 0}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-border bg-background px-4 py-3">
+                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                        <p className="mt-1 text-lg font-semibold text-foreground">
+                          {importSession?.errorCount ?? 0}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {importSession?.globalErrors.length ? (
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importSession.globalErrors.map((message) => (
+                        <p key={message}>{message}</p>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {importSession?.status === 'analysis_queued' ||
+                  importSession?.status === 'analyzing' ? (
+                    <div className="flex min-h-56 items-center justify-center rounded-xl border border-border bg-background">
+                      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">Analyzing import file</p>
+                          <p className="text-sm text-muted-foreground">
+                            The spreadsheet is being validated in the background. This dialog will
+                            update automatically.
+                          </p>
                         </div>
                       </div>
+                    </div>
+                  ) : null}
 
-                      {importRowsQuery.isLoading ? (
-                        <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-6 text-center text-sm text-muted-foreground">
-                          Loading review rows...
+                  {importSession?.status === 'apply_queued' ||
+                  importSession?.status === 'applying' ? (
+                    <div className="flex min-h-40 items-center justify-center rounded-xl border border-border bg-background">
+                      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">Importing archive</p>
+                          <p className="text-sm text-muted-foreground">
+                            Historical records are being archived in the background. Monitor the
+                            latest progress from University Setup Overview.
+                          </p>
                         </div>
-                      ) : importRowsQuery.isError ? (
-                        <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                          {resolveApiErrorMessage(
-                            importRowsQuery.error,
-                            'Unable to load import review rows.',
-                          )}
-                        </div>
-                      ) : (importRowsQuery.data?.rows.length ?? 0) === 0 ? (
-                        <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
-                          No row-level issues were detected. This file is ready to import.
-                        </div>
-                      ) : (
-                        <>
-                          <div className="mt-4 space-y-3">
-                            {importRowsQuery.data?.rows.map((row) => (
-                              <div
-                                key={row.rowNumber}
-                                className="rounded-lg border border-border bg-muted/10 px-4 py-3"
-                              >
-                                <div className="flex items-center justify-between gap-3">
-                                  <p className="font-medium text-foreground">Row {row.rowNumber}</p>
-                                  <span
-                                    className={cn(
-                                      'rounded-md px-2 py-1 text-xs font-semibold',
-                                      row.status === 'error'
-                                        ? 'bg-destructive/10 text-destructive'
-                                        : row.status === 'warning'
-                                          ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                                          : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-                                    )}
-                                  >
-                                    {row.status === 'error'
-                                      ? 'Error'
-                                      : row.status === 'warning'
-                                        ? 'Warning'
-                                        : 'Valid'}
-                                  </span>
-                                </div>
-                                <div className="mt-3 space-y-2 text-sm text-muted-foreground">
-                                  <p className="font-medium text-foreground">
-                                    {row.studentLastName}, {row.studentFirstName}
-                                    {' · '}
-                                    {row.subjectOfferingEdpCode ?? 'No EDP code'}
-                                  </p>
-                                  {row.messages.length ? (
-                                    row.messages.map((message) => (
-                                      <p key={`${row.rowNumber}-${message}`}>{message}</p>
-                                    ))
-                                  ) : (
-                                    <p>Ready to import.</p>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {importSession?.duplicateCandidates.length ? (
+                    <div className="rounded-xl border border-border bg-background p-4">
+                      <p className="font-medium text-foreground">Potential duplicate rows</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        These rows match an earlier row in the same file by student, offering, and
+                        registration timestamp.
+                      </p>
+                      <div className="mt-4 space-y-2 text-sm">
+                        {importSession.duplicateCandidates.map((candidate) => (
+                          <div
+                            key={candidate.rowNumber}
+                            className="rounded-lg border border-border bg-muted/10 px-4 py-3"
+                          >
+                            <p className="font-medium text-foreground">Row {candidate.rowNumber}</p>
+                            <p className="text-muted-foreground">
+                              Matches earlier row(s): {candidate.matchingRowNumbers.join(', ')}
+                            </p>
                           </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-border bg-background p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-foreground">Row feedback</p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          Review the analyzed rows from the server and narrow the list when you need
+                          to inspect only warnings or errors.
+                        </p>
+                      </div>
+                      <div className="w-full max-w-56">
+                        <SelectField
+                          id="historical-import-row-status-filter"
+                          label="Review filter"
+                          value={importState.rowStatusFilter}
+                          onChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              rowStatusFilter: value as ImportRowStatusFilter,
+                              rowPage: 1,
+                            }))
+                          }
+                          options={[
+                            { value: 'all', label: 'All rows' },
+                            { value: 'issue', label: 'Errors & warnings' },
+                            { value: 'error', label: 'Errors only' },
+                            { value: 'warning', label: 'Warnings only' },
+                            { value: 'valid', label: 'Valid only' },
+                          ]}
+                          placeholder="Select review filter"
+                        />
+                      </div>
+                    </div>
+
+                    {importRowsQuery.isLoading ? (
+                      <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-6 text-center text-sm text-muted-foreground">
+                        Loading review rows...
+                      </div>
+                    ) : importRowsQuery.isError ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        {resolveApiErrorMessage(
+                          importRowsQuery.error,
+                          'Unable to load import review rows.',
+                        )}
+                      </div>
+                    ) : (importRowsQuery.data?.rows.length ?? 0) === 0 ? (
+                      <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+                        No row-level issues were detected. This file is ready to import.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mt-4 space-y-3">
+                          {importRowsQuery.data?.rows.map((row) => (
+                            <div
+                              key={row.rowNumber}
+                              className="rounded-lg border border-border bg-muted/10 px-4 py-3"
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <p className="font-medium text-foreground">Row {row.rowNumber}</p>
+                                <span
+                                  className={cn(
+                                    'rounded-md px-2 py-1 text-xs font-semibold',
+                                    row.status === 'error'
+                                      ? 'bg-destructive/10 text-destructive'
+                                      : row.status === 'warning'
+                                        ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                  )}
+                                >
+                                  {row.status === 'error'
+                                    ? 'Error'
+                                    : row.status === 'warning'
+                                      ? 'Warning'
+                                      : 'Valid'}
+                                </span>
+                              </div>
+                              <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                                <p className="font-medium text-foreground">
+                                  {row.studentLastName}, {row.studentFirstName}
+                                  {' · '}
+                                  {row.subjectOfferingEdpCode ?? 'No EDP code'}
+                                </p>
+                                {row.messages.length ? (
+                                  row.messages.map((message) => (
+                                    <p key={`${row.rowNumber}-${message}`}>{message}</p>
+                                  ))
+                                ) : (
+                                  <p>Ready to import.</p>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        {shouldRenderTablePagination(
+                          importRowsQuery.data?.pagination ?? {
+                            page: 1,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          },
+                        ) ? (
                           <div className="mt-4 border-t border-border pt-4">
                             <TablePagination
                               pagination={
@@ -1705,62 +1638,62 @@ export default function HistoricalDataPage(): JSX.Element {
                               showFirstLastButtons={false}
                             />
                           </div>
-                        </>
-                      )}
-                    </div>
+                        ) : null}
+                      </>
+                    )}
                   </div>
                 </div>
+              </div>
 
-                <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                  <Button variant="outline" onClick={closeImportDialog}>
-                    Cancel
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        setImportState((current) => ({
-                          ...current,
-                          step: 'upload',
-                          sessionId: null,
-                        }))
-                      }
-                      disabled={
-                        importSession?.status === 'apply_queued' ||
-                        importSession?.status === 'applying'
-                      }
-                    >
-                      <ChevronLeft className="mr-2 size-4" />
-                      Back
-                    </Button>
-                    <Button
-                      onClick={() => applyImportMutation.mutate()}
-                      disabled={
-                        importHasBlockingErrors ||
-                        importSession == null ||
-                        importSession.status === 'analysis_queued' ||
-                        importSession.status === 'analyzing' ||
-                        importSession.status === 'apply_queued' ||
-                        importSession.status === 'applying' ||
-                        applyImportMutation.isPending
-                      }
-                    >
-                      {applyImportMutation.isPending ||
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={closeImportDialog}>
+                  Cancel
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'upload',
+                        sessionId: null,
+                      }))
+                    }
+                    disabled={
                       importSession?.status === 'apply_queued' ||
-                      importSession?.status === 'applying' ? (
-                        <Loader2 className="mr-2 size-4 animate-spin" />
-                      ) : null}
-                      {importSession?.status === 'apply_queued' ||
                       importSession?.status === 'applying'
-                        ? 'Importing...'
-                        : 'Import Historical Evaluations'}
-                    </Button>
-                  </div>
-                </DialogFooter>
-              </>
-            )}
-          </DialogContent>
-        )}
+                    }
+                  >
+                    <ChevronLeft className="mr-2 size-4" />
+                    Back
+                  </Button>
+                  <Button
+                    onClick={() => applyImportMutation.mutate()}
+                    disabled={
+                      importHasBlockingErrors ||
+                      importSession == null ||
+                      importSession.status === 'analysis_queued' ||
+                      importSession.status === 'analyzing' ||
+                      importSession.status === 'apply_queued' ||
+                      importSession.status === 'applying' ||
+                      applyImportMutation.isPending
+                    }
+                  >
+                    {applyImportMutation.isPending ||
+                    importSession?.status === 'apply_queued' ||
+                    importSession?.status === 'applying' ? (
+                      <Loader2 className="mr-2 size-4 animate-spin" />
+                    ) : null}
+                    {importSession?.status === 'apply_queued' ||
+                    importSession?.status === 'applying'
+                      ? 'Importing...'
+                      : 'Import Historical Evaluations'}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
       </Dialog>
 
       <EvaluationFormRecoveryChoiceDialog

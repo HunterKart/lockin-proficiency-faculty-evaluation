@@ -232,6 +232,41 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     expect(downloadEnrollmentImportTemplate).toHaveBeenCalledTimes(1)
   })
 
+  it('hides the empty-state import action when enrollment prerequisites are not ready', async () => {
+    vi.mocked(listUniversitySetupEnrollmentImportBatches).mockResolvedValue({
+      batches: [],
+      academicYearOptions: [],
+      semesterOptions: [],
+      pagination: {
+        page: 1,
+        pageSize: 5,
+        totalItems: 0,
+        totalPages: 1,
+      },
+    })
+    vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
+      items: [
+        {
+          view: 'university_setup_enrollments',
+          title: 'Enrollments',
+          status: 'blocked',
+          message: 'Enrollment imports need active student users and subject offerings.',
+          actionLabel: 'Open prerequisites',
+          actionView: 'university_setup_users',
+          count: 0,
+        },
+      ],
+    })
+
+    renderWithQueryClient(<EnrollmentsPage />)
+
+    const emptyState = (await screen.findByText(/No enrollment data uploaded yet/i)).closest('td')
+    expect(emptyState).not.toBeNull()
+    expect(
+      within(emptyState as HTMLTableCellElement).queryByRole('button', { name: /^Import$/i }),
+    ).not.toBeInTheDocument()
+  })
+
   it('analyzes and applies an enrollment import file', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     renderWithQueryClient(<EnrollmentsPage />)

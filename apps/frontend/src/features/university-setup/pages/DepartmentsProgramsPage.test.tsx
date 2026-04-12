@@ -133,6 +133,7 @@ const READY_IMPORT_SESSION = {
     {
       rowNumber: 2,
       rowType: 'department' as const,
+      duplicateKind: 'department' as const,
       entityCode: 'COE',
       entityName: 'College of Engineering',
       existingId: 100,
@@ -151,12 +152,18 @@ const COMPLETED_IMPORT_SESSION = {
     validRows: 2,
     warningCount: 1,
     errorCount: 0,
+    majorDepartmentsCreated: 0,
+    majorDepartmentsUpdated: 0,
+    majorDepartmentsSkipped: 0,
     departmentsCreated: 0,
     departmentsUpdated: 1,
     departmentsSkipped: 0,
     programsCreated: 1,
     programsUpdated: 0,
     programsSkipped: 0,
+    headUsersCreated: 0,
+    headUsersUpdated: 0,
+    headUsersSkipped: 0,
   },
 }
 
@@ -208,6 +215,9 @@ describe('DepartmentsProgramsPage', () => {
           entityName: 'College of Engineering',
           majorDepartmentAlias: 'COL',
           departmentAlias: null,
+          headSchoolId: 'DH-1001',
+          headFirstName: 'Dahlia',
+          headLastName: 'Head',
           status: 'warning',
           messages: [],
         },
@@ -218,6 +228,9 @@ describe('DepartmentsProgramsPage', () => {
           entityName: 'BS Civil Engineering',
           majorDepartmentAlias: null,
           departmentAlias: 'COE',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
@@ -275,11 +288,7 @@ describe('DepartmentsProgramsPage', () => {
     await screen.findByText('College of Computer Science')
 
     await user.click(screen.getByRole('button', { name: /Add Department/i }))
-    await user.click(
-      screen.getByRole('button', {
-        name: /Departments Create a child department under an existing major department\./i,
-      }),
-    )
+    await user.click(screen.getByRole('button', { name: /Departments Create a department\. Choose/i }))
 
     const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
     await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i, dialog)
@@ -306,9 +315,7 @@ describe('DepartmentsProgramsPage', () => {
 
     await user.click(screen.getByRole('button', { name: /Add Department/i }))
     await user.click(
-      screen.getByRole('button', {
-        name: /Programs Add one or more programs under an existing department\./i,
-      }),
+      screen.getByRole('button', { name: /Programs Add programs to a department\. Choose/i }),
     )
 
     const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
@@ -330,6 +337,28 @@ describe('DepartmentsProgramsPage', () => {
         programCode: 'BSIS',
       }),
     )
+  })
+
+  it('lets users return to the chooser before saving', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+
+    await user.click(screen.getByRole('button', { name: /Add Department/i }))
+    await user.click(
+      screen.getByRole('button', { name: /Programs Add programs to a department\. Choose/i }),
+    )
+
+    const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
+    expect(within(dialog).getByRole('button', { name: /^Back$/i })).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: /^Back$/i }))
+
+    expect(within(dialog).getByText('Departments')).toBeInTheDocument()
+    expect(within(dialog).getByText('Programs')).toBeInTheDocument()
+    expect(within(dialog).getByText('Departments & Programs')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/^Department$/i)).not.toBeInTheDocument()
   })
 
   it('updates department details and program rows from the edit flow', async () => {
@@ -493,9 +522,10 @@ describe('DepartmentsProgramsPage', () => {
       fileInput,
       new File(
         [
-          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
-            'department,COE,College of Engineering,COL,\n' +
-            'program,BSCE,BS Civil Engineering,,COE\n',
+          'row_type,entity_code,entity_name,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n' +
+            'major_department,COL,College,,,,,\n' +
+            'department,COE,College of Engineering,COL,,DH-1001,Dahlia,Head\n' +
+            'program,BSCE,BS Civil Engineering,,COE,,,\n',
         ],
         'departments_programs.csv',
         { type: 'text/csv' },
@@ -548,6 +578,9 @@ describe('DepartmentsProgramsPage', () => {
           entityName: 'College of Engineering',
           majorDepartmentAlias: 'UNKNOWN',
           departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'error',
           messages: ['Unknown major department alias "UNKNOWN".'],
         },
@@ -569,8 +602,8 @@ describe('DepartmentsProgramsPage', () => {
       within(dialog).getByLabelText(/CSV File/i),
       new File(
         [
-          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
-            'department,COE,College of Engineering,UNKNOWN,\n',
+          'row_type,entity_code,entity_name,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n' +
+            'department,COE,College of Engineering,UNKNOWN,,,,\n',
         ],
         'departments_programs.csv',
         { type: 'text/csv' },
@@ -609,121 +642,170 @@ describe('DepartmentsProgramsPage', () => {
       rows: [
         {
           rowNumber: 2,
-          rowType: 'department',
-          entityCode: 'DEP1',
-          entityName: 'Department 1',
-          majorDepartmentAlias: 'COL',
+          rowType: 'major_department',
+          entityCode: 'COL',
+          entityName: 'College',
+          majorDepartmentAlias: null,
           departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 3,
-          rowType: 'program',
-          entityCode: 'PROG1',
-          entityName: 'Program 1',
-          majorDepartmentAlias: null,
-          departmentAlias: 'DEP1',
+          rowType: 'department',
+          entityCode: 'DEP1',
+          entityName: 'Department 1',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 4,
-          rowType: 'department',
-          entityCode: 'DEP2',
-          entityName: 'Department 2',
-          majorDepartmentAlias: 'COL',
-          departmentAlias: null,
+          rowType: 'program',
+          entityCode: 'PROG1',
+          entityName: 'Program 1',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP1',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 5,
-          rowType: 'program',
-          entityCode: 'PROG2',
-          entityName: 'Program 2',
-          majorDepartmentAlias: null,
-          departmentAlias: 'DEP2',
+          rowType: 'department',
+          entityCode: 'DEP2',
+          entityName: 'Department 2',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 6,
-          rowType: 'department',
-          entityCode: 'DEP3',
-          entityName: 'Department 3',
-          majorDepartmentAlias: 'COL',
-          departmentAlias: null,
+          rowType: 'program',
+          entityCode: 'PROG2',
+          entityName: 'Program 2',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP2',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 7,
-          rowType: 'program',
-          entityCode: 'PROG3',
-          entityName: 'Program 3',
-          majorDepartmentAlias: null,
-          departmentAlias: 'DEP3',
+          rowType: 'department',
+          entityCode: 'DEP3',
+          entityName: 'Department 3',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 8,
-          rowType: 'department',
-          entityCode: 'DEP4',
-          entityName: 'Department 4',
-          majorDepartmentAlias: 'COL',
-          departmentAlias: null,
+          rowType: 'program',
+          entityCode: 'PROG3',
+          entityName: 'Program 3',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP3',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 9,
-          rowType: 'program',
-          entityCode: 'PROG4',
-          entityName: 'Program 4',
-          majorDepartmentAlias: null,
-          departmentAlias: 'DEP4',
+          rowType: 'department',
+          entityCode: 'DEP4',
+          entityName: 'Department 4',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 10,
-          rowType: 'department',
-          entityCode: 'DEP5',
-          entityName: 'Department 5',
-          majorDepartmentAlias: 'COL',
-          departmentAlias: null,
+          rowType: 'program',
+          entityCode: 'PROG4',
+          entityName: 'Program 4',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP4',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 11,
-          rowType: 'program',
-          entityCode: 'PROG5',
-          entityName: 'Program 5',
-          majorDepartmentAlias: null,
-          departmentAlias: 'DEP5',
+          rowType: 'department',
+          entityCode: 'DEP5',
+          entityName: 'Department 5',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 12,
-          rowType: 'department',
-          entityCode: 'DEP6',
-          entityName: 'Department 6',
-          majorDepartmentAlias: 'COL',
-          departmentAlias: null,
+          rowType: 'program',
+          entityCode: 'PROG5',
+          entityName: 'Program 5',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP5',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
         {
           rowNumber: 13,
+          rowType: 'department',
+          entityCode: 'DEP6',
+          entityName: 'Department 6',
+          majorDepartmentAlias: 'COL',
+          departmentAlias: null,
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
+          status: 'valid',
+          messages: [],
+        },
+        {
+          rowNumber: 14,
           rowType: 'program',
           entityCode: 'PROG6',
           entityName: 'Program 6',
           majorDepartmentAlias: null,
           departmentAlias: 'DEP6',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },
@@ -731,19 +813,22 @@ describe('DepartmentsProgramsPage', () => {
       pagination: {
         page: 1,
         pageSize: 10,
-        totalItems: 12,
+        totalItems: 13,
         totalPages: 2,
       },
     })
     vi.mocked(listDepartmentsProgramsImportRows).mockResolvedValueOnce({
       rows: [
         {
-          rowNumber: 3,
+          rowNumber: 4,
           rowType: 'program',
           entityCode: 'PROG1',
           entityName: 'Program 1',
           majorDepartmentAlias: null,
           departmentAlias: 'DEP1',
+          headSchoolId: null,
+          headFirstName: null,
+          headLastName: null,
           status: 'valid',
           messages: [],
         },

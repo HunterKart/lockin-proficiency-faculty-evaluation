@@ -2064,6 +2064,26 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
             }
         ]
 
+        readiness_success = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_success.status_code == 200, readiness_success.text
+        readiness_success_body = readiness_success.json()
+        assert readiness_success_body['scope']['mode'] == 'faculty'
+        assert (
+            readiness_success_body['scope']['faculty_id']
+            == analysis_result_seed.faculty_context.user.id
+        )
+        assert readiness_success_body['respondent_count'] > 0
+        assert readiness_success_body['empty_state'] == {'is_empty': False, 'reason': None}
+        assert len(generator.calls) == 0
+
         success = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
             json={
@@ -2087,6 +2107,22 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         assert 'response_id' not in prompt_payload_json
         assert 'author_name' not in prompt_payload_json
 
+        readiness_unauthorized_faculty = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.other_faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert (
+            readiness_unauthorized_faculty.status_code == 404
+        ), readiness_unauthorized_faculty.text
+        assert readiness_unauthorized_faculty.json()['error']['code'] == (
+            'AI_SUGGESTIONS_FACULTY_UNAVAILABLE'
+        )
+
         unauthorized_faculty = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
             json={
@@ -2098,6 +2134,22 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         )
         assert unauthorized_faculty.status_code == 404, unauthorized_faculty.text
         assert unauthorized_faculty.json()['error']['code'] == 'AI_SUGGESTIONS_FACULTY_UNAVAILABLE'
+
+        readiness_no_completed_run = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_no_completed_run.status_code == 200, readiness_no_completed_run.text
+        assert readiness_no_completed_run.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
 
         no_completed_run = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
@@ -2115,6 +2167,22 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         }
         assert len(generator.calls) == 1
 
+        readiness_no_scope_results = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'self',
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_no_scope_results.status_code == 200, readiness_no_scope_results.text
+        assert readiness_no_scope_results.json()['scope']['mode'] == 'self'
+        assert readiness_no_scope_results.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_scope_results',
+        }
+        assert len(generator.calls) == 1
+
         no_scope_results = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
             json={
@@ -2128,6 +2196,24 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         assert no_scope_results.json()['empty_state'] == {
             'is_empty': True,
             'reason': 'no_scope_results',
+        }
+        assert len(generator.calls) == 1
+
+        readiness_no_results_for_filter = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.single_source_period_id,
+                'evaluator_source': 'department_head',
+            },
+        )
+        assert (
+            readiness_no_results_for_filter.status_code == 200
+        ), readiness_no_results_for_filter.text
+        assert readiness_no_results_for_filter.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_results_for_filter',
         }
         assert len(generator.calls) == 1
 
@@ -2219,6 +2305,26 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         )
         assert subject_id is not None
 
+        readiness_success = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': int(subject_id),
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_success.status_code == 200, readiness_success.text
+        readiness_success_body = readiness_success.json()
+        assert readiness_success_body['scope']['mode'] == 'self'
+        assert (
+            readiness_success_body['scope']['faculty_id']
+            == analysis_result_seed.faculty_context.user.id
+        )
+        assert readiness_success_body['selected_subject']['subject_id'] == int(subject_id)
+        assert readiness_success_body['respondent_count'] > 0
+        assert readiness_success_body['empty_state'] == {'is_empty': False, 'reason': None}
+        assert len(generator.calls) == 0
+
         success = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/faculty/generate',
             json={
@@ -2242,6 +2348,20 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         assert 'response_id' not in prompt_payload_json
         assert 'author_name' not in prompt_payload_json
 
+        readiness_no_completed_run = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_no_completed_run.status_code == 200, readiness_no_completed_run.text
+        assert readiness_no_completed_run.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
+
         no_completed_run = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/faculty/generate',
             json={
@@ -2253,6 +2373,22 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         assert no_completed_run.json()['empty_state'] == {
             'is_empty': True,
             'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
+
+        readiness_no_results_for_filter = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': analysis_result_seed.single_source_period_id,
+                'evaluator_source': 'department_head',
+            },
+        )
+        assert (
+            readiness_no_results_for_filter.status_code == 200
+        ), readiness_no_results_for_filter.text
+        assert readiness_no_results_for_filter.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_results_for_filter',
         }
         assert len(generator.calls) == 1
 
@@ -2269,6 +2405,19 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
             'reason': 'no_results_for_filter',
         }
         assert len(generator.calls) == 1
+
+        readiness_invalid_subject = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_invalid_subject.status_code == 404, readiness_invalid_subject.text
+        assert readiness_invalid_subject.json()['error']['code'] == (
+            'AI_SUGGESTIONS_SUBJECT_UNAVAILABLE'
+        )
 
         invalid_subject = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/faculty/generate',

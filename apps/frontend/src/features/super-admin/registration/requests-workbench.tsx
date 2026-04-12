@@ -32,7 +32,9 @@ import {
   type RegistrationStatus,
 } from '@/api/admin/registration'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { TablePagination } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableStateCard } from '@/components/common/page-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -280,7 +282,7 @@ export default function RequestsWorkbench(): JSX.Element {
   const [searchInput, setSearchInput] = useState('')
   const [statusFilter, setStatusFilter] = useState<RegistrationQueueFilter>('pending_review')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(25)
+  const [pageSize, setPageSize] = useState(5)
   const [selectedRequestIds, setSelectedRequestIds] = useState<number[]>([])
   const [selectedRequestId, setSelectedRequestId] = useState<number | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
@@ -465,6 +467,7 @@ export default function RequestsWorkbench(): JSX.Element {
       : statusFilter === 'in_review' && debouncedSearch.length === 0
         ? 'No in-review requests'
         : 'No registration requests found'
+  const hasActiveFilters = debouncedSearch.length > 0 || statusFilter !== 'pending_review'
 
   return (
     <section className="space-y-6 lg:space-y-7" aria-label="University registration requests">
@@ -596,16 +599,34 @@ export default function RequestsWorkbench(): JSX.Element {
               <span className="sr-only">Loading university registration requests</span>
             </div>
           ) : listQuery.isError ? (
-            <div className="p-6 text-sm text-destructive">
+            <PageTableStateCard
+              pageSize={pageSize}
+              className="text-center text-sm text-destructive"
+            >
               Unable to load university registration requests right now.
-            </div>
+            </PageTableStateCard>
           ) : rows.length === 0 ? (
-            <div className="px-6 py-14 text-center">
-              <h3 className="text-lg font-semibold text-foreground">{emptyTitle}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Adjust the current filters or wait for new submissions.
-              </p>
-            </div>
+            <PageTableStateCard pageSize={resolvedPageSize}>
+              <OperationalDataEmptyState
+                title={emptyTitle}
+                description={
+                  hasActiveFilters
+                    ? 'Clear search or filters to review more registration requests.'
+                    : 'Wait for new university registration submissions to appear here.'
+                }
+                icon={<Search className="size-5" aria-hidden="true" />}
+                actionLabel={hasActiveFilters ? 'Clear filters' : undefined}
+                actionVariant="outline"
+                onAction={
+                  hasActiveFilters
+                    ? () => {
+                        setSearchInput('')
+                        setStatusFilter('pending_review')
+                      }
+                    : undefined
+                }
+              />
+            </PageTableStateCard>
           ) : isMobile ? (
             <div className="space-y-3 p-4" data-testid="registration-requests-mobile-list">
               {rows.map((item) => (
@@ -719,6 +740,11 @@ export default function RequestsWorkbench(): JSX.Element {
                     </TableCell>
                   </TableRow>
                 ))}
+                {PageTableFillerRows({
+                  colSpan: 7,
+                  rowCount: rows.length,
+                  pageSize: resolvedPageSize,
+                })}
               </TableBody>
             </Table>
           )}

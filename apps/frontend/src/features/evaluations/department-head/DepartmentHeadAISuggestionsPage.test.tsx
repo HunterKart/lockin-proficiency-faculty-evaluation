@@ -13,6 +13,7 @@ const departmentRunsListMock = vi.fn()
 const departmentRunDetailMock = vi.fn()
 const generateMutationMock = vi.fn()
 const runMutationsMock = vi.fn()
+const departmentReadinessMock = vi.fn()
 
 vi.mock('@tanstack/react-router', async () => {
   const actual =
@@ -35,6 +36,7 @@ vi.mock('@/hooks/useDepartmentHeadAISuggestions', () => ({
   useDepartmentHeadAISuggestionFacultyOptions: () => facultyOptionsMock(),
   useGenerateDepartmentHeadAISuggestions: () => generateMutationMock(),
   useDepartmentHeadAISuggestionRunMutations: () => runMutationsMock(),
+  useDepartmentHeadAISuggestionReadiness: () => departmentReadinessMock(),
   departmentHeadAISuggestionRunsQueryOptions: () => ({
     queryKey: ['department-head', 'ai-runs'],
     queryFn: async () => departmentRunsListMock(),
@@ -191,6 +193,31 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       isDeleting: false,
       isExporting: false,
     })
+    departmentReadinessMock.mockReturnValue({
+      data: {
+        scope: { mode: 'self', faculty_id: 9, faculty_name: 'Eduardo Perez' },
+        period: {
+          period_id: 81,
+          run_id: 301,
+          period_label: 'Midterm',
+          school_year_label: 'AY 2025 - 2026',
+          semester: '1st Semester',
+          assessment_period: 'midterm',
+          run_status: 'completed',
+        },
+        respondent_count: 24,
+        filter_context_label: 'Self · AY 2025 - 2026 · 1st Semester · midterm',
+        evaluator_source: {
+          selected: 'combined',
+          available: ['combined', 'student', 'department_head'],
+        },
+        empty_state: { is_empty: false, reason: null },
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+    })
   })
 
   it('renders the saved runs list by default', async () => {
@@ -207,6 +234,19 @@ describe('DepartmentHeadAISuggestionsPage', () => {
     expect(screen.queryByText('Summary text')).not.toBeInTheDocument()
   })
 
+  it('hides pagination when there are no saved runs', async () => {
+    departmentRunsListMock.mockResolvedValue({
+      data: [],
+      pagination: { page: 1, page_size: 5, total_items: 0, total_pages: 0 },
+      filters: { status: 'all', scope: 'all' },
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('No saved AI suggestions yet')).toBeInTheDocument()
+    expect(screen.queryByText('Rows per page')).not.toBeInTheDocument()
+  })
+
   it('renders the generate mode controls and keeps faculty selector disabled for self scope', async () => {
     routerStateMock.mockReturnValue({
       pathname: '/department-head/dashboard',
@@ -219,6 +259,49 @@ describe('DepartmentHeadAISuggestionsPage', () => {
       'aria-checked',
       'true',
     )
+    expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeDisabled()
+  })
+
+  it('keeps generation disabled when selected filters have no usable analysis data', async () => {
+    const user = userEvent.setup()
+    departmentReadinessMock.mockReturnValue({
+      data: {
+        scope: { mode: 'self', faculty_id: 9, faculty_name: 'Eduardo Perez' },
+        period: {
+          period_id: 81,
+          run_id: 301,
+          period_label: 'Midterm',
+          school_year_label: 'AY 2025 - 2026',
+          semester: '1st Semester',
+          assessment_period: 'midterm',
+          run_status: 'completed',
+        },
+        respondent_count: 0,
+        filter_context_label: 'Self · AY 2025 - 2026 · 1st Semester · midterm',
+        evaluator_source: {
+          selected: 'combined',
+          available: ['combined', 'student', 'department_head'],
+        },
+        empty_state: { is_empty: true, reason: 'no_scope_results' },
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+    })
+    routerStateMock.mockReturnValue({
+      pathname: '/department-head/dashboard',
+      search: { view: 'ai_suggestions', aiSuggestionsMode: 'generate' },
+    })
+
+    renderPage()
+    await user.click(screen.getByRole('combobox', { name: 'Academic Year' }))
+    await user.click(await screen.findByRole('option', { name: 'AY 2025 - 2026' }))
+    await user.click(screen.getByRole('combobox', { name: 'Semester' }))
+    await user.click(await screen.findByRole('option', { name: '1st Semester' }))
+    await user.click(screen.getByRole('combobox', { name: 'Period' }))
+    await user.click(await screen.findByRole('option', { name: 'Midterm' }))
+
     expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeDisabled()
   })
 

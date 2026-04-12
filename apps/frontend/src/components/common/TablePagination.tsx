@@ -37,6 +37,10 @@ function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), maximum)
 }
 
+export function shouldRenderTablePagination(pagination: TablePaginationState): boolean {
+  return pagination.totalItems > 0
+}
+
 export function TablePagination({
   pagination,
   onPageChange,
@@ -48,6 +52,10 @@ export function TablePagination({
   updatingLabel = 'Updating...',
   showFirstLastButtons = true,
 }: TablePaginationProps): JSX.Element {
+  if (!shouldRenderTablePagination(pagination)) {
+    return <></>
+  }
+
   const totalPages = Math.max(pagination.totalPages, 0)
   const hasResults = pagination.totalItems > 0
   const currentPage = hasResults

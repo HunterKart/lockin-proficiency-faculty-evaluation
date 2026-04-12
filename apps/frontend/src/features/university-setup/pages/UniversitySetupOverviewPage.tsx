@@ -9,6 +9,7 @@ import {
   Clock3,
   Eye,
   FileSpreadsheet,
+  ListChecks,
   Loader2,
   Search,
 } from 'lucide-react'
@@ -23,8 +24,9 @@ import {
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
-import { TablePagination } from '@/components/common/TablePagination'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,6 +53,22 @@ const QUERY_KEY = ['university-setup', 'imports', 'overview'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
 
 type TypeFilter = 'all' | UniversitySetupImportType
+
+function formatReadinessStatus(status: 'ready' | 'recommended' | 'blocked'): string {
+  if (status === 'ready') return 'Ready'
+  if (status === 'recommended') return 'Recommended'
+  return 'Not ready yet'
+}
+
+function readinessTone(status: 'ready' | 'recommended' | 'blocked'): string {
+  if (status === 'ready') {
+    return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+  }
+  if (status === 'recommended') {
+    return 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+  }
+  return 'bg-muted text-muted-foreground'
+}
 
 function searchToObject(search: unknown): Record<string, unknown> {
   if (!search) return {}
@@ -156,8 +174,9 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
   const [statusFilter, setStatusFilter] = useState<UniversitySetupImportOverviewFilterStatus>('all')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [pageSize, setPageSize] = useState(5)
   const [selectedItem, setSelectedItem] = useState<UniversitySetupImportOverviewItem | null>(null)
+  const [readinessOpen, setReadinessOpen] = useState(false)
 
   const overviewQuery = useQuery({
     queryKey: [...QUERY_KEY, debouncedSearch, typeFilter, statusFilter, page, pageSize],
@@ -244,6 +263,12 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
         eyebrow="University Setup"
         title="Overview"
         description="Monitor active and recent import activity across the full onboarding sequence."
+        actions={
+          <Button variant="outline" onClick={() => setReadinessOpen(true)}>
+            <ListChecks className="mr-2 size-4" />
+            Setup checklist
+          </Button>
+        }
       />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -275,61 +300,6 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
           accentClassName="bg-emerald-500/80"
           iconContainerClassName="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
         />
-      </div>
-
-      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">Readiness</h2>
-            <p className="text-sm text-muted-foreground">
-              Follow the setup dependencies that can block later imports.
-            </p>
-          </div>
-        </div>
-        <div className="grid gap-3 lg:grid-cols-2">
-          {(readinessQuery.data?.items ?? []).map((item) => (
-            <div
-              key={item.view}
-              className="rounded-xl border border-border/80 bg-background px-4 py-4"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-medium text-foreground">{item.title}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{item.message}</p>
-                </div>
-                <Badge
-                  variant="outline"
-                  className={
-                    item.status === 'blocked'
-                      ? 'bg-destructive/10 text-destructive'
-                      : item.status === 'recommended'
-                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                  }
-                >
-                  {item.status}
-                </Badge>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground">Current count: {item.count}</p>
-                {item.actionView && item.actionLabel ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      void navigate({
-                        to: location.pathname,
-                        search: { ...searchToObject(location.search), view: item.actionView },
-                      })
-                    }
-                  >
-                    {item.actionLabel}
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-          ))}
-        </div>
       </div>
 
       <FiltersToolbar
@@ -387,32 +357,32 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
           </TableHeader>
           <TableBody>
             {overviewQuery.isLoading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={8}
-                  className="px-6 py-16 text-center text-sm text-muted-foreground"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="size-4 animate-spin" />
-                    Loading imports...
-                  </span>
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow
+                colSpan={8}
+                pageSize={pageSize}
+                className="text-center text-sm text-muted-foreground"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="size-4 animate-spin" />
+                  Loading imports...
+                </span>
+              </PageTableMessageRow>
             ) : overviewQuery.isError ? (
-              <TableRow>
-                <TableCell colSpan={8} className="px-6 py-16 text-center text-sm text-destructive">
-                  Unable to load import activity right now.
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow
+                colSpan={8}
+                pageSize={pageSize}
+                className="text-center text-sm text-destructive"
+              >
+                Unable to load import activity right now.
+              </PageTableMessageRow>
             ) : (overviewQuery.data?.items.length ?? 0) === 0 ? (
-              <TableRow>
-                <TableCell
-                  colSpan={8}
-                  className="px-6 py-16 text-center text-sm text-muted-foreground"
-                >
-                  No import activity matches the current search or filters.
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow
+                colSpan={8}
+                pageSize={pageSize}
+                className="text-center text-sm text-muted-foreground"
+              >
+                No import activity matches the current search or filters.
+              </PageTableMessageRow>
             ) : (
               overviewQuery.data?.items.map((item) => (
                 <TableRow key={item.sessionId}>
@@ -464,29 +434,123 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
                 </TableRow>
               ))
             )}
+            {!overviewQuery.isLoading &&
+            !overviewQuery.isError &&
+            (overviewQuery.data?.items.length ?? 0) > 0
+              ? PageTableFillerRows({
+                  colSpan: 8,
+                  rowCount: overviewQuery.data?.items.length ?? 0,
+                  pageSize,
+                })
+              : null}
           </TableBody>
         </Table>
 
-        <div className="border-t border-border px-4 py-3">
-          <TablePagination
-            pagination={
-              overviewQuery.data?.pagination ?? {
-                page,
-                pageSize,
-                totalItems: 0,
-                totalPages: 1,
+        {shouldRenderTablePagination(
+          overviewQuery.data?.pagination ?? {
+            page,
+            pageSize,
+            totalItems: 0,
+            totalPages: 1,
+          },
+        ) ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={
+                overviewQuery.data?.pagination ?? {
+                  page,
+                  pageSize,
+                  totalItems: 0,
+                  totalPages: 1,
+                }
               }
-            }
-            onPageChange={setPage}
-            onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize)
-              setPage(1)
-            }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            showFirstLastButtons={false}
-          />
-        </div>
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+            />
+          </div>
+        ) : null}
       </div>
+
+      <Dialog open={readinessOpen} onOpenChange={setReadinessOpen}>
+        <DialogContent className="grid max-h-[calc(100vh-6rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b px-6 py-5 text-left">
+            <DialogTitle>Setup Checklist</DialogTitle>
+            <DialogDescription>
+              Follow setup order before running later imports. Items only show navigation when they
+              are ready.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 overflow-y-auto px-6 py-4">
+            <div className="space-y-3">
+              {readinessQuery.isLoading ? (
+                <div className="flex min-h-40 items-center justify-center rounded-xl border border-border bg-background">
+                  <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="size-4 animate-spin" />
+                    Loading setup checklist...
+                  </span>
+                </div>
+              ) : readinessQuery.isError ? (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                  Unable to load setup checklist right now.
+                </div>
+              ) : (
+                (readinessQuery.data?.items ?? []).map((item, index) => (
+                  <div
+                    key={item.view}
+                    className="flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-4"
+                  >
+                    <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/30 text-sm font-semibold text-foreground">
+                      {index + 1}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-3">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">{item.title}</p>
+                          <p className="text-sm text-muted-foreground">{item.message}</p>
+                        </div>
+                        <Badge variant="outline" className={readinessTone(item.status)}>
+                          {formatReadinessStatus(item.status)}
+                        </Badge>
+                      </div>
+                      <div className="flex flex-col gap-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+                        <span>Current count: {item.count}</span>
+                        {item.actionView && item.actionLabel ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setReadinessOpen(false)
+                              void navigate({
+                                to: location.pathname,
+                                search: {
+                                  ...searchToObject(location.search),
+                                  view: item.actionView,
+                                },
+                              })
+                            }}
+                          >
+                            {item.actionLabel}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+          <DialogFooter className="border-t px-6 py-4">
+            <Button variant="outline" onClick={() => setReadinessOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={selectedItem != null}

@@ -6,7 +6,7 @@ This repository has a few “core” docs that define how the project is built a
 
 - **New developer setup:** `DEVELOPER-SETUP.md`
 - **Non-negotiable project rules (principles, stack, workflow):** `.specify/memory/constitution.md`
-- **AI agent + repo workflow guide:** `AGENTS.md`
+- **AI agent + repo workflow guide:** `AGENTS.md` (includes the repo-wide `Caveman` communication/compression policy)
 - **Scoped app guides:** `apps/backend/AGENTS.md`, `apps/frontend/AGENTS.md`
 - **Day-to-day standards (coding, testing, UX, errors):** `helpful-standards/`
 - **Project overview + quick commands:** `README.md`
@@ -18,7 +18,7 @@ Secret-scan note:
 
 - `make secret-scan` treats explicit placeholders such as `<your-gemini-developer-api-key>` as safe examples, including shell-doc snippets that use a trailing line-continuation `\`.
 
-For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, search/filter, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
+For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. Repo-facing agent output defaults to `caveman:caveman` when the active environment exposes the `Caveman` plugin, and authoritative natural-language governance docs may use `caveman:compress` when that keeps headings, code, links, commands, paths, and policy meaning intact. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, stable page-table sizing, search/filter, zero-row footer hiding, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
 
 ## Authority & intent (to prevent drift)
 

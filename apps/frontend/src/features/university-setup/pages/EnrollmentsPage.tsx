@@ -30,8 +30,10 @@ import {
   type UniversitySetupEnrollmentImportBatchesResponse,
 } from '@/api/university-admin/enrollments'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -62,6 +64,7 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
 import {
   UniversitySetupImportIssueSummary,
@@ -375,6 +378,8 @@ export default function EnrollmentsPage(): JSX.Element {
   const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
     importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
+  const hasActiveTableFilters =
+    search.trim().length > 0 || academicYearFilter !== 'all' || semesterFilter !== 'all'
   const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
     () =>
       importRows
@@ -405,6 +410,11 @@ export default function EnrollmentsPage(): JSX.Element {
         error: null,
         rowPage: 1,
       }))
+      void refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
+      })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
@@ -428,6 +438,11 @@ export default function EnrollmentsPage(): JSX.Element {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       const summary = session.result
       await refreshBatches()
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
+      })
       if (summary) {
         toast.success(
           [
@@ -439,6 +454,8 @@ export default function EnrollmentsPage(): JSX.Element {
         setIsDragging(false)
         bulkSelection.setSelectedIds(() => new Set())
       } else {
+        setImportState(emptyImportState())
+        setIsDragging(false)
         toast.success('Enrollment import queued.')
       }
     },
@@ -512,6 +529,13 @@ export default function EnrollmentsPage(): JSX.Element {
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
     ;(document.getElementById('enrollments-import-file') as HTMLInputElement | null)?.click()
+  }
+
+  function clearTableFilters(): void {
+    setSearch('')
+    setAcademicYearFilter('all')
+    setSemesterFilter('all')
+    setPage(1)
   }
 
   return (
@@ -611,57 +635,38 @@ export default function EnrollmentsPage(): JSX.Element {
             {batchesQuery.isLoading ? (
               <SkeletonRows count={5} />
             ) : batchesQuery.isError ? (
-              <TableRow>
-                <TableCell colSpan={5} className="px-6 py-16 text-center text-sm text-destructive">
-                  Unable to load enrollment import history.
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow
+                colSpan={5}
+                pageSize={pageSize}
+                className="text-center text-sm text-destructive"
+              >
+                Unable to load enrollment import history.
+              </PageTableMessageRow>
             ) : batches.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={5} className="px-6 py-16">
-                  {batches.length === 0 ? (
-                    <div className="mx-auto flex max-w-md flex-col items-center gap-3 text-center">
-                      <div className="grid size-12 place-items-center rounded-lg bg-muted/40 text-muted-foreground">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-1">
-                        <p className="text-base font-semibold text-foreground">
-                          No enrollment data uploaded yet
-                        </p>
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Import enrollment datasets to manage student-to-subject enrollment records
-                          for each academic term.
-                        </p>
-                      </div>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span>
-                            <Button
-                              disabled={enrollmentsBlockedReason != null}
-                              onClick={() =>
-                                setImportState((current) => ({
-                                  ...current,
-                                  open: true,
-                                }))
-                              }
-                            >
-                              <Upload className="mr-2 size-4" />
-                              Import
-                            </Button>
-                          </span>
-                        </TooltipTrigger>
-                        {enrollmentsBlockedReason ? (
-                          <TooltipContent sideOffset={6}>{enrollmentsBlockedReason}</TooltipContent>
-                        ) : null}
-                      </Tooltip>
-                    </div>
-                  ) : (
-                    <div className="text-center text-sm text-muted-foreground">
-                      No enrollment batches match the current search or filters.
-                    </div>
-                  )}
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow colSpan={5} pageSize={pageSize}>
+                {hasActiveTableFilters ? (
+                  <OperationalDataEmptyState
+                    title="No enrollment batches match current filters"
+                    description="Clear search or filters to review more enrollment imports."
+                    icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                    actionLabel="Clear filters"
+                    actionVariant="outline"
+                    onAction={clearTableFilters}
+                  />
+                ) : (
+                  <OperationalDataEmptyState
+                    title="No enrollment data uploaded yet"
+                    description="Import enrollment datasets to manage student-to-subject enrollment records for each academic term."
+                    icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                    actionLabel={enrollmentsBlockedReason == null ? 'Import' : undefined}
+                    onAction={
+                      enrollmentsBlockedReason == null
+                        ? () => setImportState((current) => ({ ...current, open: true }))
+                        : undefined
+                    }
+                  />
+                )}
+              </PageTableMessageRow>
             ) : (
               pageRows.map((row) => (
                 <TableRow
@@ -736,28 +741,44 @@ export default function EnrollmentsPage(): JSX.Element {
                 </TableRow>
               ))
             )}
+            {!batchesQuery.isLoading && !batchesQuery.isError && batches.length > 0
+              ? PageTableFillerRows({
+                  colSpan: 5,
+                  rowCount: pageRows.length,
+                  pageSize,
+                })
+              : null}
           </TableBody>
         </Table>
 
-        <div className="border-t border-border px-4 py-3">
-          <TablePagination
-            pagination={
-              batchesQuery.data?.pagination ?? {
-                page,
-                pageSize,
-                totalItems: 0,
-                totalPages: 1,
+        {shouldRenderTablePagination(
+          batchesQuery.data?.pagination ?? {
+            page,
+            pageSize,
+            totalItems: 0,
+            totalPages: 1,
+          },
+        ) ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={
+                batchesQuery.data?.pagination ?? {
+                  page,
+                  pageSize,
+                  totalItems: 0,
+                  totalPages: 1,
+                }
               }
-            }
-            onPageChange={setPage}
-            onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize)
-              setPage(1)
-            }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            showFirstLastButtons={false}
-          />
-        </div>
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+            />
+          </div>
+        ) : null}
       </div>
 
       <Dialog
@@ -1124,83 +1145,126 @@ export default function EnrollmentsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importRows.map((row) => (
-                            <TableRow
-                              key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}
-                            >
-                              <TableCell>{row.rowNumber}</TableCell>
-                              <TableCell>
-                                <div>
-                                  <p className="font-medium text-foreground">
-                                    {row.studentName ?? row.studentSchoolId}
-                                  </p>
-                                  {row.studentName ? (
-                                    <p className="text-xs text-muted-foreground">
-                                      {row.studentSchoolId}
-                                    </p>
-                                  ) : null}
-                                </div>
-                              </TableCell>
-                              <TableCell className="font-semibold text-foreground tabular-nums">
-                                {row.edpCode}
-                              </TableCell>
-                              <TableCell>
-                                <div>
-                                  <p className="font-medium text-foreground">
-                                    {row.courseCode ?? 'Unknown offering'}
-                                  </p>
-                                  <p className="text-xs text-muted-foreground">
-                                    {row.descriptiveTitle ?? 'No descriptive title'}
-                                  </p>
-                                </div>
-                              </TableCell>
-                              <TableCell>{row.academicTermLabel ?? 'Not found'}</TableCell>
-                              <TableCell>
-                                <span
-                                  className={cn(
-                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
-                                    row.status === 'error'
-                                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
-                                      : row.status === 'warning'
-                                        ? 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                                        : 'border-border bg-muted text-foreground',
-                                  )}
-                                >
-                                  {row.status}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
-                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
+                          {importRowsQuery.isLoading ? (
+                            <TableRow>
+                              <TableCell
+                                colSpan={7}
+                                className="p-6 text-center text-sm text-muted-foreground"
+                              >
+                                Loading review rows...
                               </TableCell>
                             </TableRow>
-                          ))}
+                          ) : importRowsQuery.isError ? (
+                            <TableRow>
+                              <TableCell
+                                colSpan={7}
+                                className="p-6 text-center text-sm text-destructive"
+                              >
+                                {resolveApiErrorMessage(
+                                  importRowsQuery.error,
+                                  'Unable to load import review rows.',
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ) : importRows.length === 0 ? (
+                            <TableRow>
+                              <TableCell
+                                colSpan={7}
+                                className="p-6 text-center text-sm text-muted-foreground"
+                              >
+                                No rows match selected review filters.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            importRows.map((row) => (
+                              <TableRow
+                                key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}
+                              >
+                                <TableCell>{row.rowNumber}</TableCell>
+                                <TableCell>
+                                  <div>
+                                    <p className="font-medium text-foreground">
+                                      {row.studentName ?? row.studentSchoolId}
+                                    </p>
+                                    {row.studentName ? (
+                                      <p className="text-xs text-muted-foreground">
+                                        {row.studentSchoolId}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="font-semibold text-foreground tabular-nums">
+                                  {row.edpCode}
+                                </TableCell>
+                                <TableCell>
+                                  <div>
+                                    <p className="font-medium text-foreground">
+                                      {row.courseCode ?? 'Unknown offering'}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                      {row.descriptiveTitle ?? 'No descriptive title'}
+                                    </p>
+                                  </div>
+                                </TableCell>
+                                <TableCell>{row.academicTermLabel ?? 'Not found'}</TableCell>
+                                <TableCell>
+                                  <span
+                                    className={cn(
+                                      'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                                      row.status === 'error'
+                                        ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                        : row.status === 'warning'
+                                          ? 'border-orange-500/30 bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                          : 'border-border bg-muted text-foreground',
+                                    )}
+                                  >
+                                    {row.status}
+                                  </span>
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {row.messages.length
+                                    ? row.messages.join(' ')
+                                    : 'Ready to import.'}
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          )}
                         </TableBody>
                       </Table>
                     </div>
-                    <div className="border-t border-border px-4 py-3">
-                      <TablePagination
-                        pagination={
-                          importRowsQuery.data?.pagination ?? {
-                            page: importState.rowPage,
-                            pageSize: importState.rowPageSize,
-                            totalItems: 0,
-                            totalPages: 1,
+                    {shouldRenderTablePagination(
+                      importRowsQuery.data?.pagination ?? {
+                        page: importState.rowPage,
+                        pageSize: importState.rowPageSize,
+                        totalItems: 0,
+                        totalPages: 1,
+                      },
+                    ) ? (
+                      <div className="border-t border-border px-4 py-3">
+                        <TablePagination
+                          pagination={
+                            importRowsQuery.data?.pagination ?? {
+                              page: importState.rowPage,
+                              pageSize: importState.rowPageSize,
+                              totalItems: 0,
+                              totalPages: 1,
+                            }
                           }
-                        }
-                        onPageChange={(nextPage) =>
-                          setImportState((current) => ({ ...current, rowPage: nextPage }))
-                        }
-                        onPageSizeChange={(nextPageSize) =>
-                          setImportState((current) => ({
-                            ...current,
-                            rowPage: 1,
-                            rowPageSize: nextPageSize,
-                          }))
-                        }
-                        pageSizeOptions={PAGE_SIZE_OPTIONS}
-                        showFirstLastButtons={false}
-                      />
-                    </div>
+                          onPageChange={(nextPage) =>
+                            setImportState((current) => ({ ...current, rowPage: nextPage }))
+                          }
+                          onPageSizeChange={(nextPageSize) =>
+                            setImportState((current) => ({
+                              ...current,
+                              rowPage: 1,
+                              rowPageSize: nextPageSize,
+                            }))
+                          }
+                          pageSizeOptions={PAGE_SIZE_OPTIONS}
+                          showFirstLastButtons={false}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>

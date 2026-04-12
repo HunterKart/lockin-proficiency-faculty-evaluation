@@ -69,7 +69,7 @@ describe('UniversityDirectoryPage', { timeout: 30_000 }, () => {
   it('lists universities from the real directory API and opens the university detail dialog', async () => {
     listUniversityDirectoryMock.mockResolvedValue({
       page: 1,
-      pageSize: 25,
+      pageSize: 5,
       total: 1,
       summary: { total: 1, active: 1, inactive: 0 },
       items: [
@@ -142,7 +142,7 @@ describe('UniversityDirectoryPage', { timeout: 30_000 }, () => {
       search: undefined,
       status: 'all',
       page: 1,
-      pageSize: 25,
+      pageSize: 5,
     })
 
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
@@ -173,7 +173,7 @@ describe('UniversityDirectoryPage', { timeout: 30_000 }, () => {
   it('shows the email conflict inline when the invite email is already in use', async () => {
     listUniversityDirectoryMock.mockResolvedValue({
       page: 1,
-      pageSize: 25,
+      pageSize: 5,
       total: 1,
       summary: { total: 1, active: 1, inactive: 0 },
       items: [
@@ -264,7 +264,7 @@ describe('UniversityDirectoryPage', { timeout: 30_000 }, () => {
   it('supports checkbox selection and bulk archive in university directory table', async () => {
     listUniversityDirectoryMock.mockResolvedValue({
       page: 1,
-      pageSize: 25,
+      pageSize: 5,
       total: 2,
       summary: { total: 2, active: 1, inactive: 1 },
       items: [

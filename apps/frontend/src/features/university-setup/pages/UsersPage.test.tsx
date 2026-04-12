@@ -309,7 +309,7 @@ describe('UsersPage', () => {
     expect(downloadUniversityUsersTemplate).toHaveBeenCalledTimes(1)
   })
 
-  it('queues a users import and closes the modal after analysis starts', async () => {
+  it('keeps the users import modal open for inline review after analysis starts', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<UsersPage />)
@@ -333,7 +333,9 @@ describe('UsersPage', () => {
     await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
     expect(analyzeUniversitySetupUsersImport).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('dialog', { name: /Import Users/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: /Import Users/i })).toBeInTheDocument()
+    expect(await screen.findByText(/Review rows/i)).toBeVisible()
+    expect(await screen.findByText(/duplicate match/i)).toBeVisible()
   })
 
   it('resumes a review session from the overview deep link and defaults row review to all rows', async () => {

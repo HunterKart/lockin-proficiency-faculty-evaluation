@@ -13,6 +13,7 @@ const facultyRunsListMock = vi.fn()
 const facultyRunDetailMock = vi.fn()
 const generateMutationMock = vi.fn()
 const runMutationsMock = vi.fn()
+const facultyReadinessMock = vi.fn()
 
 vi.mock('@tanstack/react-router', async () => {
   const actual =
@@ -38,6 +39,7 @@ vi.mock('@/hooks/useEvaluationAnalysis', () => ({
 vi.mock('@/hooks/useFacultyAISuggestions', () => ({
   useGenerateFacultyAISuggestions: () => generateMutationMock(),
   useFacultyAISuggestionRunMutations: () => runMutationsMock(),
+  useFacultyAISuggestionReadiness: () => facultyReadinessMock(),
   facultyAISuggestionRunsQueryOptions: () => ({
     queryKey: ['faculty', 'ai-runs'],
     queryFn: async () => facultyRunsListMock(),
@@ -207,6 +209,32 @@ describe('FacultyAISuggestionsPage', () => {
       isDeleting: false,
       isExporting: false,
     })
+    facultyReadinessMock.mockReturnValue({
+      data: {
+        scope: { mode: 'self', faculty_id: 20, faculty_name: 'Faye Faculty' },
+        period: {
+          period_id: 12,
+          period_label: 'Midterm',
+          school_year_label: 'AY 2025-2026',
+          semester: '1st Semester',
+          assessment_period: 'midterm',
+          run_id: 7,
+          run_status: 'completed',
+        },
+        selected_subject: null,
+        respondent_count: 28,
+        filter_context_label: 'AY 2025-2026 · 1st Semester · midterm · Overall',
+        evaluator_source: {
+          selected: 'combined',
+          available: ['combined', 'student', 'department_head'],
+        },
+        empty_state: { is_empty: false, reason: null },
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+    })
   })
 
   it('renders the saved runs list by default', async () => {
@@ -226,6 +254,19 @@ describe('FacultyAISuggestionsPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('hides pagination when there are no saved runs', async () => {
+    facultyRunsListMock.mockResolvedValue({
+      data: [],
+      pagination: { page: 1, page_size: 5, total_items: 0, total_pages: 0 },
+      filters: { status: 'all', scope: null },
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('No saved AI suggestions yet')).toBeInTheDocument()
+    expect(screen.queryByText('Rows per page')).not.toBeInTheDocument()
+  })
+
   it('renders the generate mode controls when requested via search params', async () => {
     routerStateMock.mockReturnValue({
       pathname: '/faculty/dashboard',
@@ -239,6 +280,43 @@ describe('FacultyAISuggestionsPage', () => {
       'true',
     )
     expect(screen.getByRole('button', { name: 'Generate Suggestions' })).toBeEnabled()
+  })
+
+  it('keeps generation disabled when current selection has no usable analysis data', async () => {
+    facultyReadinessMock.mockReturnValue({
+      data: {
+        scope: { mode: 'self', faculty_id: 20, faculty_name: 'Faye Faculty' },
+        period: {
+          period_id: 12,
+          period_label: 'Midterm',
+          school_year_label: 'AY 2025-2026',
+          semester: '1st Semester',
+          assessment_period: 'midterm',
+          run_id: 7,
+          run_status: 'completed',
+        },
+        selected_subject: null,
+        respondent_count: 0,
+        filter_context_label: 'AY 2025-2026 · 1st Semester · midterm · Overall',
+        evaluator_source: {
+          selected: 'combined',
+          available: ['combined', 'student', 'department_head'],
+        },
+        empty_state: { is_empty: true, reason: 'no_scope_results' },
+      },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      error: null,
+    })
+    routerStateMock.mockReturnValue({
+      pathname: '/faculty/dashboard',
+      search: { view: 'ai_suggestions', aiSuggestionsMode: 'generate' },
+    })
+
+    renderPage()
+
+    expect(await screen.findByRole('button', { name: 'Generate Suggestions' })).toBeDisabled()
   })
 
   it('does not loop-reset in list mode when the mutation object identity changes', async () => {

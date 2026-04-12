@@ -15,6 +15,8 @@ description: Applies general coding rules across all file types to maintain qual
   - Favor descriptive names over abbreviations. Keep functions cohesive and modules focused.
   - Follow existing style: Ruff for Python, ESLint/Prettier for frontend (configs in `pyproject.toml` and `apps/frontend/eslint.config.js`).
   - Avoid purely cosmetic changes (e.g., whitespace-only).
+  - For repo-facing AI agent natural-language output, prefer terse, high-signal wording. Use `caveman:caveman` when the active environment provides it; otherwise mirror the same low-filler style manually.
+  - For authoritative natural-language governance or memory docs, use `caveman:compress` when it is available and safe. Preserve headings, code, inline code, links, commands, file paths, and exact technical meaning.
 - Modularity & reuse
   - Design features as role-agnostic building blocks and reuse them across Students, Faculty, Department Heads, Admins, and Super Admins.
   - Backend: centralize shared domain logic in services/utilities; express role differences via configuration, policy/permissions, and adapters—not per-role forks.

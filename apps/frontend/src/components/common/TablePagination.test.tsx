@@ -24,7 +24,7 @@ describe('TablePagination', () => {
     expect(screen.getByRole('button', { name: 'Go to last page' })).toBeEnabled()
   })
 
-  it('uses the zero-results state and hides first and last buttons when they are not actionable', () => {
+  it('does not render pagination UI when there are no results', () => {
     render(
       <TablePagination
         pagination={{ page: 1, pageSize: 10, totalItems: 0, totalPages: 0 }}
@@ -33,11 +33,9 @@ describe('TablePagination', () => {
       />,
     )
 
-    expect(screen.getByText('0 results')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Go to first page' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Go to previous page' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: 'Go to last page' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Rows per page')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to previous page' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Go to next page' })).not.toBeInTheDocument()
   })
 
   it('can hide first and last buttons while keeping previous and next controls', () => {

@@ -32,8 +32,10 @@ import {
   type UniversitySetupSubjectsResponse,
 } from '@/api/university-admin/subjects'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -59,6 +61,7 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
 import {
   UniversitySetupImportIssueSummary,
@@ -247,6 +250,7 @@ export default function SubjectsPage(): JSX.Element {
     subjects.map((subject) => String(subject.id)),
     { disabled: subjectsQuery.isLoading || subjectsQuery.isError },
   )
+  const hasActiveTableFilters = search.trim().length > 0
   const importSessionQuery = useQuery({
     queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
     queryFn: () => getUniversitySetupSubjectsImportSession(importState.sessionId as number),
@@ -411,6 +415,10 @@ export default function SubjectsPage(): JSX.Element {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       const summary = session.result
       await refreshSubjects()
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+      })
       if (summary) {
         toast.success(
           [
@@ -483,6 +491,11 @@ export default function SubjectsPage(): JSX.Element {
     ;(document.getElementById('subjects-import-file') as HTMLInputElement | null)?.click()
   }
 
+  function clearTableFilters(): void {
+    setSearch('')
+    setPage(1)
+  }
+
   const canSubmit = Object.keys(requiredErrors).length === 0 && !saveMutation.isPending
 
   return (
@@ -546,17 +559,30 @@ export default function SubjectsPage(): JSX.Element {
             {subjectsQuery.isLoading ? (
               <SkeletonRows count={pageSize} />
             ) : subjectsQuery.isError ? (
-              <TableRow>
-                <TableCell colSpan={4} className="p-6 text-center text-sm text-destructive">
-                  {resolveApiErrorMessage(subjectsQuery.error, 'Unable to load subjects.')}
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow
+                colSpan={4}
+                pageSize={pageSize}
+                className="text-center text-sm text-destructive"
+              >
+                {resolveApiErrorMessage(subjectsQuery.error, 'Unable to load subjects.')}
+              </PageTableMessageRow>
             ) : subjects.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="p-6 text-center text-sm text-muted-foreground">
-                  No matching subjects found.
-                </TableCell>
-              </TableRow>
+              <PageTableMessageRow colSpan={4} pageSize={pageSize}>
+                <OperationalDataEmptyState
+                  title={
+                    hasActiveTableFilters ? 'No subjects match current search' : 'No subjects yet'
+                  }
+                  description={
+                    hasActiveTableFilters
+                      ? 'Clear search to review more subject records.'
+                      : 'Add or import subjects to build your subject catalog.'
+                  }
+                  icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                  actionLabel={hasActiveTableFilters ? 'Clear search' : 'Add subject'}
+                  actionVariant={hasActiveTableFilters ? 'outline' : 'default'}
+                  onAction={hasActiveTableFilters ? clearTableFilters : openAddSubject}
+                />
+              </PageTableMessageRow>
             ) : (
               subjects.map((subject) => (
                 <TableRow key={subject.id}>
@@ -603,28 +629,44 @@ export default function SubjectsPage(): JSX.Element {
                 </TableRow>
               ))
             )}
+            {!subjectsQuery.isLoading && !subjectsQuery.isError && subjects.length > 0
+              ? PageTableFillerRows({
+                  colSpan: 4,
+                  rowCount: subjects.length,
+                  pageSize,
+                })
+              : null}
           </TableBody>
         </Table>
 
-        <div className="border-t border-border px-4 py-3">
-          <TablePagination
-            pagination={
-              subjectsQuery.data?.pagination ?? {
-                page,
-                pageSize,
-                totalItems: 0,
-                totalPages: 1,
+        {shouldRenderTablePagination(
+          subjectsQuery.data?.pagination ?? {
+            page,
+            pageSize,
+            totalItems: 0,
+            totalPages: 1,
+          },
+        ) ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={
+                subjectsQuery.data?.pagination ?? {
+                  page,
+                  pageSize,
+                  totalItems: 0,
+                  totalPages: 1,
+                }
               }
-            }
-            onPageChange={setPage}
-            onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize)
-              setPage(1)
-            }}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
-            showFirstLastButtons={false}
-          />
-        </div>
+              onPageChange={setPage}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize)
+                setPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+            />
+          </div>
+        ) : null}
       </div>
 
       <Dialog
@@ -968,30 +1010,39 @@ export default function SubjectsPage(): JSX.Element {
                         </TableBody>
                       </Table>
                     </div>
-                    <div className="border-t border-border px-4 py-3">
-                      <TablePagination
-                        pagination={
-                          importRowsQuery.data?.pagination ?? {
-                            page: importState.rowPage,
-                            pageSize: importState.rowPageSize,
-                            totalItems: 0,
-                            totalPages: 1,
+                    {shouldRenderTablePagination(
+                      importRowsQuery.data?.pagination ?? {
+                        page: importState.rowPage,
+                        pageSize: importState.rowPageSize,
+                        totalItems: 0,
+                        totalPages: 1,
+                      },
+                    ) ? (
+                      <div className="border-t border-border px-4 py-3">
+                        <TablePagination
+                          pagination={
+                            importRowsQuery.data?.pagination ?? {
+                              page: importState.rowPage,
+                              pageSize: importState.rowPageSize,
+                              totalItems: 0,
+                              totalPages: 1,
+                            }
                           }
-                        }
-                        onPageChange={(nextPage) =>
-                          setImportState((current) => ({ ...current, rowPage: nextPage }))
-                        }
-                        onPageSizeChange={(nextPageSize) =>
-                          setImportState((current) => ({
-                            ...current,
-                            rowPage: 1,
-                            rowPageSize: nextPageSize,
-                          }))
-                        }
-                        pageSizeOptions={PAGE_SIZE_OPTIONS}
-                        showFirstLastButtons={false}
-                      />
-                    </div>
+                          onPageChange={(nextPage) =>
+                            setImportState((current) => ({ ...current, rowPage: nextPage }))
+                          }
+                          onPageSizeChange={(nextPageSize) =>
+                            setImportState((current) => ({
+                              ...current,
+                              rowPage: 1,
+                              rowPageSize: nextPageSize,
+                            }))
+                          }
+                          pageSizeOptions={PAGE_SIZE_OPTIONS}
+                          showFirstLastButtons={false}
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>

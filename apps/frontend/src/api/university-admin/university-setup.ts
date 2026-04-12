@@ -44,11 +44,14 @@ export type DepartmentsProgramsResponse = {
 
 export type DepartmentsProgramsImportRow = {
   rowNumber: number
-  rowType: 'department' | 'program'
+  rowType: 'major_department' | 'department' | 'program'
   entityCode: string
   entityName: string
   majorDepartmentAlias: string | null
   departmentAlias: string | null
+  headSchoolId: string | null
+  headFirstName: string | null
+  headLastName: string | null
 }
 
 export type DepartmentsProgramsImportRowPreview = DepartmentsProgramsImportRow & {
@@ -58,7 +61,8 @@ export type DepartmentsProgramsImportRowPreview = DepartmentsProgramsImportRow &
 
 export type DepartmentsProgramsImportDuplicateMatch = {
   rowNumber: number
-  rowType: 'department' | 'program'
+  rowType: 'major_department' | 'department' | 'program'
+  duplicateKind: 'major_department' | 'department' | 'program' | 'head_user'
   entityCode: string
   entityName: string
   existingId: number
@@ -75,12 +79,18 @@ export type DepartmentsProgramsImportApplyResponse = {
   validRows: number
   warningCount: number
   errorCount: number
+  majorDepartmentsCreated: number
+  majorDepartmentsUpdated: number
+  majorDepartmentsSkipped: number
   departmentsCreated: number
   departmentsUpdated: number
   departmentsSkipped: number
   programsCreated: number
   programsUpdated: number
   programsSkipped: number
+  headUsersCreated: number
+  headUsersUpdated: number
+  headUsersSkipped: number
 }
 
 export type DepartmentsProgramsImportSession = {
@@ -193,7 +203,7 @@ export async function listDepartmentsProgramsImportRows(params: {
   page: number
   pageSize: number
   status: 'all' | 'valid' | 'warning' | 'error' | 'issue'
-  rowType: 'all' | 'department' | 'program'
+  rowType: 'all' | 'major_department' | 'department' | 'program'
 }): Promise<DepartmentsProgramsImportRowsResponse> {
   const response = await apiClient.get<DepartmentsProgramsImportRowsResponse>(
     `/api/v1/university-admin/university-setup/departments-programs/import/sessions/${params.sessionId}/rows`,

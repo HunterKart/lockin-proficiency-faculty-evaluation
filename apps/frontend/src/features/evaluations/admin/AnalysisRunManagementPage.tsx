@@ -11,6 +11,8 @@ import type {
 } from '@/api/evaluations/analysis'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
+import { PageTableFillerRows, PageTableStateCard } from '@/components/common/page-table'
 import {
   StatusFilterDropdown,
   type StatusFilterOption,
@@ -179,6 +181,7 @@ function AnalysisRunsTable({
   runs,
   isLoading,
   isError,
+  pageSize,
   hasActiveFilters,
   onRetry,
   onClearFilters,
@@ -187,6 +190,7 @@ function AnalysisRunsTable({
   runs: AnalysisRunListItem[]
   isLoading: boolean
   isError: boolean
+  pageSize: number
   hasActiveFilters: boolean
   onRetry: () => void
   onClearFilters: () => void
@@ -234,33 +238,35 @@ function AnalysisRunsTable({
 
   if (isError) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-        <p className="text-base font-semibold text-foreground">Unable to load analysis runs</p>
-        <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
-        <Button variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      <PageTableStateCard pageSize={pageSize} className="text-center">
+        <div className="flex flex-col items-center justify-center gap-3">
+          <p className="text-base font-semibold text-foreground">Unable to load analysis runs</p>
+          <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
+          <Button variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      </PageTableStateCard>
     )
   }
 
   if (runs.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-        <p className="text-base font-semibold text-foreground">
-          {hasActiveFilters ? 'No runs match these filters' : 'No analysis runs yet'}
-        </p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          {hasActiveFilters
-            ? 'Try adjusting your search or filters.'
-            : 'Runs will appear here after an evaluation period ends and the analysis queue begins processing.'}
-        </p>
-        {hasActiveFilters ? (
-          <Button variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        ) : null}
-      </div>
+      <PageTableStateCard pageSize={pageSize}>
+        <OperationalDataEmptyState
+          title={
+            hasActiveFilters ? 'No analysis runs match current filters' : 'No analysis runs yet'
+          }
+          description={
+            hasActiveFilters
+              ? 'Clear search or filters to review more analysis runs.'
+              : 'Runs will appear here after an evaluation period ends and the analysis queue begins processing.'
+          }
+          actionLabel={hasActiveFilters ? 'Clear filters' : undefined}
+          actionVariant="outline"
+          onAction={hasActiveFilters ? onClearFilters : undefined}
+        />
+      </PageTableStateCard>
     )
   }
 
@@ -339,6 +345,11 @@ function AnalysisRunsTable({
             </TableCell>
           </TableRow>
         ))}
+        {PageTableFillerRows({
+          colSpan: 5,
+          rowCount: runs.length,
+          pageSize,
+        })}
       </TableBody>
     </Table>
   )
@@ -623,6 +634,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
             runs={listQuery.data?.data ?? []}
             isLoading={listQuery.isPending && !listQuery.data}
             isError={listQuery.isError && !listQuery.data}
+            pageSize={pagination.pageSize}
             hasActiveFilters={hasActiveFilters}
             onRetry={() => {
               void listQuery.refetch()

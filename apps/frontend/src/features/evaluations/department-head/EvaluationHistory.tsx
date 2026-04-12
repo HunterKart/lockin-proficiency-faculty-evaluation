@@ -21,7 +21,12 @@ import {
 } from '@/components/ui/select'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import {
+  TablePagination,
+  shouldRenderTablePagination,
+  type TablePaginationState,
+} from '@/components/common/TablePagination'
 import { useEvaluationHistoryList } from '@/hooks/useEvaluationExecution'
 
 import DHViewEvaluationModal from './DHViewEvaluationModal'
@@ -245,21 +250,31 @@ export default function EvaluationHistory() {
               ))}
 
               {paginatedEvaluations.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="h-28 text-center text-muted-foreground">
-                    No completed department-head evaluations matched the current filters.
-                  </TableCell>
-                </TableRow>
-              ) : null}
+                <PageTableMessageRow
+                  colSpan={7}
+                  pageSize={pageSize}
+                  className="text-center text-muted-foreground"
+                >
+                  No completed department-head evaluations matched the current filters.
+                </PageTableMessageRow>
+              ) : (
+                PageTableFillerRows({
+                  colSpan: 7,
+                  rowCount: paginatedEvaluations.length,
+                  pageSize,
+                })
+              )}
             </TableBody>
           </Table>
-          <div className="border-t border-border px-4 py-3">
-            <TablePagination
-              pagination={pagination}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
-            />
-          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
 

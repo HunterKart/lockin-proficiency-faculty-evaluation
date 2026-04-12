@@ -12,7 +12,7 @@ import {
 } from '@/api/admin/dashboard'
 import { listUniversityDirectory } from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination } from '@/components/common/TablePagination'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -394,7 +394,14 @@ export default function SuperAdminDashboard(): JSX.Element {
           </div>
         ) : null}
 
-        {!dashboardQuery.isLoading && !dashboardQuery.isError ? (
+        {!dashboardQuery.isLoading &&
+        !dashboardQuery.isError &&
+        shouldRenderTablePagination({
+          page: safeActivityPage,
+          pageSize: activityPageSize,
+          totalItems: activityTotalItems,
+          totalPages: activityTotalPages,
+        }) ? (
           <div className="border-t border-border bg-background px-5 py-4 sm:px-6">
             <TablePagination
               pagination={{

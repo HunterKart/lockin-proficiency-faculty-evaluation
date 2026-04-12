@@ -45,6 +45,13 @@ export type DepartmentHeadAISuggestionsGeneratePayload = {
   confirm_regenerate?: boolean
 }
 
+export type DepartmentHeadAISuggestionsReadinessParams = {
+  scope: DepartmentHeadAISuggestionScopeMode
+  period_id: number
+  faculty_id?: number
+  evaluator_source?: AnalysisResultEvaluatorSource
+}
+
 export type DepartmentHeadAISuggestionsGenerateResponse = {
   scope: DepartmentHeadAISuggestionsScopeMetadata
   period: AnalysisResultPeriodMetadata
@@ -56,10 +63,25 @@ export type DepartmentHeadAISuggestionsGenerateResponse = {
   saved_suggestion: AISuggestionsSavedSuggestionRef | null
 }
 
+export type DepartmentHeadAISuggestionsReadinessResponse = {
+  scope: DepartmentHeadAISuggestionsScopeMetadata
+  period: AnalysisResultPeriodMetadata
+  respondent_count: number
+  filter_context_label: string
+  evaluator_source: AnalysisResultEvaluatorSourceState
+  empty_state: AnalysisResultEmptyState
+}
+
 export type FacultyAISuggestionsScopeMetadata = {
   mode: FacultyAISuggestionScopeMode
   faculty_id: number
   faculty_name: string
+}
+
+export type FacultyAISuggestionsReadinessParams = {
+  period_id: number
+  subject_id?: number
+  evaluator_source?: AnalysisResultEvaluatorSource
 }
 
 export type FacultyAISuggestionsGeneratePayload = {
@@ -85,6 +107,16 @@ export type FacultyAISuggestionsGenerateResponse = {
   empty_state: AnalysisResultEmptyState
   suggestion_result: AISuggestionResult | null
   saved_suggestion: AISuggestionsSavedSuggestionRef | null
+}
+
+export type FacultyAISuggestionsReadinessResponse = {
+  scope: FacultyAISuggestionsScopeMetadata
+  period: AnalysisResultPeriodMetadata
+  selected_subject: AnalysisSubjectOption | null
+  respondent_count: number
+  filter_context_label: string
+  evaluator_source: AnalysisResultEvaluatorSourceState
+  empty_state: AnalysisResultEmptyState
 }
 
 export type DepartmentHeadAISuggestionFacultyOption = {
@@ -180,6 +212,16 @@ export async function listFacultyAISuggestionRuns(
   return response.data
 }
 
+export async function getFacultyAISuggestionsReadiness(
+  params: FacultyAISuggestionsReadinessParams,
+): Promise<FacultyAISuggestionsReadinessResponse> {
+  const response = await apiClient.get<FacultyAISuggestionsReadinessResponse>(
+    '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+    { params },
+  )
+  return response.data
+}
+
 export async function getFacultyAISuggestionRun(
   runId: number,
 ): Promise<AISuggestionSavedRunDetail> {
@@ -222,6 +264,16 @@ export async function listDepartmentHeadAISuggestionRuns(
 ): Promise<AISuggestionSavedRunListResponse> {
   const response = await apiClient.get<AISuggestionSavedRunListResponse>(
     '/api/v1/evaluations/ai-suggestions/department-head/runs',
+    { params },
+  )
+  return response.data
+}
+
+export async function getDepartmentHeadAISuggestionsReadiness(
+  params: DepartmentHeadAISuggestionsReadinessParams,
+): Promise<DepartmentHeadAISuggestionsReadinessResponse> {
+  const response = await apiClient.get<DepartmentHeadAISuggestionsReadinessResponse>(
+    '/api/v1/evaluations/ai-suggestions/department-head/readiness',
     { params },
   )
   return response.data

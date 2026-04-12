@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any, Literal
 
 from fastapi import UploadFile
+from fastapi_users.password import PasswordHelper
 from openpyxl import load_workbook
 from sqlalchemy import Select, String, cast, distinct, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.core.config import get_settings, settings
+from app.core.identifiers import (
+    derive_username_from_acronym_school_id,
+    normalize_person_name,
+    normalize_school_id,
+)
 from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone, now
 from app.jobs.evaluation_analysis import (
     mark_analysis_run_enqueue_failure,
@@ -55,6 +61,7 @@ from app.models.historical_evaluations import (
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import Role, RoleName
+from app.models.university import University
 from app.models.university_setup_import import (
     UniversitySetupImportRow,
     UniversitySetupImportRowStatus,
@@ -170,6 +177,9 @@ DEPARTMENT_IMPORT_HEADERS = [
     'entity_name',
     'major_department_alias',
     'department_alias',
+    'head_school_id',
+    'head_first_name',
+    'head_last_name',
 ]
 SUBJECT_IMPORT_HEADERS = ['subject_code', 'subject_title']
 SUBJECT_OFFERING_IMPORT_HEADERS = [
@@ -230,6 +240,7 @@ HISTORICAL_EXPORT_BASE_HEADERS = [
     'active_term',
     'registered_on',
 ]
+PASSWORD_HELPER = PasswordHelper()
 HISTORICAL_IMPORT_HEADER_ALIASES = {
     'student_school_id': 'student_school_id',
     'stud_id': 'student_school_id',
@@ -286,11 +297,14 @@ HISTORICAL_LIKERT_SCALE_LIMITS = {
 @dataclass(slots=True)
 class _DepartmentsProgramsImportRow:
     row_number: int
-    row_type: Literal['department', 'program']
+    row_type: Literal['major_department', 'department', 'program']
     entity_code: str
     entity_name: str
     major_department_alias: str | None
     department_alias: str | None
+    head_school_id: str | None
+    head_first_name: str | None
+    head_last_name: str | None
 
 
 @dataclass(slots=True)
@@ -725,6 +739,9 @@ class UniversitySetupService:
                 entity_name=item.entity_name,
                 major_department_alias=_normalize_optional(item.major_department_alias),
                 department_alias=_normalize_optional(item.department_alias),
+                head_school_id=_normalize_optional(item.head_school_id),
+                head_first_name=_normalize_optional(item.head_first_name),
+                head_last_name=_normalize_optional(item.head_last_name),
             )
             for item in payload.rows
         ]
@@ -748,6 +765,12 @@ class UniversitySetupService:
             ambiguous_department_aliases,
         ) = await self._load_departments_by_short_name(university_id=university_id)
         existing_programs = await self._load_programs_by_code(university_id=university_id)
+        existing_users_by_school_id = await self._load_users_by_school_id(
+            university_id=university_id
+        )
+        existing_users_by_username = await self._load_users_by_username(university_id=university_id)
+        department_head_role = await self._load_department_head_role()
+        university_acronym = await self._load_university_acronym(university_id=university_id)
         if ambiguous_department_aliases:
             raise UniversitySetupServiceError(
                 status_code=400,
@@ -755,16 +778,47 @@ class UniversitySetupService:
                 message='Resolve duplicate existing department aliases before importing.',
             )
 
+        major_department_rows = [row for row in rows if row.row_type == 'major_department']
         department_rows = [row for row in rows if row.row_type == 'department']
         program_rows = [row for row in rows if row.row_type == 'program']
         department_context_by_alias: dict[str, _DepartmentImportContext] = {}
 
+        major_departments_created = 0
+        major_departments_updated = 0
+        major_departments_skipped = 0
         departments_created = 0
         departments_updated = 0
         departments_skipped = 0
         programs_created = 0
         programs_updated = 0
         programs_skipped = 0
+        head_users_created = 0
+        head_users_updated = 0
+        head_users_skipped = 0
+
+        for row in major_department_rows:
+            alias = _normalized_key(row.entity_code)
+            if alias is None:
+                continue
+            existing_major_department = existing_major_departments.get(alias)
+            if existing_major_department is None:
+                major_department = MajorDepartment(
+                    university_id=university_id,
+                    name=row.entity_name,
+                    code=row.entity_code,
+                )
+                self._session.add(major_department)
+                await self._session.flush()
+                existing_major_departments[alias] = major_department
+                major_departments_created += 1
+                continue
+
+            if payload.duplicate_mode == 'replace':
+                existing_major_department.name = row.entity_name
+                existing_major_department.code = row.entity_code
+                major_departments_updated += 1
+            else:
+                major_departments_skipped += 1
 
         for row in department_rows:
             alias = _normalized_key(row.entity_code)
@@ -790,9 +844,7 @@ class UniversitySetupService:
                     action='created',
                 )
                 existing_departments[alias] = department
-                continue
-
-            if payload.duplicate_mode == 'replace':
+            elif payload.duplicate_mode == 'replace':
                 existing_department.name = row.entity_name
                 existing_department.short_name = row.entity_code
                 existing_department.major_department_id = major_department.id
@@ -807,6 +859,109 @@ class UniversitySetupService:
                     department=existing_department,
                     action='skipped',
                 )
+
+            department_context = department_context_by_alias[alias]
+            if (
+                department_context.action == 'skipped'
+                or _normalized_key(row.head_school_id) is None
+            ):
+                if (
+                    department_context.action == 'skipped'
+                    and _normalized_key(row.head_school_id) is not None
+                ):
+                    head_users_skipped += 1
+                continue
+
+            normalized_head_school_id = self._normalize_import_head_school_id(
+                row.head_school_id or ''
+            )
+            normalized_head_first_name = self._normalize_import_head_name(
+                row.head_first_name or '',
+                label='Head first name',
+            )
+            normalized_head_last_name = self._normalize_import_head_name(
+                row.head_last_name or '',
+                label='Head last name',
+            )
+            normalized_head_school_key = _normalized_key(normalized_head_school_id)
+            if normalized_head_school_key is None:
+                raise UniversitySetupServiceError(
+                    status_code=400,
+                    code='IMPORT_VALIDATION_FAILED',
+                    message='Resolve all import errors before applying the file.',
+                )
+            username = derive_username_from_acronym_school_id(
+                university_acronym,
+                normalized_head_school_id,
+            )
+            username_key = _normalized_key(username)
+            existing_head_user = existing_users_by_school_id.get(normalized_head_school_key)
+            conflicting_username_user = (
+                existing_users_by_username.get(username_key) if username_key is not None else None
+            )
+            if existing_head_user is None and conflicting_username_user is not None:
+                raise UniversitySetupServiceError(
+                    status_code=400,
+                    code='IMPORT_VALIDATION_FAILED',
+                    message='Resolve all import errors before applying the file.',
+                )
+
+            if existing_head_user is None:
+                head_user = User(
+                    university_id=university_id,
+                    department_id=department_context.department.id,
+                    program_id=None,
+                    school_id=normalized_head_school_id,
+                    first_name=normalized_head_first_name,
+                    last_name=normalized_head_last_name,
+                    middle_name=None,
+                    username=username,
+                    email=None,
+                    hashed_password=PASSWORD_HELPER.hash(username),
+                    is_active=True,
+                    is_superuser=False,
+                    is_verified=True,
+                    status=UserStatus.ACTIVE,
+                    token_version=1,
+                )
+                self._session.add(head_user)
+                await self._session.flush()
+                self._session.add(UserRole(user_id=head_user.id, role_id=department_head_role.id))
+                await self._assign_import_head_user(
+                    university_id=university_id,
+                    department=department_context.department,
+                    head_user=head_user,
+                )
+                existing_users_by_school_id[normalized_head_school_key] = head_user
+                if username_key is not None:
+                    existing_users_by_username[username_key] = head_user
+                head_users_created += 1
+                continue
+
+            if payload.duplicate_mode == 'skip':
+                head_users_skipped += 1
+                continue
+
+            existing_head_user.school_id = normalized_head_school_id
+            existing_head_user.first_name = normalized_head_first_name
+            existing_head_user.last_name = normalized_head_last_name
+            existing_head_user.middle_name = None
+            existing_head_user.username = username
+            existing_head_user.is_active = True
+            existing_head_user.is_verified = True
+            existing_head_user.status = UserStatus.ACTIVE
+            await self._ensure_import_head_user_role(
+                user=existing_head_user,
+                role_id=department_head_role.id,
+            )
+            await self._assign_import_head_user(
+                university_id=university_id,
+                department=department_context.department,
+                head_user=existing_head_user,
+            )
+            if username_key is not None:
+                existing_users_by_username[username_key] = existing_head_user
+            head_users_updated += 1
 
         for row in program_rows:
             alias = _normalized_key(row.department_alias)
@@ -875,12 +1030,18 @@ class UniversitySetupService:
             valid_rows=validation.valid_rows,
             warning_count=validation.warning_count,
             error_count=0,
+            major_departments_created=major_departments_created,
+            major_departments_updated=major_departments_updated,
+            major_departments_skipped=major_departments_skipped,
             departments_created=departments_created,
             departments_updated=departments_updated,
             departments_skipped=departments_skipped,
             programs_created=programs_created,
             programs_updated=programs_updated,
             programs_skipped=programs_skipped,
+            head_users_created=head_users_created,
+            head_users_updated=head_users_updated,
+            head_users_skipped=head_users_skipped,
         )
 
     async def list_subjects(
@@ -1684,6 +1845,26 @@ class UniversitySetupService:
             )
             or 0
         )
+        setup_user_count = int(
+            await self._session.scalar(
+                select(func.count(distinct(User.id)))
+                .select_from(User)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    User.university_id == university_id,
+                    User.is_active.is_(True),
+                    Role.name.in_(
+                        [
+                            RoleName.STUDENT.value,
+                            RoleName.FACULTY.value,
+                            RoleName.DEPARTMENT_HEAD.value,
+                        ]
+                    ),
+                )
+            )
+            or 0
+        )
         student_count = int(
             await self._session.scalar(
                 select(func.count(distinct(User.id)))
@@ -1736,6 +1917,18 @@ class UniversitySetupService:
                 action_view='university_setup_subjects',
                 message='Create subjects before loading offerings that reference course codes.',
                 count=subject_count,
+            ),
+            UniversitySetupReadinessStatus(
+                view='university_setup_users',
+                title='Users',
+                status='recommended' if setup_user_count == 0 else 'ready',
+                action_label='Manage users',
+                action_view='university_setup_users',
+                message=(
+                    'Load active faculty, department heads, and students before dependent '
+                    'offering or enrollment imports.'
+                ),
+                count=setup_user_count,
             ),
             UniversitySetupReadinessStatus(
                 view='university_setup_subject_offerings',
@@ -3702,7 +3895,7 @@ class UniversitySetupService:
         if status_filter != 'all':
             allowed_statuses = {'warning', 'error'} if status_filter == 'issue' else {status_filter}
             rows = [row for row in rows if row.status in allowed_statuses]
-        if row_type_filter in {'department', 'program'}:
+        if row_type_filter in {'major_department', 'department', 'program'}:
             rows = [row for row in rows if row.row_type == row_type_filter]
         pagination = _build_pagination(page=page, page_size=page_size, total_items=len(rows))
         start = (pagination.page - 1) * pagination.page_size
@@ -4655,11 +4848,27 @@ class UniversitySetupService:
             ambiguous_department_aliases,
         ) = await self._load_departments_by_short_name(university_id=university_id)
         existing_programs_by_code = await self._load_programs_by_code(university_id=university_id)
+        existing_users_by_school_id = await self._load_users_by_school_id(
+            university_id=university_id
+        )
+        existing_users_by_username = await self._load_users_by_username(university_id=university_id)
+        departments_by_head_user_id = await self._load_departments_by_head_user_id(
+            university_id=university_id
+        )
+        university_acronym = await self._load_university_acronym(university_id=university_id)
 
         preview_rows: list[DepartmentsProgramsImportRowPreview] = []
         duplicate_matches: list[DepartmentsProgramsImportDuplicateMatch] = []
+        seen_major_department_codes: set[str] = set()
         seen_department_codes: set[str] = set()
         seen_program_codes: set[str] = set()
+        seen_head_school_ids: set[str] = set()
+        file_major_department_aliases = {
+            normalized_code
+            for row in rows
+            if row.row_type == 'major_department'
+            if (normalized_code := _normalized_key(row.entity_code)) is not None
+        }
         file_department_aliases: set[str] = set()
         warning_count = 0
         error_count = len(global_errors)
@@ -4670,7 +4879,46 @@ class UniversitySetupService:
             status: Literal['valid', 'warning', 'error'] = 'valid'
             normalized_code = _normalized_key(row.entity_code)
 
-            if row.row_type == 'department':
+            if row.row_type == 'major_department':
+                if normalized_code is None:
+                    messages.append('Major department rows require an entity code.')
+                elif normalized_code in seen_major_department_codes:
+                    messages.append('Duplicate major department code found in this file.')
+                else:
+                    seen_major_department_codes.add(normalized_code)
+
+                if not row.entity_name.strip():
+                    messages.append('Major department rows require an entity name.')
+                if _normalized_key(row.major_department_alias) is not None:
+                    messages.append(
+                        'Major department rows must leave major_department_alias blank.'
+                    )
+                if _normalized_key(row.department_alias) is not None:
+                    messages.append('Major department rows must leave department_alias blank.')
+                if any(
+                    _normalized_key(value) is not None
+                    for value in (row.head_school_id, row.head_first_name, row.head_last_name)
+                ):
+                    messages.append('Major department rows must leave head columns blank.')
+
+                if messages:
+                    status = 'error'
+                elif normalized_code is not None:
+                    existing_major_department = major_departments_by_code.get(normalized_code)
+                    if existing_major_department is not None:
+                        status = 'warning'
+                        duplicate_matches.append(
+                            DepartmentsProgramsImportDuplicateMatch(
+                                row_number=row.row_number,
+                                row_type='major_department',
+                                duplicate_kind='major_department',
+                                entity_code=row.entity_code,
+                                entity_name=row.entity_name,
+                                existing_id=existing_major_department.id,
+                                existing_name=existing_major_department.name,
+                            )
+                        )
+            elif row.row_type == 'department':
                 if normalized_code is None:
                     messages.append('Department rows require an entity code.')
                 elif normalized_code in seen_department_codes:
@@ -4684,16 +4932,122 @@ class UniversitySetupService:
                 major_alias = _normalized_key(row.major_department_alias)
                 if major_alias is None:
                     messages.append('Department rows require a major department alias.')
-                elif major_alias not in major_departments_by_code:
+                elif (
+                    major_alias not in major_departments_by_code
+                    and major_alias not in file_major_department_aliases
+                ):
                     messages.append(
                         f'Unknown major department alias "{row.major_department_alias}".'
                     )
-                elif (
-                    normalized_code is not None and normalized_code in ambiguous_department_aliases
-                ):
+                if normalized_code is not None and normalized_code in ambiguous_department_aliases:
                     messages.append(
                         f'Multiple existing departments already use the alias "{row.entity_code}".'
                     )
+                if _normalized_key(row.department_alias) is not None:
+                    messages.append('Department rows must leave department_alias blank.')
+
+                head_values_present = {
+                    'school_id': _normalized_key(row.head_school_id) is not None,
+                    'first_name': _normalized_key(row.head_first_name) is not None,
+                    'last_name': _normalized_key(row.head_last_name) is not None,
+                }
+                if any(head_values_present.values()) and not all(head_values_present.values()):
+                    messages.append(
+                        'Department rows defining a head must include head_school_id, '
+                        'head_first_name, and head_last_name.'
+                    )
+                elif all(head_values_present.values()):
+                    try:
+                        normalized_head_school_id = self._normalize_import_head_school_id(
+                            row.head_school_id or ''
+                        )
+                    except UniversitySetupServiceError as exc:
+                        normalized_head_school_id = row.head_school_id or ''
+                        messages.append(exc.message)
+
+                    try:
+                        normalized_head_first_name = self._normalize_import_head_name(
+                            row.head_first_name or '',
+                            label='Head first name',
+                        )
+                    except UniversitySetupServiceError as exc:
+                        normalized_head_first_name = row.head_first_name or ''
+                        messages.append(exc.message)
+
+                    try:
+                        normalized_head_last_name = self._normalize_import_head_name(
+                            row.head_last_name or '',
+                            label='Head last name',
+                        )
+                    except UniversitySetupServiceError as exc:
+                        normalized_head_last_name = row.head_last_name or ''
+                        messages.append(exc.message)
+
+                    normalized_head_school_key = _normalized_key(normalized_head_school_id)
+                    if normalized_head_school_key is not None:
+                        if normalized_head_school_key in seen_head_school_ids:
+                            messages.append(
+                                'Duplicate department head School ID found in this file.'
+                            )
+                        else:
+                            seen_head_school_ids.add(normalized_head_school_key)
+                    if normalized_head_school_key is not None and not any(
+                        message.endswith('is required.') for message in messages
+                    ):
+                        try:
+                            derived_username = derive_username_from_acronym_school_id(
+                                university_acronym,
+                                normalized_head_school_id,
+                            )
+                        except ValueError as exc:
+                            messages.append(str(exc))
+                            derived_username = None
+
+                        existing_head_user = existing_users_by_school_id.get(
+                            normalized_head_school_key
+                        )
+                        existing_username_user = (
+                            existing_users_by_username.get(_normalized_key(derived_username))
+                            if derived_username is not None
+                            else None
+                        )
+                        if (
+                            existing_head_user is None
+                            and existing_username_user is not None
+                            and existing_username_user.university_id == university_id
+                        ):
+                            messages.append(
+                                'Head School ID derives a username that already exists.'
+                            )
+                        elif existing_head_user is not None:
+                            status = 'warning'
+                            existing_head_department = departments_by_head_user_id.get(
+                                existing_head_user.id
+                            )
+                            if existing_head_department is not None:
+                                messages.append(
+                                    f'Replace mode will move this head from '
+                                    f'"{existing_head_department.name}" to "{row.entity_name}".'
+                                )
+                            duplicate_matches.append(
+                                DepartmentsProgramsImportDuplicateMatch(
+                                    row_number=row.row_number,
+                                    row_type='department',
+                                    duplicate_kind='head_user',
+                                    entity_code=normalized_head_school_id,
+                                    entity_name=_full_name(
+                                        normalized_head_first_name,
+                                        normalized_head_last_name,
+                                    )
+                                    or row.entity_name,
+                                    existing_id=existing_head_user.id,
+                                    existing_name=_full_name(
+                                        existing_head_user.first_name,
+                                        existing_head_user.last_name,
+                                    )
+                                    or existing_head_user.username,
+                                )
+                            )
 
                 if messages:
                     status = 'error'
@@ -4706,6 +5060,7 @@ class UniversitySetupService:
                             DepartmentsProgramsImportDuplicateMatch(
                                 row_number=row.row_number,
                                 row_type='department',
+                                duplicate_kind='department',
                                 entity_code=row.entity_code,
                                 entity_name=row.entity_name,
                                 existing_id=existing_department.id,
@@ -4738,6 +5093,13 @@ class UniversitySetupService:
                         and existing_department is None
                     ):
                         messages.append(f'Unknown department alias "{row.department_alias}".')
+                if _normalized_key(row.major_department_alias) is not None:
+                    messages.append('Program rows must leave major_department_alias blank.')
+                if any(
+                    _normalized_key(value) is not None
+                    for value in (row.head_school_id, row.head_first_name, row.head_last_name)
+                ):
+                    messages.append('Program rows must leave head columns blank.')
 
                 if messages:
                     status = 'error'
@@ -4749,6 +5111,7 @@ class UniversitySetupService:
                             DepartmentsProgramsImportDuplicateMatch(
                                 row_number=row.row_number,
                                 row_type='program',
+                                duplicate_kind='program',
                                 entity_code=row.entity_code,
                                 entity_name=row.entity_name,
                                 existing_id=existing_program.id,
@@ -4772,6 +5135,9 @@ class UniversitySetupService:
                     entity_name=row.entity_name,
                     major_department_alias=row.major_department_alias,
                     department_alias=row.department_alias,
+                    head_school_id=row.head_school_id,
+                    head_first_name=row.head_first_name,
+                    head_last_name=row.head_last_name,
                     status=status,
                     messages=messages,
                 )
@@ -4836,6 +5202,137 @@ class UniversitySetupService:
             for program in result.scalars().all()
             if (key := _normalized_key(program.program_code)) is not None
         }
+
+    async def _load_users_by_school_id(
+        self,
+        *,
+        university_id: int,
+    ) -> dict[str, User]:
+        result = await self._session.execute(
+            select(User)
+            .options(selectinload(User.user_roles).selectinload(UserRole.role))
+            .where(User.university_id == university_id)
+        )
+        users_by_school_id: dict[str, User] = {}
+        for user in result.scalars().unique().all():
+            key = _normalized_key(user.school_id)
+            if key is not None and key not in users_by_school_id:
+                users_by_school_id[key] = user
+        return users_by_school_id
+
+    async def _load_users_by_username(
+        self,
+        *,
+        university_id: int,
+    ) -> dict[str, User]:
+        result = await self._session.execute(
+            select(User).where(User.university_id == university_id)
+        )
+        users_by_username: dict[str, User] = {}
+        for user in result.scalars().all():
+            key = _normalized_key(user.username)
+            if key is not None and key not in users_by_username:
+                users_by_username[key] = user
+        return users_by_username
+
+    async def _load_departments_by_head_user_id(
+        self,
+        *,
+        university_id: int,
+    ) -> dict[int, Department]:
+        result = await self._session.execute(
+            select(Department).where(
+                Department.university_id == university_id,
+                Department.head_user_id.is_not(None),
+            )
+        )
+        return {
+            int(department.head_user_id): department
+            for department in result.scalars().all()
+            if department.head_user_id is not None
+        }
+
+    async def _load_department_head_role(self) -> Role:
+        role = await self._session.scalar(
+            select(Role).where(Role.name == RoleName.DEPARTMENT_HEAD.value).limit(1)
+        )
+        if role is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='ROLE_INVALID',
+                message='Department head role is unavailable.',
+            )
+        return role
+
+    async def _load_university_acronym(self, *, university_id: int) -> str:
+        acronym = await self._session.scalar(
+            select(University.acronym).where(University.id == university_id).limit(1)
+        )
+        if not acronym:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_NOT_FOUND',
+                message='University not found.',
+            )
+        return str(acronym)
+
+    def _normalize_import_head_school_id(self, raw: str) -> str:
+        try:
+            return normalize_school_id(raw, max_length=100)
+        except ValueError as exc:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='SCHOOL_ID_INVALID',
+                message=str(exc),
+            ) from exc
+
+    def _normalize_import_head_name(self, raw: str, *, label: str) -> str:
+        try:
+            return normalize_person_name(raw, field_label=label, max_length=100)
+        except ValueError as exc:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='NAME_INVALID',
+                message=str(exc),
+            ) from exc
+
+    async def _ensure_import_head_user_role(self, *, user: User, role_id: int) -> None:
+        existing_role_id = await self._session.scalar(
+            select(UserRole.role_id).where(
+                UserRole.user_id == user.id,
+                UserRole.role_id == role_id,
+            )
+        )
+        if existing_role_id is None:
+            self._session.add(UserRole(user_id=user.id, role_id=role_id))
+
+    async def _assign_import_head_user(
+        self,
+        *,
+        university_id: int,
+        department: Department,
+        head_user: User,
+    ) -> None:
+        previous_head_user = (
+            await self._session.get(User, department.head_user_id)
+            if department.head_user_id is not None and department.head_user_id != head_user.id
+            else None
+        )
+        result = await self._session.execute(
+            select(Department).where(
+                Department.university_id == university_id,
+                Department.head_user_id == head_user.id,
+                Department.id != department.id,
+            )
+        )
+        for linked_department in result.scalars().all():
+            linked_department.head_user_id = None
+        if previous_head_user is not None and previous_head_user.department_id == department.id:
+            previous_head_user.department_id = None
+            previous_head_user.program_id = None
+        department.head_user_id = head_user.id
+        head_user.department_id = department.id
+        head_user.program_id = None
 
     async def _load_department(self, *, university_id: int, department_id: int) -> Department:
         result = await self._session.execute(
@@ -6598,9 +7095,11 @@ async def _parse_departments_programs_import_file(
             continue
 
         row_type = normalized_row.get('row_type', '').strip().lower()
-        if row_type not in {'department', 'program'}:
+        if row_type not in {'major_department', 'department', 'program'}:
             global_errors.append(
-                f'Row {row_number}: row_type must be either "department" or "program".'
+                'Row '
+                f'{row_number}: row_type must be one of "major_department", "department", '
+                'or "program".'
             )
             continue
 
@@ -6614,6 +7113,9 @@ async def _parse_departments_programs_import_file(
                     normalized_row.get('major_department_alias', '')
                 ),
                 department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
+                head_school_id=_normalize_optional(normalized_row.get('head_school_id', '')),
+                head_first_name=_normalize_optional(normalized_row.get('head_first_name', '')),
+                head_last_name=_normalize_optional(normalized_row.get('head_last_name', '')),
             )
         )
     return rows, global_errors
@@ -6702,9 +7204,11 @@ def _parse_departments_programs_import_staged_file(
             continue
 
         row_type = normalized_row.get('row_type', '').strip().lower()
-        if row_type not in {'department', 'program'}:
+        if row_type not in {'major_department', 'department', 'program'}:
             global_errors.append(
-                f'Row {row_number}: row_type must be either "department" or "program".'
+                'Row '
+                f'{row_number}: row_type must be one of "major_department", "department", '
+                'or "program".'
             )
             continue
 
@@ -6718,6 +7222,9 @@ def _parse_departments_programs_import_staged_file(
                     normalized_row.get('major_department_alias', '')
                 ),
                 department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
+                head_school_id=_normalize_optional(normalized_row.get('head_school_id', '')),
+                head_first_name=_normalize_optional(normalized_row.get('head_first_name', '')),
+                head_last_name=_normalize_optional(normalized_row.get('head_last_name', '')),
             )
         )
     return rows, global_errors
@@ -7344,6 +7851,9 @@ def _departments_programs_import_row_from_payload(
             _object_to_string(payload.get('major_department_alias'))
         ),
         department_alias=_normalize_optional(_object_to_string(payload.get('department_alias'))),
+        head_school_id=_normalize_optional(_object_to_string(payload.get('head_school_id'))),
+        head_first_name=_normalize_optional(_object_to_string(payload.get('head_first_name'))),
+        head_last_name=_normalize_optional(_object_to_string(payload.get('head_last_name'))),
     )
 
 

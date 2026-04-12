@@ -449,6 +449,41 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     expect(downloadSubjectOfferingsTemplate).toHaveBeenCalledTimes(1)
   })
 
+  it('hides the empty-state action when subject offering prerequisites are not ready', async () => {
+    vi.mocked(listUniversitySetupSubjectOfferings).mockResolvedValue({
+      offerings: [],
+      subjects: [],
+      faculty: [],
+      pagination: {
+        page: 1,
+        pageSize: 5,
+        totalItems: 0,
+        totalPages: 1,
+      },
+    })
+    vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
+      items: [
+        {
+          view: 'university_setup_subject_offerings',
+          title: 'Subject Offerings',
+          status: 'blocked',
+          message: 'Subject offerings need at least one subject and one active faculty user.',
+          actionLabel: 'Open prerequisites',
+          actionView: 'university_setup_subjects',
+          count: 0,
+        },
+      ],
+    })
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+
+    const emptyState = (await screen.findByText(/No offerings yet/i)).closest('td')
+    expect(emptyState).not.toBeNull()
+    expect(
+      within(emptyState as HTMLTableCellElement).queryByRole('button', { name: /Add offering/i }),
+    ).not.toBeInTheDocument()
+  })
+
   it('analyzes and applies a subject offerings import file', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 

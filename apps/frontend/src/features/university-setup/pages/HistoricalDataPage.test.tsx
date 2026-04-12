@@ -346,6 +346,42 @@ describe('HistoricalDataPage', () => {
     expect(downloadArchiveMock).toHaveBeenCalledWith(88)
   })
 
+  it('hides the empty-state import action when historical prerequisites are not ready', async () => {
+    listArchivesMock.mockResolvedValue({
+      archives: [],
+      academicYearOptions: [],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 0,
+        totalPages: 1,
+      },
+    })
+    getReadinessMock.mockResolvedValue({
+      items: [
+        {
+          view: 'university_setup_historical_data',
+          title: 'Historical Evaluations',
+          status: 'blocked',
+          message: 'Historical imports require a student evaluation form template.',
+          count: 0,
+          actionLabel: 'Open prerequisites',
+          actionView: 'evaluation_form',
+        },
+      ],
+    })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    const emptyState = (await screen.findByText(/No historical evaluation archives yet/i)).closest(
+      'td',
+    )
+    expect(emptyState).not.toBeNull()
+    expect(
+      within(emptyState as HTMLTableCellElement).queryByRole('button', { name: /^Import$/i }),
+    ).not.toBeInTheDocument()
+  })
+
   it('uses academic year, semester, and student template dropdowns in the import dialog', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
@@ -467,7 +503,7 @@ describe('HistoricalDataPage', () => {
     expect(analyzeImportMock).not.toHaveBeenCalled()
   })
 
-  it('queues a historical import and closes the modal after analysis starts', async () => {
+  it('keeps the historical import modal open for inline review after analysis starts', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<HistoricalDataPage />)
@@ -497,8 +533,9 @@ describe('HistoricalDataPage', () => {
       expect.objectContaining({ name: 'BasicEd.xlsx' }),
     )
     expect(
-      screen.queryByRole('dialog', { name: /Import Historical Evaluations/i }),
-    ).not.toBeInTheDocument()
+      await screen.findByRole('dialog', { name: /Import Historical Evaluations/i }),
+    ).toBeInTheDocument()
+    expect(await screen.findByText(/Review template-driven section checks/i)).toBeVisible()
   })
 
   it('resumes a historical review session from the overview deep link and defaults row review to all rows', async () => {

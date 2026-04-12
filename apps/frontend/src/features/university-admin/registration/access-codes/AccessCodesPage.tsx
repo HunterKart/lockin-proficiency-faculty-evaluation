@@ -49,8 +49,9 @@ import {
 } from '@/components/common/KpiVisibilityControls'
 import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
-import { TablePagination } from '@/components/common/TablePagination'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -2164,166 +2165,183 @@ export default function AccessCodesPage({
           </div>
         ) : null}
 
-        {showInitialListLoading ? (
-          <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4">
-            <div className="space-y-3" aria-hidden="true">
-              {Array.from({ length: 6 }).map((_, index) => (
-                <div
-                  key={`access-code-skeleton-row-${index}`}
-                  className="grid grid-cols-12 items-center gap-3"
-                >
-                  <Skeleton className="col-span-4 h-4" />
-                  <Skeleton className="col-span-2 h-4" />
-                  <Skeleton className="col-span-2 h-4" />
-                  <Skeleton className="col-span-2 h-4" />
-                  <Skeleton className="col-span-2 h-4" />
-                </div>
-              ))}
-            </div>
-            <span className="sr-only">Loading access codes</span>
-          </div>
-        ) : showListError ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-8 text-center">
-            <p className="text-sm font-medium text-destructive">Unable to load access codes.</p>
-            <Button
-              type="button"
-              variant="outline"
-              className="mt-4"
-              onClick={() => void listQuery.refetch()}
-            >
-              <RefreshCcw className="mr-2 h-4 w-4" aria-hidden />
-              Retry
-            </Button>
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
-            <Table className="table-fixed">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[5%] px-4 py-3 text-center">
-                    <Checkbox
-                      aria-label="Select all visible access codes"
-                      checked={allVisibleSelected}
-                      ref={(input) => {
-                        if (input) {
-                          input.indeterminate = someVisibleSelected
-                        }
-                      }}
-                      onChange={(event) => toggleSelectAllVisible(event.target.checked)}
-                      disabled={visibleAccessCodes.length === 0}
-                    />
-                  </TableHead>
-                  <TableHead className="w-[31%]">Access Code</TableHead>
-                  <TableHead className="w-[16%]">Role</TableHead>
-                  <TableHead className="w-[16%]">Status</TableHead>
-                  <TableHead className="w-[14%]">Usage</TableHead>
-                  <TableHead className="w-[16%]">Expiration</TableHead>
-                  <TableHead className="w-[6%] text-center">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {(listQuery.data?.data ?? []).map((record) => {
-                  const isRevealed = isAccessCodeRevealed(record.id)
-                  return (
-                    <TableRow
-                      key={record.id}
-                      data-state={
-                        selectedAccessCodeIds.includes(record.id) ? 'selected' : undefined
+        <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+          <Table className="table-fixed">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-[5%] px-4 py-3 text-center">
+                  <Checkbox
+                    aria-label="Select all visible access codes"
+                    checked={allVisibleSelected}
+                    ref={(input) => {
+                      if (input) {
+                        input.indeterminate = someVisibleSelected
                       }
-                      className="data-[state=selected]:bg-primary/10"
+                    }}
+                    onChange={(event) => toggleSelectAllVisible(event.target.checked)}
+                    disabled={visibleAccessCodes.length === 0}
+                  />
+                </TableHead>
+                <TableHead className="w-[31%]">Access Code</TableHead>
+                <TableHead className="w-[16%]">Role</TableHead>
+                <TableHead className="w-[16%]">Status</TableHead>
+                <TableHead className="w-[14%]">Usage</TableHead>
+                <TableHead className="w-[16%]">Expiration</TableHead>
+                <TableHead className="w-[6%] text-center">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {showInitialListLoading ? (
+                <PageTableMessageRow colSpan={7} pageSize={listPageSize}>
+                  <div className="w-full space-y-3" aria-hidden="true">
+                    {Array.from({ length: listPageSize }).map((_, index) => (
+                      <div
+                        key={`access-code-skeleton-row-${index}`}
+                        className="grid grid-cols-12 items-center gap-3"
+                      >
+                        <Skeleton className="col-span-4 h-4" />
+                        <Skeleton className="col-span-2 h-4" />
+                        <Skeleton className="col-span-2 h-4" />
+                        <Skeleton className="col-span-2 h-4" />
+                        <Skeleton className="col-span-2 h-4" />
+                      </div>
+                    ))}
+                    <span className="sr-only">Loading access codes</span>
+                  </div>
+                </PageTableMessageRow>
+              ) : showListError ? (
+                <PageTableMessageRow colSpan={7} pageSize={listPageSize}>
+                  <div className="text-center">
+                    <p className="text-sm font-medium text-destructive">
+                      Unable to load access codes.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-4"
+                      onClick={() => void listQuery.refetch()}
                     >
-                      <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
-                        <Checkbox
-                          aria-label={`Select ${record.code}`}
-                          checked={selectedAccessCodeIds.includes(record.id)}
-                          onChange={(event) => toggleSelectAccessCode(record, event.target.checked)}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate font-mono text-sm font-semibold tracking-wide text-foreground">
-                            {isRevealed ? record.code : maskAccessCode(record.code)}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 shrink-0 px-2"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              toggleAccessCodeReveal(record.id)
-                            }}
-                            aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
-                          >
-                            {isRevealed ? (
-                              <EyeOff className="h-4 w-4" aria-hidden />
-                            ) : (
-                              <Eye className="h-4 w-4" aria-hidden />
-                            )}
-                          </Button>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <RolePill role={record.role} />
-                      </TableCell>
-                      <TableCell>
-                        <StatusPill status={record.status} archived={record.archivedAt != null} />
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-sm font-medium text-foreground">
-                          {record.usesCurrent}/{record.usesLimit ?? '∞'}
-                        </span>
-                      </TableCell>
-                      <TableCell>
-                        <span className="text-sm text-muted-foreground">
-                          {formatIsoForDisplay(record.expiresAt)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
+                      <RefreshCcw className="mr-2 h-4 w-4" aria-hidden />
+                      Retry
+                    </Button>
+                  </div>
+                </PageTableMessageRow>
+              ) : visibleAccessCodes.length === 0 ? (
+                <PageTableMessageRow
+                  colSpan={7}
+                  pageSize={listQuery.data?.pagination.pageSize ?? listPageSize}
+                >
+                  <div className="text-center text-sm text-muted-foreground">
+                    No access codes found.
+                  </div>
+                </PageTableMessageRow>
+              ) : (
+                <>
+                  {visibleAccessCodes.map((record) => {
+                    const isRevealed = isAccessCodeRevealed(record.id)
+                    return (
+                      <TableRow
+                        key={record.id}
+                        data-state={
+                          selectedAccessCodeIds.includes(record.id) ? 'selected' : undefined
+                        }
+                        className="data-[state=selected]:bg-primary/10"
+                      >
+                        <TableCell className="w-[5%] px-4 py-3 text-center align-middle">
+                          <Checkbox
+                            aria-label={`Select ${record.code}`}
+                            checked={selectedAccessCodeIds.includes(record.id)}
+                            onChange={(event) =>
+                              toggleSelectAccessCode(record, event.target.checked)
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate font-mono text-sm font-semibold tracking-wide text-foreground">
+                              {isRevealed ? record.code : maskAccessCode(record.code)}
+                            </span>
                             <Button
                               type="button"
                               variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-primary"
-                              onClick={() => openDetails(record.id)}
-                              aria-label={`View details for ${record.code}`}
+                              size="sm"
+                              className="h-8 shrink-0 px-2"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                toggleAccessCodeReveal(record.id)
+                              }}
+                              aria-label={isRevealed ? 'Hide access code' : 'Reveal access code'}
                             >
-                              <Eye className="h-4 w-4" aria-hidden />
+                              {isRevealed ? (
+                                <EyeOff className="h-4 w-4" aria-hidden />
+                              ) : (
+                                <Eye className="h-4 w-4" aria-hidden />
+                              )}
                             </Button>
-                          </TooltipTrigger>
-                          <TooltipContent side="top" sideOffset={6}>
-                            View details
-                          </TooltipContent>
-                        </Tooltip>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-            {(listQuery.data?.data ?? []).length === 0 ? (
-              <div className="border-t border-border p-6 text-center text-sm text-muted-foreground">
-                No access codes found.
-              </div>
-            ) : null}
-            {listQuery.data ? (
-              <div className="border-t border-border px-4 py-3">
-                <TablePagination
-                  pagination={listQuery.data.pagination}
-                  onPageChange={setListPage}
-                  onPageSizeChange={(nextPageSize) => {
-                    setListPageSize(nextPageSize)
-                    setListPage(1)
-                  }}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  isUpdating={showListUpdating}
-                />
-              </div>
-            ) : null}
-          </div>
-        )}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <RolePill role={record.role} />
+                        </TableCell>
+                        <TableCell>
+                          <StatusPill status={record.status} archived={record.archivedAt != null} />
+                        </TableCell>
+                        <TableCell>
+                          <span className="text-sm font-medium text-foreground">
+                            {record.usesCurrent}/{record.usesLimit ?? '∞'}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <span className="text-sm text-muted-foreground">
+                            {formatIsoForDisplay(record.expiresAt)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:text-primary"
+                                onClick={() => openDetails(record.id)}
+                                aria-label={`View details for ${record.code}`}
+                              >
+                                <Eye className="h-4 w-4" aria-hidden />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" sideOffset={6}>
+                              View details
+                            </TooltipContent>
+                          </Tooltip>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                  {PageTableFillerRows({
+                    colSpan: 7,
+                    rowCount: visibleAccessCodes.length,
+                    pageSize: listQuery.data?.pagination.pageSize ?? listPageSize,
+                  })}
+                </>
+              )}
+            </TableBody>
+          </Table>
+          {listQuery.data && shouldRenderTablePagination(listQuery.data.pagination) ? (
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={listQuery.data.pagination}
+                onPageChange={setListPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setListPageSize(nextPageSize)
+                  setListPage(1)
+                }}
+                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                isUpdating={showListUpdating}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <Dialog

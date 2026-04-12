@@ -20,7 +20,9 @@ import {
   type UniversityDirectoryStatus,
 } from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { TablePagination } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableStateCard } from '@/components/common/page-table'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -157,7 +159,7 @@ export default function UniversityDirectoryPage(): JSX.Element {
   const [searchInput, setSearchInput] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | UniversityDirectoryStatus>('all')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(25)
+  const [pageSize, setPageSize] = useState(5)
   const [selectedUniversityIds, setSelectedUniversityIds] = useState<number[]>([])
   const [selectedUniversityId, setSelectedUniversityId] = useState<number | null>(null)
   const [isDetailOpen, setIsDetailOpen] = useState(false)
@@ -377,8 +379,10 @@ export default function UniversityDirectoryPage(): JSX.Element {
           </div>
         </>
       ) : isError ? (
-        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-6 text-sm text-destructive">
-          We couldn&apos;t load the university directory right now. Please try again.
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/10 shadow-sm">
+          <PageTableStateCard pageSize={pageSize} className="text-center text-sm text-destructive">
+            We couldn&apos;t load the university directory right now. Please try again.
+          </PageTableStateCard>
         </div>
       ) : (
         <>
@@ -471,15 +475,16 @@ export default function UniversityDirectoryPage(): JSX.Element {
 
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             {rows.length === 0 ? (
-              <div className="px-6 py-14 text-center">
-                <h3 className="text-lg font-semibold text-foreground">No universities found</h3>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  No universities match your current search or filter criteria.
-                </p>
-                <Button type="button" variant="outline" className="mt-5" onClick={clearFilters}>
-                  Clear filters
-                </Button>
-              </div>
+              <PageTableStateCard pageSize={resolvedPageSize}>
+                <OperationalDataEmptyState
+                  title="No universities match current filters"
+                  description="Clear search or filters to review more universities."
+                  icon={<Download className="size-5" aria-hidden="true" />}
+                  actionLabel="Clear filters"
+                  actionVariant="outline"
+                  onAction={clearFilters}
+                />
+              </PageTableStateCard>
             ) : isMobile ? (
               <div className="space-y-3 p-4" data-testid="university-directory-mobile-list">
                 {rows.map((row) => (
@@ -607,6 +612,11 @@ export default function UniversityDirectoryPage(): JSX.Element {
                       </TableCell>
                     </TableRow>
                   ))}
+                  {PageTableFillerRows({
+                    colSpan: 7,
+                    rowCount: rows.length,
+                    pageSize: resolvedPageSize,
+                  })}
                 </TableBody>
               </Table>
             )}

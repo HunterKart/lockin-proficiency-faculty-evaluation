@@ -25,6 +25,7 @@ This file applies to work inside `apps/backend`. Read the root `AGENTS.md` first
 
 ## Working rules
 
+- Follow the root `AGENTS.md` caveman communication/compression policy for backend-scoped status notes, findings, summaries, and governance-doc maintenance. Use `caveman:compress` for backend natural-language standards files when it is available and safe for the target file.
 - For `intent-guard`, follow the root `AGENTS.md` rule and narrow scope to a concrete backend artifact first: endpoint, service, schema, migration, backend test, or spec/plan artifact. Do not use it for broad “review the backend” criticism or normal repair/debug work unless there is a bounded artifact to inspect.
 - Keep route handlers async and thin; move domain logic into services.
 - Add endpoints under `app/api/v1/endpoints/` and mount them in `app/api/v1/router.py`.

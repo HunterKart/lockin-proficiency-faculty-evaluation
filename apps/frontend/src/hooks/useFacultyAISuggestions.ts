@@ -1,12 +1,20 @@
-import { keepPreviousData, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 
 import {
   archiveFacultyAISuggestionRun,
   deleteFacultyAISuggestionRun,
   exportFacultyAISuggestionRunPdf,
+  getFacultyAISuggestionsReadiness,
   generateFacultyAISuggestions,
   getFacultyAISuggestionRun,
   listFacultyAISuggestionRuns,
+  type FacultyAISuggestionsReadinessParams,
   type FacultyAISuggestionRunsListParams,
   type FacultyAISuggestionsGeneratePayload,
 } from '@/api/evaluations/ai-suggestions'
@@ -25,6 +33,24 @@ export const facultyAISuggestionRunDetailQueryOptions = (runId: number) =>
     queryKey: [...FACULTY_AI_SUGGESTIONS_QUERY_KEY, 'detail', runId] as const,
     queryFn: () => getFacultyAISuggestionRun(runId),
   })
+
+export const facultyAISuggestionReadinessQueryOptions = (
+  params: FacultyAISuggestionsReadinessParams,
+) =>
+  queryOptions({
+    queryKey: [...FACULTY_AI_SUGGESTIONS_QUERY_KEY, 'readiness', params] as const,
+    queryFn: () => getFacultyAISuggestionsReadiness(params),
+  })
+
+export function useFacultyAISuggestionReadiness(
+  params: FacultyAISuggestionsReadinessParams,
+  enabled: boolean,
+) {
+  return useQuery({
+    ...facultyAISuggestionReadinessQueryOptions(params),
+    enabled,
+  })
+}
 
 export function useGenerateFacultyAISuggestions() {
   const queryClient = useQueryClient()

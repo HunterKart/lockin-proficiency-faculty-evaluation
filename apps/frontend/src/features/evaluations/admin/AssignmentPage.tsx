@@ -39,8 +39,10 @@ import {
 } from '@/components/common/KpiVisibilityControls'
 import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableStateCard } from '@/components/common/page-table'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
-import { TablePagination } from '@/components/common/TablePagination'
+import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -1801,7 +1803,9 @@ function AssignmentTable({
   periods,
   isLoading,
   isError,
+  pageSize,
   hasActiveFilters,
+  onCreate,
   onRetry,
   onClearFilters,
   onOpenDetail,
@@ -1809,7 +1813,9 @@ function AssignmentTable({
   periods: PeriodSummary[]
   isLoading: boolean
   isError: boolean
+  pageSize: number
   hasActiveFilters: boolean
+  onCreate: () => void
   onRetry: () => void
   onClearFilters: () => void
   onOpenDetail: (periodId: number) => void
@@ -1856,31 +1862,33 @@ function AssignmentTable({
 
   if (isError) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-        <p className="text-base font-semibold text-foreground">Unable to load assignments</p>
-        <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
-        <Button variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      <PageTableStateCard pageSize={pageSize} className="text-center">
+        <div className="flex flex-col items-center justify-center gap-3">
+          <p className="text-base font-semibold text-foreground">Unable to load assignments</p>
+          <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
+          <Button variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      </PageTableStateCard>
     )
   }
 
   if (periods.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-        <p className="text-base font-semibold text-foreground">No assignments found</p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          {hasActiveFilters
-            ? 'Try adjusting your search or filters.'
-            : 'Create a new assignment to start scheduling evaluation windows.'}
-        </p>
-        {hasActiveFilters ? (
-          <Button variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        ) : null}
-      </div>
+      <PageTableStateCard pageSize={pageSize}>
+        <OperationalDataEmptyState
+          title={hasActiveFilters ? 'No assignments match current filters' : 'No assignments yet'}
+          description={
+            hasActiveFilters
+              ? 'Clear search or filters to review more assignments.'
+              : 'Create a new assignment to start scheduling evaluation windows.'
+          }
+          actionLabel={hasActiveFilters ? 'Clear filters' : 'New Assignment'}
+          actionVariant={hasActiveFilters ? 'outline' : 'default'}
+          onAction={hasActiveFilters ? onClearFilters : onCreate}
+        />
+      </PageTableStateCard>
     )
   }
 
@@ -1983,6 +1991,11 @@ function AssignmentTable({
               </TableCell>
             </TableRow>
           )
+        })}
+        {PageTableFillerRows({
+          colSpan: 5,
+          rowCount: periods.length,
+          pageSize,
         })}
       </TableBody>
     </Table>
@@ -2101,6 +2114,7 @@ function SchoolYearManagerTable({
   rows,
   isLoading,
   isError,
+  pageSize,
   hasActiveFilters,
   currentYear,
   updatingSchoolYearId,
@@ -2109,10 +2123,12 @@ function SchoolYearManagerTable({
   onClearFilters,
   onToggleActive,
   onEditTerms,
+  onCreate,
 }: {
   rows: SchoolYearRecord[]
   isLoading: boolean
   isError: boolean
+  pageSize: number
   hasActiveFilters: boolean
   currentYear: number
   updatingSchoolYearId: number | null
@@ -2121,6 +2137,7 @@ function SchoolYearManagerTable({
   onClearFilters: () => void
   onToggleActive: (row: SchoolYearRecord, nextActive: boolean) => void
   onEditTerms: (row: SchoolYearRecord) => void
+  onCreate: () => void
 }) {
   if (isLoading) {
     return (
@@ -2161,33 +2178,35 @@ function SchoolYearManagerTable({
 
   if (isError) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-        <p className="text-base font-semibold text-foreground">Unable to load school years</p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          Retry to refresh the planner inventory for this university.
-        </p>
-        <Button variant="outline" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      <PageTableStateCard pageSize={pageSize} className="text-center">
+        <div className="flex flex-col items-center justify-center gap-3">
+          <p className="text-base font-semibold text-foreground">Unable to load school years</p>
+          <p className="max-w-md text-sm text-muted-foreground">
+            Retry to refresh the planner inventory for this university.
+          </p>
+          <Button variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      </PageTableStateCard>
     )
   }
 
   if (rows.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-        <p className="text-base font-semibold text-foreground">No school years found</p>
-        <p className="max-w-md text-sm text-muted-foreground">
-          {hasActiveFilters
-            ? 'Try adjusting the manager search or status filter.'
-            : 'Create a new school year to extend the planning horizon.'}
-        </p>
-        {hasActiveFilters ? (
-          <Button variant="outline" onClick={onClearFilters}>
-            Clear filters
-          </Button>
-        ) : null}
-      </div>
+      <PageTableStateCard pageSize={pageSize}>
+        <OperationalDataEmptyState
+          title={hasActiveFilters ? 'No school years match current filters' : 'No school years yet'}
+          description={
+            hasActiveFilters
+              ? 'Clear manager search or status filter to review more school years.'
+              : 'Create a new school year to extend planning horizon.'
+          }
+          actionLabel={hasActiveFilters ? 'Clear filters' : 'Create School Year'}
+          actionVariant={hasActiveFilters ? 'outline' : 'default'}
+          onAction={hasActiveFilters ? onClearFilters : onCreate}
+        />
+      </PageTableStateCard>
     )
   }
 
@@ -2284,6 +2303,11 @@ function SchoolYearManagerTable({
                   </TableCell>
                 </TableRow>
               )
+            })}
+            {PageTableFillerRows({
+              colSpan: 4,
+              rowCount: rows.length,
+              pageSize,
             })}
           </TableBody>
         </Table>
@@ -5436,12 +5460,20 @@ export default function AssignmentPage() {
           periods={periodsQuery.data?.data ?? []}
           isLoading={periodsQuery.isLoading && !periodsQuery.data}
           isError={periodsQuery.isError && !periodsQuery.data}
+          pageSize={periodsPagination?.page_size ?? 5}
           hasActiveFilters={hasActiveTableFilters}
+          onCreate={openCreateComposer}
           onRetry={() => periodsQuery.refetch()}
           onClearFilters={clearPeriodFilters}
           onOpenDetail={openAssignmentDetail}
         />
-        {periodsPagination ? (
+        {periodsPagination &&
+        shouldRenderTablePagination({
+          page: safePeriodPage,
+          pageSize: periodsPagination.page_size,
+          totalItems: periodTotalItems,
+          totalPages: periodTotalPages,
+        }) ? (
           <div className="border-t border-border px-4 py-3">
             <TablePagination
               pagination={{
@@ -5639,6 +5671,7 @@ export default function AssignmentPage() {
                       rows={schoolYearManagerQuery.data?.data ?? []}
                       isLoading={schoolYearManagerQuery.isLoading && !schoolYearManagerQuery.data}
                       isError={schoolYearManagerQuery.isError && !schoolYearManagerQuery.data}
+                      pageSize={schoolYearManagerPagination?.pageSize ?? 5}
                       hasActiveFilters={hasActiveSchoolYearFilters}
                       currentYear={currentSchoolYearReference}
                       updatingSchoolYearId={updatingSchoolYearId}
@@ -5646,13 +5679,20 @@ export default function AssignmentPage() {
                       onRetry={() => schoolYearManagerQuery.refetch()}
                       onClearFilters={clearSchoolYearFilters}
                       onEditTerms={openEditSchoolYearTermsDialog}
+                      onCreate={openCreateSchoolYearDialog}
                       onToggleActive={(row, nextActive) =>
                         void handleToggleSchoolYearActive(row, nextActive)
                       }
                     />
                   </div>
 
-                  {schoolYearManagerPagination ? (
+                  {schoolYearManagerPagination &&
+                  shouldRenderTablePagination({
+                    page: safeSchoolYearPage,
+                    pageSize: schoolYearManagerPagination.pageSize,
+                    totalItems: schoolYearTotalItems,
+                    totalPages: schoolYearTotalPages,
+                  }) ? (
                     <div className="border-t border-border px-4 py-3">
                       <TablePagination
                         pagination={{

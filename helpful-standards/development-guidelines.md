@@ -23,6 +23,8 @@ description: Project-specific development guidelines for Proficiency covering ba
 - Research external libraries, framework behavior, or platform details with Context7 or primary docs when repo evidence alone is not enough.
 - Analyze likely causes, solution paths, and tradeoffs, then cross-verify the result before committing to implementation.
 - Use the planning workflow required by the active environment and higher-priority contributor guide. Treat legacy helpers such as `create-plan` as optional rather than required workflow dependencies.
+- For repo-facing AI agent communication, default to `caveman:caveman` when the active environment provides it. Relax that style only when clarity or safety needs fuller wording, then return to terse mode.
+- For authoritative natural-language governance or memory docs, use `caveman:compress` when it is available and safe, and keep the matching authority docs in sync when the caveman policy changes.
 
 ## Configuration & Environments
 

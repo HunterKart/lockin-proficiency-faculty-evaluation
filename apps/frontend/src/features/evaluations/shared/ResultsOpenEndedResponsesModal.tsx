@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 
 import type { AnalysisSentimentLabel, AnalysisTextResponseItem } from '@/api/evaluations/analysis'
-import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import {
+  TablePagination,
+  shouldRenderTablePagination,
+  type TablePaginationState,
+} from '@/components/common/TablePagination'
 import {
   Dialog,
   DialogContent,
@@ -245,15 +249,17 @@ export function ResultsOpenEndedResponsesModal({
               </div>
             </div>
 
-            <div className="border-t border-border px-4 py-3 sm:px-6">
-              <TablePagination
-                pagination={pagination}
-                onPageChange={setPage}
-                onPageSizeChange={setPageSize}
-                pageSizeOptions={[5, 10, 25]}
-                disabled={filteredResponses.length === 0}
-              />
-            </div>
+            {shouldRenderTablePagination(pagination) ? (
+              <div className="border-t border-border px-4 py-3 sm:px-6">
+                <TablePagination
+                  pagination={pagination}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                  pageSizeOptions={[5, 10, 25]}
+                  disabled={filteredResponses.length === 0}
+                />
+              </div>
+            ) : null}
           </div>
         </div>
       </DialogContent>

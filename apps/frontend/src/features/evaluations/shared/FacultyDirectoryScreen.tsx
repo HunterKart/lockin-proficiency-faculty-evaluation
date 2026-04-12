@@ -6,7 +6,12 @@ import { ArrowLeft, Eye, Search } from 'lucide-react'
 
 import type { AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import {
+  TablePagination,
+  shouldRenderTablePagination,
+  type TablePaginationState,
+} from '@/components/common/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
@@ -363,100 +368,102 @@ export default function FacultyDirectoryScreen({
               </TableHeader>
               <TableBody>
                 {listQuery.isPending ? (
-                  <TableRow>
-                    <TableCell colSpan={columnCount} className="px-5 py-10">
-                      <AnalysisLoadingState label="Loading faculty directory." />
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow colSpan={columnCount} pageSize={pagination.pageSize}>
+                    <AnalysisLoadingState label="Loading faculty directory." />
+                  </PageTableMessageRow>
                 ) : listQuery.isError ? (
-                  <TableRow>
-                    <TableCell colSpan={columnCount} className="px-5 py-10">
-                      <AnalysisSurfaceState
-                        title="We couldn’t load the faculty directory"
-                        description={resolveAnalysisErrorMessage(
-                          listQuery.error,
-                          'Try again after confirming the faculty-directory API is reachable.',
-                        )}
-                        tone="error"
-                      />
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow colSpan={columnCount} pageSize={pagination.pageSize}>
+                    <AnalysisSurfaceState
+                      title="We couldn’t load the faculty directory"
+                      description={resolveAnalysisErrorMessage(
+                        listQuery.error,
+                        'Try again after confirming the faculty-directory API is reachable.',
+                      )}
+                      tone="error"
+                    />
+                  </PageTableMessageRow>
                 ) : items.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={columnCount}
-                      className="px-5 py-12 text-center text-sm text-muted-foreground"
-                    >
+                  <PageTableMessageRow colSpan={columnCount} pageSize={pagination.pageSize}>
+                    <div className="text-center text-sm text-muted-foreground">
                       {hasActiveDirectoryFilters
                         ? 'No faculty matched the current filters.'
                         : 'No faculty directory entries are available yet.'}
-                    </TableCell>
-                  </TableRow>
+                    </div>
+                  </PageTableMessageRow>
                 ) : (
-                  items.map((item) => (
-                    <TableRow key={item.faculty_user_id} className="h-[4.9rem]">
-                      <TableCell className="px-5 py-4 text-sm text-foreground">
-                        {item.faculty_id}
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
-                        {item.full_name}
-                      </TableCell>
-                      {role === 'university_admin' ? (
+                  <>
+                    {items.map((item) => (
+                      <TableRow key={item.faculty_user_id} className="h-[4.9rem]">
                         <TableCell className="px-5 py-4 text-sm text-foreground">
-                          {item.department ?? '—'}
+                          {item.faculty_id}
                         </TableCell>
-                      ) : null}
-                      <TableCell className="px-5 py-4 text-sm font-semibold text-foreground">
-                        {formatNormalizedResultsScore(item.latest_evaluation_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">
-                        {item.latest_evaluation_period ? (
-                          <div className="space-y-0.5">
-                            <p className="text-sm font-semibold text-foreground">
-                              {item.latest_evaluation_period.academic_year_label} •{' '}
-                              {item.latest_evaluation_period.semester_label}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              {item.latest_evaluation_period.assessment_period_label}
-                            </p>
-                          </div>
-                        ) : (
-                          <span className="text-sm text-muted-foreground">—</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          title="View evaluation report"
-                          aria-label={`View evaluation results for ${item.full_name}`}
-                          onClick={() => openFacultyDetail(item.faculty_user_id)}
-                          className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                        >
-                          <Eye className="size-5" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                        <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
+                          {item.full_name}
+                        </TableCell>
+                        {role === 'university_admin' ? (
+                          <TableCell className="px-5 py-4 text-sm text-foreground">
+                            {item.department ?? '—'}
+                          </TableCell>
+                        ) : null}
+                        <TableCell className="px-5 py-4 text-sm font-semibold text-foreground">
+                          {formatNormalizedResultsScore(item.latest_evaluation_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">
+                          {item.latest_evaluation_period ? (
+                            <div className="space-y-0.5">
+                              <p className="text-sm font-semibold text-foreground">
+                                {item.latest_evaluation_period.academic_year_label} •{' '}
+                                {item.latest_evaluation_period.semester_label}
+                              </p>
+                              <p className="text-sm text-muted-foreground">
+                                {item.latest_evaluation_period.assessment_period_label}
+                              </p>
+                            </div>
+                          ) : (
+                            <span className="text-sm text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-5 py-4 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="View evaluation report"
+                            aria-label={`View evaluation results for ${item.full_name}`}
+                            onClick={() => openFacultyDetail(item.faculty_user_id)}
+                            className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                          >
+                            <Eye className="size-5" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {PageTableFillerRows({
+                      colSpan: columnCount,
+                      rowCount: items.length,
+                      pageSize: pagination.pageSize,
+                    })}
+                  </>
                 )}
               </TableBody>
             </Table>
           </div>
 
-          <div className="border-t border-border px-5 py-4">
-            <TablePagination
-              pagination={pagination}
-              onPageChange={setPage}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize)
-                setPage(1)
-              }}
-              disabled={items.length === 0}
-              isUpdating={searchInput.trim() !== deferredSearch}
-              updatingLabel="Refreshing directory"
-            />
-          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-5 py-4">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize)
+                  setPage(1)
+                }}
+                disabled={items.length === 0}
+                isUpdating={searchInput.trim() !== deferredSearch}
+                updatingLabel="Refreshing directory"
+              />
+            </div>
+          ) : null}
         </section>
       </section>
     )

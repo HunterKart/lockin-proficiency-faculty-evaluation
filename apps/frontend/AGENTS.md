@@ -26,8 +26,10 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 
 ## Working rules
 
+- Follow the root `AGENTS.md` caveman communication/compression policy for frontend-scoped status notes, findings, summaries, and governance-doc maintenance. Use `caveman:compress` for frontend natural-language standards files when it is available and safe for the target file.
 - For `intent-guard`, follow the root `AGENTS.md` rule and narrow scope to a concrete frontend artifact first: route, feature, component, auth/session flow, test, or mockup/planning artifact. Do not use it for broad visual critique, UI brainstorming, or design invention; use the existing UI/UX skill guidance instead when the task is generative rather than evaluative.
 - For any Codex task involving frontend UI/UX planning, visual refinement, mockup-following, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
+- Caveman-style terseness applies to agent communication and safe governance-doc compression, not to end-user UI copy unless the task explicitly asks for that tone.
 - Treat user instructions, provided mockups/reference screens, committed repo patterns, and tokens in `src/styles/globals.css` as the primary design authority before any skill guidance.
 - Treat `uncodixfy` as a companion guardrail and pair it with `frontend-design` for UI build/design work when that skill is available and relevant. Prefer Plan Mode for planning; if a contributor still has `create-plan` installed, treat it as an optional legacy helper.
 - If `uncodixfy` is unavailable, follow `helpful-standards/ui-ux-principles.md` as the mandatory fallback instead of inventing a new aesthetic.
@@ -57,6 +59,8 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 - Search inputs should debounce updates and keep a local input state.
 - Reuse shared UI patterns when they fit, especially `src/components/common/StatusFilterDropdown.tsx` and `src/components/common/TablePagination.tsx`.
 - When a table or matrix uses `src/components/common/TablePagination.tsx`, treat it as the only pagination footer surface; do not add sibling range summaries or bespoke pagination controls beside it.
+- When a paginated table or matrix has zero visible rows, hide `src/components/common/TablePagination.tsx` and the surrounding footer shell entirely instead of leaving an empty divider or padded footer strip behind.
+- Page-level paginated tables and matrices must keep a stable shell height equal to the active page size. Use `src/components/common/page-table.tsx` for state rows/cards and filler rows instead of ad hoc `min-h-*`, oversized padding, or one-off spacer rows.
 - Keep operational tables and matrix-style admin lists on the shared interaction model from `helpful-standards/ui-ux-principles.md`: rows/cards are non-clickable by default, desktop tables use explicit action-column icons for preview/details/edit, primary view actions use the shared eye glyph by default, and mobile card variants use explicit labeled buttons.
 - Keep selection checkboxes, inline toggles, reveal/hide controls, and overflow menus isolated from primary preview/detail actions; interacting with a secondary control must never open the record indirectly.
 - When detail views include audit logs or other timelines that can grow, keep them in a secondary surface such as a sheet or side panel instead of embedding the full feed inside an already dense primary dialog body.

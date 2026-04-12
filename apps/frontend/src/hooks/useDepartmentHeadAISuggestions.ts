@@ -10,10 +10,12 @@ import {
   archiveDepartmentHeadAISuggestionRun,
   deleteDepartmentHeadAISuggestionRun,
   exportDepartmentHeadAISuggestionRunPdf,
+  getDepartmentHeadAISuggestionsReadiness,
   generateDepartmentHeadAISuggestions,
   getDepartmentHeadAISuggestionRun,
   listDepartmentHeadAISuggestionFacultyOptions,
   listDepartmentHeadAISuggestionRuns,
+  type DepartmentHeadAISuggestionsReadinessParams,
   type DepartmentHeadAISuggestionRunsListParams,
   type DepartmentHeadAISuggestionsGeneratePayload,
 } from '@/api/evaluations/ai-suggestions'
@@ -39,10 +41,28 @@ export const departmentHeadAISuggestionRunDetailQueryOptions = (runId: number) =
     queryFn: () => getDepartmentHeadAISuggestionRun(runId),
   })
 
+export const departmentHeadAISuggestionReadinessQueryOptions = (
+  params: DepartmentHeadAISuggestionsReadinessParams,
+) =>
+  queryOptions({
+    queryKey: [...DEPARTMENT_HEAD_AI_SUGGESTIONS_QUERY_KEY, 'readiness', params] as const,
+    queryFn: () => getDepartmentHeadAISuggestionsReadiness(params),
+  })
+
 export function useDepartmentHeadAISuggestionFacultyOptions() {
   return useQuery({
     queryKey: [...DEPARTMENT_HEAD_AI_SUGGESTIONS_QUERY_KEY, 'faculty-options'] as const,
     queryFn: listDepartmentHeadAISuggestionFacultyOptions,
+  })
+}
+
+export function useDepartmentHeadAISuggestionReadiness(
+  params: DepartmentHeadAISuggestionsReadinessParams,
+  enabled: boolean,
+) {
+  return useQuery({
+    ...departmentHeadAISuggestionReadinessQueryOptions(params),
+    enabled,
   })
 }
 

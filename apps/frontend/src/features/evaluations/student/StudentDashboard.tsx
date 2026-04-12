@@ -17,7 +17,12 @@ import {
 } from '@/components/ui/table'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
-import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import {
+  TablePagination,
+  shouldRenderTablePagination,
+  type TablePaginationState,
+} from '@/components/common/TablePagination'
 import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
 import { clearDraftShadow } from '@/features/evaluations/components/draft-shadow'
 import {
@@ -417,21 +422,31 @@ export default function StudentDashboard() {
                   ))}
 
                   {paginatedEvaluations.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="h-28 text-center text-muted-foreground">
-                        No evaluations found. Try adjusting your search.
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
+                    <PageTableMessageRow
+                      colSpan={5}
+                      pageSize={pageSize}
+                      className="text-center text-muted-foreground"
+                    >
+                      No evaluations found. Try adjusting your search.
+                    </PageTableMessageRow>
+                  ) : (
+                    PageTableFillerRows({
+                      colSpan: 5,
+                      rowCount: paginatedEvaluations.length,
+                      pageSize,
+                    })
+                  )}
                 </TableBody>
               </Table>
-              <div className="border-t border-border px-4 py-3">
-                <TablePagination
-                  pagination={pagination}
-                  onPageChange={setPage}
-                  onPageSizeChange={setPageSize}
-                />
-              </div>
+              {shouldRenderTablePagination(pagination) ? (
+                <div className="border-t border-border px-4 py-3">
+                  <TablePagination
+                    pagination={pagination}
+                    onPageChange={setPage}
+                    onPageSizeChange={setPageSize}
+                  />
+                </div>
+              ) : null}
             </div>
           </TooltipProvider>
         </div>
