@@ -221,7 +221,7 @@ async def test_dashboard_summary_returns_expected_counts_and_latest_activity(
     )
     await db_session.flush()
     db_session.add(
-        UserRole(user_id=inactive_super_admin.id, role_id=roles[RoleName.SUPER_ADMIN].id)
+        UserRole(user_id=inactive_super_admin.id, role_id=roles[RoleName.PLATFORM_ADMIN].id)
     )
 
     for index in range(22):

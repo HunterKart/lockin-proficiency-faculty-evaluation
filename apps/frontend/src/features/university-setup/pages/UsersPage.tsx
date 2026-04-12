@@ -2,7 +2,8 @@ import type { JSX, KeyboardEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ChevronLeft,
   Download,
@@ -21,9 +22,11 @@ import {
   applyUniversitySetupUsersImport,
   createUniversitySetupUser,
   downloadUniversityUsersTemplate,
+  getUniversitySetupUsersImportSession,
+  listUniversitySetupUsersImportRows,
   listUniversitySetupUsers,
   softDeleteUniversitySetupUser,
-  type UniversitySetupUsersImportAnalyzeResponse,
+  type UniversitySetupUsersImportSession,
   updateUniversitySetupUser,
   type UniversitySetupUser,
   type UniversitySetupUsersResponse,
@@ -59,17 +62,13 @@ import {
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
-import {
-  UniversitySetupImportIssueSummary,
-  type UniversitySetupImportIssueRow,
-} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
-import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
 
-const QUERY_KEY = ['university-setup', 'users']
+const QUERY_KEY = ['university-setup', 'users'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const IMPORT_PAGE_SIZE_OPTIONS = [10, 25, 50]
 const NO_DEPARTMENT_VALUE = '__no_department__'
 const NO_PROGRAM_VALUE = '__none__'
 
@@ -85,15 +84,19 @@ type UserFormState = {
   middleName: string
 }
 
-type ImportStep = 'select' | 'analyze'
+type ImportStep = 'select' | 'review'
 type ImportDuplicateMode = 'replace' | 'skip'
+type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
 
 type ImportState = {
   open: boolean
   step: ImportStep
   file: File | null
+  sessionId: number | null
   duplicateMode: ImportDuplicateMode
-  analysis: UniversitySetupUsersImportAnalyzeResponse | null
+  rowStatusFilter: ImportRowStatusFilter
+  rowPage: number
+  rowPageSize: number
   error: string | null
 }
 
@@ -126,10 +129,35 @@ function emptyImportState(): ImportState {
     open: false,
     step: 'select',
     file: null,
+    sessionId: null,
     duplicateMode: 'replace',
-    analysis: null,
+    rowStatusFilter: 'all',
+    rowPage: 1,
+    rowPageSize: 10,
     error: null,
   }
+}
+
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
+function parseImportSessionId(search: unknown): number | null {
+  const searchObject = searchToObject(search)
+  const raw = searchObject.importSessionId
+  const parsed = typeof raw === 'string' ? Number(raw) : Number.NaN
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    return null
+  }
+  return parsed
 }
 
 function resolveApiErrorMessage(error: unknown, fallback: string): string {
@@ -207,6 +235,9 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
 
 export default function UsersPage(): JSX.Element {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (state) => state.location })
+  const searchImportSessionId = parseImportSessionId(location.search)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
   const [roleFilter, setRoleFilter] = useState<string>('all')
@@ -222,10 +253,20 @@ export default function UsersPage(): JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<UniversitySetupUser | null>(null)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
+  const selectedDepartmentFilter =
+    departmentFilter !== 'all' ? Number.parseInt(departmentFilter, 10) : null
 
   const usersQuery = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: listUniversitySetupUsers,
+    queryKey: [...QUERY_KEY, debouncedSearch, roleFilter, departmentFilter, page, pageSize],
+    queryFn: () =>
+      listUniversitySetupUsers({
+        q: debouncedSearch,
+        role: roleFilter,
+        departmentId: Number.isInteger(selectedDepartmentFilter) ? selectedDepartmentFilter : null,
+        page,
+        pageSize,
+      }),
+    placeholderData: keepPreviousData,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -240,7 +281,19 @@ export default function UsersPage(): JSX.Element {
   const refreshUsers = async (): Promise<UniversitySetupUsersResponse> => {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
     void result
-    return queryClient.fetchQuery({ queryKey: QUERY_KEY, queryFn: listUniversitySetupUsers })
+    return queryClient.fetchQuery({
+      queryKey: [...QUERY_KEY, debouncedSearch, roleFilter, departmentFilter, page, pageSize],
+      queryFn: () =>
+        listUniversitySetupUsers({
+          q: debouncedSearch,
+          role: roleFilter,
+          departmentId: Number.isInteger(selectedDepartmentFilter)
+            ? selectedDepartmentFilter
+            : null,
+          page,
+          pageSize,
+        }),
+    })
   }
 
   const programsForDepartment = useMemo(() => {
@@ -289,55 +342,80 @@ export default function UsersPage(): JSX.Element {
     })),
   ]
 
-  const filteredUsers = useMemo(() => {
-    const term = debouncedSearch.trim().toLowerCase()
-    return users.filter((user) => {
-      if (roleFilter !== 'all' && user.role !== roleFilter) return false
-      if (departmentFilter !== 'all' && String(user.departmentId) !== departmentFilter) return false
-      if (!term) return true
-      const haystacks = [
-        user.schoolId,
-        user.username,
-        user.firstName,
-        user.lastName,
-        roleLabel(user.role),
-        user.departmentName ?? '',
-        user.programName ?? '',
-      ]
-      return haystacks.some((value) => value.toLowerCase().includes(term))
-    })
-  }, [debouncedSearch, departmentFilter, roleFilter, users])
-
   useEffect(() => {
     setPage(1)
   }, [debouncedSearch, roleFilter, departmentFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  const pageItems = filteredUsers.slice((safePage - 1) * pageSize, safePage * pageSize)
   const bulkSelection = usePageBulkSelection(
-    pageItems.map((user) => String(user.id)),
-    { disabled: usersQuery.isLoading || usersQuery.isError },
+    users.map((user) => String(user.id)),
+    {
+      disabled: usersQuery.isLoading || usersQuery.isError,
+    },
   )
-  const importAnalysis = importState.analysis
-  const importHasBlockingErrors =
-    importAnalysis != null &&
-    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
-  const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
-    () =>
-      (importAnalysis?.rows ?? [])
-        .filter((row) => row.status === 'error')
-        .map((row) => ({
-          rowNumber: row.rowNumber,
-          status: 'error' as const,
-          messages: row.messages,
-        })),
-    [importAnalysis],
-  )
-  const importReviewPagination = useImportReviewPagination({
-    items: importAnalysis?.rows ?? [],
-    resetKey: importAnalysis,
+
+  const importSessionQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
+    queryFn: () => getUniversitySetupUsersImportSession(importState.sessionId as number),
+    enabled: importState.open && importState.sessionId != null,
+    refetchInterval: (query) => {
+      const session = query.state.data as UniversitySetupUsersImportSession | undefined
+      if (!session) return false
+      return session.status === 'analysis_queued' ||
+        session.status === 'analyzing' ||
+        session.status === 'apply_queued' ||
+        session.status === 'applying'
+        ? 2000
+        : false
+    },
   })
+
+  const importRowsQuery = useQuery({
+    queryKey: [
+      ...QUERY_KEY,
+      'import',
+      'rows',
+      importState.sessionId,
+      importState.rowPage,
+      importState.rowPageSize,
+      importState.rowStatusFilter,
+    ],
+    queryFn: () =>
+      listUniversitySetupUsersImportRows({
+        sessionId: importState.sessionId as number,
+        page: importState.rowPage,
+        pageSize: importState.rowPageSize,
+        status: importState.rowStatusFilter,
+      }),
+    enabled:
+      importState.open &&
+      importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
+      importSessionQuery.data.status !== 'analysis_queued' &&
+      importSessionQuery.data.status !== 'analyzing',
+  })
+
+  const importSession = importSessionQuery.data
+  const importHasBlockingErrors =
+    importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
+
+  useEffect(() => {
+    if (searchImportSessionId == null) return
+    setImportState((current) => {
+      if (current.open && current.sessionId === searchImportSessionId) {
+        return current
+      }
+      return {
+        ...emptyImportState(),
+        open: true,
+        step: 'review',
+        sessionId: searchImportSessionId,
+        rowStatusFilter: 'all',
+      }
+    })
+    const searchObject = searchToObject(location.search)
+    delete searchObject.importSessionId
+    void navigate({ to: location.pathname, search: searchObject, replace: true })
+  }, [location.pathname, location.search, navigate, searchImportSessionId])
 
   const requiresProgram = userForm.role === 'student'
   const requiredErrors = useMemo(() => {
@@ -417,13 +495,14 @@ export default function UsersPage(): JSX.Element {
       }
       return analyzeUniversitySetupUsersImport(importState.file)
     },
-    onSuccess: (analysis) => {
-      setImportState((current) => ({
-        ...current,
-        step: 'analyze',
-        analysis,
-        error: null,
-      }))
+    onSuccess: (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      setImportState(emptyImportState())
+      setImportDragging(false)
+      toast.success('Users import queued. Track progress in University Setup Overview.')
+      void queryClient.invalidateQueries({ queryKey: [...QUERY_KEY, 'import'] })
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+      void queryClient.invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
@@ -436,37 +515,22 @@ export default function UsersPage(): JSX.Element {
 
   const applyImportMutation = useMutation({
     mutationFn: async () => {
-      const analysis = importState.analysis
-      if (analysis == null) {
+      if (importState.sessionId == null) {
         throw new Error('Analyze the CSV file before importing.')
       }
       return applyUniversitySetupUsersImport({
+        sessionId: importState.sessionId,
         duplicateMode: importState.duplicateMode,
-        rows: analysis.rows.map((row) => ({
-          rowNumber: row.rowNumber,
-          role: row.role,
-          schoolId: row.schoolId,
-          lastName: row.lastName,
-          firstName: row.firstName,
-          middleName: row.middleName,
-          departmentAlias: row.departmentAlias,
-          programCode: row.programCode,
-          assignAsDepartmentHead: row.assignAsDepartmentHead,
-        })),
       })
     },
-    onSuccess: async (summary) => {
-      await refreshUsers()
-      toast.success(
-        [
-          `${summary.usersCreated} users created`,
-          `${summary.usersUpdated} updated`,
-          `${summary.usersSkipped} skipped`,
-          `${summary.departmentHeadAssignmentsApplied} department-head assignments applied`,
-        ].join(' • '),
-      )
+    onSuccess: async (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       setImportState(emptyImportState())
       setImportDragging(false)
+      toast.success(
+        'Users import is continuing in the background. Monitor it from University Setup Overview.',
+      )
+      await queryClient.invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
@@ -501,7 +565,7 @@ export default function UsersPage(): JSX.Element {
       setImportState((current) => ({
         ...current,
         file: null,
-        analysis: null,
+        sessionId: null,
         step: 'select',
         error: null,
       }))
@@ -512,7 +576,7 @@ export default function UsersPage(): JSX.Element {
       setImportState((current) => ({
         ...current,
         file: null,
-        analysis: null,
+        sessionId: null,
         step: 'select',
         error: validation.error,
       }))
@@ -521,7 +585,7 @@ export default function UsersPage(): JSX.Element {
     setImportState((current) => ({
       ...current,
       file,
-      analysis: null,
+      sessionId: null,
       step: 'select',
       error: null,
     }))
@@ -628,14 +692,14 @@ export default function UsersPage(): JSX.Element {
             <TableBody>
               {usersQuery.isFetching ? (
                 <SkeletonRows count={Math.min(pageSize, 5)} />
-              ) : pageItems.length === 0 ? (
+              ) : users.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={8} className="p-6 text-center text-sm text-muted-foreground">
                     No matching users found.
                   </TableCell>
                 </TableRow>
               ) : (
-                pageItems.map((user) => (
+                users.map((user) => (
                   <TableRow key={user.id}>
                     <TableCell>
                       <Checkbox
@@ -688,12 +752,14 @@ export default function UsersPage(): JSX.Element {
 
           <div className="border-t border-border px-4 py-3">
             <TablePagination
-              pagination={{
-                page: safePage,
-                pageSize,
-                totalItems: filteredUsers.length,
-                totalPages,
-              }}
+              pagination={
+                usersQuery.data?.pagination ?? {
+                  page,
+                  pageSize,
+                  totalItems: 0,
+                  totalPages: 1,
+                }
+              }
               onPageChange={setPage}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize)
@@ -928,41 +994,55 @@ export default function UsersPage(): JSX.Element {
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.rowsDetected ?? 0}
+                          {importSession?.rowsDetected ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.validRows ?? 0}
+                          {importSession?.validRows ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.warningCount ?? 0}
+                          {importSession?.warningCount ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.errorCount ?? 0}
+                          {importSession?.errorCount ?? 0}
                         </p>
                       </div>
                     </div>
                   </div>
 
-                  <UniversitySetupImportIssueSummary rows={importErrorRows} />
-
-                  {importAnalysis?.globalErrors.length ? (
+                  {importSession?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                      {importAnalysis.globalErrors.map((message) => (
+                      {importSession.globalErrors.map((message) => (
                         <p key={message}>{message}</p>
                       ))}
                     </div>
                   ) : null}
 
-                  {importAnalysis?.duplicateMatches.length ? (
+                  {importSession?.status === 'analysis_queued' ||
+                  importSession?.status === 'analyzing' ? (
+                    <div className="flex min-h-56 items-center justify-center rounded-xl border border-border bg-card">
+                      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">Analyzing import file</p>
+                          <p className="text-sm text-muted-foreground">
+                            The CSV is being validated in the background. This dialog will update
+                            automatically.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {importSession?.duplicateMatches.length ? (
                     <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
                       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                         <div>
@@ -993,10 +1073,10 @@ export default function UsersPage(): JSX.Element {
                       <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
-                            {importAnalysis.duplicateMatches.length} duplicate match
-                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                            {importSession.duplicateMatches.length} duplicate match
+                            {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
                           </p>
-                          {importAnalysis.duplicateMatches.map((match) => (
+                          {importSession.duplicateMatches.map((match) => (
                             <p key={`${match.rowNumber}-${match.schoolId}`}>
                               Row {match.rowNumber}: {match.schoolId} matches existing user "
                               {match.existingFullName}" ({match.existingUsername}).
@@ -1008,6 +1088,37 @@ export default function UsersPage(): JSX.Element {
                   ) : null}
 
                   <div className="rounded-xl border border-border bg-card shadow-sm">
+                    <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-end sm:justify-between">
+                      <div>
+                        <p className="font-medium text-foreground">Review rows</p>
+                        <p className="text-sm text-muted-foreground">
+                          Review the analyzed rows from the server and narrow the list when you need
+                          to inspect only warnings or errors.
+                        </p>
+                      </div>
+                      <div className="w-full sm:w-56">
+                        <SelectField
+                          id="users-import-row-status-filter"
+                          label="Review filter"
+                          value={importState.rowStatusFilter}
+                          onValueChange={(value) =>
+                            setImportState((current) => ({
+                              ...current,
+                              rowStatusFilter: value as ImportRowStatusFilter,
+                              rowPage: 1,
+                            }))
+                          }
+                          options={[
+                            { value: 'all', label: 'All rows' },
+                            { value: 'issue', label: 'Errors & warnings' },
+                            { value: 'error', label: 'Errors only' },
+                            { value: 'warning', label: 'Warnings only' },
+                            { value: 'valid', label: 'Valid only' },
+                          ]}
+                          placeholder="Select review filter"
+                        />
+                      </div>
+                    </div>
                     <div className="max-h-[40vh] overflow-auto">
                       <Table>
                         <TableHeader>
@@ -1022,62 +1133,113 @@ export default function UsersPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importReviewPagination.pagedItems.map((row) => (
-                            <TableRow
-                              key={`${row.rowNumber}-${row.schoolId}`}
-                              className={row.assignAsDepartmentHead ? 'bg-orange-500/5' : undefined}
-                            >
-                              <TableCell>{row.rowNumber}</TableCell>
-                              <TableCell>
-                                <UserRoleBadge role={row.role} />
-                              </TableCell>
-                              <TableCell>{row.schoolId}</TableCell>
-                              <TableCell>
-                                <div>
-                                  <p className="font-medium text-foreground">
-                                    {row.lastName}, {row.firstName}
-                                    {row.middleName ? ` ${row.middleName}` : ''}
-                                  </p>
-                                  {row.assignAsDepartmentHead ? (
-                                    <p className="mt-1 text-xs font-medium text-orange-700 dark:text-orange-300">
-                                      Will also become the assigned department head
-                                    </p>
-                                  ) : null}
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <div className="space-y-1 text-sm text-muted-foreground">
-                                  <p>{row.departmentName ?? row.departmentAlias}</p>
-                                  <p>{row.programName ?? row.programCode ?? 'No program'}</p>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <Badge
-                                  variant={
-                                    row.status === 'error'
-                                      ? 'destructive'
-                                      : row.status === 'warning'
-                                        ? 'secondary'
-                                        : 'outline'
-                                  }
-                                >
-                                  {row.status}
-                                </Badge>
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
-                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
+                          {importRowsQuery.isLoading ? (
+                            <TableRow>
+                              <TableCell
+                                colSpan={7}
+                                className="p-6 text-center text-sm text-muted-foreground"
+                              >
+                                Loading review rows...
                               </TableCell>
                             </TableRow>
-                          ))}
+                          ) : importRowsQuery.isError ? (
+                            <TableRow>
+                              <TableCell
+                                colSpan={7}
+                                className="p-6 text-center text-sm text-destructive"
+                              >
+                                {resolveApiErrorMessage(
+                                  importRowsQuery.error,
+                                  'Unable to load import review rows.',
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ) : (importRowsQuery.data?.rows.length ?? 0) === 0 ? (
+                            <TableRow>
+                              <TableCell
+                                colSpan={7}
+                                className="p-6 text-center text-sm text-muted-foreground"
+                              >
+                                No rows match the selected review filter.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            importRowsQuery.data?.rows.map((row) => (
+                              <TableRow
+                                key={`${row.rowNumber}-${row.schoolId}`}
+                                className={
+                                  row.assignAsDepartmentHead ? 'bg-orange-500/5' : undefined
+                                }
+                              >
+                                <TableCell>{row.rowNumber}</TableCell>
+                                <TableCell>
+                                  <UserRoleBadge role={row.role} />
+                                </TableCell>
+                                <TableCell>{row.schoolId}</TableCell>
+                                <TableCell>
+                                  <div>
+                                    <p className="font-medium text-foreground">
+                                      {row.lastName}, {row.firstName}
+                                      {row.middleName ? ` ${row.middleName}` : ''}
+                                    </p>
+                                    {row.assignAsDepartmentHead ? (
+                                      <p className="mt-1 text-xs font-medium text-orange-700 dark:text-orange-300">
+                                        Will also become the assigned department head
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="space-y-1 text-sm text-muted-foreground">
+                                    <p>{row.departmentName ?? row.departmentAlias}</p>
+                                    <p>{row.programName ?? row.programCode ?? 'No program'}</p>
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  <Badge
+                                    variant={
+                                      row.status === 'error'
+                                        ? 'destructive'
+                                        : row.status === 'warning'
+                                          ? 'secondary'
+                                          : 'outline'
+                                    }
+                                  >
+                                    {row.status}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-sm text-muted-foreground">
+                                  {row.messages.length
+                                    ? row.messages.join(' ')
+                                    : 'Ready to import.'}
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          )}
                         </TableBody>
                       </Table>
                     </div>
                     <div className="border-t border-border px-4 py-3">
                       <TablePagination
-                        pagination={importReviewPagination.pagination}
-                        onPageChange={importReviewPagination.setPage}
-                        onPageSizeChange={importReviewPagination.setPageSize}
-                        pageSizeOptions={PAGE_SIZE_OPTIONS}
+                        pagination={
+                          importRowsQuery.data?.pagination ?? {
+                            page: 1,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          }
+                        }
+                        onPageChange={(nextPage) =>
+                          setImportState((current) => ({ ...current, rowPage: nextPage }))
+                        }
+                        onPageSizeChange={(nextPageSize) =>
+                          setImportState((current) => ({
+                            ...current,
+                            rowPageSize: nextPageSize,
+                            rowPage: 1,
+                          }))
+                        }
+                        pageSizeOptions={IMPORT_PAGE_SIZE_OPTIONS}
                         showFirstLastButtons={false}
                       />
                     </div>
@@ -1092,6 +1254,7 @@ export default function UsersPage(): JSX.Element {
                     setImportState((current) => ({
                       ...current,
                       step: 'select',
+                      sessionId: null,
                     }))
                   }
                 >
@@ -1100,12 +1263,24 @@ export default function UsersPage(): JSX.Element {
                 </Button>
                 <Button
                   onClick={() => applyImportMutation.mutate()}
-                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                  disabled={
+                    importHasBlockingErrors ||
+                    importSession == null ||
+                    importSession.status === 'analysis_queued' ||
+                    importSession.status === 'analyzing' ||
+                    importSession.status === 'apply_queued' ||
+                    importSession.status === 'applying' ||
+                    applyImportMutation.isPending
+                  }
                 >
-                  {applyImportMutation.isPending ? (
+                  {applyImportMutation.isPending ||
+                  importSession?.status === 'apply_queued' ||
+                  importSession?.status === 'applying' ? (
                     <Loader2 className="mr-2 size-4 animate-spin" />
                   ) : null}
-                  Import Rows
+                  {importSession?.status === 'apply_queued' || importSession?.status === 'applying'
+                    ? 'Importing...'
+                    : 'Import Rows'}
                 </Button>
               </DialogFooter>
             </>

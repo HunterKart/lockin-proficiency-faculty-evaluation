@@ -99,7 +99,7 @@ async def ensure_super_admin_only(
     user_id: int,
 ) -> None:
     roles = await fetch_role_names(session, user_id)
-    if RoleName.SUPER_ADMIN not in roles:
+    if RoleName.PLATFORM_ADMIN not in roles:
         raise UniversityDirectoryError(
             code='FORBIDDEN',
             message='You are not allowed to perform this action.',

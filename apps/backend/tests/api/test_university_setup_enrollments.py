@@ -14,12 +14,35 @@ from app.models.academic import (
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.services.university_setup import UniversitySetupService
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin
+
+
+async def _run_enrollment_import_analysis(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_enrollment_import_analysis_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
+async def _run_enrollment_import_apply(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_enrollment_import_apply_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
 
 
 async def _first_school_term_id(db_session: AsyncSession, *, university_id: int) -> int:
@@ -148,8 +171,15 @@ async def test_analyze_enrollment_import_returns_preview_and_duplicates(
         files={'file': ('enrollments.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_enrollment_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
     assert body['rowsDetected'] == 2
     assert body['warningCount'] == 1
     assert body['errorCount'] == 1
@@ -207,32 +237,40 @@ async def test_apply_enrollment_import_creates_enrollments(
     )
     db_session.add(offering)
     await db_session.commit()
+    university_id = admin_context.university.id
+    student_id = student.id
+    offering_id = offering.id
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/analyze',
+        files={
+            'file': ('enrollments.csv', 'student_school_id,edp_code\n23210814,452\n', 'text/csv')
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_enrollment_import_analysis(db_session, session_id=session_id)
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/enrollments/import/apply',
-        json={
-            'duplicateMode': 'skip',
-            'fileName': 'enrollments.csv',
-            'fileSizeBytes': 64,
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'studentSchoolId': '23210814',
-                    'edpCode': '452',
-                }
-            ],
-        },
+        json={'sessionId': session_id},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_enrollment_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()['result']
     assert body['enrollmentsCreated'] == 1
 
     enrollment = await db_session.scalar(
         select(Enrollment).where(
-            Enrollment.university_id == admin_context.university.id,
-            Enrollment.student_id == student.id,
-            Enrollment.subject_offering_id == offering.id,
+            Enrollment.university_id == university_id,
+            Enrollment.student_id == student_id,
+            Enrollment.subject_offering_id == offering_id,
         )
     )
     assert enrollment is not None

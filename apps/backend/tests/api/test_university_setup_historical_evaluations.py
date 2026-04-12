@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from decimal import Decimal
 from io import BytesIO
 
@@ -32,6 +33,7 @@ from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.services.evaluations.assignments import _build_template_version_payload
+from app.services.university_setup import UniversitySetupService
 from fastapi import status
 from httpx import AsyncClient
 from openpyxl import Workbook
@@ -306,6 +308,28 @@ def _partner_workbook_payload(
     return buffer.getvalue()
 
 
+async def _run_historical_import_analysis(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_historical_import_analysis_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
+async def _run_historical_import_apply(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_historical_import_apply_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
 @pytest.mark.asyncio
 async def test_download_historical_import_template_uses_selected_template_structure(
     api_client: AsyncClient,
@@ -356,6 +380,7 @@ async def test_analyze_historical_import_csv_matches_current_records(
         last_name='OCAÑA',
         username='hist.student',
     )
+    student_id = student.id
     faculty = await _seed_user(
         db_session,
         admin_context=admin_context,
@@ -366,6 +391,7 @@ async def test_analyze_historical_import_csv_matches_current_records(
         last_name='ARANZADO',
         username='hist.faculty',
     )
+    faculty_id = faculty.id
     subject = await _seed_subject(
         db_session,
         university_id=admin_context.university.id,
@@ -396,20 +422,36 @@ async def test_analyze_historical_import_csv_matches_current_records(
         files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['rowsDetected'] == 1
-    assert body['validRows'] == 1
-    assert body['warningCount'] == 0
-    assert body['errorCount'] == 0
-    assert body['rows'][0]['matchedStudentId'] == student.id
-    assert body['rows'][0]['matchedFacultyId'] == faculty.id
-    assert body['rows'][0]['matchedSubjectOfferingId'] is not None
-    assert body['rows'][0]['classSectionLabel'] == 'BSN-1A'
-    assert body['rows'][0]['sections'][0]['ratingValuesCsv'] == _section_values(
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'ready_for_apply'
+    assert session_body['rowsDetected'] == 1
+    assert session_body['validRows'] == 1
+    assert session_body['warningCount'] == 0
+    assert session_body['errorCount'] == 0
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['matchedStudentId'] == student_id
+    assert rows_body['rows'][0]['matchedFacultyId'] == faculty_id
+    assert rows_body['rows'][0]['matchedSubjectOfferingId'] is not None
+    assert rows_body['rows'][0]['classSectionLabel'] == 'BSN-1A'
+    assert rows_body['rows'][0]['sections'][0]['ratingValuesCsv'] == _section_values(
         PARTNER_SECTION_COUNTS[0]
     )
-    assert body['rows'][0]['openResponses'][0]['responseText'] == 'Respectful teacher'
+    assert rows_body['rows'][0]['openResponses'][0]['responseText'] == 'Respectful teacher'
 
 
 @pytest.mark.asyncio
@@ -433,18 +475,34 @@ async def test_analyze_historical_import_xlsx_accepts_partner_aliases_and_real_t
         },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['rowsDetected'] == 1
-    assert body['validRows'] == 1
-    assert body['warningCount'] >= 1
-    assert body['errorCount'] == 0
-    assert body['rows'][0]['facultySchoolId'] == '0019463'
-    assert body['rows'][0]['classSectionLabel'] == '10-EMERALD'
-    assert body['rows'][0]['registeredOn'] == '2024-06-23 23:56:42.000'
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'ready_for_apply'
+    assert session_body['rowsDetected'] == 1
+    assert session_body['validRows'] == 1
+    assert session_body['warningCount'] >= 1
+    assert session_body['errorCount'] == 0
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['facultySchoolId'] == '0019463'
+    assert rows_body['rows'][0]['classSectionLabel'] == '10-EMERALD'
+    assert rows_body['rows'][0]['registeredOn'] == '2024-06-23 23:56:42.000'
     assert any(
         'source snapshot will still be kept' in message.lower()
-        for message in body['rows'][0]['messages']
+        for message in rows_body['rows'][0]['messages']
     )
 
 
@@ -469,11 +527,27 @@ async def test_analyze_historical_import_rejects_template_section_count_mismatch
         },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['errorCount'] == 1
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
     assert any(
-        'expects 5 scored sections' in message.lower() for message in body['rows'][0]['messages']
+        'expects 5 scored sections' in message.lower()
+        for message in rows_body['rows'][0]['messages']
     )
 
 
@@ -499,11 +573,27 @@ async def test_analyze_historical_import_rejects_section_rating_count_mismatch(
         },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['errorCount'] == 1
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
     assert any(
-        'expects 16 rating values' in message.lower() for message in body['rows'][0]['messages']
+        'expects 16 rating values' in message.lower()
+        for message in rows_body['rows'][0]['messages']
     )
 
 
@@ -532,12 +622,27 @@ async def test_analyze_historical_import_rejects_open_response_slot_mismatch(
         },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['errorCount'] == 1
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
     assert any(
         'expects 2 open-ended response column' in message.lower()
-        for message in body['rows'][0]['messages']
+        for message in rows_body['rows'][0]['messages']
     )
 
 
@@ -562,15 +667,30 @@ async def test_analyze_historical_import_returns_row_error_for_blank_registered_
         },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['rowsDetected'] == 1
-    assert body['validRows'] == 0
-    assert body['warningCount'] == 0
-    assert body['errorCount'] == 1
-    assert body['rows'][0]['registeredOn'] == ''
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['rowsDetected'] == 1
+    assert session_body['validRows'] == 0
+    assert session_body['warningCount'] == 0
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['registeredOn'] == ''
     assert 'registered on must be a valid date and time.' in [
-        message.lower() for message in body['rows'][0]['messages']
+        message.lower() for message in rows_body['rows'][0]['messages']
     ]
 
 
@@ -619,6 +739,7 @@ async def test_apply_list_and_download_historical_archive(
         last_name='OCAÑA',
         username='apply.student',
     )
+    student_id = student.id
     faculty = await _seed_user(
         db_session,
         admin_context=admin_context,
@@ -629,6 +750,7 @@ async def test_apply_list_and_download_historical_archive(
         last_name='ARANZADO',
         username='apply.faculty',
     )
+    faculty_id = faculty.id
     subject = await _seed_subject(
         db_session,
         university_id=admin_context.university.id,
@@ -650,68 +772,51 @@ async def test_apply_list_and_download_historical_archive(
     )
     db_session.add(offering)
     template, version = await _seed_student_template(db_session, admin_context=admin_context)
+    offering_id = offering.id
+    version_id = version.id
+    template_name = template.name
     await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
 
     apply_response = await api_client.post(
         '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
-        json={
-            'sourceLabel': 'College.xlsx',
-            'educationLevel': 'college',
-            'academicYearLabel': '2024-2025',
-            'semesterLabel': '1st Semester',
-            'templateId': template.id,
-            'templateVersionNumber': template.version,
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'studentSchoolId': '8399206',
-                    'studentLastName': 'OCAÑA',
-                    'studentFirstName': 'MARY JOYCE',
-                    'subjectOfferingEdpCode': '39016',
-                    'subjectTitle': 'BRN CHEM 101',
-                    'subjectSubType': None,
-                    'facultySchoolId': '200324',
-                    'facultyLastName': 'ARANZADO',
-                    'facultyFirstName': 'MARIA LEE',
-                    'majorDepartmentLabel': 'College',
-                    'departmentLabel': 'College of Nursing',
-                    'programLabel': 'BSN',
-                    'classSectionLabel': 'BSN-1A',
-                    'activeTermLabel': '2024-2025 1st sem',
-                    'registeredOn': '8/12/2024 16:40',
-                    'sections': [
-                        {
-                            'sectionNumber': index,
-                            'ratingValuesCsv': _section_values(count),
-                            'sectionScore': 4.0,
-                        }
-                        for index, count in enumerate(PARTNER_SECTION_COUNTS, start=1)
-                    ],
-                    'openResponses': [
-                        {'responseOrder': 1, 'responseText': 'Respectful teacher'},
-                    ],
-                }
-            ],
-        },
+        json={'sessionId': session_id},
     )
 
-    assert apply_response.status_code == status.HTTP_200_OK, apply_response.text
-    apply_body = apply_response.json()
-    assert apply_body['recordsCreated'] == 1
-    assert apply_body['sectionsCreated'] == 5
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+    assert apply_response.json()['status'] == 'apply_queued'
 
-    archive = await db_session.get(HistoricalEvaluationArchive, apply_body['archiveId'])
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'completed'
+    assert session_body['result']['recordsCreated'] == 1
+    assert session_body['result']['sectionsCreated'] == 5
+
+    archive = await db_session.get(HistoricalEvaluationArchive, session_body['result']['archiveId'])
     assert archive is not None
-    assert archive.template_version_id == version.id
+    assert archive.template_version_id == version_id
     record = await db_session.scalar(
         select(HistoricalEvaluationRecord).where(
             HistoricalEvaluationRecord.archive_id == archive.id
         )
     )
     assert record is not None
-    assert record.student_user_id == student.id
-    assert record.faculty_user_id == faculty.id
-    assert record.subject_offering_id == offering.id
+    assert record.student_user_id == student_id
+    assert record.faculty_user_id == faculty_id
+    assert record.subject_offering_id == offering_id
     assert record.class_section_label == 'BSN-1A'
     sections = (
         (
@@ -758,7 +863,7 @@ async def test_apply_list_and_download_historical_archive(
     assert 'evaluation_form_template_name' in text
     assert 'class_section' in text
     assert 'open_response_1' in text
-    assert template.name in text
+    assert template_name in text
     assert _section_values(PARTNER_SECTION_COUNTS[0]) in text
     assert 'Respectful teacher' in text
     assert 'College of Nursing' in text
@@ -771,62 +876,63 @@ async def test_apply_historical_import_revalidates_template_mismatch(
     db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
-    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    template, version = await _seed_student_template(db_session, admin_context=admin_context)
+    version_payload = deepcopy(version.payload)
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    criteria = list(version_payload['criteria'])
+    questions = list(version_payload['questions'])
+    second_criterion_id = criteria[1]['id']
+    removed = False
+    trimmed_questions = []
+    for question in questions:
+        if (
+            not removed
+            and question['criterion_id'] == second_criterion_id
+            and question['type'] == 'likert'
+        ):
+            removed = True
+            continue
+        trimmed_questions.append(question)
+    assert removed is True
+    version_payload['questions'] = trimmed_questions
+    version.payload = version_payload
+    await db_session.commit()
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
-        json={
-            'sourceLabel': 'College.xlsx',
-            'educationLevel': 'college',
-            'academicYearLabel': '2024-2025',
-            'semesterLabel': '1st Semester',
-            'templateId': template.id,
-            'templateVersionNumber': template.version,
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'studentSchoolId': '8399206',
-                    'studentLastName': 'OCAÑA',
-                    'studentFirstName': 'MARY JOYCE',
-                    'subjectOfferingEdpCode': '39016',
-                    'subjectTitle': 'BRN CHEM 101',
-                    'subjectSubType': None,
-                    'facultySchoolId': '200324',
-                    'facultyLastName': 'ARANZADO',
-                    'facultyFirstName': 'MARIA LEE',
-                    'majorDepartmentLabel': 'College',
-                    'departmentLabel': 'College of Nursing',
-                    'programLabel': 'BSN',
-                    'classSectionLabel': 'BSN-1A',
-                    'activeTermLabel': '2024-2025 1st sem',
-                    'registeredOn': '8/12/2024 16:40',
-                    'sections': [
-                        {
-                            'sectionNumber': 1,
-                            'ratingValuesCsv': _section_values(PARTNER_SECTION_COUNTS[0]),
-                            'sectionScore': 4.0,
-                        },
-                        {
-                            'sectionNumber': 2,
-                            'ratingValuesCsv': _section_values(PARTNER_SECTION_COUNTS[1] - 1),
-                            'sectionScore': 4.0,
-                        },
-                        *[
-                            {
-                                'sectionNumber': index,
-                                'ratingValuesCsv': _section_values(count),
-                                'sectionScore': 4.0,
-                            }
-                            for index, count in enumerate(PARTNER_SECTION_COUNTS[2:], start=3)
-                        ],
-                    ],
-                    'openResponses': [
-                        {'responseOrder': 1, 'responseText': 'Respectful teacher'},
-                    ],
-                }
-            ],
-        },
+        json={'sessionId': session_id},
     )
 
-    assert response.status_code == status.HTTP_400_BAD_REQUEST, response.text
-    assert 'Resolve all import errors before applying the file.' in response.text
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'apply_failed'
+    assert session_body['lastErrorCode'] == 'IMPORT_VALIDATION_FAILED'
+    assert session_body['lastErrorMessage'] == 'Resolve all import errors before applying the file.'
+
+    notifications_response = await api_client.get('/api/v1/notifications')
+    assert notifications_response.status_code == status.HTTP_200_OK, notifications_response.text
+    notifications_body = notifications_response.json()
+    assert any(
+        item['actionType'] == 'UNIVERSITY_SETUP_IMPORT_FAILED'
+        and item['actionSearch']
+        == {
+            'view': 'university_setup_overview',
+            'importSessionId': str(session_id),
+        }
+        for item in notifications_body['items']
+    )

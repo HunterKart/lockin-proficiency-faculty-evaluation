@@ -79,8 +79,8 @@ Important:
 
 Use these accounts for the main manual checks:
 
-- Student: `uclm.maria.santos` / `Passw0rd!`
-- Department head: `uclm.carmen.flores` / `LeadTeam6!`
+- Student: `uclm-23210792` / `uclm-23210792`
+- Department head: `uclm-0201242` / `uclm-0201242`
 - University admin: `uclm.helen.bautista` / `AdminWork7!`
 - University admin PIN: `482915`
 
@@ -93,14 +93,14 @@ The student flow is tied to subject offerings.
 
 The department-head flow is tied to faculty in the headed department.
 
-- the department head should see one pending evaluation for `Luis Ramirez`
-- the department head should also have one completed history row for `Patricia Gomez`
+- the department head should see one pending evaluation for `Glende Brazil`
+- the department head should also have one completed history row for `Christine Gepiga`
 
 ## Fast Manual QA Checklist
 
 ### Student
 
-- Log in as `uclm.maria.santos`.
+- Log in as `uclm-23210792`.
 - Confirm the pending evaluation appears on the student dashboard or home screen.
 - Open the pending evaluation and confirm:
   - faculty is shown
@@ -120,7 +120,7 @@ The department-head flow is tied to faculty in the headed department.
 
 ### Department Head
 
-- Log in as `uclm.carmen.flores`.
+- Log in as `uclm-0201242`.
 - Confirm the pending evaluation appears in the department-head queue.
 - Open the pending evaluation and confirm:
   - faculty is shown

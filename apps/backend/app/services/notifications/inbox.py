@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.timezone import now
 from app.models.notification import Notification, NotificationStatus
 from app.schemas.notifications import NotificationItem, NotificationListResponse
+from app.services.university_setup_import_notifications import (
+    UNIVERSITY_SETUP_IMPORT_COMPLETED_NOTIFICATION,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,8 +172,37 @@ def _present_analysis_notification(notification: Notification) -> _NotificationP
     )
 
 
+def _present_import_notification(notification: Notification) -> _NotificationPresentation:
+    metadata = _metadata(notification)
+    import_type = str(metadata.get('importType') or 'import').replace('_', ' ')
+    import_label = import_type.title()
+    session_id = str(metadata.get('sessionId') or '').strip()
+    if notification.action_type == UNIVERSITY_SETUP_IMPORT_COMPLETED_NOTIFICATION:
+        title = f'{import_label} completed'
+        badge_label = 'Completed'
+        badge_tone = 'success'
+    else:
+        title = f'{import_label} failed'
+        badge_label = 'Failed'
+        badge_tone = 'danger'
+    action_search = {'view': 'university_setup_overview'}
+    if session_id:
+        action_search['importSessionId'] = session_id
+    return _NotificationPresentation(
+        title=title,
+        content=notification.content,
+        badge_label=badge_label,
+        badge_tone=badge_tone,
+        action_label='Open',
+        action_path='/university-admin/dashboard',
+        action_search=action_search,
+    )
+
+
 def _present_notification(notification: Notification) -> _NotificationPresentation:
     _ = _metadata(notification)
+    if notification.action_type.startswith('UNIVERSITY_SETUP_IMPORT_'):
+        return _present_import_notification(notification)
     if notification.action_type.startswith('UNIVERSITY_'):
         return _present_registration_notification(notification)
     if notification.action_type.startswith('EVALUATION_ASSIGNMENT_'):

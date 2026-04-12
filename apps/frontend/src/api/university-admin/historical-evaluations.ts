@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import type { UniversitySetupPagination } from '@/api/university-admin/university-setup-imports'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 
 export type HistoricalEvaluationArchive = {
@@ -23,6 +24,8 @@ export type HistoricalEvaluationArchive = {
 
 export type HistoricalEvaluationArchivesResponse = {
   archives: HistoricalEvaluationArchive[]
+  academicYearOptions: string[]
+  pagination: UniversitySetupPagination
 }
 
 export type HistoricalEvaluationSectionInput = {
@@ -92,8 +95,8 @@ export type HistoricalEvaluationsImportAnalyzeMetadata = {
   templateVersionNumber: number
 }
 
-export type HistoricalEvaluationsImportApplyPayload = HistoricalEvaluationsImportAnalyzeMetadata & {
-  rows: HistoricalEvaluationsImportRow[]
+export type HistoricalEvaluationsImportApplyPayload = {
+  sessionId: number
 }
 
 export type HistoricalEvaluationsImportApplyResponse = {
@@ -106,9 +109,73 @@ export type HistoricalEvaluationsImportApplyResponse = {
   sectionsCreated: number
 }
 
-export async function listHistoricalEvaluationArchives(): Promise<HistoricalEvaluationArchivesResponse> {
+export type HistoricalEvaluationsImportSessionStatus =
+  | 'analysis_queued'
+  | 'analyzing'
+  | 'ready_for_apply'
+  | 'analysis_failed'
+  | 'apply_queued'
+  | 'applying'
+  | 'apply_failed'
+  | 'completed'
+  | 'expired'
+
+export type HistoricalEvaluationsImportSession = {
+  sessionId: number
+  status: HistoricalEvaluationsImportSessionStatus
+  sourceFilename: string
+  rowsDetected: number
+  validRows: number
+  warningCount: number
+  errorCount: number
+  globalErrors: string[]
+  lastErrorCode: string | null
+  lastErrorMessage: string | null
+  hasStagedRows: boolean
+  createdAt: string
+  updatedAt: string
+  completedAt: string | null
+  expiresAt: string
+  sourceLabel: string
+  educationLevel: 'basic_ed' | 'senior_high' | 'college'
+  academicYearLabel: string
+  semesterLabel: string
+  templateId: number
+  templateVersionNumber: number
+  duplicateCandidates: HistoricalEvaluationsImportDuplicateCandidate[]
+  result: HistoricalEvaluationsImportApplyResponse | null
+}
+
+export type HistoricalEvaluationsImportSessionLookupResponse = {
+  session: HistoricalEvaluationsImportSession | null
+}
+
+export type HistoricalEvaluationsImportRowsResponse = {
+  rows: HistoricalEvaluationsImportRowPreview[]
+  pagination: {
+    page: number
+    pageSize: number
+    totalItems: number
+    totalPages: number
+  }
+}
+
+export async function listHistoricalEvaluationArchives(params?: {
+  q?: string
+  academicYear?: string
+  page?: number
+  pageSize?: number
+}): Promise<HistoricalEvaluationArchivesResponse> {
   const response = await apiClient.get<HistoricalEvaluationArchivesResponse>(
     '/api/v1/university-admin/university-setup/historical-evaluations/archives',
+    {
+      params: {
+        q: params?.q ?? '',
+        academicYear: params?.academicYear ?? 'all',
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 25,
+      },
+    },
   )
   return response.data
 }
@@ -116,7 +183,7 @@ export async function listHistoricalEvaluationArchives(): Promise<HistoricalEval
 export async function analyzeHistoricalEvaluationsImport(
   metadata: HistoricalEvaluationsImportAnalyzeMetadata,
   file: File,
-): Promise<HistoricalEvaluationsImportAnalyzeResponse> {
+): Promise<HistoricalEvaluationsImportSession> {
   const formData = new FormData()
   formData.append('source_label', metadata.sourceLabel)
   formData.append('education_level', metadata.educationLevel)
@@ -126,7 +193,7 @@ export async function analyzeHistoricalEvaluationsImport(
   formData.append('template_version_number', String(metadata.templateVersionNumber))
   formData.append('file', file)
 
-  const response = await apiClient.post<HistoricalEvaluationsImportAnalyzeResponse>(
+  const response = await apiClient.post<HistoricalEvaluationsImportSession>(
     '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
     formData,
     { headers: { 'Content-Type': 'multipart/form-data' } },
@@ -136,10 +203,45 @@ export async function analyzeHistoricalEvaluationsImport(
 
 export async function applyHistoricalEvaluationsImport(
   payload: HistoricalEvaluationsImportApplyPayload,
-): Promise<HistoricalEvaluationsImportApplyResponse> {
-  const response = await apiClient.post<HistoricalEvaluationsImportApplyResponse>(
+): Promise<HistoricalEvaluationsImportSession> {
+  const response = await apiClient.post<HistoricalEvaluationsImportSession>(
     '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
     payload,
+  )
+  return response.data
+}
+
+export async function getActiveHistoricalEvaluationsImportSession(): Promise<HistoricalEvaluationsImportSession | null> {
+  const response = await apiClient.get<HistoricalEvaluationsImportSessionLookupResponse>(
+    '/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/active',
+  )
+  return response.data.session
+}
+
+export async function getHistoricalEvaluationsImportSession(
+  sessionId: number,
+): Promise<HistoricalEvaluationsImportSession> {
+  const response = await apiClient.get<HistoricalEvaluationsImportSession>(
+    `/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function listHistoricalEvaluationsImportRows(params: {
+  sessionId: number
+  page: number
+  pageSize: number
+  status: 'all' | 'valid' | 'warning' | 'error' | 'issue'
+}): Promise<HistoricalEvaluationsImportRowsResponse> {
+  const response = await apiClient.get<HistoricalEvaluationsImportRowsResponse>(
+    `/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/${params.sessionId}/rows`,
+    {
+      params: {
+        page: params.page,
+        pageSize: params.pageSize,
+        status: params.status,
+      },
+    },
   )
   return response.data
 }

@@ -5,6 +5,10 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from app.schemas.common import CamelCaseModel
+from app.schemas.university_setup_imports import (
+    UniversitySetupImportPagination,
+    UniversitySetupImportSessionBase,
+)
 
 
 class UniversitySetupUserRead(CamelCaseModel):
@@ -50,6 +54,7 @@ class UniversitySetupUserMetaResponse(CamelCaseModel):
 class UniversitySetupUsersResponse(CamelCaseModel):
     users: list[UniversitySetupUserRead]
     meta: UniversitySetupUserMetaResponse
+    pagination: UniversitySetupImportPagination
 
 
 class UniversitySetupUserCreateRequest(CamelCaseModel):
@@ -116,8 +121,8 @@ class UniversitySetupUsersImportAnalyzeResponse(CamelCaseModel):
 
 
 class UniversitySetupUsersImportApplyRequest(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
     duplicate_mode: Literal['replace', 'skip']
-    rows: list[UniversitySetupUsersImportRowInput] = Field(default_factory=list)
 
 
 class UniversitySetupUsersImportApplyResponse(CamelCaseModel):
@@ -129,3 +134,17 @@ class UniversitySetupUsersImportApplyResponse(CamelCaseModel):
     users_updated: int = Field(..., ge=0)
     users_skipped: int = Field(..., ge=0)
     department_head_assignments_applied: int = Field(..., ge=0)
+
+
+class UniversitySetupUsersImportSessionResponse(UniversitySetupImportSessionBase):
+    duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch] = Field(default_factory=list)
+    result: UniversitySetupUsersImportApplyResponse | None = None
+
+
+class UniversitySetupUsersImportSessionRowsResponse(CamelCaseModel):
+    rows: list[UniversitySetupUsersImportRowPreview] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class UniversitySetupUsersImportSessionLookupResponse(CamelCaseModel):
+    session: UniversitySetupUsersImportSessionResponse | None = None

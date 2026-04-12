@@ -18,6 +18,7 @@ currently supported deployment stack at `infra/docker-compose.dokploy.yml`.
 - `apps/backend/.env.example` documents backend runtime keys.
 - `apps/frontend/.env.example` documents frontend build-time keys.
 - This directory maps the deployment subset of those keys into Dokploy project and environment scopes.
+- Local-only development or test toggles do not belong here. Keep the Dokploy files limited to production or staging deployment inputs.
 
 ## Usage Rules
 

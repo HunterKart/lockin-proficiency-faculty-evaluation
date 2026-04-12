@@ -41,6 +41,7 @@ type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEG
 type DashboardSearch = Record<string, unknown> & {
   view?: string
   notice?: string
+  importSessionId?: string
   registrationMode?: 'generate'
   manageSchoolYears?: 'open'
   assignmentStatus?: 'all' | 'scheduled' | 'active' | 'ended' | 'archived'
@@ -96,6 +97,7 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
   const next: DashboardSearch = { ...search }
   const view = typeof next.view === 'string' && next.view.length > 0 ? next.view : undefined
   const notice = typeof next.notice === 'string' && next.notice.length > 0 ? next.notice : undefined
+  const importSessionId = parsePositiveIntegerSearch(next.importSessionId)
   const registrationMode =
     typeof next.registrationMode === 'string' && next.registrationMode.length > 0
       ? next.registrationMode
@@ -172,6 +174,12 @@ const validateDashboardSearch = (search: Record<string, unknown>): DashboardSear
     next.notice = notice
   } else {
     delete next.notice
+  }
+
+  if (importSessionId) {
+    next.importSessionId = importSessionId
+  } else {
+    delete next.importSessionId
   }
 
   if (registrationMode === 'generate') {
@@ -432,6 +440,7 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
 
 const pruneViewLocalSearch = (search: Record<string, unknown>) => {
   const cleaned = { ...search }
+  delete cleaned.importSessionId
   delete cleaned.templateMode
   delete cleaned.templateId
   delete cleaned.templateStatus
@@ -506,7 +515,7 @@ const dashboardRoute = new Route({
         throw redirect({
           to: dashboardRoute.to,
           params: { role: params.role },
-          search: { ...cleanedSearch, view: 'university_setup_departments_programs' },
+          search: { ...cleanedSearch, view: 'university_setup_overview' },
           replace: true,
         })
       }

@@ -1,13 +1,17 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { TemplateStatus, TemplateSummary } from '@/api/evaluations/templates'
+import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeHistoricalEvaluationsImport,
   applyHistoricalEvaluationsImport,
   downloadHistoricalEvaluationArchive,
   downloadHistoricalEvaluationsImportTemplate,
+  getActiveHistoricalEvaluationsImportSession,
+  getHistoricalEvaluationsImportSession,
+  listHistoricalEvaluationsImportRows,
   listHistoricalEvaluationArchives,
 } from '@/api/university-admin/historical-evaluations'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
@@ -80,8 +84,15 @@ vi.mock('@/api/university-admin/historical-evaluations', () => ({
   listHistoricalEvaluationArchives: vi.fn(),
   analyzeHistoricalEvaluationsImport: vi.fn(),
   applyHistoricalEvaluationsImport: vi.fn(),
+  getActiveHistoricalEvaluationsImportSession: vi.fn(),
+  getHistoricalEvaluationsImportSession: vi.fn(),
+  listHistoricalEvaluationsImportRows: vi.fn(),
   downloadHistoricalEvaluationArchive: vi.fn(),
   downloadHistoricalEvaluationsImportTemplate: vi.fn(),
+}))
+
+vi.mock('@/api/university-admin/university-setup-imports', () => ({
+  getUniversitySetupReadiness: vi.fn(),
 }))
 
 vi.mock('sonner', () => ({
@@ -94,8 +105,12 @@ vi.mock('sonner', () => ({
 const listArchivesMock = vi.mocked(listHistoricalEvaluationArchives)
 const analyzeImportMock = vi.mocked(analyzeHistoricalEvaluationsImport)
 const applyImportMock = vi.mocked(applyHistoricalEvaluationsImport)
+const getActiveImportSessionMock = vi.mocked(getActiveHistoricalEvaluationsImportSession)
+const getImportSessionMock = vi.mocked(getHistoricalEvaluationsImportSession)
+const listImportRowsMock = vi.mocked(listHistoricalEvaluationsImportRows)
 const downloadArchiveMock = vi.mocked(downloadHistoricalEvaluationArchive)
 const downloadTemplateMock = vi.mocked(downloadHistoricalEvaluationsImportTemplate)
+const getReadinessMock = vi.mocked(getUniversitySetupReadiness)
 
 function buildTemplateSummary(
   id: number,
@@ -120,6 +135,83 @@ function buildTemplateSummary(
     edit_lock_message: null,
     archive_lock_message: null,
   }
+}
+
+const READY_IMPORT_SESSION = {
+  sessionId: 41,
+  status: 'ready_for_apply' as const,
+  sourceFilename: 'BasicEd.xlsx',
+  rowsDetected: 1,
+  validRows: 1,
+  warningCount: 0,
+  errorCount: 0,
+  globalErrors: [],
+  lastErrorCode: null,
+  lastErrorMessage: null,
+  hasStagedRows: true,
+  createdAt: '2026-04-11T08:00:00.000Z',
+  updatedAt: '2026-04-11T08:00:00.000Z',
+  completedAt: null,
+  expiresAt: '2026-04-12T08:00:00.000Z',
+  sourceLabel: 'BasicEd.xlsx',
+  educationLevel: 'basic_ed' as const,
+  academicYearLabel: '2026-2027',
+  semesterLabel: '1st Semester',
+  templateId: 101,
+  templateVersionNumber: 3,
+  duplicateCandidates: [],
+  result: null,
+}
+
+const COMPLETED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'completed' as const,
+  completedAt: '2026-04-11T08:05:00.000Z',
+  result: {
+    archiveId: 91,
+    rowsDetected: 1,
+    validRows: 1,
+    warningCount: 0,
+    errorCount: 0,
+    recordsCreated: 1,
+    sectionsCreated: 1,
+  },
+}
+
+const IMPORT_ROWS_RESPONSE = {
+  rows: [
+    {
+      rowNumber: 2,
+      studentSchoolId: '8399206',
+      studentLastName: 'OCAÑA',
+      studentFirstName: 'MARY JOYCE',
+      subjectOfferingEdpCode: '39016',
+      subjectTitle: 'BRN CHEM 101',
+      subjectSubType: null,
+      facultySchoolId: '200324',
+      facultyLastName: 'ARANZADO',
+      facultyFirstName: 'MARIA LEE',
+      majorDepartmentLabel: 'College',
+      departmentLabel: 'College of Nursing',
+      programLabel: 'BSN',
+      classSectionLabel: 'BSN-1A',
+      activeTermLabel: '2024-2025 1st sem',
+      registeredOn: '8/12/2024 16:40',
+      sections: [{ sectionNumber: 1, ratingValuesCsv: '3,3,3,3,3,3,3,3', sectionScore: 4 }],
+      openResponses: [{ responseOrder: 1, responseText: 'Respectful teacher' }],
+      status: 'valid' as const,
+      messages: [],
+      matchedStudentId: 11,
+      matchedFacultyId: 12,
+      matchedSubjectOfferingId: 13,
+    },
+  ],
+  pagination: {
+    page: 1,
+    pageSize: 10,
+    totalItems: 1,
+    totalPages: 1,
+  },
 }
 
 async function advanceToUploadStep(user: ReturnType<typeof userEvent.setup>): Promise<void> {
@@ -207,51 +299,32 @@ describe('HistoricalDataPage', () => {
           downloadAvailable: true,
         },
       ],
+      academicYearOptions: ['2024-2025'],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+      },
     })
-    analyzeImportMock.mockResolvedValue({
-      rowsDetected: 1,
-      validRows: 1,
-      warningCount: 0,
-      errorCount: 0,
-      globalErrors: [],
-      duplicateCandidates: [],
-      rows: [
+    getReadinessMock.mockResolvedValue({
+      items: [
         {
-          rowNumber: 2,
-          studentSchoolId: '8399206',
-          studentLastName: 'OCAÑA',
-          studentFirstName: 'MARY JOYCE',
-          subjectOfferingEdpCode: '39016',
-          subjectTitle: 'BRN CHEM 101',
-          subjectSubType: null,
-          facultySchoolId: '200324',
-          facultyLastName: 'ARANZADO',
-          facultyFirstName: 'MARIA LEE',
-          majorDepartmentLabel: 'College',
-          departmentLabel: 'College of Nursing',
-          programLabel: 'BSN',
-          classSectionLabel: 'BSN-1A',
-          activeTermLabel: '2024-2025 1st sem',
-          registeredOn: '8/12/2024 16:40',
-          sections: [{ sectionNumber: 1, ratingValuesCsv: '3,3,3,3,3,3,3,3', sectionScore: 4 }],
-          openResponses: [{ responseOrder: 1, responseText: 'Respectful teacher' }],
-          status: 'valid',
-          messages: [],
-          matchedStudentId: 11,
-          matchedFacultyId: 12,
-          matchedSubjectOfferingId: 13,
+          view: 'university_setup_historical_data',
+          title: 'Historical Evaluations',
+          status: 'ready',
+          message: 'Ready',
+          count: 1,
+          actionLabel: 'Open prerequisites',
+          actionView: 'evaluation_form',
         },
       ],
     })
-    applyImportMock.mockResolvedValue({
-      archiveId: 91,
-      rowsDetected: 1,
-      validRows: 1,
-      warningCount: 0,
-      errorCount: 0,
-      recordsCreated: 1,
-      sectionsCreated: 1,
-    })
+    getActiveImportSessionMock.mockResolvedValue(null)
+    getImportSessionMock.mockResolvedValue(READY_IMPORT_SESSION)
+    listImportRowsMock.mockResolvedValue(IMPORT_ROWS_RESPONSE)
+    analyzeImportMock.mockResolvedValue(READY_IMPORT_SESSION)
+    applyImportMock.mockResolvedValue(COMPLETED_IMPORT_SESSION)
     downloadArchiveMock.mockResolvedValue(undefined)
     downloadTemplateMock.mockResolvedValue(undefined)
   })
@@ -394,7 +467,7 @@ describe('HistoricalDataPage', () => {
     expect(analyzeImportMock).not.toHaveBeenCalled()
   })
 
-  it('analyzes and applies the import using the normalized historical payload', async () => {
+  it('queues a historical import and closes the modal after analysis starts', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<HistoricalDataPage />)
@@ -412,7 +485,6 @@ describe('HistoricalDataPage', () => {
     )
     await user.click(screen.getByRole('button', { name: /^Analyze File$/i }))
 
-    expect(await screen.findByText(/Validation summary/i)).toBeVisible()
     expect(analyzeImportMock).toHaveBeenCalledWith(
       {
         sourceLabel: 'BasicEd.xlsx',
@@ -424,43 +496,37 @@ describe('HistoricalDataPage', () => {
       },
       expect.objectContaining({ name: 'BasicEd.xlsx' }),
     )
+    expect(
+      screen.queryByRole('dialog', { name: /Import Historical Evaluations/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('resumes a historical review session from the overview deep link and defaults row review to all rows', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    routerStateMock.location.search = {
+      view: 'university_setup_historical_data',
+      importSessionId: '41',
+    }
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    expect(await screen.findByText(/Validation summary/i)).toBeVisible()
+    await waitFor(() => {
+      expect(listImportRowsMock).toHaveBeenCalledWith({
+        sessionId: 41,
+        page: 1,
+        pageSize: 10,
+        status: 'all',
+      })
+    })
 
     await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
 
     expect(applyImportMock).toHaveBeenCalledWith({
-      sourceLabel: 'BasicEd.xlsx',
-      educationLevel: 'basic_ed',
-      academicYearLabel: '2026-2027',
-      semesterLabel: '1st Semester',
-      templateId: 101,
-      templateVersionNumber: 3,
-      rows: [
-        {
-          rowNumber: 2,
-          studentSchoolId: '8399206',
-          studentLastName: 'OCAÑA',
-          studentFirstName: 'MARY JOYCE',
-          subjectOfferingEdpCode: '39016',
-          subjectTitle: 'BRN CHEM 101',
-          subjectSubType: null,
-          facultySchoolId: '200324',
-          facultyLastName: 'ARANZADO',
-          facultyFirstName: 'MARIA LEE',
-          majorDepartmentLabel: 'College',
-          departmentLabel: 'College of Nursing',
-          programLabel: 'BSN',
-          classSectionLabel: 'BSN-1A',
-          activeTermLabel: '2024-2025 1st sem',
-          registeredOn: '8/12/2024 16:40',
-          sections: [{ sectionNumber: 1, ratingValuesCsv: '3,3,3,3,3,3,3,3', sectionScore: 4 }],
-          openResponses: [{ responseOrder: 1, responseText: 'Respectful teacher' }],
-        },
-      ],
+      sessionId: 41,
     })
-
-    expect(await screen.findByText(/Historical evaluations archived/i)).toBeVisible()
     expect(
-      screen.getByText(/The selected file was normalized into a historical archive\./i),
-    ).toBeVisible()
+      screen.queryByRole('dialog', { name: /Import Historical Evaluations/i }),
+    ).not.toBeInTheDocument()
   })
 })

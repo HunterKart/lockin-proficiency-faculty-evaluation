@@ -2,7 +2,8 @@ import type { JSX, KeyboardEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ChevronLeft,
   Download,
@@ -22,8 +23,10 @@ import {
   createUniversitySetupSubject,
   deleteUniversitySetupSubject,
   downloadSubjectImportTemplate,
+  getUniversitySetupSubjectsImportSession,
   listUniversitySetupSubjects,
-  type UniversitySetupSubjectsImportAnalyzeResponse,
+  listUniversitySetupSubjectsImportRows,
+  type UniversitySetupSubjectsImportSession,
   updateUniversitySetupSubject,
   type UniversitySetupSubject,
   type UniversitySetupSubjectsResponse,
@@ -61,17 +64,17 @@ import {
   UniversitySetupImportIssueSummary,
   type UniversitySetupImportIssueRow,
 } from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
-import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
 
-const QUERY_KEY = ['university-setup', 'subjects']
+const QUERY_KEY = ['university-setup', 'subjects'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
 
 type SubjectModalMode = 'add' | 'edit'
 type ImportStep = 'select' | 'analyze'
 type ImportDuplicateMode = 'replace' | 'skip'
+type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
 
 type SubjectFormState = {
   courseCode: string
@@ -82,8 +85,11 @@ type ImportState = {
   open: boolean
   step: ImportStep
   file: File | null
+  sessionId: number | null
   duplicateMode: ImportDuplicateMode
-  analysis: UniversitySetupSubjectsImportAnalyzeResponse | null
+  rowStatusFilter: ImportRowStatusFilter
+  rowPage: number
+  rowPageSize: number
   error: string | null
 }
 
@@ -106,8 +112,11 @@ function emptyImportState(): ImportState {
     open: false,
     step: 'select',
     file: null,
+    sessionId: null,
     duplicateMode: 'replace',
-    analysis: null,
+    rowStatusFilter: 'all',
+    rowPage: 1,
+    rowPageSize: 10,
     error: null,
   }
 }
@@ -121,6 +130,24 @@ function resolveApiErrorMessage(error: unknown, fallback: string): string {
     return `${fallback} ${error.message.trim()}`
   }
   return fallback
+}
+
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
+function parseImportSessionId(search: unknown): number | null {
+  const raw = searchToObject(search).importSessionId
+  const parsed = typeof raw === 'string' ? Number(raw) : Number.NaN
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
 }
 
 function SkeletonRows({ count }: { count: number }): JSX.Element {
@@ -151,6 +178,9 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
 
 export default function SubjectsPage(): JSX.Element {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (state) => state.location })
+  const searchImportSessionId = parseImportSessionId(location.search)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
   const [page, setPage] = useState(1)
@@ -166,8 +196,14 @@ export default function SubjectsPage(): JSX.Element {
   const [importDragging, setImportDragging] = useState(false)
 
   const subjectsQuery = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: listUniversitySetupSubjects,
+    queryKey: [...QUERY_KEY, debouncedSearch, page, pageSize],
+    queryFn: () =>
+      listUniversitySetupSubjects({
+        q: debouncedSearch,
+        page,
+        pageSize,
+      }),
+    placeholderData: keepPreviousData,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -178,50 +214,95 @@ export default function SubjectsPage(): JSX.Element {
   const refreshSubjects = async (): Promise<UniversitySetupSubjectsResponse> => {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
     void result
-    return queryClient.fetchQuery({ queryKey: QUERY_KEY, queryFn: listUniversitySetupSubjects })
-  }
-
-  const filteredSubjects = useMemo(() => {
-    const term = debouncedSearch.trim().toLowerCase()
-    return subjects.filter((subject) => {
-      if (!term) return true
-      return (
-        subject.courseCode.toLowerCase().includes(term) ||
-        (subject.descriptiveTitle ?? '').toLowerCase().includes(term)
-      )
+    return queryClient.fetchQuery({
+      queryKey: [...QUERY_KEY, debouncedSearch, page, pageSize],
+      queryFn: () =>
+        listUniversitySetupSubjects({
+          q: debouncedSearch,
+          page,
+          pageSize,
+        }),
     })
-  }, [debouncedSearch, subjects])
+  }
 
   useEffect(() => {
     setPage(1)
   }, [debouncedSearch])
 
-  const totalPages = Math.max(1, Math.ceil(filteredSubjects.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  const pageItems = filteredSubjects.slice((safePage - 1) * pageSize, safePage * pageSize)
+  useEffect(() => {
+    if (searchImportSessionId == null) return
+    setImportState((current) => ({
+      ...current,
+      open: true,
+      step: 'analyze',
+      sessionId: searchImportSessionId,
+      error: null,
+    }))
+    const searchObject = searchToObject(location.search)
+    delete searchObject.importSessionId
+    void navigate({ to: location.pathname, search: searchObject, replace: true })
+  }, [location.pathname, location.search, navigate, searchImportSessionId])
+
   const bulkSelection = usePageBulkSelection(
-    pageItems.map((subject) => String(subject.id)),
+    subjects.map((subject) => String(subject.id)),
     { disabled: subjectsQuery.isLoading || subjectsQuery.isError },
   )
-  const importAnalysis = importState.analysis
+  const importSessionQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
+    queryFn: () => getUniversitySetupSubjectsImportSession(importState.sessionId as number),
+    enabled: importState.open && importState.sessionId != null,
+    refetchInterval: (query) => {
+      const session = query.state.data as UniversitySetupSubjectsImportSession | undefined
+      if (!session) return false
+      return session.status === 'analysis_queued' ||
+        session.status === 'analyzing' ||
+        session.status === 'apply_queued' ||
+        session.status === 'applying'
+        ? 2000
+        : false
+    },
+  })
+  const importRowsQuery = useQuery({
+    queryKey: [
+      ...QUERY_KEY,
+      'import',
+      'rows',
+      importState.sessionId,
+      importState.rowPage,
+      importState.rowPageSize,
+      importState.rowStatusFilter,
+    ],
+    queryFn: () =>
+      listUniversitySetupSubjectsImportRows({
+        sessionId: importState.sessionId as number,
+        page: importState.rowPage,
+        pageSize: importState.rowPageSize,
+        status: importState.rowStatusFilter,
+      }),
+    enabled:
+      importState.open &&
+      importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
+      importSessionQuery.data.status !== 'analysis_queued' &&
+      importSessionQuery.data.status !== 'analyzing',
+    placeholderData: keepPreviousData,
+  })
+  const importSession = importSessionQuery.data
+  const importRowsData = importRowsQuery.data?.rows
+  const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
-    importAnalysis != null &&
-    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+    importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
   const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
     () =>
-      (importAnalysis?.rows ?? [])
+      importRows
         .filter((row) => row.status === 'error')
         .map((row) => ({
           rowNumber: row.rowNumber,
           status: 'error' as const,
           messages: row.messages,
         })),
-    [importAnalysis],
+    [importRows],
   )
-  const importReviewPagination = useImportReviewPagination({
-    items: importAnalysis?.rows ?? [],
-    resetKey: importAnalysis,
-  })
 
   const duplicateCourseCode = useMemo(() => {
     const normalized = subjectForm.courseCode.trim().toLowerCase()
@@ -297,12 +378,14 @@ export default function SubjectsPage(): JSX.Element {
       }
       return analyzeUniversitySetupSubjectsImport(importState.file)
     },
-    onSuccess: (analysis) => {
+    onSuccess: (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       setImportState((current) => ({
         ...current,
         step: 'analyze',
-        analysis,
+        sessionId: session.sessionId,
         error: null,
+        rowPage: 1,
       }))
     },
     onError: (error) => {
@@ -316,30 +399,29 @@ export default function SubjectsPage(): JSX.Element {
 
   const applyImportMutation = useMutation({
     mutationFn: async () => {
-      const analysis = importState.analysis
-      if (analysis == null) {
+      if (importState.sessionId == null) {
         throw new Error('Analyze the CSV file before importing.')
       }
       return applyUniversitySetupSubjectsImport({
+        sessionId: importState.sessionId,
         duplicateMode: importState.duplicateMode,
-        rows: analysis.rows.map((row) => ({
-          rowNumber: row.rowNumber,
-          subjectCode: row.subjectCode,
-          subjectTitle: row.subjectTitle,
-        })),
       })
     },
-    onSuccess: async (summary) => {
+    onSuccess: async (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      const summary = session.result
       await refreshSubjects()
-      toast.success(
-        [
-          `${summary.subjectsCreated} subjects created`,
-          `${summary.subjectsUpdated} updated`,
-          `${summary.subjectsSkipped} skipped`,
-        ].join(' • '),
-      )
-      setImportState(emptyImportState())
-      setImportDragging(false)
+      if (summary) {
+        toast.success(
+          [
+            `${summary.subjectsCreated} subjects created`,
+            `${summary.subjectsUpdated} updated`,
+            `${summary.subjectsSkipped} skipped`,
+          ].join(' • '),
+        )
+      } else {
+        toast.success('Subjects import queued.')
+      }
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
@@ -369,7 +451,7 @@ export default function SubjectsPage(): JSX.Element {
       setImportState((current) => ({
         ...current,
         file: null,
-        analysis: null,
+        sessionId: null,
         step: 'select',
         error: null,
       }))
@@ -380,7 +462,7 @@ export default function SubjectsPage(): JSX.Element {
       setImportState((current) => ({
         ...current,
         file: null,
-        analysis: null,
+        sessionId: null,
         step: 'select',
         error: validation.error,
       }))
@@ -389,7 +471,7 @@ export default function SubjectsPage(): JSX.Element {
     setImportState((current) => ({
       ...current,
       file,
-      analysis: null,
+      sessionId: null,
       step: 'select',
       error: null,
     }))
@@ -469,14 +551,14 @@ export default function SubjectsPage(): JSX.Element {
                   {resolveApiErrorMessage(subjectsQuery.error, 'Unable to load subjects.')}
                 </TableCell>
               </TableRow>
-            ) : pageItems.length === 0 ? (
+            ) : subjects.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="p-6 text-center text-sm text-muted-foreground">
                   No matching subjects found.
                 </TableCell>
               </TableRow>
             ) : (
-              pageItems.map((subject) => (
+              subjects.map((subject) => (
                 <TableRow key={subject.id}>
                   <TableCell>
                     <Checkbox
@@ -526,12 +608,14 @@ export default function SubjectsPage(): JSX.Element {
 
         <div className="border-t border-border px-4 py-3">
           <TablePagination
-            pagination={{
-              page: safePage,
-              pageSize,
-              totalItems: filteredSubjects.length,
-              totalPages,
-            }}
+            pagination={
+              subjectsQuery.data?.pagination ?? {
+                page,
+                pageSize,
+                totalItems: 0,
+                totalPages: 1,
+              }
+            }
             onPageChange={setPage}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
@@ -759,25 +843,25 @@ export default function SubjectsPage(): JSX.Element {
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.rowsDetected ?? 0}
+                          {importSession?.rowsDetected ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.validRows ?? 0}
+                          {importSession?.validRows ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.warningCount ?? 0}
+                          {importSession?.warningCount ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.errorCount ?? 0}
+                          {importSession?.errorCount ?? 0}
                         </p>
                       </div>
                     </div>
@@ -785,15 +869,15 @@ export default function SubjectsPage(): JSX.Element {
 
                   <UniversitySetupImportIssueSummary rows={importErrorRows} />
 
-                  {importAnalysis?.globalErrors.length ? (
+                  {importSession?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                      {importAnalysis.globalErrors.map((message) => (
+                      {importSession.globalErrors.map((message) => (
                         <p key={message}>{message}</p>
                       ))}
                     </div>
                   ) : null}
 
-                  {importAnalysis?.duplicateMatches.length ? (
+                  {importSession?.duplicateMatches.length ? (
                     <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
                       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                         <div>
@@ -824,10 +908,10 @@ export default function SubjectsPage(): JSX.Element {
                       <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
-                            {importAnalysis.duplicateMatches.length} duplicate match
-                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                            {importSession.duplicateMatches.length} duplicate match
+                            {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
                           </p>
-                          {importAnalysis.duplicateMatches.map((match) => (
+                          {importSession.duplicateMatches.map((match) => (
                             <p key={`${match.rowNumber}-${match.subjectCode}`}>
                               Row {match.rowNumber}: {match.subjectCode} matches existing subject "
                               {match.existingCourseCode}
@@ -855,7 +939,7 @@ export default function SubjectsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importReviewPagination.pagedItems.map((row) => (
+                          {importRows.map((row) => (
                             <TableRow key={`${row.rowNumber}-${row.subjectCode}`}>
                               <TableCell>{row.rowNumber}</TableCell>
                               <TableCell className="font-medium text-foreground">
@@ -886,9 +970,24 @@ export default function SubjectsPage(): JSX.Element {
                     </div>
                     <div className="border-t border-border px-4 py-3">
                       <TablePagination
-                        pagination={importReviewPagination.pagination}
-                        onPageChange={importReviewPagination.setPage}
-                        onPageSizeChange={importReviewPagination.setPageSize}
+                        pagination={
+                          importRowsQuery.data?.pagination ?? {
+                            page: importState.rowPage,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          }
+                        }
+                        onPageChange={(nextPage) =>
+                          setImportState((current) => ({ ...current, rowPage: nextPage }))
+                        }
+                        onPageSizeChange={(nextPageSize) =>
+                          setImportState((current) => ({
+                            ...current,
+                            rowPage: 1,
+                            rowPageSize: nextPageSize,
+                          }))
+                        }
                         pageSizeOptions={PAGE_SIZE_OPTIONS}
                         showFirstLastButtons={false}
                       />

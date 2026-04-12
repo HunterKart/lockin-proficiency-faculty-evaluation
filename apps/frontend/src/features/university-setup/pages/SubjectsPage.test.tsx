@@ -8,11 +8,32 @@ import {
   createUniversitySetupSubject,
   deleteUniversitySetupSubject,
   downloadSubjectImportTemplate,
+  getUniversitySetupSubjectsImportSession,
   listUniversitySetupSubjects,
+  listUniversitySetupSubjectsImportRows,
   updateUniversitySetupSubject,
 } from '@/api/university-admin/subjects'
 import SubjectsPage from '@/features/university-setup/pages/SubjectsPage'
 import { renderWithQueryClient } from '@/test/utils'
+
+const navigateMock = vi.fn()
+const routerStateMock = {
+  location: {
+    pathname: '/university-admin/dashboard',
+    search: {
+      view: 'university_setup_subjects',
+    } as Record<string, unknown>,
+  },
+}
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: typeof routerStateMock) => unknown
+  } = {}) => (select ? select(routerStateMock) : routerStateMock),
+}))
 
 vi.mock('sonner', () => ({
   toast: {
@@ -29,6 +50,8 @@ vi.mock('@/api/university-admin/subjects', () => ({
   updateUniversitySetupSubject: vi.fn(),
   deleteUniversitySetupSubject: vi.fn(),
   downloadSubjectImportTemplate: vi.fn(),
+  getUniversitySetupSubjectsImportSession: vi.fn(),
+  listUniversitySetupSubjectsImportRows: vi.fn(),
 }))
 
 const MOCK_RESPONSE = {
@@ -44,18 +67,91 @@ const MOCK_RESPONSE = {
       descriptiveTitle: 'Computer Programming 1',
     },
   ],
+  pagination: {
+    page: 1,
+    pageSize: 5,
+    totalItems: 2,
+    totalPages: 1,
+  },
+}
+
+const READY_IMPORT_SESSION = {
+  sessionId: 41,
+  status: 'ready_for_apply' as const,
+  sourceFilename: 'subjects.csv',
+  rowsDetected: 2,
+  validRows: 2,
+  warningCount: 1,
+  errorCount: 0,
+  globalErrors: [],
+  lastErrorCode: null,
+  lastErrorMessage: null,
+  hasStagedRows: true,
+  createdAt: '2026-04-12T08:00:00.000Z',
+  updatedAt: '2026-04-12T08:02:00.000Z',
+  completedAt: null,
+  expiresAt: '2026-04-13T08:00:00.000Z',
+  duplicateMatches: [
+    {
+      rowNumber: 3,
+      subjectCode: 'ENGL 100',
+      subjectTitle: 'Communication Arts',
+      existingId: 1,
+      existingCourseCode: 'ENGL 100',
+      existingDescriptiveTitle: 'Communication Arts',
+    },
+  ],
+  result: null,
+}
+
+const COMPLETED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'completed' as const,
+  completedAt: '2026-04-12T08:05:00.000Z',
+  result: {
+    rowsDetected: 2,
+    validRows: 2,
+    warningCount: 1,
+    errorCount: 0,
+    subjectsCreated: 1,
+    subjectsUpdated: 1,
+    subjectsSkipped: 0,
+  },
 }
 
 describe('SubjectsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(listUniversitySetupSubjects).mockResolvedValue(structuredClone(MOCK_RESPONSE))
-    vi.mocked(analyzeUniversitySetupSubjectsImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      globalErrors: [],
+    routerStateMock.location.search = {
+      view: 'university_setup_subjects',
+    }
+    vi.mocked(listUniversitySetupSubjects).mockImplementation(async (params) => {
+      const query = params?.q?.trim().toLowerCase() ?? ''
+      const subjects = MOCK_RESPONSE.subjects.filter((subject) =>
+        query.length === 0
+          ? true
+          : `${subject.courseCode} ${subject.descriptiveTitle ?? ''}`.toLowerCase().includes(query),
+      )
+      return {
+        subjects,
+        pagination: {
+          page: params?.page ?? 1,
+          pageSize: params?.pageSize ?? 5,
+          totalItems: subjects.length,
+          totalPages: 1,
+        },
+      }
+    })
+    vi.mocked(analyzeUniversitySetupSubjectsImport).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(applyUniversitySetupSubjectsImport).mockResolvedValue(
+      structuredClone(COMPLETED_IMPORT_SESSION),
+    )
+    vi.mocked(getUniversitySetupSubjectsImportSession).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(listUniversitySetupSubjectsImportRows).mockResolvedValue({
       rows: [
         {
           rowNumber: 2,
@@ -72,25 +168,12 @@ describe('SubjectsPage', () => {
           messages: ['Subject code "ENGL 100" already exists in your university.'],
         },
       ],
-      duplicateMatches: [
-        {
-          rowNumber: 3,
-          subjectCode: 'ENGL 100',
-          subjectTitle: 'Communication Arts',
-          existingId: 1,
-          existingCourseCode: 'ENGL 100',
-          existingDescriptiveTitle: 'Communication Arts',
-        },
-      ],
-    })
-    vi.mocked(applyUniversitySetupSubjectsImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      subjectsCreated: 1,
-      subjectsUpdated: 1,
-      subjectsSkipped: 0,
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 2,
+        totalPages: 1,
+      },
     })
     vi.mocked(createUniversitySetupSubject).mockResolvedValue(MOCK_RESPONSE.subjects[0])
     vi.mocked(updateUniversitySetupSubject).mockResolvedValue(MOCK_RESPONSE.subjects[1])
@@ -208,25 +291,18 @@ describe('SubjectsPage', () => {
     await user.upload(fileInput, file)
     await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
-    expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
-    expect(await within(dialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
+    await waitFor(() => expect(analyzeUniversitySetupSubjectsImport).toHaveBeenCalledTimes(1))
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Subjects/i })
+    expect(await within(reviewDialog).findByText(/Validation summary/i)).toBeInTheDocument()
+    expect(await within(reviewDialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
 
-    await user.click(within(dialog).getByRole('button', { name: /Import Rows/i }))
+    await user.click(within(reviewDialog).getByRole('button', { name: /Import Rows/i }))
 
-    expect(applyUniversitySetupSubjectsImport).toHaveBeenCalledWith({
-      duplicateMode: 'replace',
-      rows: [
-        {
-          rowNumber: 2,
-          subjectCode: 'CHEM101',
-          subjectTitle: 'General Chemistry',
-        },
-        {
-          rowNumber: 3,
-          subjectCode: 'ENGL 100',
-          subjectTitle: 'Communication Arts',
-        },
-      ],
-    })
+    await waitFor(() =>
+      expect(applyUniversitySetupSubjectsImport).toHaveBeenCalledWith({
+        sessionId: 41,
+        duplicateMode: 'replace',
+      }),
+    )
   })
 })

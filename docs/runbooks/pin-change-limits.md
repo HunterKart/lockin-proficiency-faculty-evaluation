@@ -5,7 +5,7 @@ This runbook documents the abuse protections, configuration knobs, and expected 
 ## Overview
 
 - Endpoint: POST /api/v1/auth/pin/change
-- Audience: Elevated roles only — university_admin, super_admin
+- Audience: Elevated roles only — university_admin, platform_admin
 - Envelope: Neutral policy hints using ForgotPasswordPolicyHints (cooldown, daily window, IP backstop, verification) identical to password/email change
 - Human verification: Cloudflare Turnstile when required
 - Idempotency: Uses client-provided idempotencyKey to avoid double-counting attempts

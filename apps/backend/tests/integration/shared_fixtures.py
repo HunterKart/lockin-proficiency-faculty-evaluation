@@ -214,7 +214,7 @@ async def super_admin_user(
     user = await _create_user(
         db_session,
         university=university,
-        role=roles[RoleName.SUPER_ADMIN],
+        role=roles[RoleName.PLATFORM_ADMIN],
         username='super.admin',
         email='super.admin@example.edu',
         password=password,

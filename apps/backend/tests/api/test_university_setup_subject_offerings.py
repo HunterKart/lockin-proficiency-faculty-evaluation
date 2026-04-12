@@ -15,12 +15,35 @@ from app.models.academic import (
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.services.university_setup import UniversitySetupService
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, _seed_tenant_school_years, login_admin
+
+
+async def _run_subject_offerings_import_analysis(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_subject_offerings_import_analysis_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
+async def _run_subject_offerings_import_apply(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_subject_offerings_import_apply_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
 
 
 async def _first_school_term_id(db_session: AsyncSession, *, university_id: int) -> int:
@@ -540,8 +563,15 @@ async def test_analyze_subject_offerings_import_returns_preview_and_duplicates(
         files={'file': ('subject-offerings.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subject-offerings/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
     assert body['rowsDetected'] == 2
     assert body['validRows'] == 2
     assert body['warningCount'] == 1
@@ -552,6 +582,7 @@ async def test_analyze_subject_offerings_import_returns_preview_and_duplicates(
 async def test_analyze_subject_offerings_import_flags_invalid_values(
     api_client: AsyncClient,
     admin_context: AdminContext,
+    db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
 
@@ -564,8 +595,14 @@ async def test_analyze_subject_offerings_import_flags_invalid_values(
         files={'file': ('subject-offerings.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    assert response.json()['errorCount'] == 1
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subject-offerings/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['errorCount'] == 1
 
 
 @pytest.mark.asyncio
@@ -595,6 +632,7 @@ async def test_apply_subject_offerings_import_replaces_duplicates(
         course_code='HRM35',
         descriptive_title='Hospitality Management Operations',
     )
+    next_subject_id = next_subject.id
     term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
     modality_id = await db_session.scalar(
         select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
@@ -615,37 +653,33 @@ async def test_apply_subject_offerings_import_replaces_duplicates(
     )
     db_session.add(existing)
     await db_session.commit()
+    existing_id = existing.id
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Hybrid,00016,HRM35,20240021,Lab,TTh,13:00,15:00,HRM-LAB\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/subject-offerings/import/apply',
-        json={
-            'duplicateMode': 'replace',
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'academicYearLabel': '2025-2026',
-                    'semester': '1st Semester',
-                    'modality': 'Hybrid',
-                    'edpCode': '00016',
-                    'subjectCode': 'HRM35',
-                    'facultySchoolId': '20240021',
-                    'subjectType': 'Lab',
-                    'days': 'TTh',
-                    'startTime': '13:00',
-                    'endTime': '15:00',
-                    'room': 'HRM-LAB',
-                }
-            ],
-        },
+        json={'sessionId': session_id, 'duplicateMode': 'replace'},
     )
-
-    assert response.status_code == status.HTTP_200_OK, response.text
-    existing_id = existing.id
-    expected_subject_id = next_subject.id
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_subject_offerings_import_apply(db_session, session_id=session_id)
     db_session.expire_all()
     refreshed = await db_session.get(SubjectOffering, existing_id)
     assert refreshed is not None
-    assert refreshed.subject_id == expected_subject_id
+    assert refreshed.subject_id == next_subject_id
     assert refreshed.modality_id == hybrid_modality_id
     assert refreshed.subject_type == SubjectType.LAB
 
@@ -688,31 +722,31 @@ async def test_apply_subject_offerings_import_skips_duplicates(
     )
     db_session.add(existing)
     await db_session.commit()
+    existing_id = existing.id
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+                'subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Hybrid,00016,CHEM101,20240021,Lab,TTh,13:00,'
+                '15:00,HRM-LAB\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/subject-offerings/import/apply',
-        json={
-            'duplicateMode': 'skip',
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'academicYearLabel': '2025-2026',
-                    'semester': '1st Semester',
-                    'modality': 'Hybrid',
-                    'edpCode': '00016',
-                    'subjectCode': 'CHEM101',
-                    'facultySchoolId': '20240021',
-                    'subjectType': 'Lab',
-                    'days': 'TTh',
-                    'startTime': '13:00',
-                    'endTime': '15:00',
-                    'room': 'HRM-LAB',
-                }
-            ],
-        },
+        json={'sessionId': session_id, 'duplicateMode': 'skip'},
     )
-
-    assert response.status_code == status.HTTP_200_OK, response.text
-    refreshed = await db_session.get(SubjectOffering, existing.id)
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_subject_offerings_import_apply(db_session, session_id=session_id)
+    refreshed = await db_session.get(SubjectOffering, existing_id)
     assert refreshed is not None
     assert refreshed.room == 'RM-201'

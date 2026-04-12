@@ -8,17 +8,19 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time
 from io import BytesIO, StringIO
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 from fastapi import UploadFile
 from openpyxl import load_workbook
-from sqlalchemy import Select, distinct, func, select
+from sqlalchemy import Select, String, cast, distinct, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
-from app.core.config import get_settings
-from app.core.timezone import PREFERRED_TIMEZONE
+from app.core.config import get_settings, settings
+from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone, now
 from app.jobs.evaluation_analysis import (
     mark_analysis_run_enqueue_failure,
     queue_analysis_run_job,
@@ -53,6 +55,13 @@ from app.models.historical_evaluations import (
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import Role, RoleName
+from app.models.university_setup_import import (
+    UniversitySetupImportRow,
+    UniversitySetupImportRowStatus,
+    UniversitySetupImportSession,
+    UniversitySetupImportStatus,
+    UniversitySetupImportType,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.schemas.university_setup import (
@@ -63,6 +72,9 @@ from app.schemas.university_setup import (
     DepartmentsProgramsImportApplyResponse,
     DepartmentsProgramsImportDuplicateMatch,
     DepartmentsProgramsImportRowPreview,
+    DepartmentsProgramsImportSessionLookupResponse,
+    DepartmentsProgramsImportSessionResponse,
+    DepartmentsProgramsImportSessionRowsResponse,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
     EnrollmentImportAnalyzeResponse,
@@ -72,17 +84,22 @@ from app.schemas.university_setup import (
     EnrollmentImportBatchRead,
     EnrollmentImportDuplicateMatch,
     EnrollmentImportRowPreview,
+    EnrollmentImportSessionLookupResponse,
+    EnrollmentImportSessionResponse,
+    EnrollmentImportSessionRowsResponse,
     HeadUserOption,
     HistoricalEvaluationArchiveRead,
     HistoricalEvaluationArchivesResponse,
     HistoricalEvaluationOpenResponseInput,
     HistoricalEvaluationSectionInput,
-    HistoricalEvaluationsImportAnalyzeResponse,
     HistoricalEvaluationsImportApplyRequest,
     HistoricalEvaluationsImportApplyResponse,
     HistoricalEvaluationsImportDuplicateCandidate,
     HistoricalEvaluationsImportMetadata,
     HistoricalEvaluationsImportRowPreview,
+    HistoricalEvaluationsImportSessionLookupResponse,
+    HistoricalEvaluationsImportSessionResponse,
+    HistoricalEvaluationsImportSessionRowsResponse,
     MajorDepartmentCreateRequest,
     MajorDepartmentOption,
     MajorDepartmentUpdateRequest,
@@ -98,6 +115,9 @@ from app.schemas.university_setup import (
     SubjectOfferingsImportApplyResponse,
     SubjectOfferingsImportDuplicateMatch,
     SubjectOfferingsImportRowPreview,
+    SubjectOfferingsImportSessionLookupResponse,
+    SubjectOfferingsImportSessionResponse,
+    SubjectOfferingsImportSessionRowsResponse,
     SubjectOfferingsResponse,
     SubjectOfferingSubjectOption,
     SubjectOfferingUpdateRequest,
@@ -107,12 +127,30 @@ from app.schemas.university_setup import (
     SubjectsImportApplyResponse,
     SubjectsImportDuplicateMatch,
     SubjectsImportRowPreview,
+    SubjectsImportSessionLookupResponse,
+    SubjectsImportSessionResponse,
+    SubjectsImportSessionRowsResponse,
     SubjectsResponse,
     SubjectUpdateRequest,
+)
+from app.schemas.university_setup_imports import (
+    UniversitySetupImportOverviewResponse,
+    UniversitySetupImportPagination,
+    UniversitySetupReadinessResponse,
+    UniversitySetupReadinessStatus,
 )
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.analysis_timeframes import EvaluationAnalysisTimeframeService
 from app.services.university_setup_import_limits import get_university_setup_import_limit
+from app.services.university_setup_import_notifications import create_import_outcome_notification
+from app.services.university_setup_imports import (
+    RETRYABLE_APPLY_STATUSES,
+    ImportReviewFilter,
+    UniversitySetupImportFileError,
+    UniversitySetupImportRowRecord,
+    UniversitySetupImportSessionService,
+    stage_import_upload,
+)
 
 DEPARTMENT_NAME_DUPLICATE_MESSAGE = 'This department name already exists for your university.'
 DEPARTMENT_CODE_DUPLICATE_MESSAGE = 'This department code already exists for your university.'
@@ -464,10 +502,21 @@ class UniversitySetupService:
         self._session = session
 
     async def list_departments_programs(
-        self, *, university_id: int | None
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        major_department_id: int | None = None,
+        page: int = 1,
+        page_size: int = 25,
     ) -> DepartmentsProgramsResponse:
         if university_id is None:
-            return DepartmentsProgramsResponse(departments=[], major_departments=[], head_users=[])
+            return DepartmentsProgramsResponse(
+                departments=[],
+                major_departments=[],
+                head_users=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
 
         major_departments_result = await self._session.execute(
             select(MajorDepartment)
@@ -478,40 +527,102 @@ class UniversitySetupService:
 
         major_department = aliased(MajorDepartment)
         head_user = aliased(User)
+        base_filters = [Department.university_id == university_id]
+        if major_department_id is not None:
+            base_filters.append(Department.major_department_id == major_department_id)
+        normalized_query = search_query.strip()
+        if normalized_query:
+            pattern = f'%{normalized_query}%'
+            base_filters.append(
+                or_(
+                    Department.name.ilike(pattern),
+                    Department.short_name.ilike(pattern),
+                    major_department.name.ilike(pattern),
+                    head_user.first_name.ilike(pattern),
+                    head_user.last_name.ilike(pattern),
+                    Program.name.ilike(pattern),
+                    Program.program_code.ilike(pattern),
+                )
+            )
+
+        total_items = int(
+            await self._session.scalar(
+                select(func.count(distinct(Department.id)))
+                .select_from(Department)
+                .join(major_department, Department.major_department_id == major_department.id)
+                .outerjoin(head_user, Department.head_user_id == head_user.id)
+                .outerjoin(Program, Program.department_id == Department.id)
+                .where(*base_filters)
+            )
+            or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
+        major_name_sort = func.min(major_department.name).label('major_name_sort')
+        department_name_sort = func.min(Department.name).label('department_name_sort')
+        page_ids_result = await self._session.execute(
+            select(
+                Department.id.label('department_id'),
+                major_name_sort,
+                department_name_sort,
+            )
+            .join(major_department, Department.major_department_id == major_department.id)
+            .outerjoin(head_user, Department.head_user_id == head_user.id)
+            .outerjoin(Program, Program.department_id == Department.id)
+            .where(*base_filters)
+            .group_by(Department.id)
+            .order_by(major_name_sort.asc(), department_name_sort.asc(), Department.id.asc())
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
+        )
+        page_ids = [row.department_id for row in page_ids_result.all()]
+        if not page_ids:
+            return DepartmentsProgramsResponse(
+                departments=[],
+                major_departments=[
+                    MajorDepartmentOption(id=item.id, name=item.name, short_name=item.code)
+                    for item in major_departments
+                ],
+                head_users=[],
+                pagination=pagination,
+            )
+
         departments_result = await self._session.execute(
             select(Department, major_department.name, head_user.first_name, head_user.last_name)
             .join(major_department, Department.major_department_id == major_department.id)
             .outerjoin(head_user, Department.head_user_id == head_user.id)
             .options(selectinload(Department.programs))
-            .where(Department.university_id == university_id)
+            .where(Department.id.in_(page_ids))
             .order_by(major_department.name.asc(), Department.name.asc())
         )
 
-        department_rows: list[DepartmentRead] = []
+        department_rows_by_id: dict[int, DepartmentRead] = {}
         for department, major_name, head_first_name, head_last_name in departments_result.all():
             programs = sorted(
                 department.programs, key=lambda item: (item.program_code.lower(), item.name.lower())
             )
-            department_rows.append(
-                DepartmentRead(
-                    id=department.id,
-                    name=department.name,
-                    short_name=department.short_name,
-                    major_department_id=department.major_department_id,
-                    major_department_name=major_name,
-                    head_user_id=department.head_user_id,
-                    head_display_name=_full_name(head_first_name, head_last_name),
-                    programs=[
-                        ProgramRead(
-                            id=program.id,
-                            department_id=program.department_id,
-                            name=program.name,
-                            program_code=program.program_code,
-                        )
-                        for program in programs
-                    ],
-                )
+            department_rows_by_id[department.id] = DepartmentRead(
+                id=department.id,
+                name=department.name,
+                short_name=department.short_name,
+                major_department_id=department.major_department_id,
+                major_department_name=major_name,
+                head_user_id=department.head_user_id,
+                head_display_name=_full_name(head_first_name, head_last_name),
+                programs=[
+                    ProgramRead(
+                        id=program.id,
+                        department_id=program.department_id,
+                        name=program.name,
+                        program_code=program.program_code,
+                    )
+                    for program in programs
+                ],
             )
+        department_rows = [
+            department_rows_by_id[department_id]
+            for department_id in page_ids
+            if department_id in department_rows_by_id
+        ]
 
         assigned_department = aliased(Department)
         head_users_result = await self._session.execute(
@@ -559,6 +670,7 @@ class UniversitySetupService:
                 for item in major_departments
             ],
             head_users=sorted(grouped_users.values(), key=lambda item: item.full_name.lower()),
+            pagination=pagination,
         )
 
     async def analyze_departments_programs_import(
@@ -771,17 +883,43 @@ class UniversitySetupService:
             programs_skipped=programs_skipped,
         )
 
-    async def list_subjects(self, *, university_id: int | None) -> SubjectsResponse:
+    async def list_subjects(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        page: int = 1,
+        page_size: int = 25,
+    ) -> SubjectsResponse:
         if university_id is None:
-            return SubjectsResponse(subjects=[])
+            return SubjectsResponse(
+                subjects=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
+        filters = [Subject.university_id == university_id]
+        normalized_query = search_query.strip()
+        if normalized_query:
+            pattern = f'%{normalized_query}%'
+            filters.append(
+                or_(
+                    Subject.subject_name_abbreviated.ilike(pattern),
+                    Subject.subject_full_name.ilike(pattern),
+                )
+            )
+        total_items = int(
+            await self._session.scalar(select(func.count(Subject.id)).where(*filters)) or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
         result = await self._session.execute(
             select(Subject)
-            .where(Subject.university_id == university_id)
+            .where(*filters)
             .order_by(
                 Subject.subject_name_abbreviated.asc(),
                 Subject.subject_full_name.asc(),
                 Subject.id.asc(),
             )
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
         )
         return SubjectsResponse(
             subjects=[
@@ -791,16 +929,27 @@ class UniversitySetupService:
                     descriptive_title=subject.subject_full_name,
                 )
                 for subject in result.scalars().all()
-            ]
+            ],
+            pagination=pagination,
         )
 
     async def list_subject_offerings(
         self,
         *,
         university_id: int | None,
+        search_query: str = '',
+        subject_id: int | None = None,
+        faculty_id: int | None = None,
+        page: int = 1,
+        page_size: int = 25,
     ) -> SubjectOfferingsResponse:
         if university_id is None:
-            return SubjectOfferingsResponse(offerings=[], subjects=[], faculty=[])
+            return SubjectOfferingsResponse(
+                offerings=[],
+                subjects=[],
+                faculty=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
 
         subject_alias = aliased(Subject)
         faculty_alias = aliased(User)
@@ -808,6 +957,39 @@ class UniversitySetupService:
         school_year_alias = aliased(SchoolYear)
         modality_alias = aliased(Modality)
 
+        base_filters = [SubjectOffering.university_id == university_id]
+        if subject_id is not None:
+            base_filters.append(SubjectOffering.subject_id == subject_id)
+        if faculty_id is not None:
+            base_filters.append(SubjectOffering.faculty_id == faculty_id)
+        normalized_query = search_query.strip()
+        if normalized_query:
+            pattern = f'%{normalized_query}%'
+            base_filters.append(
+                or_(
+                    SubjectOffering.edp_code.ilike(pattern),
+                    subject_alias.subject_name_abbreviated.ilike(pattern),
+                    subject_alias.subject_full_name.ilike(pattern),
+                    faculty_alias.first_name.ilike(pattern),
+                    faculty_alias.last_name.ilike(pattern),
+                    SubjectOffering.room.ilike(pattern),
+                )
+            )
+
+        total_items = int(
+            await self._session.scalar(
+                select(func.count(distinct(SubjectOffering.id)))
+                .select_from(SubjectOffering)
+                .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
+                .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
+                .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+                .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+                .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
+                .where(*base_filters)
+            )
+            or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
         offerings_result = await self._session.execute(
             select(
                 SubjectOffering,
@@ -827,13 +1009,15 @@ class UniversitySetupService:
             .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
             .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
             .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
-            .where(SubjectOffering.university_id == university_id)
+            .where(*base_filters)
             .order_by(
                 school_year_alias.year_start.desc(),
                 school_year_alias.year_end.desc(),
                 school_term_alias.id.desc(),
                 SubjectOffering.edp_code.asc(),
             )
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
         )
 
         offerings = [
@@ -911,24 +1095,35 @@ class UniversitySetupService:
                 )
                 for user_id, first_name, last_name in faculty_result.all()
             ],
+            pagination=pagination,
         )
 
     async def list_enrollment_import_batches(
         self,
         *,
         university_id: int | None,
+        search_query: str = '',
+        academic_year_filter: str = 'all',
+        semester_filter: str = 'all',
+        page: int = 1,
+        page_size: int = 25,
     ) -> EnrollmentImportBatchesResponse:
         if university_id is None:
-            return EnrollmentImportBatchesResponse(batches=[])
+            return EnrollmentImportBatchesResponse(
+                batches=[],
+                academic_year_options=[],
+                semester_options=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
 
-        result = await self._session.execute(
+        grouped_subquery = (
             select(
-                SchoolTerm.id,
-                SchoolYear.year_start,
-                SchoolYear.year_end,
-                SchoolTerm.semester,
-                func.max(Enrollment.created_at),
-                func.count(Enrollment.id),
+                SchoolTerm.id.label('term_id'),
+                SchoolYear.year_start.label('year_start'),
+                SchoolYear.year_end.label('year_end'),
+                SchoolTerm.semester.label('semester'),
+                func.max(Enrollment.created_at).label('uploaded_at'),
+                func.count(Enrollment.id).label('rows_detected'),
             )
             .select_from(Enrollment)
             .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
@@ -941,7 +1136,69 @@ class UniversitySetupService:
                 SchoolYear.year_end,
                 SchoolTerm.semester,
             )
-            .order_by(func.max(Enrollment.created_at).desc(), SchoolTerm.id.desc())
+            .subquery()
+        )
+        academic_year_label = func.concat(
+            grouped_subquery.c.year_start,
+            '-',
+            grouped_subquery.c.year_end,
+        )
+        filters = []
+        if academic_year_filter != 'all':
+            filters.append(academic_year_label == academic_year_filter)
+        if semester_filter != 'all':
+            filters.append(grouped_subquery.c.semester == semester_filter)
+        normalized_query = search_query.strip()
+        if normalized_query:
+            pattern = f'%{normalized_query}%'
+            filters.append(
+                or_(
+                    academic_year_label.ilike(pattern),
+                    cast(grouped_subquery.c.semester, String).ilike(pattern),
+                )
+            )
+        total_items = int(
+            await self._session.scalar(
+                select(func.count()).select_from(grouped_subquery).where(*filters)
+            )
+            or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
+        result = await self._session.execute(
+            select(
+                grouped_subquery.c.term_id,
+                grouped_subquery.c.year_start,
+                grouped_subquery.c.year_end,
+                grouped_subquery.c.semester,
+                grouped_subquery.c.uploaded_at,
+                grouped_subquery.c.rows_detected,
+            )
+            .select_from(grouped_subquery)
+            .where(*filters)
+            .order_by(grouped_subquery.c.uploaded_at.desc(), grouped_subquery.c.term_id.desc())
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
+        )
+        option_rows = (
+            await self._session.execute(
+                select(
+                    grouped_subquery.c.year_start,
+                    grouped_subquery.c.year_end,
+                    grouped_subquery.c.semester,
+                )
+                .select_from(grouped_subquery)
+                .order_by(grouped_subquery.c.year_start.desc(), grouped_subquery.c.year_end.desc())
+            )
+        ).all()
+        academic_year_options = sorted(
+            {f'{year_start}-{year_end}' for year_start, year_end, _semester in option_rows},
+            reverse=True,
+        )
+        semester_options = sorted(
+            {
+                semester.value if hasattr(semester, 'value') else str(semester)
+                for _year_start, _year_end, semester in option_rows
+            }
         )
         return EnrollmentImportBatchesResponse(
             batches=[
@@ -964,7 +1221,10 @@ class UniversitySetupService:
                     uploaded_at,
                     rows_detected,
                 ) in result.all()
-            ]
+            ],
+            academic_year_options=academic_year_options,
+            semester_options=semester_options,
+            pagination=pagination,
         )
 
     async def export_enrollment_import_batch_csv(
@@ -1050,18 +1310,61 @@ class UniversitySetupService:
         self,
         *,
         university_id: int | None,
+        search_query: str = '',
+        academic_year_filter: str = 'all',
+        page: int = 1,
+        page_size: int = 25,
     ) -> HistoricalEvaluationArchivesResponse:
         if university_id is None:
-            return HistoricalEvaluationArchivesResponse(archives=[])
+            return HistoricalEvaluationArchivesResponse(
+                archives=[],
+                academic_year_options=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
 
+        filters = [HistoricalEvaluationArchive.university_id == university_id]
+        if academic_year_filter != 'all':
+            filters.append(HistoricalEvaluationArchive.academic_year_label == academic_year_filter)
+        normalized_query = search_query.strip()
+        if normalized_query:
+            pattern = f'%{normalized_query}%'
+            filters.append(
+                or_(
+                    HistoricalEvaluationArchive.academic_year_label.ilike(pattern),
+                    HistoricalEvaluationArchive.semester_label.ilike(pattern),
+                    HistoricalEvaluationArchive.source_label.ilike(pattern),
+                    HistoricalEvaluationArchive.template_name_snapshot.ilike(pattern),
+                    cast(HistoricalEvaluationArchive.education_level, String).ilike(pattern),
+                )
+            )
+        total_items = int(
+            await self._session.scalar(
+                select(func.count(HistoricalEvaluationArchive.id)).where(*filters)
+            )
+            or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
         result = await self._session.execute(
             select(HistoricalEvaluationArchive)
-            .where(HistoricalEvaluationArchive.university_id == university_id)
+            .where(*filters)
             .order_by(
                 HistoricalEvaluationArchive.created_at.desc(), HistoricalEvaluationArchive.id.desc()
             )
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
         )
         archives = result.scalars().all()
+        academic_year_rows = (
+            (
+                await self._session.execute(
+                    select(distinct(HistoricalEvaluationArchive.academic_year_label))
+                    .where(HistoricalEvaluationArchive.university_id == university_id)
+                    .order_by(HistoricalEvaluationArchive.academic_year_label.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
         return HistoricalEvaluationArchivesResponse(
             archives=[
                 HistoricalEvaluationArchiveRead(
@@ -1096,7 +1399,9 @@ class UniversitySetupService:
                     download_available=bool(archive.row_count),
                 )
                 for archive in archives
-            ]
+            ],
+            academic_year_options=[str(value) for value in academic_year_rows if value],
+            pagination=pagination,
         )
 
     async def download_historical_evaluations_import_template(
@@ -1131,59 +1436,11 @@ class UniversitySetupService:
         self,
         *,
         university_id: int | None,
+        created_by_user_id: int | None,
         metadata: HistoricalEvaluationsImportMetadata,
         file: UploadFile,
-    ) -> HistoricalEvaluationsImportAnalyzeResponse:
-        if university_id is None:
-            return HistoricalEvaluationsImportAnalyzeResponse(
-                rows_detected=0,
-                valid_rows=0,
-                warning_count=0,
-                error_count=1,
-                global_errors=['Your account is not linked to a university.'],
-            )
-
-        rows, global_errors = await _parse_historical_evaluations_import_file(file)
-        try:
-            internal_metadata, _, _ = await self._resolve_historical_import_context(
-                university_id=university_id,
-                metadata=metadata,
-            )
-        except UniversitySetupServiceError as exc:
-            global_errors = [*global_errors, exc.message]
-            return HistoricalEvaluationsImportAnalyzeResponse(
-                rows_detected=len(rows),
-                valid_rows=0,
-                warning_count=0,
-                error_count=len(global_errors),
-                global_errors=global_errors,
-                rows=[],
-                duplicate_candidates=[],
-            )
-
-        validation = await self._validate_historical_evaluation_import_rows(
-            university_id=university_id,
-            metadata=internal_metadata,
-            rows=rows,
-            global_errors=global_errors,
-        )
-        return HistoricalEvaluationsImportAnalyzeResponse(
-            rows_detected=validation.rows_detected,
-            valid_rows=validation.valid_rows,
-            warning_count=validation.warning_count,
-            error_count=validation.error_count,
-            global_errors=validation.global_errors,
-            rows=validation.rows,
-            duplicate_candidates=validation.duplicate_candidates,
-        )
-
-    async def apply_historical_evaluations_import(
-        self,
-        *,
-        university_id: int | None,
-        created_by_user_id: int | None,
-        payload: HistoricalEvaluationsImportApplyRequest,
-    ) -> HistoricalEvaluationsImportApplyResponse:
+        request_id: str | None = None,
+    ) -> HistoricalEvaluationsImportSessionResponse:
         if university_id is None:
             raise UniversitySetupServiceError(
                 status_code=400,
@@ -1191,68 +1448,1267 @@ class UniversitySetupService:
                 message='Your account is not linked to a university.',
             )
 
-        rows = [
-            _HistoricalEvaluationImportRow(
-                row_number=item.row_number,
-                student_school_id=_normalize_historical_optional(item.student_school_id),
-                student_last_name=item.student_last_name,
-                student_first_name=item.student_first_name,
-                subject_offering_edp_code=_normalize_historical_optional(
-                    item.subject_offering_edp_code
-                ),
-                subject_title=item.subject_title,
-                subject_sub_type=_normalize_historical_optional(item.subject_sub_type),
-                faculty_school_id=_normalize_historical_optional(item.faculty_school_id),
-                faculty_last_name=item.faculty_last_name,
-                faculty_first_name=item.faculty_first_name,
-                major_department_label=item.major_department_label,
-                department_label=_normalize_historical_optional(item.department_label),
-                program_label=_normalize_historical_optional(item.program_label),
-                class_section_label=_normalize_historical_optional(item.class_section_label),
-                active_term_label=_normalize_historical_optional(item.active_term_label),
-                registered_on_raw=item.registered_on,
-                registered_on=_parse_historical_registered_on(item.registered_on),
-                sections=[
-                    _HistoricalEvaluationSectionRow(
-                        section_number=section.section_number,
-                        rating_values_csv=section.rating_values_csv,
-                        section_score_raw=(
-                            str(section.section_score)
-                            if section.section_score is not None
-                            else None
-                        ),
-                        section_score=section.section_score,
-                    )
-                    for section in item.sections
-                ],
-                open_responses=[
-                    _HistoricalEvaluationOpenResponseRow(
-                        response_order=response.response_order,
-                        response_text=_normalize_historical_optional(response.response_text),
-                    )
-                    for response in item.open_responses
-                ],
+        try:
+            staged_upload = await stage_import_upload(
+                file=file,
+                import_kind='historical-evaluations',
             )
-            for item in payload.rows
-        ]
+        except UniversitySetupImportFileError as exc:
+            raise UniversitySetupServiceError(
+                status_code=exc.status_code,
+                code=exc.code,
+                message=exc.message,
+            ) from exc
 
-        metadata, template, template_version = await self._resolve_historical_import_context(
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.create_session(
             university_id=university_id,
-            metadata=payload,
+            created_by_user_id=created_by_user_id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+            staged_upload=staged_upload,
+            metadata=metadata.model_dump(mode='json'),
         )
-        validation = await self._validate_historical_evaluation_import_rows(
-            university_id=university_id,
-            metadata=metadata,
-            rows=rows,
-            global_errors=[],
+
+        from app.jobs.university_setup_imports import (
+            queue_import_analysis_job,
+            queue_import_cleanup_job,
         )
-        if validation.error_count > 0 or validation.global_errors:
+
+        import_session.cleanup_job_id = queue_import_cleanup_job(
+            session_id=import_session.id,
+            when=import_session.expires_at,
+            request_id=request_id,
+        )
+        import_session.analyze_job_id = queue_import_analysis_job(
+            session_id=import_session.id,
+            request_id=request_id,
+        )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return await self._serialize_historical_import_session(import_session)
+
+    async def apply_historical_evaluations_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: HistoricalEvaluationsImportApplyRequest,
+        request_id: str | None = None,
+    ) -> HistoricalEvaluationsImportSessionResponse:
+        if university_id is None:
             raise UniversitySetupServiceError(
                 status_code=400,
-                code='IMPORT_VALIDATION_FAILED',
-                message='Resolve all import errors before applying the file.',
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
             )
 
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+            session_id=payload.session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            raise UniversitySetupServiceError(
+                status_code=410,
+                code='IMPORT_SESSION_EXPIRED',
+                message='Import session has expired. Upload the file again.',
+            )
+        if import_session.status not in RETRYABLE_APPLY_STATUSES:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_NOT_READY',
+                message='This import session is not ready to apply.',
+            )
+
+        from app.jobs.university_setup_imports import queue_import_apply_job
+
+        import_session.status = UniversitySetupImportStatus.APPLY_QUEUED
+        import_session.last_error_code = None
+        import_session.last_error_message = None
+        import_session.apply_job_id = queue_import_apply_job(
+            session_id=import_session.id,
+            request_id=request_id,
+        )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return await self._serialize_historical_import_session(import_session)
+
+    async def get_active_historical_import_session(
+        self,
+        *,
+        university_id: int | None,
+    ) -> HistoricalEvaluationsImportSessionLookupResponse:
+        if university_id is None:
+            return HistoricalEvaluationsImportSessionLookupResponse(session=None)
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_active_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+        )
+        return HistoricalEvaluationsImportSessionLookupResponse(
+            session=(
+                await self._serialize_historical_import_session(import_session)
+                if import_session is not None
+                else None
+            )
+        )
+
+    async def get_historical_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> HistoricalEvaluationsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        return await self._serialize_historical_import_session(import_session)
+
+    async def list_import_sessions_overview(
+        self,
+        *,
+        university_id: int | None,
+        import_type: str,
+        status: str,
+        search_query: str,
+        page: int,
+        page_size: int,
+    ) -> UniversitySetupImportOverviewResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        if import_type not in {
+            'all',
+            'departments_programs',
+            'subjects',
+            'subject_offerings',
+            'enrollments',
+            'users',
+            'historical_evaluations',
+        }:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_TYPE_INVALID',
+                message='Invalid import type filter.',
+            )
+        if status not in {'all', 'in_progress', 'ready_for_review', 'failed', 'completed'}:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='IMPORT_STATUS_INVALID',
+                message='Invalid import status filter.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        items, pagination, summary = await session_service.list_overview_page(
+            university_id=university_id,
+            page=page,
+            page_size=page_size,
+            import_type_filter=import_type,  # type: ignore[arg-type]
+            status_filter=status,  # type: ignore[arg-type]
+            search_query=search_query,
+        )
+        return UniversitySetupImportOverviewResponse(
+            items=items,
+            pagination=pagination,
+            summary=summary,
+        )
+
+    async def get_setup_readiness(
+        self,
+        *,
+        university_id: int | None,
+    ) -> UniversitySetupReadinessResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        department_count = int(
+            await self._session.scalar(
+                select(func.count(Department.id)).where(Department.university_id == university_id)
+            )
+            or 0
+        )
+        program_count = int(
+            await self._session.scalar(
+                select(func.count(Program.id)).where(Program.university_id == university_id)
+            )
+            or 0
+        )
+        subject_count = int(
+            await self._session.scalar(
+                select(func.count(Subject.id)).where(Subject.university_id == university_id)
+            )
+            or 0
+        )
+        faculty_count = int(
+            await self._session.scalar(
+                select(func.count(distinct(User.id)))
+                .select_from(User)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    User.university_id == university_id,
+                    User.is_active.is_(True),
+                    Role.name == RoleName.FACULTY.value,
+                )
+            )
+            or 0
+        )
+        student_count = int(
+            await self._session.scalar(
+                select(func.count(distinct(User.id)))
+                .select_from(User)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    User.university_id == university_id,
+                    User.is_active.is_(True),
+                    Role.name == RoleName.STUDENT.value,
+                )
+            )
+            or 0
+        )
+        offering_count = int(
+            await self._session.scalar(
+                select(func.count(SubjectOffering.id)).where(
+                    SubjectOffering.university_id == university_id
+                )
+            )
+            or 0
+        )
+        eligible_template_count = int(
+            await self._session.scalar(
+                select(func.count(EvaluationTemplate.id)).where(
+                    EvaluationTemplate.university_id == university_id,
+                    EvaluationTemplate.intended_evaluator == IntendedEvaluator.STUDENT,
+                )
+            )
+            or 0
+        )
+        items = [
+            UniversitySetupReadinessStatus(
+                view='university_setup_departments_programs',
+                title='Departments & Programs',
+                status='ready',
+                action_label='Manage structure',
+                action_view='university_setup_departments_programs',
+                message=(
+                    'Programs stay attached to departments, while departments can exist '
+                    'without programs.'
+                ),
+                count=department_count,
+            ),
+            UniversitySetupReadinessStatus(
+                view='university_setup_subjects',
+                title='Subjects',
+                status='recommended' if subject_count == 0 else 'ready',
+                action_label='Manage subjects',
+                action_view='university_setup_subjects',
+                message='Create subjects before loading offerings that reference course codes.',
+                count=subject_count,
+            ),
+            UniversitySetupReadinessStatus(
+                view='university_setup_subject_offerings',
+                title='Subject Offerings',
+                status='blocked' if subject_count == 0 or faculty_count == 0 else 'ready',
+                action_label='Open prerequisites',
+                action_view=(
+                    'university_setup_subjects' if subject_count == 0 else 'university_setup_users'
+                ),
+                message=(
+                    'Subject offerings need at least one subject and one active faculty user.'
+                ),
+                count=offering_count,
+            ),
+            UniversitySetupReadinessStatus(
+                view='university_setup_enrollments',
+                title='Enrollments',
+                status='blocked' if student_count == 0 or offering_count == 0 else 'ready',
+                action_label='Open prerequisites',
+                action_view=(
+                    'university_setup_users'
+                    if student_count == 0
+                    else 'university_setup_subject_offerings'
+                ),
+                message='Enrollment imports need active student users and subject offerings.',
+                count=student_count,
+            ),
+            UniversitySetupReadinessStatus(
+                view='university_setup_historical_data',
+                title='Historical Evaluations',
+                status='blocked' if eligible_template_count == 0 else 'ready',
+                action_label='Open prerequisites',
+                action_view='evaluation_form',
+                message='Historical imports require a student evaluation form template.',
+                count=eligible_template_count,
+            ),
+        ]
+        if department_count == 0 and program_count == 0:
+            items[0] = items[0].model_copy(
+                update={
+                    'status': 'recommended',
+                    'message': (
+                        'Start with departments. Programs can be added later under a department.'
+                    ),
+                }
+            )
+        return UniversitySetupReadinessResponse(items=items)
+
+    async def _create_import_session(
+        self,
+        *,
+        university_id: int,
+        created_by_user_id: int | None,
+        import_type: UniversitySetupImportType,
+        import_kind: str,
+        file: UploadFile,
+        request_id: str | None = None,
+        metadata: dict[str, object] | None = None,
+    ) -> UniversitySetupImportSession:
+        try:
+            staged_upload = await stage_import_upload(file=file, import_kind=import_kind)
+        except UniversitySetupImportFileError as exc:
+            raise UniversitySetupServiceError(
+                status_code=exc.status_code,
+                code=exc.code,
+                message=exc.message,
+            ) from exc
+
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.create_session(
+            university_id=university_id,
+            created_by_user_id=created_by_user_id,
+            import_type=import_type,
+            staged_upload=staged_upload,
+            metadata=metadata,
+        )
+
+        from app.jobs.university_setup_imports import (
+            queue_import_analysis_job,
+            queue_import_cleanup_job,
+        )
+
+        import_session.cleanup_job_id = queue_import_cleanup_job(
+            session_id=import_session.id,
+            when=import_session.expires_at,
+            request_id=request_id,
+        )
+        import_session.analyze_job_id = queue_import_analysis_job(
+            session_id=import_session.id,
+            request_id=request_id,
+        )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return import_session
+
+    async def _queue_import_apply(
+        self,
+        *,
+        university_id: int,
+        import_type: UniversitySetupImportType,
+        session_id: int,
+        request_id: str | None = None,
+        metadata_updates: dict[str, object] | None = None,
+    ) -> UniversitySetupImportSession:
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=import_type,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            raise UniversitySetupServiceError(
+                status_code=410,
+                code='IMPORT_SESSION_EXPIRED',
+                message='Import session has expired. Upload the file again.',
+            )
+        if import_session.status not in RETRYABLE_APPLY_STATUSES:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_NOT_READY',
+                message='This import session is not ready to apply.',
+            )
+
+        from app.jobs.university_setup_imports import queue_import_apply_job
+
+        metadata = dict(import_session.metadata_json or {})
+        if metadata_updates:
+            metadata.update(metadata_updates)
+        import_session.metadata_json = metadata
+        import_session.status = UniversitySetupImportStatus.APPLY_QUEUED
+        import_session.last_error_code = None
+        import_session.last_error_message = None
+        import_session.apply_job_id = queue_import_apply_job(
+            session_id=import_session.id,
+            request_id=request_id,
+        )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return import_session
+
+    async def _get_import_session_checked(
+        self,
+        *,
+        university_id: int,
+        import_type: UniversitySetupImportType,
+        session_id: int,
+    ) -> UniversitySetupImportSession:
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=import_type,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        return import_session
+
+    async def analyze_departments_programs_import_async(
+        self,
+        *,
+        university_id: int | None,
+        created_by_user_id: int | None,
+        file: UploadFile,
+        request_id: str | None = None,
+    ) -> DepartmentsProgramsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._create_import_session(
+            university_id=university_id,
+            created_by_user_id=created_by_user_id,
+            import_type=UniversitySetupImportType.DEPARTMENTS_PROGRAMS,
+            import_kind='departments-programs',
+            file=file,
+            request_id=request_id,
+        )
+        return await self._serialize_departments_programs_import_session(import_session)
+
+    async def apply_departments_programs_import_async(
+        self,
+        *,
+        university_id: int | None,
+        payload: DepartmentsProgramsImportApplyRequest,
+        request_id: str | None = None,
+    ) -> DepartmentsProgramsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._queue_import_apply(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.DEPARTMENTS_PROGRAMS,
+            session_id=payload.session_id,
+            request_id=request_id,
+            metadata_updates={'duplicate_mode': payload.duplicate_mode},
+        )
+        return await self._serialize_departments_programs_import_session(import_session)
+
+    async def get_active_departments_programs_import_session(
+        self,
+        *,
+        university_id: int | None,
+    ) -> DepartmentsProgramsImportSessionLookupResponse:
+        if university_id is None:
+            return DepartmentsProgramsImportSessionLookupResponse(session=None)
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_active_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.DEPARTMENTS_PROGRAMS,
+        )
+        return DepartmentsProgramsImportSessionLookupResponse(
+            session=(
+                await self._serialize_departments_programs_import_session(import_session)
+                if import_session is not None
+                else None
+            )
+        )
+
+    async def get_departments_programs_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> DepartmentsProgramsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._get_import_session_checked(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.DEPARTMENTS_PROGRAMS,
+            session_id=session_id,
+        )
+        return await self._serialize_departments_programs_import_session(import_session)
+
+    async def list_departments_programs_import_session_rows(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+        row_type_filter: str = 'all',
+    ) -> DepartmentsProgramsImportSessionRowsResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._get_import_session_checked(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.DEPARTMENTS_PROGRAMS,
+            session_id=session_id,
+        )
+        del import_session
+        rows, pagination = await self._list_departments_programs_rows_page(
+            session_id=session_id,
+            page=page,
+            page_size=page_size,
+            status_filter=status_filter,
+            row_type_filter=row_type_filter,
+        )
+        return DepartmentsProgramsImportSessionRowsResponse(rows=rows, pagination=pagination)
+
+    async def analyze_subjects_import_async(
+        self,
+        *,
+        university_id: int | None,
+        created_by_user_id: int | None,
+        file: UploadFile,
+        request_id: str | None = None,
+    ) -> SubjectsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._create_import_session(
+            university_id=university_id,
+            created_by_user_id=created_by_user_id,
+            import_type=UniversitySetupImportType.SUBJECTS,
+            import_kind='subjects',
+            file=file,
+            request_id=request_id,
+        )
+        return await self._serialize_subjects_import_session(import_session)
+
+    async def apply_subjects_import_async(
+        self,
+        *,
+        university_id: int | None,
+        payload: SubjectsImportApplyRequest,
+        request_id: str | None = None,
+    ) -> SubjectsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._queue_import_apply(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECTS,
+            session_id=payload.session_id,
+            request_id=request_id,
+            metadata_updates={'duplicate_mode': payload.duplicate_mode},
+        )
+        return await self._serialize_subjects_import_session(import_session)
+
+    async def get_active_subjects_import_session(
+        self,
+        *,
+        university_id: int | None,
+    ) -> SubjectsImportSessionLookupResponse:
+        if university_id is None:
+            return SubjectsImportSessionLookupResponse(session=None)
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_active_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECTS,
+        )
+        return SubjectsImportSessionLookupResponse(
+            session=(
+                await self._serialize_subjects_import_session(import_session)
+                if import_session is not None
+                else None
+            )
+        )
+
+    async def get_subjects_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> SubjectsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._get_import_session_checked(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECTS,
+            session_id=session_id,
+        )
+        return await self._serialize_subjects_import_session(import_session)
+
+    async def list_subjects_import_session_rows(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+    ) -> SubjectsImportSessionRowsResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECTS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        rows, pagination = await session_service.list_rows_page(
+            session_id=session_id,
+            page=page,
+            page_size=page_size,
+            status_filter=status_filter,
+        )
+        return SubjectsImportSessionRowsResponse(
+            rows=[SubjectsImportRowPreview.model_validate(row.payload_json) for row in rows],
+            pagination=pagination,
+        )
+
+    async def analyze_subject_offerings_import_async(
+        self,
+        *,
+        university_id: int | None,
+        created_by_user_id: int | None,
+        file: UploadFile,
+        request_id: str | None = None,
+    ) -> SubjectOfferingsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._create_import_session(
+            university_id=university_id,
+            created_by_user_id=created_by_user_id,
+            import_type=UniversitySetupImportType.SUBJECT_OFFERINGS,
+            import_kind='subject-offerings',
+            file=file,
+            request_id=request_id,
+        )
+        return await self._serialize_subject_offerings_import_session(import_session)
+
+    async def apply_subject_offerings_import_async(
+        self,
+        *,
+        university_id: int | None,
+        payload: SubjectOfferingsImportApplyRequest,
+        request_id: str | None = None,
+    ) -> SubjectOfferingsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._queue_import_apply(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECT_OFFERINGS,
+            session_id=payload.session_id,
+            request_id=request_id,
+            metadata_updates={'duplicate_mode': payload.duplicate_mode},
+        )
+        return await self._serialize_subject_offerings_import_session(import_session)
+
+    async def get_active_subject_offerings_import_session(
+        self,
+        *,
+        university_id: int | None,
+    ) -> SubjectOfferingsImportSessionLookupResponse:
+        if university_id is None:
+            return SubjectOfferingsImportSessionLookupResponse(session=None)
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_active_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECT_OFFERINGS,
+        )
+        return SubjectOfferingsImportSessionLookupResponse(
+            session=(
+                await self._serialize_subject_offerings_import_session(import_session)
+                if import_session is not None
+                else None
+            )
+        )
+
+    async def get_subject_offerings_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> SubjectOfferingsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._get_import_session_checked(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECT_OFFERINGS,
+            session_id=session_id,
+        )
+        return await self._serialize_subject_offerings_import_session(import_session)
+
+    async def list_subject_offerings_import_session_rows(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+    ) -> SubjectOfferingsImportSessionRowsResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.SUBJECT_OFFERINGS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        rows, pagination = await session_service.list_rows_page(
+            session_id=session_id,
+            page=page,
+            page_size=page_size,
+            status_filter=status_filter,
+        )
+        return SubjectOfferingsImportSessionRowsResponse(
+            rows=[
+                SubjectOfferingsImportRowPreview.model_validate(row.payload_json) for row in rows
+            ],
+            pagination=pagination,
+        )
+
+    async def analyze_enrollment_import_async(
+        self,
+        *,
+        university_id: int | None,
+        created_by_user_id: int | None,
+        file: UploadFile,
+        request_id: str | None = None,
+    ) -> EnrollmentImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._create_import_session(
+            university_id=university_id,
+            created_by_user_id=created_by_user_id,
+            import_type=UniversitySetupImportType.ENROLLMENTS,
+            import_kind='enrollments',
+            file=file,
+            request_id=request_id,
+        )
+        return await self._serialize_enrollment_import_session(import_session)
+
+    async def apply_enrollment_import_async(
+        self,
+        *,
+        university_id: int | None,
+        payload: EnrollmentImportApplyRequest,
+        request_id: str | None = None,
+    ) -> EnrollmentImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._queue_import_apply(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.ENROLLMENTS,
+            session_id=payload.session_id,
+            request_id=request_id,
+        )
+        return await self._serialize_enrollment_import_session(import_session)
+
+    async def get_active_enrollment_import_session(
+        self,
+        *,
+        university_id: int | None,
+    ) -> EnrollmentImportSessionLookupResponse:
+        if university_id is None:
+            return EnrollmentImportSessionLookupResponse(session=None)
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_active_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.ENROLLMENTS,
+        )
+        return EnrollmentImportSessionLookupResponse(
+            session=(
+                await self._serialize_enrollment_import_session(import_session)
+                if import_session is not None
+                else None
+            )
+        )
+
+    async def get_enrollment_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> EnrollmentImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        import_session = await self._get_import_session_checked(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.ENROLLMENTS,
+            session_id=session_id,
+        )
+        return await self._serialize_enrollment_import_session(import_session)
+
+    async def list_enrollment_import_session_rows(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+    ) -> EnrollmentImportSessionRowsResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.ENROLLMENTS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        rows, pagination = await session_service.list_rows_page(
+            session_id=session_id,
+            page=page,
+            page_size=page_size,
+            status_filter=status_filter,
+        )
+        return EnrollmentImportSessionRowsResponse(
+            rows=[EnrollmentImportRowPreview.model_validate(row.payload_json) for row in rows],
+            pagination=pagination,
+        )
+
+    async def list_historical_import_session_rows(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+    ) -> HistoricalEvaluationsImportSessionRowsResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        rows, pagination = await session_service.list_rows_page(
+            session_id=session_id,
+            page=page,
+            page_size=page_size,
+            status_filter=status_filter,
+        )
+        return HistoricalEvaluationsImportSessionRowsResponse(
+            rows=[
+                HistoricalEvaluationsImportRowPreview.model_validate(row.payload_json)
+                for row in rows
+            ],
+            pagination=pagination,
+        )
+
+    async def run_historical_import_analysis_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.HISTORICAL_EVALUATIONS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+
+        try:
+            import_session.status = UniversitySetupImportStatus.ANALYZING
+            await self._session.commit()
+
+            metadata_payload = HistoricalEvaluationsImportMetadata.model_validate(
+                import_session.metadata_json or {}
+            )
+            rows, global_errors = _parse_historical_evaluations_import_staged_file(
+                file_path=Path(import_session.source_file_path or ''),
+                filename=import_session.source_filename,
+            )
+            try:
+                internal_metadata, _, _ = await self._resolve_historical_import_context(
+                    university_id=import_session.university_id,
+                    metadata=metadata_payload,
+                )
+            except UniversitySetupServiceError as exc:
+                global_errors = [*global_errors, exc.message]
+                internal_metadata = None
+
+            if internal_metadata is None:
+                validation = _HistoricalEvaluationImportValidationResult(
+                    rows=[],
+                    duplicate_candidates=[],
+                    global_errors=global_errors,
+                    rows_detected=len(rows),
+                    valid_rows=0,
+                    warning_count=0,
+                    error_count=len(global_errors),
+                )
+            else:
+                validation = await self._validate_historical_evaluation_import_rows(
+                    university_id=import_session.university_id,
+                    metadata=internal_metadata,
+                    rows=rows,
+                    global_errors=global_errors,
+                )
+
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[_historical_preview_to_import_row_record(row) for row in validation.rows],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                item.model_dump(mode='json') for item in validation.duplicate_candidates
+            ]
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session,
+                    import_session=import_session,
+                )
+            else:
+                import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+                import_session.last_error_code = None
+                import_session.last_error_message = None
+            await session_service.delete_staged_file(session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'analyzed',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupServiceError as exc:
+            await self._session.rollback()
+            await self._fail_historical_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=True,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.ANALYSIS_FAILED.value,
+            }
+        except Exception as exc:
+            await self._session.rollback()
+            await self._fail_historical_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code='IMPORT_ANALYSIS_FAILED',
+                message='Unable to analyze the historical import file.',
+                clear_rows=True,
+            )
+            raise exc
+
+    async def run_historical_import_apply_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.HISTORICAL_EVALUATIONS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+
+        try:
+            import_session.status = UniversitySetupImportStatus.APPLYING
+            await self._session.commit()
+
+            metadata_payload = HistoricalEvaluationsImportMetadata.model_validate(
+                import_session.metadata_json or {}
+            )
+            rows = await self._load_historical_import_rows(session_id=import_session.id)
+            metadata, template, template_version = await self._resolve_historical_import_context(
+                university_id=import_session.university_id,
+                metadata=metadata_payload,
+            )
+            validation = await self._validate_historical_evaluation_import_rows(
+                university_id=import_session.university_id,
+                metadata=metadata,
+                rows=rows,
+                global_errors=[],
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[_historical_preview_to_import_row_record(row) for row in validation.rows],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                item.model_dump(mode='json') for item in validation.duplicate_candidates
+            ]
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.APPLY_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = (
+                    'Resolve all import errors before applying the file.'
+                )
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session,
+                    import_session=import_session,
+                )
+                await self._session.commit()
+                return {
+                    'session_id': session_id,
+                    'action': 'validation_failed',
+                    'status': import_session.status.value,
+                }
+
+            summary = await self._apply_historical_import_rows(
+                university_id=import_session.university_id,
+                created_by_user_id=import_session.created_by_user_id,
+                metadata=metadata,
+                template=template,
+                template_version=template_version,
+                rows=rows,
+                validation=validation,
+            )
+            import_session.result_summary_json = summary.model_dump(mode='json')
+            import_session.status = UniversitySetupImportStatus.COMPLETED
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.global_errors_json = []
+            import_session.completed_at = ensure_timezone(now())
+            await session_service.clear_rows(session_id=import_session.id)
+            await create_import_outcome_notification(self._session, import_session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'applied',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupServiceError as exc:
+            await self._session.rollback()
+            await self._fail_historical_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=False,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.APPLY_FAILED.value,
+            }
+        except Exception as exc:
+            await self._session.rollback()
+            await self._fail_historical_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code='IMPORT_APPLY_FAILED',
+                message='Unable to apply the historical import.',
+                clear_rows=False,
+            )
+            raise exc
+
+    async def _fail_historical_import_session(
+        self,
+        *,
+        session_id: int,
+        status: UniversitySetupImportStatus,
+        code: str,
+        message: str,
+        clear_rows: bool,
+    ) -> None:
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return
+        import_session.status = status
+        import_session.last_error_code = code
+        import_session.last_error_message = message
+        import_session.global_errors_json = [message]
+        import_session.error_count = max(1, import_session.error_count)
+        import_session.completed_at = ensure_timezone(now())
+        await session_service.delete_staged_file(session=import_session)
+        if clear_rows:
+            await session_service.clear_rows(session_id=session_id)
+        await create_import_outcome_notification(self._session, import_session=import_session)
+        await self._session.commit()
+
+    async def _load_historical_import_rows(
+        self,
+        *,
+        session_id: int,
+    ) -> list[_HistoricalEvaluationImportRow]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        return [
+            _historical_import_row_from_payload(row.payload_json) for row in result.scalars().all()
+        ]
+
+    async def _apply_historical_import_rows(
+        self,
+        *,
+        university_id: int,
+        created_by_user_id: int | None,
+        metadata: _HistoricalEvaluationImportMetadata,
+        template: EvaluationTemplate,
+        template_version: EvaluationTemplateVersion | None,
+        rows: list[_HistoricalEvaluationImportRow],
+        validation: _HistoricalEvaluationImportValidationResult,
+    ) -> HistoricalEvaluationsImportApplyResponse:
         archive_fingerprint = _historical_archive_fingerprint(metadata=metadata, rows=rows)
         duplicate_archive_id = await self._session.scalar(
             select(HistoricalEvaluationArchive.id).where(
@@ -1289,76 +2745,93 @@ class UniversitySetupService:
         await self._session.flush()
 
         preview_by_row = {preview.row_number: preview for preview in validation.rows}
+        offering_summaries = await self._load_subject_offerings_by_edp_code(
+            university_id=university_id
+        )
+        open_questions_by_order = {
+            question.response_order: question
+            for question in metadata.template_context.open_questions
+        }
         records_created = 0
         sections_created = 0
-        for row in rows:
-            preview = preview_by_row[row.row_number]
-            record = HistoricalEvaluationRecord(
-                archive_id=archive.id,
-                source_row_number=row.row_number,
-                student_school_id=row.student_school_id,
-                student_first_name=row.student_first_name,
-                student_last_name=row.student_last_name,
-                faculty_school_id=row.faculty_school_id,
-                faculty_first_name=row.faculty_first_name,
-                faculty_last_name=row.faculty_last_name,
-                subject_offering_edp_code=row.subject_offering_edp_code,
-                subject_title=row.subject_title,
-                subject_sub_type=row.subject_sub_type,
-                major_department_label=row.major_department_label,
-                department_label=row.department_label,
-                program_label=row.program_label,
-                class_section_label=row.class_section_label,
-                active_term_label=row.active_term_label,
-                registered_on=row.registered_on,
-                raw_row_json=_historical_row_to_raw_json(row),
-                student_user_id=preview.matched_student_id,
-                faculty_user_id=preview.matched_faculty_id,
-                subject_id=None,
-                subject_offering_id=preview.matched_subject_offering_id,
-                source_submission_id=None,
-            )
-            if preview.matched_subject_offering_id is not None:
-                offering = await self._session.get(
-                    SubjectOffering, preview.matched_subject_offering_id
-                )
-                if offering is not None:
-                    record.subject_id = offering.subject_id
-            self._session.add(record)
-            await self._session.flush()
-            records_created += 1
+        batch_size = settings.university_setup_import_batch_size
 
-            for section in row.sections:
-                self._session.add(
-                    HistoricalEvaluationSection(
-                        record_id=record.id,
-                        section_number=section.section_number,
-                        rating_values_csv=section.rating_values_csv,
-                        section_score=section.section_score,
-                    )
+        for start in range(0, len(rows), batch_size):
+            batch = rows[start : start + batch_size]
+            record_models: list[HistoricalEvaluationRecord] = []
+            for row in batch:
+                preview = preview_by_row[row.row_number]
+                offering_summary = (
+                    offering_summaries.get(_normalized_key(row.subject_offering_edp_code))
+                    if row.subject_offering_edp_code is not None
+                    else None
                 )
-                sections_created += 1
-
-            open_questions_by_order = {
-                question.response_order: question
-                for question in metadata.template_context.open_questions
-            }
-            for response in row.open_responses:
-                normalized_response = _normalize_historical_optional(response.response_text)
-                if normalized_response is None:
-                    continue
-                question = open_questions_by_order.get(response.response_order)
-                self._session.add(
-                    HistoricalEvaluationOpenResponse(
-                        record_id=record.id,
-                        response_order=response.response_order,
-                        response_text=normalized_response,
-                        question_prompt_snapshot=question.prompt if question is not None else None,
-                        template_question_id=(
-                            question.template_question_id if question is not None else None
+                record_models.append(
+                    HistoricalEvaluationRecord(
+                        archive_id=archive.id,
+                        source_row_number=row.row_number,
+                        student_school_id=row.student_school_id,
+                        student_first_name=row.student_first_name,
+                        student_last_name=row.student_last_name,
+                        faculty_school_id=row.faculty_school_id,
+                        faculty_first_name=row.faculty_first_name,
+                        faculty_last_name=row.faculty_last_name,
+                        subject_offering_edp_code=row.subject_offering_edp_code,
+                        subject_title=row.subject_title,
+                        subject_sub_type=row.subject_sub_type,
+                        major_department_label=row.major_department_label,
+                        department_label=row.department_label,
+                        program_label=row.program_label,
+                        class_section_label=row.class_section_label,
+                        active_term_label=row.active_term_label,
+                        registered_on=row.registered_on,
+                        raw_row_json=_historical_row_to_raw_json(row),
+                        student_user_id=preview.matched_student_id,
+                        faculty_user_id=preview.matched_faculty_id,
+                        subject_id=(
+                            offering_summary.offering.subject_id if offering_summary else None
                         ),
+                        subject_offering_id=preview.matched_subject_offering_id,
+                        source_submission_id=None,
                     )
                 )
+            self._session.add_all(record_models)
+            await self._session.flush()
+            records_created += len(record_models)
+
+            section_models: list[HistoricalEvaluationSection] = []
+            open_response_models: list[HistoricalEvaluationOpenResponse] = []
+            for row, record in zip(batch, record_models, strict=True):
+                for section in row.sections:
+                    section_models.append(
+                        HistoricalEvaluationSection(
+                            record_id=record.id,
+                            section_number=section.section_number,
+                            rating_values_csv=section.rating_values_csv,
+                            section_score=section.section_score,
+                        )
+                    )
+                for response in row.open_responses:
+                    normalized_response = _normalize_historical_optional(response.response_text)
+                    if normalized_response is None:
+                        continue
+                    question = open_questions_by_order.get(response.response_order)
+                    open_response_models.append(
+                        HistoricalEvaluationOpenResponse(
+                            record_id=record.id,
+                            response_order=response.response_order,
+                            response_text=normalized_response,
+                            question_prompt_snapshot=(
+                                question.prompt if question is not None else None
+                            ),
+                            template_question_id=(
+                                question.template_question_id if question is not None else None
+                            ),
+                        )
+                    )
+            sections_created += len(section_models)
+            self._session.add_all(section_models)
+            self._session.add_all(open_response_models)
 
         timeframe_service = EvaluationAnalysisTimeframeService(
             session=self._session,
@@ -1370,7 +2843,6 @@ class UniversitySetupService:
         )
         await timeframe_service.get_or_create_for_archive(archive=archive)
         run_creation = await run_service.ensure_pending_run_for_archive(archive=archive)
-
         await self._session.commit()
 
         try:
@@ -1392,6 +2864,850 @@ class UniversitySetupService:
             records_created=records_created,
             sections_created=sections_created,
         )
+
+    async def _serialize_historical_import_session(
+        self,
+        import_session: UniversitySetupImportSession,
+    ) -> HistoricalEvaluationsImportSessionResponse:
+        session_service = UniversitySetupImportSessionService(self._session)
+        metadata = HistoricalEvaluationsImportMetadata.model_validate(
+            import_session.metadata_json or {}
+        )
+        duplicate_candidates = [
+            HistoricalEvaluationsImportDuplicateCandidate.model_validate(item)
+            for item in (import_session.duplicate_summary_json or [])
+        ]
+        result = (
+            HistoricalEvaluationsImportApplyResponse.model_validate(
+                import_session.result_summary_json
+            )
+            if import_session.result_summary_json
+            else None
+        )
+        return HistoricalEvaluationsImportSessionResponse(
+            session_id=import_session.id,
+            status=import_session.status.value,
+            source_filename=import_session.source_filename,
+            rows_detected=import_session.rows_detected,
+            valid_rows=import_session.valid_rows,
+            warning_count=import_session.warning_count,
+            error_count=import_session.error_count,
+            global_errors=list(import_session.global_errors_json or []),
+            last_error_code=import_session.last_error_code,
+            last_error_message=import_session.last_error_message,
+            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            created_at=import_session.created_at.isoformat(),
+            updated_at=import_session.updated_at.isoformat(),
+            completed_at=(
+                import_session.completed_at.isoformat()
+                if import_session.completed_at is not None
+                else None
+            ),
+            expires_at=import_session.expires_at.isoformat(),
+            source_label=metadata.source_label,
+            education_level=metadata.education_level,
+            academic_year_label=metadata.academic_year_label,
+            semester_label=metadata.semester_label,
+            template_id=metadata.template_id,
+            template_version_number=metadata.template_version_number,
+            duplicate_candidates=duplicate_candidates,
+            result=result,
+        )
+
+    async def run_departments_programs_import_analysis_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.DEPARTMENTS_PROGRAMS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.ANALYZING
+            await self._session.commit()
+            rows, global_errors = _parse_departments_programs_import_staged_file(
+                file_path=Path(import_session.source_file_path or ''),
+                filename=import_session.source_filename,
+            )
+            validation = await self._validate_departments_programs_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                global_errors=global_errors,
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[
+                    _departments_programs_preview_to_import_row_record(row)
+                    for row in validation.rows
+                ],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                item.model_dump(mode='json') for item in validation.duplicate_matches
+            ]
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session, import_session=import_session
+                )
+            else:
+                import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+                import_session.last_error_code = None
+                import_session.last_error_message = None
+            await session_service.delete_staged_file(session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'analyzed',
+                'status': import_session.status.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code='IMPORT_ANALYSIS_FAILED',
+                message='Unable to analyze the departments and programs import.',
+                clear_rows=True,
+            )
+            raise
+
+    async def run_departments_programs_import_apply_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.DEPARTMENTS_PROGRAMS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.APPLYING
+            await self._session.commit()
+            rows = await self._load_departments_programs_import_rows(session_id=import_session.id)
+            duplicate_mode = str(
+                (import_session.metadata_json or {}).get('duplicate_mode') or 'replace'
+            )
+            summary = await self.apply_departments_programs_import(
+                university_id=import_session.university_id,
+                payload=SimpleNamespace(rows=rows, duplicate_mode=duplicate_mode),
+            )
+            import_session.result_summary_json = summary.model_dump(mode='json')
+            import_session.status = UniversitySetupImportStatus.COMPLETED
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.global_errors_json = []
+            import_session.error_count = 0
+            import_session.completed_at = ensure_timezone(now())
+            await session_service.clear_rows(session_id=import_session.id)
+            await create_import_outcome_notification(self._session, import_session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'applied',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupServiceError as exc:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=False,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.APPLY_FAILED.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code='IMPORT_APPLY_FAILED',
+                message='Unable to apply the departments and programs import.',
+                clear_rows=False,
+            )
+            raise
+
+    async def run_subjects_import_analysis_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.SUBJECTS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.ANALYZING
+            await self._session.commit()
+            rows, global_errors = _parse_subjects_import_staged_file(
+                file_path=Path(import_session.source_file_path or ''),
+                filename=import_session.source_filename,
+            )
+            validation = await self._validate_subjects_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                global_errors=global_errors,
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[_subjects_preview_to_import_row_record(row) for row in validation.rows],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                item.model_dump(mode='json') for item in validation.duplicate_matches
+            ]
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session, import_session=import_session
+                )
+            else:
+                import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+                import_session.last_error_code = None
+                import_session.last_error_message = None
+            await session_service.delete_staged_file(session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'analyzed',
+                'status': import_session.status.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code='IMPORT_ANALYSIS_FAILED',
+                message='Unable to analyze the subjects import.',
+                clear_rows=True,
+            )
+            raise
+
+    async def run_subjects_import_apply_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.SUBJECTS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.APPLYING
+            await self._session.commit()
+            rows = await self._load_subjects_import_rows(session_id=import_session.id)
+            duplicate_mode = str(
+                (import_session.metadata_json or {}).get('duplicate_mode') or 'replace'
+            )
+            summary = await self.apply_subjects_import(
+                university_id=import_session.university_id,
+                payload=SimpleNamespace(rows=rows, duplicate_mode=duplicate_mode),
+            )
+            import_session.result_summary_json = summary.model_dump(mode='json')
+            import_session.status = UniversitySetupImportStatus.COMPLETED
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.global_errors_json = []
+            import_session.error_count = 0
+            import_session.completed_at = ensure_timezone(now())
+            await session_service.clear_rows(session_id=import_session.id)
+            await create_import_outcome_notification(self._session, import_session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'applied',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupServiceError as exc:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=False,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.APPLY_FAILED.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code='IMPORT_APPLY_FAILED',
+                message='Unable to apply the subjects import.',
+                clear_rows=False,
+            )
+            raise
+
+    async def run_subject_offerings_import_analysis_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.SUBJECT_OFFERINGS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.ANALYZING
+            await self._session.commit()
+            rows, global_errors = _parse_subject_offerings_import_staged_file(
+                file_path=Path(import_session.source_file_path or ''),
+                filename=import_session.source_filename,
+            )
+            validation = await self._validate_subject_offerings_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                global_errors=global_errors,
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[
+                    _subject_offerings_preview_to_import_row_record(row) for row in validation.rows
+                ],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                item.model_dump(mode='json') for item in validation.duplicate_matches
+            ]
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session, import_session=import_session
+                )
+            else:
+                import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+                import_session.last_error_code = None
+                import_session.last_error_message = None
+            await session_service.delete_staged_file(session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'analyzed',
+                'status': import_session.status.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code='IMPORT_ANALYSIS_FAILED',
+                message='Unable to analyze the subject offerings import.',
+                clear_rows=True,
+            )
+            raise
+
+    async def run_subject_offerings_import_apply_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.SUBJECT_OFFERINGS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.APPLYING
+            await self._session.commit()
+            rows = await self._load_subject_offerings_import_rows(session_id=import_session.id)
+            duplicate_mode = str(
+                (import_session.metadata_json or {}).get('duplicate_mode') or 'replace'
+            )
+            summary = await self.apply_subject_offerings_import(
+                university_id=import_session.university_id,
+                payload=SimpleNamespace(rows=rows, duplicate_mode=duplicate_mode),
+            )
+            import_session.result_summary_json = summary.model_dump(mode='json')
+            import_session.status = UniversitySetupImportStatus.COMPLETED
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.global_errors_json = []
+            import_session.error_count = 0
+            import_session.completed_at = ensure_timezone(now())
+            await session_service.clear_rows(session_id=import_session.id)
+            await create_import_outcome_notification(self._session, import_session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'applied',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupServiceError as exc:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=False,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.APPLY_FAILED.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code='IMPORT_APPLY_FAILED',
+                message='Unable to apply the subject offerings import.',
+                clear_rows=False,
+            )
+            raise
+
+    async def run_enrollment_import_analysis_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.ENROLLMENTS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.ANALYZING
+            await self._session.commit()
+            rows, global_errors = _parse_enrollment_import_staged_file(
+                file_path=Path(import_session.source_file_path or ''),
+                filename=import_session.source_filename,
+            )
+            validation = await self._validate_enrollment_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                global_errors=global_errors,
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[_enrollment_preview_to_import_row_record(row) for row in validation.rows],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                item.model_dump(mode='json') for item in validation.duplicate_matches
+            ]
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session, import_session=import_session
+                )
+            else:
+                import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+                import_session.last_error_code = None
+                import_session.last_error_message = None
+            await session_service.delete_staged_file(session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'analyzed',
+                'status': import_session.status.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code='IMPORT_ANALYSIS_FAILED',
+                message='Unable to analyze the enrollments import.',
+                clear_rows=True,
+            )
+            raise
+
+    async def run_enrollment_import_apply_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.ENROLLMENTS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+        try:
+            import_session.status = UniversitySetupImportStatus.APPLYING
+            await self._session.commit()
+            rows = await self._load_enrollment_import_rows(session_id=import_session.id)
+            summary = await self.apply_enrollment_import(
+                university_id=import_session.university_id,
+                payload=SimpleNamespace(rows=rows),
+            )
+            import_session.result_summary_json = summary.model_dump(mode='json')
+            import_session.status = UniversitySetupImportStatus.COMPLETED
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.global_errors_json = []
+            import_session.error_count = 0
+            import_session.completed_at = ensure_timezone(now())
+            await session_service.clear_rows(session_id=import_session.id)
+            await create_import_outcome_notification(self._session, import_session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'applied',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupServiceError as exc:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=False,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.APPLY_FAILED.value,
+            }
+        except Exception:
+            await self._session.rollback()
+            await self._fail_standard_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code='IMPORT_APPLY_FAILED',
+                message='Unable to apply the enrollments import.',
+                clear_rows=False,
+            )
+            raise
+
+    async def _fail_standard_import_session(
+        self,
+        *,
+        session_id: int,
+        status: UniversitySetupImportStatus,
+        code: str,
+        message: str,
+        clear_rows: bool,
+    ) -> None:
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return
+        import_session.status = status
+        import_session.last_error_code = code
+        import_session.last_error_message = message
+        import_session.global_errors_json = [message]
+        import_session.error_count = max(1, import_session.error_count)
+        import_session.completed_at = ensure_timezone(now())
+        await session_service.delete_staged_file(session=import_session)
+        if clear_rows:
+            await session_service.clear_rows(session_id=session_id)
+        await create_import_outcome_notification(self._session, import_session=import_session)
+        await self._session.commit()
+
+    async def _serialize_departments_programs_import_session(
+        self,
+        import_session: UniversitySetupImportSession,
+    ) -> DepartmentsProgramsImportSessionResponse:
+        session_service = UniversitySetupImportSessionService(self._session)
+        duplicate_matches = [
+            DepartmentsProgramsImportDuplicateMatch.model_validate(item)
+            for item in (import_session.duplicate_summary_json or [])
+        ]
+        result = (
+            DepartmentsProgramsImportApplyResponse.model_validate(
+                import_session.result_summary_json
+            )
+            if import_session.result_summary_json
+            else None
+        )
+        return DepartmentsProgramsImportSessionResponse(
+            session_id=import_session.id,
+            status=import_session.status.value,
+            source_filename=import_session.source_filename,
+            rows_detected=import_session.rows_detected,
+            valid_rows=import_session.valid_rows,
+            warning_count=import_session.warning_count,
+            error_count=import_session.error_count,
+            global_errors=list(import_session.global_errors_json or []),
+            last_error_code=import_session.last_error_code,
+            last_error_message=import_session.last_error_message,
+            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            created_at=import_session.created_at.isoformat(),
+            updated_at=import_session.updated_at.isoformat(),
+            completed_at=import_session.completed_at.isoformat()
+            if import_session.completed_at
+            else None,
+            expires_at=import_session.expires_at.isoformat(),
+            duplicate_matches=duplicate_matches,
+            result=result,
+        )
+
+    async def _serialize_subjects_import_session(
+        self,
+        import_session: UniversitySetupImportSession,
+    ) -> SubjectsImportSessionResponse:
+        session_service = UniversitySetupImportSessionService(self._session)
+        duplicate_matches = [
+            SubjectsImportDuplicateMatch.model_validate(item)
+            for item in (import_session.duplicate_summary_json or [])
+        ]
+        result = (
+            SubjectsImportApplyResponse.model_validate(import_session.result_summary_json)
+            if import_session.result_summary_json
+            else None
+        )
+        return SubjectsImportSessionResponse(
+            session_id=import_session.id,
+            status=import_session.status.value,
+            source_filename=import_session.source_filename,
+            rows_detected=import_session.rows_detected,
+            valid_rows=import_session.valid_rows,
+            warning_count=import_session.warning_count,
+            error_count=import_session.error_count,
+            global_errors=list(import_session.global_errors_json or []),
+            last_error_code=import_session.last_error_code,
+            last_error_message=import_session.last_error_message,
+            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            created_at=import_session.created_at.isoformat(),
+            updated_at=import_session.updated_at.isoformat(),
+            completed_at=import_session.completed_at.isoformat()
+            if import_session.completed_at
+            else None,
+            expires_at=import_session.expires_at.isoformat(),
+            duplicate_matches=duplicate_matches,
+            result=result,
+        )
+
+    async def _serialize_subject_offerings_import_session(
+        self,
+        import_session: UniversitySetupImportSession,
+    ) -> SubjectOfferingsImportSessionResponse:
+        session_service = UniversitySetupImportSessionService(self._session)
+        duplicate_matches = [
+            SubjectOfferingsImportDuplicateMatch.model_validate(item)
+            for item in (import_session.duplicate_summary_json or [])
+        ]
+        result = (
+            SubjectOfferingsImportApplyResponse.model_validate(import_session.result_summary_json)
+            if import_session.result_summary_json
+            else None
+        )
+        return SubjectOfferingsImportSessionResponse(
+            session_id=import_session.id,
+            status=import_session.status.value,
+            source_filename=import_session.source_filename,
+            rows_detected=import_session.rows_detected,
+            valid_rows=import_session.valid_rows,
+            warning_count=import_session.warning_count,
+            error_count=import_session.error_count,
+            global_errors=list(import_session.global_errors_json or []),
+            last_error_code=import_session.last_error_code,
+            last_error_message=import_session.last_error_message,
+            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            created_at=import_session.created_at.isoformat(),
+            updated_at=import_session.updated_at.isoformat(),
+            completed_at=import_session.completed_at.isoformat()
+            if import_session.completed_at
+            else None,
+            expires_at=import_session.expires_at.isoformat(),
+            duplicate_matches=duplicate_matches,
+            result=result,
+        )
+
+    async def _serialize_enrollment_import_session(
+        self,
+        import_session: UniversitySetupImportSession,
+    ) -> EnrollmentImportSessionResponse:
+        session_service = UniversitySetupImportSessionService(self._session)
+        duplicate_matches = [
+            EnrollmentImportDuplicateMatch.model_validate(item)
+            for item in (import_session.duplicate_summary_json or [])
+        ]
+        result = (
+            EnrollmentImportApplyResponse.model_validate(import_session.result_summary_json)
+            if import_session.result_summary_json
+            else None
+        )
+        return EnrollmentImportSessionResponse(
+            session_id=import_session.id,
+            status=import_session.status.value,
+            source_filename=import_session.source_filename,
+            rows_detected=import_session.rows_detected,
+            valid_rows=import_session.valid_rows,
+            warning_count=import_session.warning_count,
+            error_count=import_session.error_count,
+            global_errors=list(import_session.global_errors_json or []),
+            last_error_code=import_session.last_error_code,
+            last_error_message=import_session.last_error_message,
+            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            created_at=import_session.created_at.isoformat(),
+            updated_at=import_session.updated_at.isoformat(),
+            completed_at=import_session.completed_at.isoformat()
+            if import_session.completed_at
+            else None,
+            expires_at=import_session.expires_at.isoformat(),
+            duplicate_matches=duplicate_matches,
+            result=result,
+        )
+
+    async def _load_departments_programs_import_rows(
+        self,
+        *,
+        session_id: int,
+    ) -> list[_DepartmentsProgramsImportRow]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        return [
+            _departments_programs_import_row_from_payload(row.payload_json)
+            for row in result.scalars().all()
+        ]
+
+    async def _load_subjects_import_rows(self, *, session_id: int) -> list[_SubjectsImportRow]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        return [
+            _subjects_import_row_from_payload(row.payload_json) for row in result.scalars().all()
+        ]
+
+    async def _load_subject_offerings_import_rows(
+        self,
+        *,
+        session_id: int,
+    ) -> list[_SubjectOfferingsImportRow]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        return [
+            _subject_offerings_import_row_from_payload(row.payload_json)
+            for row in result.scalars().all()
+        ]
+
+    async def _load_enrollment_import_rows(
+        self,
+        *,
+        session_id: int,
+    ) -> list[_EnrollmentImportRow]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        return [
+            _enrollment_import_row_from_payload(row.payload_json) for row in result.scalars().all()
+        ]
+
+    async def _list_departments_programs_rows_page(
+        self,
+        *,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+        row_type_filter: str,
+    ) -> tuple[list[DepartmentsProgramsImportRowPreview], UniversitySetupImportPagination]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        rows = [
+            DepartmentsProgramsImportRowPreview.model_validate(row.payload_json)
+            for row in result.scalars().all()
+        ]
+        if status_filter != 'all':
+            allowed_statuses = {'warning', 'error'} if status_filter == 'issue' else {status_filter}
+            rows = [row for row in rows if row.status in allowed_statuses]
+        if row_type_filter in {'department', 'program'}:
+            rows = [row for row in rows if row.row_type == row_type_filter]
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=len(rows))
+        start = (pagination.page - 1) * pagination.page_size
+        end = start + pagination.page_size
+        return rows[start:end], pagination
 
     async def export_historical_evaluation_archive_csv(
         self,
@@ -4349,6 +6665,218 @@ async def _parse_subjects_import_file(
     return rows, global_errors
 
 
+def _parse_departments_programs_import_staged_file(
+    *,
+    file_path: Path,
+    filename: str,
+) -> tuple[list[_DepartmentsProgramsImportRow], list[str]]:
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the departments and programs template.']
+    if not file_path.is_file():
+        return [], ['The staged departments and programs file is no longer available.']
+
+    try:
+        text = file_path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+    if not text.strip():
+        return [], ['The selected CSV file is empty.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != DEPARTMENT_IMPORT_HEADERS:
+        return [
+            [],
+            ['The CSV headers must exactly match: ' + ', '.join(DEPARTMENT_IMPORT_HEADERS) + '.'],
+        ]
+
+    rows: list[_DepartmentsProgramsImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        row_type = normalized_row.get('row_type', '').strip().lower()
+        if row_type not in {'department', 'program'}:
+            global_errors.append(
+                f'Row {row_number}: row_type must be either "department" or "program".'
+            )
+            continue
+
+        rows.append(
+            _DepartmentsProgramsImportRow(
+                row_number=row_number,
+                row_type=row_type,
+                entity_code=normalized_row.get('entity_code', '').strip(),
+                entity_name=normalized_row.get('entity_name', '').strip(),
+                major_department_alias=_normalize_optional(
+                    normalized_row.get('major_department_alias', '')
+                ),
+                department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
+            )
+        )
+    return rows, global_errors
+
+
+def _parse_subjects_import_staged_file(
+    *,
+    file_path: Path,
+    filename: str,
+) -> tuple[list[_SubjectsImportRow], list[str]]:
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the subjects import template.']
+    if not file_path.is_file():
+        return [], ['The staged subjects import file is no longer available.']
+
+    try:
+        text = file_path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+    if not text.strip():
+        return [], ['The selected CSV file is empty.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != SUBJECT_IMPORT_HEADERS:
+        return [
+            [],
+            ['The CSV headers must exactly match: ' + ', '.join(SUBJECT_IMPORT_HEADERS) + '.'],
+        ]
+
+    rows: list[_SubjectsImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        rows.append(
+            _SubjectsImportRow(
+                row_number=row_number,
+                subject_code=normalized_row.get('subject_code', '').strip(),
+                subject_title=_normalize_optional(normalized_row.get('subject_title', '')),
+            )
+        )
+
+    return rows, global_errors
+
+
+def _parse_subject_offerings_import_staged_file(
+    *,
+    file_path: Path,
+    filename: str,
+) -> tuple[list[_SubjectOfferingsImportRow], list[str]]:
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the subject offerings import template.']
+    if not file_path.is_file():
+        return [], ['The staged subject offerings import file is no longer available.']
+
+    try:
+        text = file_path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+    if not text.strip():
+        return [], ['The selected CSV file is empty.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != SUBJECT_OFFERING_IMPORT_HEADERS:
+        return [
+            [],
+            [
+                'The CSV headers must exactly match: '
+                + ', '.join(SUBJECT_OFFERING_IMPORT_HEADERS)
+                + '.'
+            ],
+        ]
+
+    rows: list[_SubjectOfferingsImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        rows.append(
+            _SubjectOfferingsImportRow(
+                row_number=row_number,
+                academic_year_label=normalized_row.get('academic_year_label', '').strip(),
+                semester=normalized_row.get('semester', '').strip(),
+                modality=normalized_row.get('modality', '').strip(),
+                edp_code=normalized_row.get('edp_code', '').strip(),
+                subject_code=normalized_row.get('subject_code', '').strip(),
+                faculty_school_id=normalized_row.get('faculty_school_id', '').strip(),
+                subject_type=normalized_row.get('subject_type', '').strip(),
+                days=normalized_row.get('days', '').strip(),
+                start_time=normalized_row.get('start_time', '').strip(),
+                end_time=normalized_row.get('end_time', '').strip(),
+                room=normalized_row.get('room', '').strip(),
+            )
+        )
+
+    return rows, global_errors
+
+
+def _parse_enrollment_import_staged_file(
+    *,
+    file_path: Path,
+    filename: str,
+) -> tuple[list[_EnrollmentImportRow], list[str]]:
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the enrollments import template.']
+    if not file_path.is_file():
+        return [], ['The staged enrollments import file is no longer available.']
+
+    try:
+        text = file_path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+    if not text.strip():
+        return [], ['The selected CSV file is empty.']
+
+    reader = csv.DictReader(StringIO(text))
+    fieldnames = [field.strip() for field in reader.fieldnames or []]
+    if fieldnames != ENROLLMENT_IMPORT_HEADERS:
+        return [
+            [],
+            ['The CSV headers must exactly match: ' + ', '.join(ENROLLMENT_IMPORT_HEADERS) + '.'],
+        ]
+
+    rows: list[_EnrollmentImportRow] = []
+    global_errors: list[str] = []
+    for row_number, raw_row in enumerate(reader, start=2):
+        normalized_row = {
+            key.strip(): (value.strip() if isinstance(value, str) else '')
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any(normalized_row.values()):
+            continue
+
+        rows.append(
+            _EnrollmentImportRow(
+                row_number=row_number,
+                student_school_id=normalized_row.get('student_school_id', '').strip(),
+                edp_code=normalized_row.get('edp_code', '').strip(),
+            )
+        )
+
+    return rows, global_errors
+
+
 async def _parse_subject_offerings_import_file(
     file: UploadFile,
 ) -> tuple[list[_SubjectOfferingsImportRow], list[str]]:
@@ -4485,10 +7013,48 @@ async def _parse_historical_evaluations_import_file(
     return [], ['Upload a CSV or XLSX file for historical evaluations.']
 
 
+def _parse_historical_evaluations_import_staged_file(
+    *,
+    file_path: Path,
+    filename: str,
+) -> tuple[list[_HistoricalEvaluationImportRow], list[str]]:
+    lowered = filename.lower()
+    if not file_path.is_file():
+        return [], ['The staged historical evaluations file is no longer available.']
+    if lowered.endswith('.csv'):
+        try:
+            text = file_path.read_text(encoding='utf-8-sig')
+        except UnicodeDecodeError:
+            return [], ['The CSV file must be UTF-8 encoded.']
+        if not text.strip():
+            return [], ['The selected historical evaluations file is empty.']
+        reader = csv.reader(StringIO(text))
+        rows = list(reader)
+        if not rows:
+            return [], ['The selected historical evaluations file is empty.']
+        return _parse_historical_evaluation_tabular_rows(headers=rows[0], raw_rows=rows[1:])
+    if lowered.endswith('.xlsx'):
+        workbook = load_workbook(file_path, data_only=True, read_only=True)
+        sheet = workbook[workbook.sheetnames[0]]
+        row_iterator = sheet.iter_rows(values_only=True)
+        try:
+            header_row = next(row_iterator)
+        except StopIteration:
+            return [], ['The selected historical evaluations file is empty.']
+        headers = [str(value).strip() if value is not None else '' for value in header_row]
+        return _parse_historical_evaluation_tabular_rows(
+            headers=headers,
+            raw_rows=row_iterator,
+        )
+    if lowered.endswith('.xls'):
+        return [], ['Legacy .xls files are not supported. Save the file as .xlsx or .csv first.']
+    return [], ['Upload a CSV or XLSX file for historical evaluations.']
+
+
 def _parse_historical_evaluation_tabular_rows(
     *,
     headers: list[object],
-    raw_rows: list[object],
+    raw_rows: Any,
 ) -> tuple[list[_HistoricalEvaluationImportRow], list[str]]:
     canonical_headers: dict[int, str] = {}
     seen_headers: set[str] = set()
@@ -4702,6 +7268,12 @@ def _format_optional_score(value: object) -> str:
     return str(value)
 
 
+def _object_to_string(value: object) -> str | None:
+    if value is None:
+        return None
+    return str(value)
+
+
 def _historical_row_to_raw_json(row: _HistoricalEvaluationImportRow) -> dict[str, object]:
     return {
         'row_number': row.row_number,
@@ -4736,6 +7308,177 @@ def _historical_row_to_raw_json(row: _HistoricalEvaluationImportRow) -> dict[str
             for response in row.open_responses
         ],
     }
+
+
+def _historical_preview_to_import_row_record(
+    preview: HistoricalEvaluationsImportRowPreview,
+) -> UniversitySetupImportRowRecord:
+    return UniversitySetupImportRowRecord(
+        row_number=preview.row_number,
+        row_status=UniversitySetupImportRowStatus(preview.status),
+        messages=list(preview.messages),
+        payload=preview.model_dump(mode='json'),
+    )
+
+
+def _departments_programs_preview_to_import_row_record(
+    preview: DepartmentsProgramsImportRowPreview,
+) -> UniversitySetupImportRowRecord:
+    return UniversitySetupImportRowRecord(
+        row_number=preview.row_number,
+        row_status=UniversitySetupImportRowStatus(preview.status),
+        messages=list(preview.messages),
+        payload=preview.model_dump(mode='json'),
+    )
+
+
+def _departments_programs_import_row_from_payload(
+    payload: dict[str, object],
+) -> _DepartmentsProgramsImportRow:
+    return _DepartmentsProgramsImportRow(
+        row_number=int(payload.get('row_number', 0)),
+        row_type=str(payload.get('row_type', '') or ''),  # type: ignore[arg-type]
+        entity_code=str(payload.get('entity_code', '') or ''),
+        entity_name=str(payload.get('entity_name', '') or ''),
+        major_department_alias=_normalize_optional(
+            _object_to_string(payload.get('major_department_alias'))
+        ),
+        department_alias=_normalize_optional(_object_to_string(payload.get('department_alias'))),
+    )
+
+
+def _subjects_preview_to_import_row_record(
+    preview: SubjectsImportRowPreview,
+) -> UniversitySetupImportRowRecord:
+    return UniversitySetupImportRowRecord(
+        row_number=preview.row_number,
+        row_status=UniversitySetupImportRowStatus(preview.status),
+        messages=list(preview.messages),
+        payload=preview.model_dump(mode='json'),
+    )
+
+
+def _subjects_import_row_from_payload(
+    payload: dict[str, object],
+) -> _SubjectsImportRow:
+    return _SubjectsImportRow(
+        row_number=int(payload.get('row_number', 0)),
+        subject_code=str(payload.get('subject_code', '') or ''),
+        subject_title=_normalize_optional(_object_to_string(payload.get('subject_title'))),
+    )
+
+
+def _subject_offerings_preview_to_import_row_record(
+    preview: SubjectOfferingsImportRowPreview,
+) -> UniversitySetupImportRowRecord:
+    return UniversitySetupImportRowRecord(
+        row_number=preview.row_number,
+        row_status=UniversitySetupImportRowStatus(preview.status),
+        messages=list(preview.messages),
+        payload=preview.model_dump(mode='json'),
+    )
+
+
+def _subject_offerings_import_row_from_payload(
+    payload: dict[str, object],
+) -> _SubjectOfferingsImportRow:
+    return _SubjectOfferingsImportRow(
+        row_number=int(payload.get('row_number', 0)),
+        academic_year_label=str(payload.get('academic_year_label', '') or ''),
+        semester=str(payload.get('semester', '') or ''),
+        modality=str(payload.get('modality', '') or ''),
+        edp_code=str(payload.get('edp_code', '') or ''),
+        subject_code=str(payload.get('subject_code', '') or ''),
+        faculty_school_id=str(payload.get('faculty_school_id', '') or ''),
+        subject_type=str(payload.get('subject_type', '') or ''),
+        days=str(payload.get('days', '') or ''),
+        start_time=str(payload.get('start_time', '') or ''),
+        end_time=str(payload.get('end_time', '') or ''),
+        room=str(payload.get('room', '') or ''),
+    )
+
+
+def _enrollment_preview_to_import_row_record(
+    preview: EnrollmentImportRowPreview,
+) -> UniversitySetupImportRowRecord:
+    return UniversitySetupImportRowRecord(
+        row_number=preview.row_number,
+        row_status=UniversitySetupImportRowStatus(preview.status),
+        messages=list(preview.messages),
+        payload=preview.model_dump(mode='json'),
+    )
+
+
+def _enrollment_import_row_from_payload(
+    payload: dict[str, object],
+) -> _EnrollmentImportRow:
+    return _EnrollmentImportRow(
+        row_number=int(payload.get('row_number', 0)),
+        student_school_id=str(payload.get('student_school_id', '') or ''),
+        edp_code=str(payload.get('edp_code', '') or ''),
+    )
+
+
+def _historical_import_row_from_payload(
+    payload: dict[str, object],
+) -> _HistoricalEvaluationImportRow:
+    return _HistoricalEvaluationImportRow(
+        row_number=int(payload.get('row_number', 0)),
+        student_school_id=_normalize_historical_optional(
+            _object_to_string(payload.get('student_school_id'))
+        ),
+        student_last_name=str(payload.get('student_last_name', '') or ''),
+        student_first_name=str(payload.get('student_first_name', '') or ''),
+        subject_offering_edp_code=_normalize_historical_optional(
+            _object_to_string(payload.get('subject_offering_edp_code'))
+        ),
+        subject_title=str(payload.get('subject_title', '') or ''),
+        subject_sub_type=_normalize_historical_optional(
+            _object_to_string(payload.get('subject_sub_type'))
+        ),
+        faculty_school_id=_normalize_historical_optional(
+            _object_to_string(payload.get('faculty_school_id'))
+        ),
+        faculty_last_name=str(payload.get('faculty_last_name', '') or ''),
+        faculty_first_name=str(payload.get('faculty_first_name', '') or ''),
+        major_department_label=str(payload.get('major_department_label', '') or ''),
+        department_label=_normalize_historical_optional(
+            _object_to_string(payload.get('department_label'))
+        ),
+        program_label=_normalize_historical_optional(
+            _object_to_string(payload.get('program_label'))
+        ),
+        class_section_label=_normalize_historical_optional(
+            _object_to_string(payload.get('class_section_label'))
+        ),
+        active_term_label=_normalize_historical_optional(
+            _object_to_string(payload.get('active_term_label'))
+        ),
+        registered_on_raw=str(payload.get('registered_on', '') or ''),
+        registered_on=_parse_historical_registered_on(str(payload.get('registered_on', '') or '')),
+        sections=[
+            _HistoricalEvaluationSectionRow(
+                section_number=int(section_payload.get('section_number', 0)),
+                rating_values_csv=str(section_payload.get('rating_values_csv', '') or ''),
+                section_score_raw=_object_to_string(section_payload.get('section_score')),
+                section_score=_parse_optional_score(
+                    _object_to_string(section_payload.get('section_score'))
+                ),
+            )
+            for section_payload in (payload.get('sections') or [])
+            if isinstance(section_payload, dict)
+        ],
+        open_responses=[
+            _HistoricalEvaluationOpenResponseRow(
+                response_order=int(response_payload.get('response_order', 0)),
+                response_text=_normalize_historical_optional(
+                    _object_to_string(response_payload.get('response_text'))
+                ),
+            )
+            for response_payload in (payload.get('open_responses') or [])
+            if isinstance(response_payload, dict)
+        ],
+    )
 
 
 def _historical_archive_fingerprint(
@@ -4793,4 +7536,20 @@ def _parse_subject_type(value: str) -> SubjectType:
         status_code=400,
         code='SUBJECT_TYPE_INVALID',
         message='Select a valid subject type.',
+    )
+
+
+def _build_pagination(
+    *,
+    page: int,
+    page_size: int,
+    total_items: int,
+) -> UniversitySetupImportPagination:
+    total_pages = max(1, (total_items + page_size - 1) // page_size) if total_items else 1
+    safe_page = min(max(page, 1), total_pages)
+    return UniversitySetupImportPagination(
+        page=safe_page,
+        pageSize=page_size,
+        totalItems=total_items,
+        totalPages=total_pages,
     )

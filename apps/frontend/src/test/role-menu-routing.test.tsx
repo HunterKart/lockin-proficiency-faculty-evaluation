@@ -14,6 +14,53 @@ import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
 const STUDENT_DASHBOARD_HOME_HEADING = /welcome back/i
+const UNIVERSITY_SETUP_READINESS_ITEMS = [
+  {
+    view: 'university_setup_departments_programs',
+    title: 'Departments & Programs',
+    status: 'ready',
+    message: 'Manage departments and programs.',
+    actionLabel: 'Manage structure',
+    actionView: 'university_setup_departments_programs',
+    count: 0,
+  },
+  {
+    view: 'university_setup_subjects',
+    title: 'Subjects',
+    status: 'ready',
+    message: 'Manage subjects.',
+    actionLabel: 'Manage subjects',
+    actionView: 'university_setup_subjects',
+    count: 0,
+  },
+  {
+    view: 'university_setup_subject_offerings',
+    title: 'Subject Offerings',
+    status: 'ready',
+    message: 'Manage subject offerings.',
+    actionLabel: 'Manage offerings',
+    actionView: 'university_setup_subject_offerings',
+    count: 0,
+  },
+  {
+    view: 'university_setup_enrollments',
+    title: 'Enrollments',
+    status: 'ready',
+    message: 'Manage enrollments.',
+    actionLabel: 'Manage enrollments',
+    actionView: 'university_setup_enrollments',
+    count: 0,
+  },
+  {
+    view: 'university_setup_historical_data',
+    title: 'Historical Evaluations',
+    status: 'ready',
+    message: 'Manage historical evaluations.',
+    actionLabel: 'Manage historical evaluations',
+    actionView: 'university_setup_historical_data',
+    count: 0,
+  },
+]
 
 function getSearchObject(search: unknown): Record<string, unknown> {
   if (!search) return {}
@@ -184,7 +231,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
     })
   })
 
-  it('redirects the legacy university setup overview view to departments and programs', async () => {
+  it('redirects the legacy university setup overview view to the overview page', async () => {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
         HttpResponse.json(
@@ -223,13 +270,24 @@ describe('Role menu routing & unauthorized view redirects', () => {
       http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
         HttpResponse.json({}, { status: 200 }),
       ),
-      http.get(
-        `${API_BASE_URL}/api/v1/university-admin/university-setup/departments-programs`,
-        () =>
-          HttpResponse.json(
-            { departments: [], majorDepartments: [], headUsers: [] },
-            { status: 200 },
-          ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/readiness`, () =>
+        HttpResponse.json({ items: UNIVERSITY_SETUP_READINESS_ITEMS }, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/import-sessions`, () =>
+        HttpResponse.json(
+          {
+            items: [],
+            pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
+            summary: {
+              totalCount: 0,
+              inProgressCount: 0,
+              readyForReviewCount: 0,
+              failedCount: 0,
+              completedCount: 0,
+            },
+          },
+          { status: 200 },
+        ),
       ),
     )
 
@@ -248,13 +306,13 @@ describe('Role menu routing & unauthorized view redirects', () => {
     await waitFor(
       () => {
         expect(getSearchObject(router.state.location.search)).toMatchObject({
-          view: 'university_setup_departments_programs',
+          view: 'university_setup_overview',
         })
       },
       { timeout: 5000 },
     )
 
-    await screen.findByRole('heading', { name: /Departments & Programs/i }, { timeout: 5000 })
+    await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
   })
 
   it('navigates from the university setup group to the enrollments page for university admins', async () => {
@@ -296,6 +354,9 @@ describe('Role menu routing & unauthorized view redirects', () => {
       http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
         HttpResponse.json({}, { status: 200 }),
       ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/readiness`, () =>
+        HttpResponse.json({ items: UNIVERSITY_SETUP_READINESS_ITEMS }, { status: 200 }),
+      ),
     )
 
     const queryClient = createTestQueryClient()
@@ -328,7 +389,7 @@ describe('Role menu routing & unauthorized view redirects', () => {
     await screen.findByRole('heading', { name: /Enrollments/i }, { timeout: 5000 })
     const importButtons = await screen.findAllByRole(
       'button',
-      { name: /Import Enrollments/i },
+      { name: /^Import$/i },
       { timeout: 5000 },
     )
     expect(importButtons.length).toBeGreaterThan(0)

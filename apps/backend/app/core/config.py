@@ -164,6 +164,13 @@ class Settings(BaseSettings):
     email_queue_failure_ttl_seconds: int = 7 * 24 * 60 * 60
     email_queue_retry_max: int = 3
     email_queue_retry_intervals_seconds: list[int] = Field(default_factory=lambda: [10, 30, 60])
+    university_setup_import_queue_name: str = 'imports'
+    university_setup_import_job_timeout_seconds: int = Field(default=30 * 60, ge=60)
+    university_setup_import_result_ttl_seconds: int = Field(default=60 * 60, ge=60)
+    university_setup_import_failure_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, ge=60)
+    university_setup_import_staging_ttl_seconds: int = Field(default=24 * 60 * 60, ge=60)
+    university_setup_import_batch_size: int = Field(default=500, ge=50, le=2000)
+    university_setup_import_staging_dir: str = 'var/university_setup_imports'
 
     evaluation_max_template_overlap: int = 3
     evaluation_template_lock_min_evaluators: int = 5
@@ -392,6 +399,8 @@ class Settings(BaseSettings):
         'analysis_pipeline_gemini_model',
         'analysis_pipeline_keybert_model_name',
         'analysis_pipeline_spacy_model_name',
+        'university_setup_import_queue_name',
+        'university_setup_import_staging_dir',
     )
     @classmethod
     def validate_non_empty_analysis_strings(cls, value: str) -> str:

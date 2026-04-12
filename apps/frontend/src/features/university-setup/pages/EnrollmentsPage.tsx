@@ -2,7 +2,8 @@ import type { ChangeEvent, DragEvent, JSX, KeyboardEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   Archive,
   Check,
@@ -16,13 +17,16 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeUniversitySetupEnrollmentImport,
   applyUniversitySetupEnrollmentImport,
   downloadEnrollmentImportTemplate,
+  getUniversitySetupEnrollmentImportSession,
   downloadUniversitySetupEnrollmentBatch,
   listUniversitySetupEnrollmentImportBatches,
-  type UniversitySetupEnrollmentImportAnalyzeResponse,
+  listUniversitySetupEnrollmentImportRows,
+  type UniversitySetupEnrollmentImportSession,
   type UniversitySetupEnrollmentImportBatchesResponse,
 } from '@/api/university-admin/enrollments'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
@@ -63,24 +67,25 @@ import {
   UniversitySetupImportIssueSummary,
   type UniversitySetupImportIssueRow,
 } from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
-import { useImportReviewPagination } from '@/features/university-setup/components/useImportReviewPagination'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
 
-const QUERY_KEY = ['university-setup', 'enrollment-import-batches']
+const QUERY_KEY = ['university-setup', 'enrollment-import-batches'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
 
 type ImportStep = 'select' | 'upload' | 'analyze'
-type ImportDuplicateMode = 'replace' | 'skip'
+type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
 
 type ImportState = {
   open: boolean
   step: ImportStep
   file: File | null
+  sessionId: number | null
   error: string | null
-  duplicateMode: ImportDuplicateMode
-  analysis: UniversitySetupEnrollmentImportAnalyzeResponse | null
+  rowStatusFilter: ImportRowStatusFilter
+  rowPage: number
+  rowPageSize: number
 }
 
 function emptyImportState(): ImportState {
@@ -88,10 +93,30 @@ function emptyImportState(): ImportState {
     open: false,
     step: 'select',
     file: null,
+    sessionId: null,
     error: null,
-    duplicateMode: 'skip',
-    analysis: null,
+    rowStatusFilter: 'all',
+    rowPage: 1,
+    rowPageSize: 10,
   }
+}
+
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
+function parseImportSessionId(search: unknown): number | null {
+  const raw = searchToObject(search).importSessionId
+  const parsed = typeof raw === 'string' ? Number(raw) : Number.NaN
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
 }
 
 function resolveApiErrorMessage(error: unknown, fallback: string): string {
@@ -204,6 +229,9 @@ function SkeletonRows({ count }: { count: number }): JSX.Element {
 
 export default function EnrollmentsPage(): JSX.Element {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (state) => state.location })
+  const searchImportSessionId = parseImportSessionId(location.search)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
   const [academicYearFilter, setAcademicYearFilter] = useState('all')
@@ -215,11 +243,24 @@ export default function EnrollmentsPage(): JSX.Element {
   const [downloadingBatchId, setDownloadingBatchId] = useState<number | null>(null)
 
   const batchesQuery = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: listUniversitySetupEnrollmentImportBatches,
+    queryKey: [...QUERY_KEY, debouncedSearch, academicYearFilter, semesterFilter, page, pageSize],
+    queryFn: () =>
+      listUniversitySetupEnrollmentImportBatches({
+        q: debouncedSearch,
+        academicYear: academicYearFilter,
+        semester: semesterFilter,
+        page,
+        pageSize,
+      }),
+    placeholderData: keepPreviousData,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
+  })
+  const readinessQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'readiness'],
+    queryFn: getUniversitySetupReadiness,
+    refetchOnWindowFocus: true,
   })
 
   const batches = useMemo(() => batchesQuery.data?.batches ?? [], [batchesQuery.data?.batches])
@@ -228,51 +269,60 @@ export default function EnrollmentsPage(): JSX.Element {
     const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
     void result
     return queryClient.fetchQuery({
-      queryKey: QUERY_KEY,
-      queryFn: listUniversitySetupEnrollmentImportBatches,
+      queryKey: [...QUERY_KEY, debouncedSearch, academicYearFilter, semesterFilter, page, pageSize],
+      queryFn: () =>
+        listUniversitySetupEnrollmentImportBatches({
+          q: debouncedSearch,
+          academicYear: academicYearFilter,
+          semester: semesterFilter,
+          page,
+          pageSize,
+        }),
     })
   }
 
   const academicYearOptions = useMemo(() => {
-    const values = Array.from(new Set(batches.map((batch) => batch.academicYear))).sort((a, b) =>
-      b.localeCompare(a),
-    )
     return [
       { value: 'all', label: 'All academic years' },
-      ...values.map((value) => ({ value, label: value })),
+      ...(batchesQuery.data?.academicYearOptions ?? []).map((value) => ({ value, label: value })),
     ]
-  }, [batches])
+  }, [batchesQuery.data?.academicYearOptions])
 
   const semesterOptions: SelectFieldOption[] = useMemo(() => {
-    const values = Array.from(new Set(batches.map((batch) => batch.semester))).sort((a, b) =>
-      a.localeCompare(b),
-    )
     return [
       { value: 'all', label: 'All semesters' },
-      ...values.map((value) => ({ value, label: value })),
+      ...(batchesQuery.data?.semesterOptions ?? []).map((value) => ({ value, label: value })),
     ]
-  }, [batches])
-
-  const filteredBatches = useMemo(() => {
-    const term = debouncedSearch.trim().toLowerCase()
-    return batches.filter((batch) => {
-      if (academicYearFilter !== 'all' && batch.academicYear !== academicYearFilter) return false
-      if (semesterFilter !== 'all' && batch.semester !== semesterFilter) return false
-      if (!term) return true
-      return (
-        batch.academicYear.toLowerCase().includes(term) ||
-        batch.semester.toLowerCase().includes(term)
-      )
-    })
-  }, [academicYearFilter, batches, debouncedSearch, semesterFilter])
+  }, [batchesQuery.data?.semesterOptions])
 
   useEffect(() => {
     setPage(1)
   }, [debouncedSearch, academicYearFilter, semesterFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filteredBatches.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  const pageRows = filteredBatches.slice((safePage - 1) * pageSize, safePage * pageSize)
+  useEffect(() => {
+    if (searchImportSessionId == null) return
+    setImportState((current) => ({
+      ...current,
+      open: true,
+      step: 'analyze',
+      sessionId: searchImportSessionId,
+      error: null,
+    }))
+    const searchObject = searchToObject(location.search)
+    delete searchObject.importSessionId
+    void navigate({ to: location.pathname, search: searchObject, replace: true })
+  }, [location.pathname, location.search, navigate, searchImportSessionId])
+
+  const enrollmentsReadiness = useMemo(
+    () =>
+      readinessQuery.data?.items.find((item) => item.view === 'university_setup_enrollments') ??
+      null,
+    [readinessQuery.data?.items],
+  )
+  const enrollmentsBlockedReason =
+    enrollmentsReadiness?.status === 'blocked' ? enrollmentsReadiness.message : null
+
+  const pageRows = batches
   const bulkSelection = usePageBulkSelection(
     pageRows.map((batch) => String(batch.id)),
     {
@@ -280,25 +330,62 @@ export default function EnrollmentsPage(): JSX.Element {
     },
   )
 
-  const importAnalysis = importState.analysis
+  const importSessionQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
+    queryFn: () => getUniversitySetupEnrollmentImportSession(importState.sessionId as number),
+    enabled: importState.open && importState.sessionId != null,
+    refetchInterval: (query) => {
+      const session = query.state.data as UniversitySetupEnrollmentImportSession | undefined
+      if (!session) return false
+      return session.status === 'analysis_queued' ||
+        session.status === 'analyzing' ||
+        session.status === 'apply_queued' ||
+        session.status === 'applying'
+        ? 2000
+        : false
+    },
+  })
+  const importRowsQuery = useQuery({
+    queryKey: [
+      ...QUERY_KEY,
+      'import',
+      'rows',
+      importState.sessionId,
+      importState.rowPage,
+      importState.rowPageSize,
+      importState.rowStatusFilter,
+    ],
+    queryFn: () =>
+      listUniversitySetupEnrollmentImportRows({
+        sessionId: importState.sessionId as number,
+        page: importState.rowPage,
+        pageSize: importState.rowPageSize,
+        status: importState.rowStatusFilter,
+      }),
+    enabled:
+      importState.open &&
+      importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
+      importSessionQuery.data.status !== 'analysis_queued' &&
+      importSessionQuery.data.status !== 'analyzing',
+    placeholderData: keepPreviousData,
+  })
+  const importSession = importSessionQuery.data
+  const importRowsData = importRowsQuery.data?.rows
+  const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
-    importAnalysis != null &&
-    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
+    importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
   const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
     () =>
-      (importAnalysis?.rows ?? [])
+      importRows
         .filter((row) => row.status === 'error')
         .map((row) => ({
           rowNumber: row.rowNumber,
           status: 'error' as const,
           messages: row.messages,
         })),
-    [importAnalysis],
+    [importRows],
   )
-  const importReviewPagination = useImportReviewPagination({
-    items: importAnalysis?.rows ?? [],
-    resetKey: importAnalysis,
-  })
 
   const analyzeImportMutation = useMutation({
     mutationFn: async () => {
@@ -309,12 +396,14 @@ export default function EnrollmentsPage(): JSX.Element {
       }
       return analyzeUniversitySetupEnrollmentImport(importState.file)
     },
-    onSuccess: (analysis) => {
+    onSuccess: (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       setImportState((current) => ({
         ...current,
         step: 'analyze',
-        analysis,
+        sessionId: session.sessionId,
         error: null,
+        rowPage: 1,
       }))
     },
     onError: (error) => {
@@ -328,33 +417,30 @@ export default function EnrollmentsPage(): JSX.Element {
 
   const applyImportMutation = useMutation({
     mutationFn: async () => {
-      const analysis = importState.analysis
-      const file = importState.file
-      if (analysis == null || file == null) {
+      if (importState.sessionId == null) {
         throw new Error('Analyze the CSV file before importing.')
       }
       return applyUniversitySetupEnrollmentImport({
-        duplicateMode: importState.duplicateMode,
-        fileName: file.name,
-        fileSizeBytes: file.size,
-        rows: analysis.rows.map((row) => ({
-          rowNumber: row.rowNumber,
-          studentSchoolId: row.studentSchoolId,
-          edpCode: row.edpCode,
-        })),
+        sessionId: importState.sessionId,
       })
     },
-    onSuccess: async (summary) => {
+    onSuccess: async (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      const summary = session.result
       await refreshBatches()
-      toast.success(
-        [
-          `${summary.enrollmentsCreated} enrollments created`,
-          `${summary.enrollmentsSkipped} skipped`,
-        ].join(' • '),
-      )
-      setImportState(emptyImportState())
-      setIsDragging(false)
-      bulkSelection.setSelectedIds(() => new Set())
+      if (summary) {
+        toast.success(
+          [
+            `${summary.enrollmentsCreated} enrollments created`,
+            `${summary.enrollmentsSkipped} skipped`,
+          ].join(' • '),
+        )
+        setImportState(emptyImportState())
+        setIsDragging(false)
+        bulkSelection.setSelectedIds(() => new Set())
+      } else {
+        toast.success('Enrollment import queued.')
+      }
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
@@ -387,7 +473,7 @@ export default function EnrollmentsPage(): JSX.Element {
         ...current,
         file: null,
         error: null,
-        analysis: null,
+        sessionId: null,
       }))
       return
     }
@@ -397,7 +483,7 @@ export default function EnrollmentsPage(): JSX.Element {
         ...current,
         file: null,
         error: validation.error,
-        analysis: null,
+        sessionId: null,
       }))
       return
     }
@@ -405,7 +491,7 @@ export default function EnrollmentsPage(): JSX.Element {
       ...current,
       file,
       error: null,
-      analysis: null,
+      sessionId: null,
     }))
   }
 
@@ -435,17 +521,27 @@ export default function EnrollmentsPage(): JSX.Element {
         title="Enrollments"
         description="Manage imported enrollment datasets used to link students with their enrolled subjects for the correct academic term."
         actions={
-          <Button
-            onClick={() =>
-              setImportState((current) => ({
-                ...current,
-                open: true,
-              }))
-            }
-          >
-            <Upload className="mr-2 size-4" />
-            Import
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>
+                <Button
+                  disabled={enrollmentsBlockedReason != null}
+                  onClick={() =>
+                    setImportState((current) => ({
+                      ...current,
+                      open: true,
+                    }))
+                  }
+                >
+                  <Upload className="mr-2 size-4" />
+                  Import
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {enrollmentsBlockedReason ? (
+              <TooltipContent sideOffset={6}>{enrollmentsBlockedReason}</TooltipContent>
+            ) : null}
+          </Tooltip>
         }
       />
 
@@ -520,7 +616,7 @@ export default function EnrollmentsPage(): JSX.Element {
                   Unable to load enrollment import history.
                 </TableCell>
               </TableRow>
-            ) : filteredBatches.length === 0 ? (
+            ) : batches.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="px-6 py-16">
                   {batches.length === 0 ? (
@@ -537,17 +633,27 @@ export default function EnrollmentsPage(): JSX.Element {
                           for each academic term.
                         </p>
                       </div>
-                      <Button
-                        onClick={() =>
-                          setImportState((current) => ({
-                            ...current,
-                            open: true,
-                          }))
-                        }
-                      >
-                        <Upload className="mr-2 size-4" />
-                        Import
-                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span>
+                            <Button
+                              disabled={enrollmentsBlockedReason != null}
+                              onClick={() =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  open: true,
+                                }))
+                              }
+                            >
+                              <Upload className="mr-2 size-4" />
+                              Import
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        {enrollmentsBlockedReason ? (
+                          <TooltipContent sideOffset={6}>{enrollmentsBlockedReason}</TooltipContent>
+                        ) : null}
+                      </Tooltip>
                     </div>
                   ) : (
                     <div className="text-center text-sm text-muted-foreground">
@@ -635,12 +741,14 @@ export default function EnrollmentsPage(): JSX.Element {
 
         <div className="border-t border-border px-4 py-3">
           <TablePagination
-            pagination={{
-              page: safePage,
-              pageSize,
-              totalItems: filteredBatches.length,
-              totalPages,
-            }}
+            pagination={
+              batchesQuery.data?.pagination ?? {
+                page,
+                pageSize,
+                totalItems: 0,
+                totalPages: 1,
+              }
+            }
             onPageChange={setPage}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
@@ -928,16 +1036,16 @@ export default function EnrollmentsPage(): JSX.Element {
                       <span
                         className={cn(
                           'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
-                          importAnalysis?.errorCount
+                          importSession?.errorCount
                             ? 'bg-destructive/10 text-destructive'
-                            : importAnalysis?.warningCount
+                            : importSession?.warningCount
                               ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
                               : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
                         )}
                       >
-                        {importAnalysis?.errorCount
+                        {importSession?.errorCount
                           ? 'Validation errors'
-                          : importAnalysis?.warningCount
+                          : importSession?.warningCount
                             ? 'Warnings detected'
                             : 'Ready to import'}
                       </span>
@@ -947,25 +1055,25 @@ export default function EnrollmentsPage(): JSX.Element {
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.rowsDetected ?? 0}
+                          {importSession?.rowsDetected ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.validRows ?? 0}
+                          {importSession?.validRows ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.warningCount ?? 0}
+                          {importSession?.warningCount ?? 0}
                         </p>
                       </div>
                       <div className="rounded-lg border border-border bg-background px-4 py-3">
                         <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
                         <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.errorCount ?? 0}
+                          {importSession?.errorCount ?? 0}
                         </p>
                       </div>
                     </div>
@@ -973,49 +1081,23 @@ export default function EnrollmentsPage(): JSX.Element {
 
                   <UniversitySetupImportIssueSummary rows={importErrorRows} />
 
-                  {importAnalysis?.globalErrors.length ? (
+                  {importSession?.globalErrors.length ? (
                     <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                      {importAnalysis.globalErrors.map((message) => (
+                      {importSession.globalErrors.map((message) => (
                         <p key={message}>{message}</p>
                       ))}
                     </div>
                   ) : null}
 
-                  {importAnalysis?.duplicateMatches.length ? (
+                  {importSession?.duplicateMatches.length ? (
                     <div className="rounded-xl border border-border bg-background p-4">
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                          <p className="font-medium text-foreground">Duplicate handling</p>
-                          <p className="text-sm text-muted-foreground">
-                            Existing student-to-offering enrollments will follow one global action.
-                          </p>
-                        </div>
-                        <div className="w-full lg:w-72">
-                          <SharedSelectField
-                            id="enrollment-import-duplicate-mode"
-                            label="Duplicate mode"
-                            value={importState.duplicateMode}
-                            onValueChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                duplicateMode: value as ImportDuplicateMode,
-                              }))
-                            }
-                            options={[
-                              { value: 'skip', label: 'Skip duplicates' },
-                              { value: 'replace', label: 'Replace existing' },
-                            ]}
-                            placeholder="Select duplicate mode"
-                          />
-                        </div>
-                      </div>
                       <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
                         <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
                           <p className="font-medium text-foreground">
-                            {importAnalysis.duplicateMatches.length} duplicate match
-                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
+                            {importSession.duplicateMatches.length} duplicate match
+                            {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
                           </p>
-                          {importAnalysis.duplicateMatches.map((match) => (
+                          {importSession.duplicateMatches.map((match) => (
                             <p key={`${match.rowNumber}-${match.studentSchoolId}-${match.edpCode}`}>
                               Row {match.rowNumber}: {match.studentSchoolId} is already enrolled in
                               offering {match.edpCode}
@@ -1042,7 +1124,7 @@ export default function EnrollmentsPage(): JSX.Element {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {importReviewPagination.pagedItems.map((row) => (
+                          {importRows.map((row) => (
                             <TableRow
                               key={`${row.rowNumber}-${row.studentSchoolId}-${row.edpCode}`}
                             >
@@ -1097,9 +1179,24 @@ export default function EnrollmentsPage(): JSX.Element {
                     </div>
                     <div className="border-t border-border px-4 py-3">
                       <TablePagination
-                        pagination={importReviewPagination.pagination}
-                        onPageChange={importReviewPagination.setPage}
-                        onPageSizeChange={importReviewPagination.setPageSize}
+                        pagination={
+                          importRowsQuery.data?.pagination ?? {
+                            page: importState.rowPage,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          }
+                        }
+                        onPageChange={(nextPage) =>
+                          setImportState((current) => ({ ...current, rowPage: nextPage }))
+                        }
+                        onPageSizeChange={(nextPageSize) =>
+                          setImportState((current) => ({
+                            ...current,
+                            rowPage: 1,
+                            rowPageSize: nextPageSize,
+                          }))
+                        }
                         pageSizeOptions={PAGE_SIZE_OPTIONS}
                         showFirstLastButtons={false}
                       />

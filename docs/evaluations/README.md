@@ -232,13 +232,7 @@ This document is the surviving operational note for assigned-template behavior. 
 
 ## Current Source Of Truth
 
-- Spec: `specs/009-evaluation-assignment/spec.md`
-- Quickstart: `specs/009-evaluation-assignment/quickstart.md`
-- Data model: `specs/009-evaluation-assignment/data-model.md`
-- API contract: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
 - Manual QA seed and checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - Analysis-pipeline seed and checklist: `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
 - Dashboard end-to-end seed and checklist: `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
-- Dashboard implementation plan: `docs/planning/plans/ip11-dashboard-development-plan-final-v3.md`
-- Analysis-pipeline execution ledger: `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`
 - Evaluator integrity signal note: `docs/evaluations/evaluator-integrity-signals.md`

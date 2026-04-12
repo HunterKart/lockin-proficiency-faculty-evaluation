@@ -59,7 +59,7 @@ async def change_pin(
     session: AsyncSession = user_manager.user_db.session
 
     roles = await fetch_role_names(session, user.id)
-    if RoleName.UNIVERSITY_ADMIN not in roles and RoleName.SUPER_ADMIN not in roles:
+    if RoleName.UNIVERSITY_ADMIN not in roles and RoleName.PLATFORM_ADMIN not in roles:
         await log_auth_event(
             session,
             AuditEvent(

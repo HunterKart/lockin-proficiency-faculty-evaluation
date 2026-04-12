@@ -20,7 +20,7 @@ router = APIRouter(prefix='/tickets', tags=['tickets'])
 SessionUser = Annotated[User, Depends(require_session_user)]
 
 
-@router.get('/contact-inquiries', summary='List contact inquiries (super admin only)')
+@router.get('/contact-inquiries', summary='List contact inquiries (platform admin only)')
 async def list_contact_inquiries(
     request: Request,
     user: SessionUser,  # injected via Annotated/Depends
@@ -29,7 +29,7 @@ async def list_contact_inquiries(
     request_id = getattr(request.state, 'request_id', None)
 
     roles = await fetch_role_names(session, user.id)
-    if RoleName.SUPER_ADMIN not in roles:
+    if RoleName.PLATFORM_ADMIN not in roles:
         return error_response(
             status_code=status.HTTP_403_FORBIDDEN,
             code='FORBIDDEN',

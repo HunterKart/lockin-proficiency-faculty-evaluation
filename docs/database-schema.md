@@ -200,7 +200,7 @@ CREATE TABLE `cities` (
 -- -----------------------------------------------------------------
 CREATE TABLE `roles` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `name` VARCHAR(50) NOT NULL UNIQUE COMMENT 'Seeded values: student, faculty, department_head, university_admin, super_admin'
+    `name` VARCHAR(50) NOT NULL UNIQUE COMMENT 'Seeded values: student, faculty, department_head, university_admin, platform_admin'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------
@@ -238,9 +238,9 @@ CREATE TABLE `users` (
     `email` VARCHAR(255) NULL UNIQUE,
     `password_hash` VARCHAR(255) NOT NULL,
     `is_active` TINYINT(1) NOT NULL DEFAULT 1 COMMENT 'FastAPI Users active flag.',
-    `is_superuser` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Platform-level privileges for super admins.',
+    `is_superuser` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Platform-level privileges for platform admins.',
     `is_verified` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Marks email/identity verification.',
-    `pin_hash` VARCHAR(255) NULL COMMENT 'Hashed 6-digit PIN for MFA; only for admins and super admins.',
+    `pin_hash` VARCHAR(255) NULL COMMENT 'Hashed 6-digit PIN for MFA; only for admins and platform admins.',
     `status` ENUM('active', 'inactive', 'unverified', 'locked') NOT NULL DEFAULT 'unverified',
     `program_id` INT NULL COMMENT 'Foreign key to programs table; for students; this will also be a way to gather information as well on what department the student belongs to through JOINS.',
     `registration_code_id` INT NULL COMMENT 'The registration code used to sign up, if any.',
@@ -1041,11 +1041,11 @@ CREATE TABLE `audit_logs` (
 
 -- -----------------------------------------------------------------
 -- Table: notifications
--- Purpose: Manages notifications sent to users and super admins.
+-- Purpose: Manages notifications sent to users and platform admins.
 -- -----------------------------------------------------------------
 CREATE TABLE `notifications` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `university_id` INT NULL COMMENT 'NULL for platform-level notifications to Super Admins.',
+    `university_id` INT NULL COMMENT 'NULL for platform-level notifications to Platform Admins.',
     `recipient_id` INT NOT NULL,
     `recipient_type` VARCHAR(50) NOT NULL COMMENT 'e.g., ''User'', ''SuperAdmin''',
     `actor_id` INT NULL,

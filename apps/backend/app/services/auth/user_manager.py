@@ -139,7 +139,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             .where(UserRole.user_id == user.id)
         )
         roles = {RoleName(row[0]) for row in roles_result.all()}
-        if RoleName.SUPER_ADMIN in roles:
+        if RoleName.PLATFORM_ADMIN in roles:
             return True
 
         university = await self.user_db.session.get(University, user.university_id)

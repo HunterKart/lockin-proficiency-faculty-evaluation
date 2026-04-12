@@ -8,13 +8,13 @@ export type RoleName =
   | 'faculty'
   | 'department_head'
   | 'university_admin'
-  | 'super_admin'
+  | 'platform_admin'
 
 export type StandardRole = 'student' | 'faculty' | 'department_head'
-export type ElevatedRole = 'university_admin' | 'super_admin'
+export type ElevatedRole = 'university_admin' | 'platform_admin'
 
 export const STANDARD_ROLES: StandardRole[] = ['student', 'faculty', 'department_head']
-export const ELEVATED_ROLES: ElevatedRole[] = ['university_admin', 'super_admin']
+export const ELEVATED_ROLES: ElevatedRole[] = ['university_admin', 'platform_admin']
 
 export type LoginRequestPayload = {
   identifier: string

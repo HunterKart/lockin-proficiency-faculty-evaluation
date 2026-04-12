@@ -12,7 +12,7 @@ GEO_SQL_FILES := countries.sql states.sql cities.sql
 MYSQL_IMPORT_CMD ?= mysql
 USE_LOCAL_ALEMBIC ?= 0
 
-.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-analysis-assets bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker logs-analysis-worker logs-analysis-ml-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
+.PHONY: help setup env-bootstrap bootstrap-lfs bootstrap-analysis-assets bootstrap-backend bootstrap-frontend bootstrap dc-start compile-reqs dev-backend dev-frontend lint typecheck test test-backend test-frontend-unit test-frontend-integration fmt fmt-check migrate migrate-dc build build-frontend up down clean logs logs-backend logs-db logs-worker logs-import-worker logs-analysis-worker logs-analysis-ml-worker repo-sanity workspace-doctor workspace-doctor-clean secret-scan infra-check db-tz-load db-tz-check ci alembic-check alembic-status alembic-upgrade-debug geo-import geo-verify
 
 help: ## Show common commands
 	@echo "Available targets:"
@@ -152,6 +152,9 @@ logs-db: ## Tail database logs from Docker dev stack
 
 logs-worker: ## Tail RQ worker logs from Docker dev stack
 	docker compose -f $(COMPOSE_DEV) logs -f worker
+
+logs-import-worker: ## Tail University Setup import worker logs from Docker dev stack
+	docker compose -f $(COMPOSE_DEV) logs -f import-worker
 
 logs-analysis-worker: ## Tail analysis coordinator worker logs from Docker dev stack
 	docker compose -f $(COMPOSE_DEV) logs -f analysis-worker

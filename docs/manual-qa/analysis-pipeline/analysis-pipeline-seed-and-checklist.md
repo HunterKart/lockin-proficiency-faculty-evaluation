@@ -47,7 +47,7 @@ What this seeds:
 - the existing evaluator-execution QA period and accounts
 - one analysis `shared` QA period
 - one analysis `separate` QA period
-- a second analysis-only student account: `uclm.rafael.navarro` / `Analyz3This!`
+- a second seeded student reused for analysis-only submissions: `uclm-23232457` / `uclm-23232457`
 
 ## Run The Analysis QA Verification
 
@@ -91,7 +91,7 @@ Expected successful behavior:
 ### Shared period
 
 - template mode: `shared`
-- faculty: `Luis Ramirez`
+- faculty: `Glende Brazil`
 - original weights:
   - `student`: `30 / 60`
   - `department_head`: `30 / 60`
@@ -136,7 +136,7 @@ Qualitative expectations:
 ### Separate period
 
 - template mode: `separate`
-- faculty: `Patricia Gomez`
+- faculty: `Christine Gepiga`
 - original weights:
   - `student`: `60 / 40`
   - `department_head`: `20 / 20`

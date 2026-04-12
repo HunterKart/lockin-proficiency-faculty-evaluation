@@ -3,19 +3,40 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fetchAcademicModalities, fetchAcademicTerms } from '@/api/academic'
+import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeUniversitySetupSubjectOfferingsImport,
   applyUniversitySetupSubjectOfferingsImport,
   createUniversitySetupSubjectOffering,
   deleteUniversitySetupSubjectOffering,
   downloadSubjectOfferingsTemplate,
+  getUniversitySetupSubjectOfferingsImportSession,
   listUniversitySetupSubjectOfferings,
+  listUniversitySetupSubjectOfferingsImportRows,
   updateUniversitySetupSubjectOffering,
 } from '@/api/university-admin/subject-offerings'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
 import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const SUBJECT_OFFERINGS_TEST_TIMEOUT_MS = 35_000
+const navigateMock = vi.fn()
+const routerStateMock = {
+  location: {
+    pathname: '/university-admin/dashboard',
+    search: {
+      view: 'university_setup_subject_offerings',
+    } as Record<string, unknown>,
+  },
+}
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: typeof routerStateMock) => unknown
+  } = {}) => (select ? select(routerStateMock) : routerStateMock),
+}))
 
 vi.mock('sonner', () => ({
   toast: {
@@ -32,11 +53,17 @@ vi.mock('@/api/university-admin/subject-offerings', () => ({
   updateUniversitySetupSubjectOffering: vi.fn(),
   deleteUniversitySetupSubjectOffering: vi.fn(),
   downloadSubjectOfferingsTemplate: vi.fn(),
+  getUniversitySetupSubjectOfferingsImportSession: vi.fn(),
+  listUniversitySetupSubjectOfferingsImportRows: vi.fn(),
 }))
 
 vi.mock('@/api/academic', () => ({
   fetchAcademicTerms: vi.fn(),
   fetchAcademicModalities: vi.fn(),
+}))
+
+vi.mock('@/api/university-admin/university-setup-imports', () => ({
+  getUniversitySetupReadiness: vi.fn(),
 }))
 
 const MOCK_OFFERINGS_RESPONSE = {
@@ -86,6 +113,12 @@ const MOCK_OFFERINGS_RESPONSE = {
     { id: 201, fullName: 'Dr. Janette Tanquis' },
     { id: 202, fullName: 'Prof. Maria Santos' },
   ],
+  pagination: {
+    page: 1,
+    pageSize: 5,
+    totalItems: 2,
+    totalPages: 1,
+  },
 }
 
 const MOCK_TERMS = [
@@ -112,20 +145,104 @@ const MOCK_MODALITIES = [
   { id: 402, name: 'Online', label: 'Online' },
 ]
 
+const READY_IMPORT_SESSION = {
+  sessionId: 51,
+  status: 'ready_for_apply' as const,
+  sourceFilename: 'subject-offerings.csv',
+  rowsDetected: 2,
+  validRows: 2,
+  warningCount: 1,
+  errorCount: 0,
+  globalErrors: [],
+  lastErrorCode: null,
+  lastErrorMessage: null,
+  hasStagedRows: true,
+  createdAt: '2026-04-12T09:00:00.000Z',
+  updatedAt: '2026-04-12T09:02:00.000Z',
+  completedAt: null,
+  expiresAt: '2026-04-13T09:00:00.000Z',
+  duplicateMatches: [
+    {
+      rowNumber: 3,
+      edpCode: '49626',
+      existingId: 1,
+      existingCourseCode: 'CC-ACCTG21',
+      existingAcademicTermLabel: '2025-2026 · 1st Semester',
+    },
+  ],
+  result: null,
+}
+
+const COMPLETED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'completed' as const,
+  completedAt: '2026-04-12T09:05:00.000Z',
+  result: {
+    rowsDetected: 2,
+    validRows: 2,
+    warningCount: 1,
+    errorCount: 0,
+    offeringsCreated: 1,
+    offeringsUpdated: 1,
+    offeringsSkipped: 0,
+  },
+}
+
 describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS }, () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(listUniversitySetupSubjectOfferings).mockResolvedValue(
-      structuredClone(MOCK_OFFERINGS_RESPONSE),
-    )
+    routerStateMock.location.search = {
+      view: 'university_setup_subject_offerings',
+    }
+    vi.mocked(listUniversitySetupSubjectOfferings).mockImplementation(async (params) => {
+      const query = params?.q?.trim().toLowerCase() ?? ''
+      const subjectId = params?.subjectId ?? null
+      const facultyId = params?.facultyId ?? null
+      const offerings = MOCK_OFFERINGS_RESPONSE.offerings.filter((offering) => {
+        if (subjectId != null && offering.subjectId !== subjectId) return false
+        if (facultyId != null && offering.facultyId !== facultyId) return false
+        if (query.length === 0) return true
+        return `${offering.edpCode} ${offering.courseCode} ${offering.instructorName}`
+          .toLowerCase()
+          .includes(query)
+      })
+      return {
+        offerings,
+        subjects: structuredClone(MOCK_OFFERINGS_RESPONSE.subjects),
+        faculty: structuredClone(MOCK_OFFERINGS_RESPONSE.faculty),
+        pagination: {
+          page: params?.page ?? 1,
+          pageSize: params?.pageSize ?? 5,
+          totalItems: offerings.length,
+          totalPages: 1,
+        },
+      }
+    })
+    vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
+      items: [
+        {
+          view: 'university_setup_subject_offerings',
+          title: 'Subject Offerings',
+          status: 'ready',
+          message: 'Ready',
+          actionLabel: null,
+          actionView: null,
+          count: 1,
+        },
+      ],
+    })
     vi.mocked(fetchAcademicTerms).mockResolvedValue(structuredClone(MOCK_TERMS))
     vi.mocked(fetchAcademicModalities).mockResolvedValue(structuredClone(MOCK_MODALITIES))
-    vi.mocked(analyzeUniversitySetupSubjectOfferingsImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      globalErrors: [],
+    vi.mocked(analyzeUniversitySetupSubjectOfferingsImport).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(applyUniversitySetupSubjectOfferingsImport).mockResolvedValue(
+      structuredClone(COMPLETED_IMPORT_SESSION),
+    )
+    vi.mocked(getUniversitySetupSubjectOfferingsImportSession).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(listUniversitySetupSubjectOfferingsImportRows).mockResolvedValue({
       rows: [
         {
           rowNumber: 2,
@@ -168,24 +285,12 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
           academicTermLabel: '2025-2026 · 1st Semester',
         },
       ],
-      duplicateMatches: [
-        {
-          rowNumber: 3,
-          edpCode: '49626',
-          existingId: 1,
-          existingCourseCode: 'CC-ACCTG21',
-          existingAcademicTermLabel: '2025-2026 · 1st Semester',
-        },
-      ],
-    })
-    vi.mocked(applyUniversitySetupSubjectOfferingsImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      offeringsCreated: 1,
-      offeringsUpdated: 1,
-      offeringsSkipped: 0,
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 2,
+        totalPages: 1,
+      },
     })
     vi.mocked(createUniversitySetupSubjectOffering).mockResolvedValue(
       MOCK_OFFERINGS_RESPONSE.offerings[0],
@@ -366,43 +471,20 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     await user.upload(fileInput, file)
     await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
-    expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
-    expect(await within(dialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(analyzeUniversitySetupSubjectOfferingsImport).toHaveBeenCalledTimes(1),
+    )
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
+    expect(await within(reviewDialog).findByText(/Validation summary/i)).toBeInTheDocument()
+    expect(await within(reviewDialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
 
-    await user.click(within(dialog).getByRole('button', { name: /Import Rows/i }))
+    await user.click(within(reviewDialog).getByRole('button', { name: /Import Rows/i }))
 
-    expect(applyUniversitySetupSubjectOfferingsImport).toHaveBeenCalledWith({
-      duplicateMode: 'replace',
-      rows: [
-        {
-          rowNumber: 2,
-          academicYearLabel: '2025-2026',
-          semester: '1st Semester',
-          modality: 'Face-to-Face',
-          edpCode: '00016',
-          subjectCode: 'CHEM101',
-          facultySchoolId: '20240021',
-          subjectType: 'Standard',
-          days: 'MWF',
-          startTime: '08:00',
-          endTime: '09:00',
-          room: 'RM-201',
-        },
-        {
-          rowNumber: 3,
-          academicYearLabel: '2025-2026',
-          semester: '1st Semester',
-          modality: 'Hybrid',
-          edpCode: '49626',
-          subjectCode: 'HRM35',
-          facultySchoolId: '20240031',
-          subjectType: 'Lab',
-          days: 'TTh',
-          startTime: '13:00',
-          endTime: '15:00',
-          room: 'HRM-LAB',
-        },
-      ],
-    })
+    await waitFor(() =>
+      expect(applyUniversitySetupSubjectOfferingsImport).toHaveBeenCalledWith({
+        sessionId: 51,
+        duplicateMode: 'replace',
+      }),
+    )
   })
 })

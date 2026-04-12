@@ -1,4 +1,7 @@
+import { useEffect, useRef } from 'react'
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 
 import {
   acknowledgeAllNotifications,
@@ -43,6 +46,35 @@ export function useAcknowledgeAllNotifications() {
       await queryClient.invalidateQueries({ queryKey: ['notifications'], exact: false })
     },
   })
+}
+
+export function useUserNotificationToasts(response: NotificationListResponse | undefined) {
+  const queryClient = useQueryClient()
+  const seenRef = useRef<Set<number>>(new Set())
+
+  useEffect(() => {
+    if (!response?.items) return
+
+    response.items.forEach((notification) => {
+      if (notification.status !== 'unread') return
+      if (!notification.actionType.startsWith('UNIVERSITY_SETUP_IMPORT_')) return
+      if (seenRef.current.has(notification.id)) return
+
+      if (notification.actionType === 'UNIVERSITY_SETUP_IMPORT_COMPLETED') {
+        toast.success(notification.content)
+      } else {
+        toast.error(notification.content)
+      }
+      queryClient.invalidateQueries({ queryKey: ['university-setup', 'users'] }).catch(() => {})
+      queryClient
+        .invalidateQueries({ queryKey: ['university-setup', 'historical-evaluation-archives'] })
+        .catch(() => {})
+      queryClient
+        .invalidateQueries({ queryKey: ['university-setup', 'imports', 'overview'] })
+        .catch(() => {})
+      seenRef.current.add(notification.id)
+    })
+  }, [queryClient, response])
 }
 
 export type { NotificationListResponse }

@@ -35,12 +35,12 @@ _ACTION_TITLES: dict[NotificationAction, str] = {
 }
 
 
-async def _super_admin_ids(session: AsyncSession) -> list[int]:
+async def _platform_admin_ids(session: AsyncSession) -> list[int]:
     result = await session.execute(
         select(User.id)
         .join(UserRole, UserRole.user_id == User.id)
         .join(Role, Role.id == UserRole.role_id)
-        .where(Role.name == RoleName.SUPER_ADMIN.value)
+        .where(Role.name == RoleName.PLATFORM_ADMIN.value)
         .where(User.is_active.is_(True))
         .where(User.status != UserStatus.INACTIVE),
     )
@@ -61,11 +61,11 @@ async def create_notifications_for_super_admins(
     actor_user_id: int | None = None,
     university_id: int | None = None,
 ) -> list[Notification]:
-    """Create unread notifications for all active Super Admin users."""
+    """Create unread notifications for all active platform admin users."""
 
-    super_admin_ids = await _super_admin_ids(session)
+    super_admin_ids = await _platform_admin_ids(session)
     if not super_admin_ids:
-        logger.info('registration_notifications.no_super_admins')
+        logger.info('registration_notifications.no_platform_admins')
         return []
 
     content = _compose_content(action, request)

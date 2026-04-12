@@ -30,7 +30,7 @@ const ROLE_LABELS: Record<RoleName, string> = {
   faculty: 'Faculty',
   department_head: 'Department Head',
   university_admin: 'University Admin',
-  super_admin: 'Platform Admin',
+  platform_admin: 'Platform Admin',
 }
 
 export default function ManageProfile(): JSX.Element {
@@ -187,7 +187,7 @@ export default function ManageProfile(): JSX.Element {
           <div className="mt-4 flex-1">
             <PasswordChangeForm />
           </div>
-          {session.role === 'university_admin' || session.role === 'super_admin' ? (
+          {session.role === 'university_admin' || session.role === 'platform_admin' ? (
             <div className="mt-4">
               <PinChange />
             </div>

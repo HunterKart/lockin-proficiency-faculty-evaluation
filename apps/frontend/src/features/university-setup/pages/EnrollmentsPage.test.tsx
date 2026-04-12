@@ -1,16 +1,38 @@
-import { render, screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeUniversitySetupEnrollmentImport,
   applyUniversitySetupEnrollmentImport,
   downloadEnrollmentImportTemplate,
+  getUniversitySetupEnrollmentImportSession,
   downloadUniversitySetupEnrollmentBatch,
   listUniversitySetupEnrollmentImportBatches,
+  listUniversitySetupEnrollmentImportRows,
 } from '@/api/university-admin/enrollments'
 import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
+import { renderWithQueryClient } from '@/test/utils'
+
+const navigateMock = vi.fn()
+const routerStateMock = {
+  location: {
+    pathname: '/university-admin/dashboard',
+    search: {
+      view: 'university_setup_enrollments',
+    } as Record<string, unknown>,
+  },
+}
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: typeof routerStateMock) => unknown
+  } = {}) => (select ? select(routerStateMock) : routerStateMock),
+}))
 
 vi.mock('@/api/university-admin/enrollments', () => ({
   listUniversitySetupEnrollmentImportBatches: vi.fn(),
@@ -18,26 +40,64 @@ vi.mock('@/api/university-admin/enrollments', () => ({
   applyUniversitySetupEnrollmentImport: vi.fn(),
   downloadEnrollmentImportTemplate: vi.fn(),
   downloadUniversitySetupEnrollmentBatch: vi.fn(),
+  getUniversitySetupEnrollmentImportSession: vi.fn(),
+  listUniversitySetupEnrollmentImportRows: vi.fn(),
 }))
 
-function renderPage() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-      mutations: { retry: false },
-    },
-  })
+vi.mock('@/api/university-admin/university-setup-imports', () => ({
+  getUniversitySetupReadiness: vi.fn(),
+}))
 
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <EnrollmentsPage />
-    </QueryClientProvider>,
-  )
+const READY_IMPORT_SESSION = {
+  sessionId: 61,
+  status: 'ready_for_apply' as const,
+  sourceFilename: 'enrollments.csv',
+  rowsDetected: 2,
+  validRows: 2,
+  warningCount: 1,
+  errorCount: 0,
+  globalErrors: [],
+  lastErrorCode: null,
+  lastErrorMessage: null,
+  hasStagedRows: true,
+  createdAt: '2026-04-12T09:30:00.000Z',
+  updatedAt: '2026-04-12T09:31:00.000Z',
+  completedAt: null,
+  expiresAt: '2026-04-13T09:30:00.000Z',
+  duplicateMatches: [
+    {
+      rowNumber: 3,
+      studentSchoolId: '23210814',
+      edpCode: '452',
+      existingId: 77,
+      existingStudentName: 'Lia Ramos',
+      existingCourseCode: 'HRM35',
+      existingAcademicTermLabel: '2025-2026 · 1st Semester',
+    },
+  ],
+  result: null,
+}
+
+const COMPLETED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'completed' as const,
+  completedAt: '2026-04-12T09:35:00.000Z',
+  result: {
+    rowsDetected: 2,
+    validRows: 2,
+    warningCount: 1,
+    errorCount: 0,
+    enrollmentsCreated: 1,
+    enrollmentsSkipped: 1,
+  },
 }
 
 describe('EnrollmentsPage', { timeout: 35_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routerStateMock.location.search = {
+      view: 'university_setup_enrollments',
+    }
     vi.mocked(listUniversitySetupEnrollmentImportBatches).mockResolvedValue({
       batches: [
         {
@@ -63,24 +123,38 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
           downloadAvailable: true,
         },
       ],
+      academicYearOptions: ['2025-2026', 'Multiple academic years'],
+      semesterOptions: ['1st Semester', 'Multiple terms'],
+      pagination: {
+        page: 1,
+        pageSize: 5,
+        totalItems: 2,
+        totalPages: 1,
+      },
     })
-    vi.mocked(analyzeUniversitySetupEnrollmentImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      globalErrors: [],
-      duplicateMatches: [
+    vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
+      items: [
         {
-          rowNumber: 3,
-          studentSchoolId: '23210814',
-          edpCode: '452',
-          existingId: 77,
-          existingStudentName: 'Lia Ramos',
-          existingCourseCode: 'HRM35',
-          existingAcademicTermLabel: '2025-2026 · 1st Semester',
+          view: 'university_setup_enrollments',
+          title: 'Enrollments',
+          status: 'ready',
+          message: 'Ready',
+          actionLabel: null,
+          actionView: null,
+          count: 1,
         },
       ],
+    })
+    vi.mocked(analyzeUniversitySetupEnrollmentImport).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(applyUniversitySetupEnrollmentImport).mockResolvedValue(
+      structuredClone(COMPLETED_IMPORT_SESSION),
+    )
+    vi.mocked(getUniversitySetupEnrollmentImportSession).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(listUniversitySetupEnrollmentImportRows).mockResolvedValue({
       rows: [
         {
           rowNumber: 2,
@@ -105,19 +179,17 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
           academicTermLabel: '2025-2026 · 1st Semester',
         },
       ],
-    })
-    vi.mocked(applyUniversitySetupEnrollmentImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      enrollmentsCreated: 1,
-      enrollmentsSkipped: 1,
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 2,
+        totalPages: 1,
+      },
     })
   })
 
   it('loads the real batch history table and keeps import-only actions', async () => {
-    renderPage()
+    renderWithQueryClient(<EnrollmentsPage />)
 
     const namedHeaders = await screen.findAllByRole('columnheader')
     expect(namedHeaders.map((header) => header.textContent?.trim() ?? '').filter(Boolean)).toEqual([
@@ -140,7 +212,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
   it('downloads an exported enrollment csv for the selected academic term', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     vi.mocked(downloadUniversitySetupEnrollmentBatch).mockResolvedValue()
-    renderPage()
+    renderWithQueryClient(<EnrollmentsPage />)
 
     await user.click(
       await screen.findByRole('button', { name: /Download file for 2025-2026 1st Semester/i }),
@@ -151,7 +223,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
 
   it('downloads the enrollment template from the upload step', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
-    renderPage()
+    renderWithQueryClient(<EnrollmentsPage />)
 
     await user.click(await screen.findByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /^Continue$/i }))
@@ -162,7 +234,7 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
 
   it('analyzes and applies an enrollment import file', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
-    renderPage()
+    renderWithQueryClient(<EnrollmentsPage />)
 
     await user.click(await screen.findByRole('button', { name: /^Import$/i }))
     await user.click(screen.getByRole('button', { name: /^Continue$/i }))
@@ -182,18 +254,16 @@ describe('EnrollmentsPage', { timeout: 35_000 }, () => {
     await user.upload(fileInput, file)
     await user.click(within(dialog).getByRole('button', { name: /^Analyze File$/i }))
 
-    expect(await screen.findByText(/1 duplicate match detected/i)).toBeInTheDocument()
+    await waitFor(() => expect(analyzeUniversitySetupEnrollmentImport).toHaveBeenCalledTimes(1))
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Enrollments/i })
+    expect(await within(reviewDialog).findByText(/1 duplicate match detected/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^Import Enrollments$/i }))
+    await user.click(within(reviewDialog).getByRole('button', { name: /^Import Enrollments$/i }))
 
-    expect(applyUniversitySetupEnrollmentImport).toHaveBeenCalledWith({
-      duplicateMode: 'skip',
-      fileName: 'enrollments.csv',
-      fileSizeBytes: file.size,
-      rows: [
-        { rowNumber: 2, studentSchoolId: '23210792', edpCode: '16' },
-        { rowNumber: 3, studentSchoolId: '23210814', edpCode: '452' },
-      ],
-    })
+    await waitFor(() =>
+      expect(applyUniversitySetupEnrollmentImport).toHaveBeenCalledWith({
+        sessionId: 61,
+      }),
+    )
   })
 })

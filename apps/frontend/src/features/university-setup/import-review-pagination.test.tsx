@@ -5,16 +5,24 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fetchAcademicModalities, fetchAcademicTerms } from '@/api/academic'
+import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeUniversitySetupSubjectOfferingsImport,
+  getUniversitySetupSubjectOfferingsImportSession,
   listUniversitySetupSubjectOfferings,
+  listUniversitySetupSubjectOfferingsImportRows,
 } from '@/api/university-admin/subject-offerings'
 import {
   analyzeUniversitySetupSubjectsImport,
+  getUniversitySetupSubjectsImportSession,
   listUniversitySetupSubjects,
+  listUniversitySetupSubjectsImportRows,
 } from '@/api/university-admin/subjects'
 import {
   analyzeUniversitySetupUsersImport,
+  getActiveUniversitySetupUsersImportSession,
+  getUniversitySetupUsersImportSession,
+  listUniversitySetupUsersImportRows,
   listUniversitySetupUsers,
 } from '@/api/university-admin/users'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
@@ -22,11 +30,33 @@ import SubjectsPage from '@/features/university-setup/pages/SubjectsPage'
 import UsersPage from '@/features/university-setup/pages/UsersPage'
 import { renderWithQueryClient } from '@/test/utils'
 
+const navigateMock = vi.fn()
+const routerStateMock = {
+  location: {
+    pathname: '/university-admin/dashboard',
+    search: {
+      view: 'university_setup_users',
+    } as Record<string, unknown>,
+  },
+}
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: typeof routerStateMock) => unknown
+  } = {}) => (select ? select(routerStateMock) : routerStateMock),
+}))
+
 vi.mock('@/api/university-admin/users', () => ({
   analyzeUniversitySetupUsersImport: vi.fn(),
   applyUniversitySetupUsersImport: vi.fn(),
   createUniversitySetupUser: vi.fn(),
   downloadUniversityUsersTemplate: vi.fn(),
+  getActiveUniversitySetupUsersImportSession: vi.fn(),
+  getUniversitySetupUsersImportSession: vi.fn(),
+  listUniversitySetupUsersImportRows: vi.fn(),
   listUniversitySetupUsers: vi.fn(),
   softDeleteUniversitySetupUser: vi.fn(),
   updateUniversitySetupUser: vi.fn(),
@@ -38,7 +68,9 @@ vi.mock('@/api/university-admin/subjects', () => ({
   createUniversitySetupSubject: vi.fn(),
   deleteUniversitySetupSubject: vi.fn(),
   downloadSubjectImportTemplate: vi.fn(),
+  getUniversitySetupSubjectsImportSession: vi.fn(),
   listUniversitySetupSubjects: vi.fn(),
+  listUniversitySetupSubjectsImportRows: vi.fn(),
   updateUniversitySetupSubject: vi.fn(),
 }))
 
@@ -48,7 +80,9 @@ vi.mock('@/api/university-admin/subject-offerings', () => ({
   createUniversitySetupSubjectOffering: vi.fn(),
   deleteUniversitySetupSubjectOffering: vi.fn(),
   downloadSubjectOfferingsTemplate: vi.fn(),
+  getUniversitySetupSubjectOfferingsImportSession: vi.fn(),
   listUniversitySetupSubjectOfferings: vi.fn(),
+  listUniversitySetupSubjectOfferingsImportRows: vi.fn(),
   updateUniversitySetupSubjectOffering: vi.fn(),
 }))
 
@@ -57,12 +91,17 @@ vi.mock('@/api/academic', () => ({
   fetchAcademicTerms: vi.fn(),
 }))
 
+vi.mock('@/api/university-admin/university-setup-imports', () => ({
+  getUniversitySetupReadiness: vi.fn(),
+}))
+
 async function openImportReview(params: {
   ui: ReactElement
   openLabel: string | RegExp
   dialogName: string | RegExp
   fileLabel: string | RegExp
   fileName: string
+  expectedPageText?: string | RegExp
 }) {
   const user = userEvent.setup()
 
@@ -80,7 +119,9 @@ async function openImportReview(params: {
   expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
   expect(within(dialog).queryByText(/Duplicate handling/i)).not.toBeInTheDocument()
   expect(within(dialog).getByText(/Rows per page/i)).toBeInTheDocument()
-  expect(within(dialog).getByText(/Page 1 of 2 \(6 total\)/i)).toBeInTheDocument()
+  expect(
+    within(dialog).getByText(params.expectedPageText ?? /Page 1 of 2 \(6 total\)/i),
+  ).toBeInTheDocument()
   expect(within(dialog).getByRole('button', { name: /Go to previous page/i })).toBeDisabled()
   expect(within(dialog).getByRole('button', { name: /Go to next page/i })).toBeEnabled()
 }
@@ -88,6 +129,11 @@ async function openImportReview(params: {
 describe('University setup import review surfaces', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    navigateMock.mockReset()
+    routerStateMock.location.pathname = '/university-admin/dashboard'
+    routerStateMock.location.search = {
+      view: 'university_setup_users',
+    }
 
     vi.mocked(listUniversitySetupUsers).mockResolvedValue({
       users: [],
@@ -100,15 +146,80 @@ describe('University setup import review surfaces', () => {
         departments: [{ id: 101, name: 'College of Computer Science', shortName: 'CCS' }],
         programs: [],
       },
+      pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
     })
-    vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValue({
-      rowsDetected: 6,
-      validRows: 6,
+    vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
+      items: [
+        {
+          view: 'university_setup_subject_offerings',
+          title: 'Subject Offerings',
+          status: 'ready',
+          message: 'Ready',
+          count: 1,
+          actionLabel: 'Open prerequisites',
+          actionView: 'university_setup_subjects',
+        },
+        {
+          view: 'university_setup_enrollments',
+          title: 'Enrollments',
+          status: 'ready',
+          message: 'Ready',
+          count: 1,
+          actionLabel: 'Open prerequisites',
+          actionView: 'university_setup_users',
+        },
+        {
+          view: 'university_setup_historical_data',
+          title: 'Historical Evaluations',
+          status: 'ready',
+          message: 'Ready',
+          count: 1,
+          actionLabel: 'Open prerequisites',
+          actionView: 'evaluation_form',
+        },
+      ],
+    })
+    vi.mocked(getActiveUniversitySetupUsersImportSession).mockResolvedValue(null)
+    vi.mocked(getUniversitySetupUsersImportSession).mockResolvedValue({
+      sessionId: 91,
+      status: 'ready_for_apply',
+      sourceFilename: 'users.csv',
+      rowsDetected: 11,
+      validRows: 11,
       warningCount: 0,
       errorCount: 0,
       globalErrors: [],
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
-      rows: Array.from({ length: 6 }, (_, index) => ({
+      result: null,
+    })
+    vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValue({
+      sessionId: 91,
+      status: 'ready_for_apply',
+      sourceFilename: 'users.csv',
+      rowsDetected: 11,
+      validRows: 11,
+      warningCount: 0,
+      errorCount: 0,
+      globalErrors: [],
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
+      duplicateMatches: [],
+      result: null,
+    })
+    vi.mocked(listUniversitySetupUsersImportRows).mockResolvedValue({
+      rows: Array.from({ length: 10 }, (_, index) => ({
         rowNumber: index + 2,
         role: 'student' as const,
         schoolId: `202400${index + 1}`,
@@ -123,31 +234,77 @@ describe('University setup import review surfaces', () => {
         departmentName: 'College of Computer Science',
         programName: null,
       })),
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 11,
+        totalPages: 2,
+      },
     })
 
     vi.mocked(listUniversitySetupSubjects).mockResolvedValue({
       subjects: [],
+      pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
     })
     vi.mocked(analyzeUniversitySetupSubjectsImport).mockResolvedValue({
+      sessionId: 81,
+      status: 'ready_for_apply',
+      sourceFilename: 'subjects.csv',
       rowsDetected: 6,
       validRows: 6,
       warningCount: 0,
       errorCount: 0,
       globalErrors: [],
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
-      rows: Array.from({ length: 6 }, (_, index) => ({
+      result: null,
+    })
+    vi.mocked(getUniversitySetupSubjectsImportSession).mockResolvedValue({
+      sessionId: 81,
+      status: 'ready_for_apply',
+      sourceFilename: 'subjects.csv',
+      rowsDetected: 6,
+      validRows: 6,
+      warningCount: 0,
+      errorCount: 0,
+      globalErrors: [],
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
+      duplicateMatches: [],
+      result: null,
+    })
+    vi.mocked(listUniversitySetupSubjectsImportRows).mockResolvedValue({
+      rows: Array.from({ length: 5 }, (_, index) => ({
         rowNumber: index + 2,
         subjectCode: `CHEM10${index + 1}`,
         subjectTitle: `General Chemistry ${index + 1}`,
         status: 'valid' as const,
         messages: [],
       })),
+      pagination: {
+        page: 1,
+        pageSize: 5,
+        totalItems: 6,
+        totalPages: 2,
+      },
     })
 
     vi.mocked(listUniversitySetupSubjectOfferings).mockResolvedValue({
       offerings: [],
       subjects: [{ id: 101, courseCode: 'CHEM101', descriptiveTitle: 'General Chemistry' }],
       faculty: [{ id: 201, fullName: 'Prof. Maria Santos' }],
+      pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
     })
     vi.mocked(fetchAcademicTerms).mockResolvedValue([
       {
@@ -168,13 +325,45 @@ describe('University setup import review surfaces', () => {
       { id: 401, name: 'Face-to-Face', label: 'Face-to-Face' },
     ])
     vi.mocked(analyzeUniversitySetupSubjectOfferingsImport).mockResolvedValue({
+      sessionId: 82,
+      status: 'ready_for_apply',
+      sourceFilename: 'offerings.csv',
       rowsDetected: 6,
       validRows: 6,
       warningCount: 0,
       errorCount: 0,
       globalErrors: [],
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
-      rows: Array.from({ length: 6 }, (_, index) => ({
+      result: null,
+    })
+    vi.mocked(getUniversitySetupSubjectOfferingsImportSession).mockResolvedValue({
+      sessionId: 82,
+      status: 'ready_for_apply',
+      sourceFilename: 'offerings.csv',
+      rowsDetected: 6,
+      validRows: 6,
+      warningCount: 0,
+      errorCount: 0,
+      globalErrors: [],
+      lastErrorCode: null,
+      lastErrorMessage: null,
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
+      duplicateMatches: [],
+      result: null,
+    })
+    vi.mocked(listUniversitySetupSubjectOfferingsImportRows).mockResolvedValue({
+      rows: Array.from({ length: 5 }, (_, index) => ({
         rowNumber: index + 2,
         academicYearLabel: '2025-2026',
         semester: '1st Semester',
@@ -194,17 +383,39 @@ describe('University setup import review surfaces', () => {
         instructorName: 'Prof. Maria Santos',
         academicTermLabel: '2025-2026 · 1st Semester',
       })),
+      pagination: {
+        page: 1,
+        pageSize: 5,
+        totalItems: 6,
+        totalPages: 2,
+      },
     })
   })
 
   it('shows pagination in the users import review preview', async () => {
-    await openImportReview({
-      ui: <UsersPage />,
-      openLabel: /^Import$/i,
-      dialogName: /Import Users/i,
-      fileLabel: /Users import file/i,
-      fileName: 'users.csv',
-    })
+    routerStateMock.location.search = {
+      view: 'university_setup_users',
+      importSessionId: '91',
+    }
+
+    renderWithQueryClient(<UsersPage />)
+
+    const dialog = await screen.findByRole('dialog', { name: /Import Users/i })
+
+    expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Duplicate handling/i)).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/Rows per page/i)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/Page 1 of 2 \(11 total\)/i)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: /Go to previous page/i })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: /Go to next page/i })).toBeEnabled()
+    expect(listUniversitySetupUsersImportRows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 91,
+        status: 'all',
+        page: 1,
+        pageSize: 10,
+      }),
+    )
   })
 
   it('shows pagination in the subjects import review preview', async () => {

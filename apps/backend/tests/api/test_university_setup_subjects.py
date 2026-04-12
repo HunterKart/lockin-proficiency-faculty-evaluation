@@ -9,12 +9,35 @@ from app.models.academic import (
     SubjectOffering,
     SubjectType,
 )
+from app.services.university_setup import UniversitySetupService
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin
+
+
+async def _run_subjects_import_analysis(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_subjects_import_analysis_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
+async def _run_subjects_import_apply(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_subjects_import_apply_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
 
 
 async def _first_school_term_id(db_session: AsyncSession, *, university_id: int) -> int:
@@ -199,20 +222,32 @@ async def test_analyze_subjects_import_returns_preview_and_duplicates(
         files={'file': ('subjects.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subjects_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subjects/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
     assert body['rowsDetected'] == 2
     assert body['validRows'] == 2
     assert body['warningCount'] == 1
     assert body['errorCount'] == 0
-    assert body['rows'][0]['subjectCode'] == 'CHEM101'
     assert body['duplicateMatches'][0]['subjectCode'] == 'ENGL 100'
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subjects/import/sessions/{session_id}/rows'
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    assert rows_response.json()['rows'][0]['subjectCode'] == 'CHEM101'
 
 
 @pytest.mark.asyncio
 async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes(
     api_client: AsyncClient,
     admin_context: AdminContext,
+    db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
 
@@ -220,8 +255,16 @@ async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes
         '/api/v1/university-admin/university-setup/subjects/import/analyze',
         files={'file': ('subjects.csv', 'code,title\nCHEM101,General Chemistry\n', 'text/csv')},
     )
-    assert invalid_header_response.status_code == status.HTTP_200_OK, invalid_header_response.text
-    assert invalid_header_response.json()['globalErrors']
+    assert invalid_header_response.status_code == status.HTTP_202_ACCEPTED, (
+        invalid_header_response.text
+    )
+    invalid_session_id = invalid_header_response.json()['sessionId']
+    await _run_subjects_import_analysis(db_session, session_id=invalid_session_id)
+    invalid_session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subjects/import/sessions/{invalid_session_id}'
+    )
+    assert invalid_session_response.status_code == status.HTTP_200_OK, invalid_session_response.text
+    assert invalid_session_response.json()['globalErrors']
 
     duplicate_response = await api_client.post(
         '/api/v1/university-admin/university-setup/subjects/import/analyze',
@@ -235,8 +278,16 @@ async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes
             )
         },
     )
-    assert duplicate_response.status_code == status.HTTP_200_OK, duplicate_response.text
-    assert duplicate_response.json()['errorCount'] == 1
+    assert duplicate_response.status_code == status.HTTP_202_ACCEPTED, duplicate_response.text
+    duplicate_session_id = duplicate_response.json()['sessionId']
+    await _run_subjects_import_analysis(db_session, session_id=duplicate_session_id)
+    duplicate_session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subjects/import/sessions/{duplicate_session_id}'
+    )
+    assert duplicate_session_response.status_code == status.HTTP_200_OK, (
+        duplicate_session_response.text
+    )
+    assert duplicate_session_response.json()['errorCount'] == 1
 
 
 @pytest.mark.asyncio
@@ -277,28 +328,30 @@ async def test_apply_subjects_import_replaces_duplicates(
     )
     db_session.add(existing)
     await db_session.commit()
+    university_id = admin_context.university.id
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/analyze',
+        files={
+            'file': (
+                'subjects.csv',
+                'subject_code,subject_title\n'
+                'CHEM101,General Chemistry\n'
+                'ENGL 100,Advanced Communication Arts\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_subjects_import_analysis(db_session, session_id=session_id)
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/subjects/import/apply',
-        json={
-            'duplicateMode': 'replace',
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'subjectCode': 'CHEM101',
-                    'subjectTitle': 'General Chemistry',
-                },
-                {
-                    'rowNumber': 3,
-                    'subjectCode': 'ENGL 100',
-                    'subjectTitle': 'Advanced Communication Arts',
-                },
-            ],
-        },
+        json={'sessionId': session_id, 'duplicateMode': 'replace'},
     )
-
-    assert response.status_code == status.HTTP_200_OK, response.text
-    university_id = admin_context.university.id
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_subjects_import_apply(db_session, session_id=session_id)
     db_session.expire_all()
     updated = await db_session.scalar(
         select(Subject).where(
@@ -331,36 +384,39 @@ async def test_apply_subjects_import_skips_duplicates(
     )
     db_session.add(existing)
     await db_session.commit()
+    university_id = admin_context.university.id
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subjects/import/analyze',
+        files={
+            'file': (
+                'subjects.csv',
+                'subject_code,subject_title\n'
+                'ENGL 100,Advanced Communication Arts\n'
+                'CHEM101,General Chemistry\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_subjects_import_analysis(db_session, session_id=session_id)
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/subjects/import/apply',
-        json={
-            'duplicateMode': 'skip',
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'subjectCode': 'ENGL 100',
-                    'subjectTitle': 'Advanced Communication Arts',
-                },
-                {
-                    'rowNumber': 3,
-                    'subjectCode': 'CHEM101',
-                    'subjectTitle': 'General Chemistry',
-                },
-            ],
-        },
+        json={'sessionId': session_id, 'duplicateMode': 'skip'},
     )
-
-    assert response.status_code == status.HTTP_200_OK, response.text
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_subjects_import_apply(db_session, session_id=session_id)
     kept = await db_session.scalar(
         select(Subject).where(
-            Subject.university_id == admin_context.university.id,
+            Subject.university_id == university_id,
             Subject.subject_name_abbreviated == 'ENGL 100',
         )
     )
     created = await db_session.scalar(
         select(Subject).where(
-            Subject.university_id == admin_context.university.id,
+            Subject.university_id == university_id,
             Subject.subject_name_abbreviated == 'CHEM101',
         )
     )

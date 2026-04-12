@@ -118,7 +118,7 @@ async def _ensure_super_admin(
     user: User,
 ) -> bool:
     roles = await fetch_role_names(session, user.id)
-    return RoleName.SUPER_ADMIN in roles
+    return RoleName.PLATFORM_ADMIN in roles
 
 
 def _not_authorized_response(request_id: str | None) -> JSONResponse:

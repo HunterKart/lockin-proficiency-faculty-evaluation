@@ -5,6 +5,10 @@ from typing import Literal
 from pydantic import ConfigDict, Field
 
 from app.schemas.common import CamelCaseModel
+from app.schemas.university_setup_imports import (
+    UniversitySetupImportPagination,
+    UniversitySetupImportSessionBase,
+)
 
 
 class ProgramRead(CamelCaseModel):
@@ -22,6 +26,7 @@ class SubjectRead(CamelCaseModel):
 
 class SubjectsResponse(CamelCaseModel):
     subjects: list[SubjectRead]
+    pagination: UniversitySetupImportPagination
 
 
 class SubjectsImportRowInput(CamelCaseModel):
@@ -57,8 +62,8 @@ class SubjectsImportAnalyzeResponse(CamelCaseModel):
 
 
 class SubjectsImportApplyRequest(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
     duplicate_mode: Literal['replace', 'skip']
-    rows: list[SubjectsImportRowInput] = Field(default_factory=list)
 
 
 class SubjectsImportApplyResponse(CamelCaseModel):
@@ -69,6 +74,20 @@ class SubjectsImportApplyResponse(CamelCaseModel):
     subjects_created: int = Field(..., ge=0)
     subjects_updated: int = Field(..., ge=0)
     subjects_skipped: int = Field(..., ge=0)
+
+
+class SubjectsImportSessionResponse(UniversitySetupImportSessionBase):
+    duplicate_matches: list[SubjectsImportDuplicateMatch] = Field(default_factory=list)
+    result: SubjectsImportApplyResponse | None = None
+
+
+class SubjectsImportSessionRowsResponse(CamelCaseModel):
+    rows: list[SubjectsImportRowPreview] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class SubjectsImportSessionLookupResponse(CamelCaseModel):
+    session: SubjectsImportSessionResponse | None = None
 
 
 class SubjectOfferingSubjectOption(CamelCaseModel):
@@ -160,8 +179,8 @@ class SubjectOfferingsImportAnalyzeResponse(CamelCaseModel):
 
 
 class SubjectOfferingsImportApplyRequest(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
     duplicate_mode: Literal['replace', 'skip']
-    rows: list[SubjectOfferingsImportRowInput] = Field(default_factory=list)
 
 
 class SubjectOfferingsImportApplyResponse(CamelCaseModel):
@@ -174,10 +193,25 @@ class SubjectOfferingsImportApplyResponse(CamelCaseModel):
     offerings_skipped: int = Field(..., ge=0)
 
 
+class SubjectOfferingsImportSessionResponse(UniversitySetupImportSessionBase):
+    duplicate_matches: list[SubjectOfferingsImportDuplicateMatch] = Field(default_factory=list)
+    result: SubjectOfferingsImportApplyResponse | None = None
+
+
+class SubjectOfferingsImportSessionRowsResponse(CamelCaseModel):
+    rows: list[SubjectOfferingsImportRowPreview] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class SubjectOfferingsImportSessionLookupResponse(CamelCaseModel):
+    session: SubjectOfferingsImportSessionResponse | None = None
+
+
 class SubjectOfferingsResponse(CamelCaseModel):
     offerings: list[SubjectOfferingRead]
     subjects: list[SubjectOfferingSubjectOption]
     faculty: list[SubjectOfferingFacultyOption]
+    pagination: UniversitySetupImportPagination
 
 
 class EnrollmentImportBatchRead(CamelCaseModel):
@@ -194,6 +228,9 @@ class EnrollmentImportBatchRead(CamelCaseModel):
 
 class EnrollmentImportBatchesResponse(CamelCaseModel):
     batches: list[EnrollmentImportBatchRead]
+    academic_year_options: list[str] = Field(default_factory=list)
+    semester_options: list[str] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
 
 
 class EnrollmentImportRowInput(CamelCaseModel):
@@ -234,10 +271,7 @@ class EnrollmentImportAnalyzeResponse(CamelCaseModel):
 
 
 class EnrollmentImportApplyRequest(CamelCaseModel):
-    duplicate_mode: Literal['replace', 'skip']
-    file_name: str = Field(..., min_length=1, max_length=255)
-    file_size_bytes: int = Field(..., ge=0)
-    rows: list[EnrollmentImportRowInput] = Field(default_factory=list)
+    session_id: int = Field(..., ge=1)
 
 
 class EnrollmentImportApplyResponse(CamelCaseModel):
@@ -247,6 +281,20 @@ class EnrollmentImportApplyResponse(CamelCaseModel):
     error_count: int = Field(..., ge=0)
     enrollments_created: int = Field(..., ge=0)
     enrollments_skipped: int = Field(..., ge=0)
+
+
+class EnrollmentImportSessionResponse(UniversitySetupImportSessionBase):
+    duplicate_matches: list[EnrollmentImportDuplicateMatch] = Field(default_factory=list)
+    result: EnrollmentImportApplyResponse | None = None
+
+
+class EnrollmentImportSessionRowsResponse(CamelCaseModel):
+    rows: list[EnrollmentImportRowPreview] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class EnrollmentImportSessionLookupResponse(CamelCaseModel):
+    session: EnrollmentImportSessionResponse | None = None
 
 
 class HistoricalEvaluationSectionInput(CamelCaseModel):
@@ -327,8 +375,8 @@ class HistoricalEvaluationsImportAnalyzeResponse(CamelCaseModel):
     )
 
 
-class HistoricalEvaluationsImportApplyRequest(HistoricalEvaluationsImportMetadata):
-    rows: list[HistoricalEvaluationsImportRowInput] = Field(default_factory=list)
+class HistoricalEvaluationsImportApplyRequest(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
 
 
 class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
@@ -339,6 +387,28 @@ class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
     error_count: int = Field(..., ge=0)
     records_created: int = Field(..., ge=0)
     sections_created: int = Field(..., ge=0)
+
+
+class HistoricalEvaluationsImportSessionResponse(UniversitySetupImportSessionBase):
+    source_label: str
+    education_level: Literal['basic_ed', 'senior_high', 'college']
+    academic_year_label: str
+    semester_label: str
+    template_id: int = Field(..., ge=1)
+    template_version_number: int = Field(..., ge=1)
+    duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = Field(
+        default_factory=list
+    )
+    result: HistoricalEvaluationsImportApplyResponse | None = None
+
+
+class HistoricalEvaluationsImportSessionRowsResponse(CamelCaseModel):
+    rows: list[HistoricalEvaluationsImportRowPreview] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class HistoricalEvaluationsImportSessionLookupResponse(CamelCaseModel):
+    session: HistoricalEvaluationsImportSessionResponse | None = None
 
 
 class HistoricalEvaluationArchiveRead(CamelCaseModel):
@@ -363,6 +433,8 @@ class HistoricalEvaluationArchiveRead(CamelCaseModel):
 
 class HistoricalEvaluationArchivesResponse(CamelCaseModel):
     archives: list[HistoricalEvaluationArchiveRead] = Field(default_factory=list)
+    academic_year_options: list[str] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
 
 
 class DepartmentRead(CamelCaseModel):
@@ -407,6 +479,7 @@ class DepartmentsProgramsResponse(CamelCaseModel):
     departments: list[DepartmentRead]
     major_departments: list[MajorDepartmentOption]
     head_users: list[HeadUserOption]
+    pagination: UniversitySetupImportPagination
 
 
 class DepartmentsProgramsImportRowInput(CamelCaseModel):
@@ -445,8 +518,8 @@ class DepartmentsProgramsImportAnalyzeResponse(CamelCaseModel):
 
 
 class DepartmentsProgramsImportApplyRequest(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
     duplicate_mode: Literal['replace', 'skip']
-    rows: list[DepartmentsProgramsImportRowInput] = Field(default_factory=list)
 
 
 class DepartmentsProgramsImportApplyResponse(CamelCaseModel):
@@ -460,6 +533,20 @@ class DepartmentsProgramsImportApplyResponse(CamelCaseModel):
     programs_created: int = Field(..., ge=0)
     programs_updated: int = Field(..., ge=0)
     programs_skipped: int = Field(..., ge=0)
+
+
+class DepartmentsProgramsImportSessionResponse(UniversitySetupImportSessionBase):
+    duplicate_matches: list[DepartmentsProgramsImportDuplicateMatch] = Field(default_factory=list)
+    result: DepartmentsProgramsImportApplyResponse | None = None
+
+
+class DepartmentsProgramsImportSessionRowsResponse(CamelCaseModel):
+    rows: list[DepartmentsProgramsImportRowPreview] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class DepartmentsProgramsImportSessionLookupResponse(CamelCaseModel):
+    session: DepartmentsProgramsImportSessionResponse | None = None
 
 
 class DepartmentCreateRequest(CamelCaseModel):

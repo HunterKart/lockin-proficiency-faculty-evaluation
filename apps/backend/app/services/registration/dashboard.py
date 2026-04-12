@@ -189,7 +189,7 @@ async def get_super_admin_dashboard_summary(
         .select_from(User)
         .join(UserRole, UserRole.user_id == User.id)
         .join(Role, Role.id == UserRole.role_id)
-        .where(Role.name == RoleName.SUPER_ADMIN.value)
+        .where(Role.name == RoleName.PLATFORM_ADMIN.value)
         .where(User.is_active.is_(True))
         .where(User.status == UserStatus.ACTIVE)
     )

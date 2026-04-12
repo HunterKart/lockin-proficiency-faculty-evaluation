@@ -124,7 +124,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
       )
     }
 
-    if (role === 'super_admin') {
+    if (role === 'platform_admin') {
       return (
         <Suspense fallback={renderDashboardViewFallback('platform dashboard')}>
           <SuperAdminDashboard />
@@ -149,7 +149,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   }
 
   if (view === 'university_registration_requests') {
-    if (role !== 'super_admin') {
+    if (role !== 'platform_admin') {
       return (
         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
           You do not have access to the Platform Admin registration workbench.
@@ -164,7 +164,7 @@ export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps):
   }
 
   if (view === 'university_directory') {
-    if (role !== 'super_admin') {
+    if (role !== 'platform_admin') {
       return (
         <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-6 text-sm text-destructive">
           You do not have access to the University Directory.

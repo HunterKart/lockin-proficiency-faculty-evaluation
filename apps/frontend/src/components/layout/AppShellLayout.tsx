@@ -26,6 +26,7 @@ import {
   useAcknowledgeAllNotifications as useAcknowledgeAllUserNotifications,
   useAcknowledgeNotification as useAcknowledgeUserNotification,
   useNotifications,
+  useUserNotificationToasts,
 } from '@/features/shell/use-notifications'
 import {
   useAcknowledgeAllSuperAdminNotifications,
@@ -47,7 +48,7 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const router = useRouter()
-  const isSuperAdmin = session.role === 'super_admin'
+  const isSuperAdmin = session.role === 'platform_admin'
 
   const { data: prefs } = useQuery<UserPreferences>({
     queryKey: ['users', 'preferences'],
@@ -118,6 +119,7 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
   const { mutate: acknowledgeAllUserNotifications, isPending: acknowledgingAllUserNotifications } =
     useAcknowledgeAllUserNotifications()
   useSuperAdminNotificationToasts(isSuperAdmin ? notificationsResponse : undefined)
+  useUserNotificationToasts(!isSuperAdmin ? userNotificationsResponse : undefined)
   const unreadCount = isSuperAdmin
     ? (notificationsResponse?.unreadCount ?? 0)
     : (userNotificationsResponse?.unreadCount ?? 0)

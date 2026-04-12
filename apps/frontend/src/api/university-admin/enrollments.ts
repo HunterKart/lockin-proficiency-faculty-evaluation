@@ -1,4 +1,8 @@
 import { apiClient } from '@/api/client'
+import type {
+  UniversitySetupImportStatus,
+  UniversitySetupPagination,
+} from '@/api/university-admin/university-setup-imports'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 
 export type UniversitySetupEnrollmentImportBatch = {
@@ -15,6 +19,9 @@ export type UniversitySetupEnrollmentImportBatch = {
 
 export type UniversitySetupEnrollmentImportBatchesResponse = {
   batches: UniversitySetupEnrollmentImportBatch[]
+  academicYearOptions: string[]
+  semesterOptions: string[]
+  pagination: UniversitySetupPagination
 }
 
 export type UniversitySetupEnrollmentImportRow = {
@@ -42,21 +49,8 @@ export type UniversitySetupEnrollmentImportDuplicateMatch = {
   existingAcademicTermLabel: string | null
 }
 
-export type UniversitySetupEnrollmentImportAnalyzeResponse = {
-  rowsDetected: number
-  validRows: number
-  warningCount: number
-  errorCount: number
-  globalErrors: string[]
-  rows: UniversitySetupEnrollmentImportRowPreview[]
-  duplicateMatches: UniversitySetupEnrollmentImportDuplicateMatch[]
-}
-
 export type UniversitySetupEnrollmentImportApplyPayload = {
-  duplicateMode: 'replace' | 'skip'
-  fileName: string
-  fileSizeBytes: number
-  rows: UniversitySetupEnrollmentImportRow[]
+  sessionId: number
 }
 
 export type UniversitySetupEnrollmentImportApplyResponse = {
@@ -68,19 +62,63 @@ export type UniversitySetupEnrollmentImportApplyResponse = {
   enrollmentsSkipped: number
 }
 
-export async function listUniversitySetupEnrollmentImportBatches(): Promise<UniversitySetupEnrollmentImportBatchesResponse> {
+export type UniversitySetupEnrollmentImportSession = {
+  sessionId: number
+  status: UniversitySetupImportStatus
+  sourceFilename: string
+  rowsDetected: number
+  validRows: number
+  warningCount: number
+  errorCount: number
+  globalErrors: string[]
+  lastErrorCode: string | null
+  lastErrorMessage: string | null
+  hasStagedRows: boolean
+  createdAt: string
+  updatedAt: string
+  completedAt: string | null
+  expiresAt: string
+  duplicateMatches: UniversitySetupEnrollmentImportDuplicateMatch[]
+  result: UniversitySetupEnrollmentImportApplyResponse | null
+}
+
+export type UniversitySetupEnrollmentImportSessionLookupResponse = {
+  session: UniversitySetupEnrollmentImportSession | null
+}
+
+export type UniversitySetupEnrollmentImportRowsResponse = {
+  rows: UniversitySetupEnrollmentImportRowPreview[]
+  pagination: UniversitySetupPagination
+}
+
+export async function listUniversitySetupEnrollmentImportBatches(params?: {
+  q?: string
+  academicYear?: string
+  semester?: string
+  page?: number
+  pageSize?: number
+}): Promise<UniversitySetupEnrollmentImportBatchesResponse> {
   const response = await apiClient.get<UniversitySetupEnrollmentImportBatchesResponse>(
     '/api/v1/university-admin/university-setup/enrollments/import-batches',
+    {
+      params: {
+        q: params?.q ?? '',
+        academicYear: params?.academicYear ?? 'all',
+        semester: params?.semester ?? 'all',
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 25,
+      },
+    },
   )
   return response.data
 }
 
 export async function analyzeUniversitySetupEnrollmentImport(
   file: File,
-): Promise<UniversitySetupEnrollmentImportAnalyzeResponse> {
+): Promise<UniversitySetupEnrollmentImportSession> {
   const formData = new FormData()
   formData.append('file', file)
-  const response = await apiClient.post<UniversitySetupEnrollmentImportAnalyzeResponse>(
+  const response = await apiClient.post<UniversitySetupEnrollmentImportSession>(
     '/api/v1/university-admin/university-setup/enrollments/import/analyze',
     formData,
     { headers: { 'Content-Type': 'multipart/form-data' } },
@@ -90,10 +128,45 @@ export async function analyzeUniversitySetupEnrollmentImport(
 
 export async function applyUniversitySetupEnrollmentImport(
   payload: UniversitySetupEnrollmentImportApplyPayload,
-): Promise<UniversitySetupEnrollmentImportApplyResponse> {
-  const response = await apiClient.post<UniversitySetupEnrollmentImportApplyResponse>(
+): Promise<UniversitySetupEnrollmentImportSession> {
+  const response = await apiClient.post<UniversitySetupEnrollmentImportSession>(
     '/api/v1/university-admin/university-setup/enrollments/import/apply',
     payload,
+  )
+  return response.data
+}
+
+export async function getActiveUniversitySetupEnrollmentImportSession(): Promise<UniversitySetupEnrollmentImportSession | null> {
+  const response = await apiClient.get<UniversitySetupEnrollmentImportSessionLookupResponse>(
+    '/api/v1/university-admin/university-setup/enrollments/import/sessions/active',
+  )
+  return response.data.session
+}
+
+export async function getUniversitySetupEnrollmentImportSession(
+  sessionId: number,
+): Promise<UniversitySetupEnrollmentImportSession> {
+  const response = await apiClient.get<UniversitySetupEnrollmentImportSession>(
+    `/api/v1/university-admin/university-setup/enrollments/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function listUniversitySetupEnrollmentImportRows(params: {
+  sessionId: number
+  page: number
+  pageSize: number
+  status: 'all' | 'valid' | 'warning' | 'error' | 'issue'
+}): Promise<UniversitySetupEnrollmentImportRowsResponse> {
+  const response = await apiClient.get<UniversitySetupEnrollmentImportRowsResponse>(
+    `/api/v1/university-admin/university-setup/enrollments/import/sessions/${params.sessionId}/rows`,
+    {
+      params: {
+        page: params.page,
+        pageSize: params.pageSize,
+        status: params.status,
+      },
+    },
   )
   return response.data
 }

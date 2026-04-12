@@ -15,11 +15,32 @@ import {
   deleteMajorDepartment,
   deleteProgram,
   downloadDepartmentsProgramsTemplate,
+  getDepartmentsProgramsImportSession,
   listDepartmentsPrograms,
+  listDepartmentsProgramsImportRows,
   updateDepartment,
   updateMajorDepartment,
   updateProgram,
 } from '@/api/university-admin/university-setup'
+
+const navigateMock = vi.fn()
+const routerStateMock = {
+  location: {
+    pathname: '/university-admin/dashboard',
+    search: {
+      view: 'university_setup_departments_programs',
+    } as Record<string, unknown>,
+  },
+}
+
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigateMock,
+  useRouterState: ({
+    select,
+  }: {
+    select?: (state: typeof routerStateMock) => unknown
+  } = {}) => (select ? select(routerStateMock) : routerStateMock),
+}))
 
 vi.mock('sonner', () => ({
   toast: {
@@ -33,6 +54,8 @@ vi.mock('@/api/university-admin/university-setup', () => ({
   analyzeDepartmentsProgramsImport: vi.fn(),
   applyDepartmentsProgramsImport: vi.fn(),
   downloadDepartmentsProgramsTemplate: vi.fn(),
+  getDepartmentsProgramsImportSession: vi.fn(),
+  listDepartmentsProgramsImportRows: vi.fn(),
   createMajorDepartment: vi.fn(),
   updateMajorDepartment: vi.fn(),
   deleteMajorDepartment: vi.fn(),
@@ -49,7 +72,14 @@ const MOCK_RESPONSE = {
     { id: 1, name: 'College', shortName: 'COL' },
     { id: 2, name: 'Basic Education', shortName: 'BED' },
   ],
-  headUsers: [{ id: 10, fullName: 'Dahlia Head', roleNames: ['department_head'] }],
+  headUsers: [
+    {
+      id: 10,
+      fullName: 'Dahlia Head',
+      roleNames: ['department_head'],
+      assignedDepartmentName: null,
+    },
+  ],
   departments: [
     {
       id: 100,
@@ -75,18 +105,101 @@ const MOCK_RESPONSE = {
       programs: [],
     },
   ],
+  pagination: {
+    page: 1,
+    pageSize: 5,
+    totalItems: 2,
+    totalPages: 1,
+  },
+}
+
+const READY_IMPORT_SESSION = {
+  sessionId: 71,
+  status: 'ready_for_apply' as const,
+  sourceFilename: 'departments_programs.csv',
+  rowsDetected: 2,
+  validRows: 2,
+  warningCount: 1,
+  errorCount: 0,
+  globalErrors: [],
+  lastErrorCode: null,
+  lastErrorMessage: null,
+  hasStagedRows: true,
+  createdAt: '2026-04-12T10:00:00.000Z',
+  updatedAt: '2026-04-12T10:02:00.000Z',
+  completedAt: null,
+  expiresAt: '2026-04-13T10:00:00.000Z',
+  duplicateMatches: [
+    {
+      rowNumber: 2,
+      rowType: 'department' as const,
+      entityCode: 'COE',
+      entityName: 'College of Engineering',
+      existingId: 100,
+      existingName: 'College of Computer Science',
+    },
+  ],
+  result: null,
+}
+
+const COMPLETED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'completed' as const,
+  completedAt: '2026-04-12T10:05:00.000Z',
+  result: {
+    rowsDetected: 2,
+    validRows: 2,
+    warningCount: 1,
+    errorCount: 0,
+    departmentsCreated: 0,
+    departmentsUpdated: 1,
+    departmentsSkipped: 0,
+    programsCreated: 1,
+    programsUpdated: 0,
+    programsSkipped: 0,
+  },
 }
 
 describe('DepartmentsProgramsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(listDepartmentsPrograms).mockResolvedValue(structuredClone(MOCK_RESPONSE))
-    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      globalErrors: [],
+    routerStateMock.location.search = {
+      view: 'university_setup_departments_programs',
+    }
+    vi.mocked(listDepartmentsPrograms).mockImplementation(async (params) => {
+      const query = params?.q?.trim().toLowerCase() ?? ''
+      const majorDepartmentId = params?.majorDepartmentId ?? null
+      const departments = MOCK_RESPONSE.departments.filter((department) => {
+        if (majorDepartmentId != null && department.majorDepartmentId !== majorDepartmentId) {
+          return false
+        }
+        if (query.length === 0) return true
+        return `${department.name} ${department.shortName ?? ''} ${department.majorDepartmentName}`
+          .toLowerCase()
+          .includes(query)
+      })
+      return {
+        departments,
+        majorDepartments: structuredClone(MOCK_RESPONSE.majorDepartments),
+        headUsers: structuredClone(MOCK_RESPONSE.headUsers),
+        pagination: {
+          page: params?.page ?? 1,
+          pageSize: params?.pageSize ?? 5,
+          totalItems: departments.length,
+          totalPages: 1,
+        },
+      }
+    })
+    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(applyDepartmentsProgramsImport).mockResolvedValue(
+      structuredClone(COMPLETED_IMPORT_SESSION),
+    )
+    vi.mocked(getDepartmentsProgramsImportSession).mockResolvedValue(
+      structuredClone(READY_IMPORT_SESSION),
+    )
+    vi.mocked(listDepartmentsProgramsImportRows).mockResolvedValue({
       rows: [
         {
           rowNumber: 2,
@@ -109,28 +222,12 @@ describe('DepartmentsProgramsPage', () => {
           messages: [],
         },
       ],
-      duplicateMatches: [
-        {
-          rowNumber: 2,
-          rowType: 'department',
-          entityCode: 'COE',
-          entityName: 'College of Engineering',
-          existingId: 100,
-          existingName: 'College of Computer Science',
-        },
-      ],
-    })
-    vi.mocked(applyDepartmentsProgramsImport).mockResolvedValue({
-      rowsDetected: 2,
-      validRows: 2,
-      warningCount: 1,
-      errorCount: 0,
-      departmentsCreated: 0,
-      departmentsUpdated: 1,
-      departmentsSkipped: 0,
-      programsCreated: 1,
-      programsUpdated: 0,
-      programsSkipped: 0,
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 2,
+        totalPages: 1,
+      },
     })
     vi.mocked(downloadDepartmentsProgramsTemplate).mockImplementation(() => {})
     vi.mocked(createMajorDepartment).mockResolvedValue(MOCK_RESPONSE.majorDepartments[0])
@@ -408,32 +505,18 @@ describe('DepartmentsProgramsPage', () => {
     await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
     await waitFor(() => expect(analyzeDepartmentsProgramsImport).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText(/duplicate match detected/i)).toBeInTheDocument()
+    const reviewDialog = await screen.findByRole('dialog', {
+      name: /Import Departments & Programs/i,
+    })
+    expect(await within(reviewDialog).findByText(/duplicate match detected/i)).toBeInTheDocument()
 
     await selectOptionByLabel(user, /Duplicate mode/i, /^Skip duplicates$/i)
-    await user.click(screen.getByRole('button', { name: /Import Rows/i }))
+    await user.click(within(reviewDialog).getByRole('button', { name: /^Import Rows$/i }))
 
     await waitFor(() =>
       expect(applyDepartmentsProgramsImport).toHaveBeenCalledWith({
+        sessionId: 71,
         duplicateMode: 'skip',
-        rows: [
-          {
-            rowNumber: 2,
-            rowType: 'department',
-            entityCode: 'COE',
-            entityName: 'College of Engineering',
-            majorDepartmentAlias: 'COL',
-            departmentAlias: null,
-          },
-          {
-            rowNumber: 3,
-            rowType: 'program',
-            entityCode: 'BSCE',
-            entityName: 'BS Civil Engineering',
-            majorDepartmentAlias: null,
-            departmentAlias: 'COE',
-          },
-        ],
       }),
     )
   })
@@ -441,11 +524,22 @@ describe('DepartmentsProgramsPage', () => {
   it('keeps final import disabled when analysis returns blocking errors', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValueOnce({
-      rowsDetected: 1,
-      validRows: 0,
+      ...READY_IMPORT_SESSION,
+      sessionId: 72,
       warningCount: 0,
       errorCount: 1,
-      globalErrors: [],
+      validRows: 0,
+      duplicateMatches: [],
+    })
+    vi.mocked(getDepartmentsProgramsImportSession).mockResolvedValueOnce({
+      ...READY_IMPORT_SESSION,
+      sessionId: 72,
+      warningCount: 0,
+      errorCount: 1,
+      validRows: 0,
+      duplicateMatches: [],
+    })
+    vi.mocked(listDepartmentsProgramsImportRows).mockResolvedValueOnce({
       rows: [
         {
           rowNumber: 2,
@@ -458,7 +552,12 @@ describe('DepartmentsProgramsPage', () => {
           messages: ['Unknown major department alias "UNKNOWN".'],
         },
       ],
-      duplicateMatches: [],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+      },
     })
 
     renderWithQueryClient(<DepartmentsProgramsPage />)
@@ -480,24 +579,33 @@ describe('DepartmentsProgramsPage', () => {
 
     await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
 
-    expect(await within(dialog).findByText(/Rows with errors/i)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: /Show errored rows summary/i }))
-    expect(within(dialog).getAllByText(/Unknown major department alias "UNKNOWN"\./i)).toHaveLength(
-      2,
+    await waitFor(() => expect(analyzeDepartmentsProgramsImport).toHaveBeenCalledTimes(1))
+    const reviewDialog = await screen.findByRole('dialog', {
+      name: /Import Departments & Programs/i,
+    })
+    expect(await within(reviewDialog).findByText(/Rows with errors/i)).toBeInTheDocument()
+    await user.click(
+      within(reviewDialog).getByRole('button', { name: /Show errored rows summary/i }),
     )
+    expect(
+      within(reviewDialog).getAllByText(/Unknown major department alias "UNKNOWN"\./i),
+    ).toHaveLength(2)
 
-    const importButton = await screen.findByRole('button', { name: /Import Rows/i })
+    const importButton = await within(reviewDialog).findByRole('button', { name: /^Import Rows$/i })
     expect(importButton).toBeDisabled()
   })
 
-  it('keeps grouped department import rows together when paginating the review table', async () => {
+  it('supports row-type filtering in the flat review table', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
-    vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValueOnce({
+    vi.mocked(getDepartmentsProgramsImportSession).mockResolvedValueOnce({
+      ...READY_IMPORT_SESSION,
+      sessionId: 73,
       rowsDetected: 12,
       validRows: 12,
       warningCount: 0,
-      errorCount: 0,
-      globalErrors: [],
+      duplicateMatches: [],
+    })
+    vi.mocked(listDepartmentsProgramsImportRows).mockResolvedValueOnce({
       rows: [
         {
           rowNumber: 2,
@@ -620,38 +728,52 @@ describe('DepartmentsProgramsPage', () => {
           messages: [],
         },
       ],
-      duplicateMatches: [],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 12,
+        totalPages: 2,
+      },
     })
-
+    vi.mocked(listDepartmentsProgramsImportRows).mockResolvedValueOnce({
+      rows: [
+        {
+          rowNumber: 3,
+          rowType: 'program',
+          entityCode: 'PROG1',
+          entityName: 'Program 1',
+          majorDepartmentAlias: null,
+          departmentAlias: 'DEP1',
+          status: 'valid',
+          messages: [],
+        },
+      ],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 6,
+        totalPages: 1,
+      },
+    })
+    routerStateMock.location.search = {
+      view: 'university_setup_departments_programs',
+      importSessionId: '73',
+    }
     renderWithQueryClient(<DepartmentsProgramsPage />)
-    await screen.findByText('College of Computer Science')
 
-    await user.click(screen.getByRole('button', { name: /^Import$/i }))
-    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
-    await user.upload(
-      within(dialog).getByLabelText(/CSV File/i),
-      new File(
-        [
-          'row_type,entity_code,entity_name,major_department_alias,department_alias\n' +
-            'department,DEP1,Department 1,COL,\n',
-        ],
-        'departments_programs.csv',
-        { type: 'text/csv' },
-      ),
+    const dialog = await screen.findByRole('dialog', { name: /Import Departments & Programs/i })
+    await user.click(
+      within(dialog).getByRole('button', { name: /Filter import rows by row type/i }),
     )
-
-    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
-
-    expect(await within(dialog).findByText(/Page 1 of 2 \(6 total\)/i)).toBeInTheDocument()
-    expect(within(dialog).getByText('Department 1')).toBeVisible()
-    expect(within(dialog).getByText('Program 1')).toBeVisible()
-    expect(within(dialog).queryByText('Department 6')).not.toBeInTheDocument()
-
-    await user.click(within(dialog).getByRole('button', { name: /Go to next page/i }))
-
-    expect(await within(dialog).findByText(/Page 2 of 2 \(6 total\)/i)).toBeInTheDocument()
-    expect(within(dialog).getByText('Department 6')).toBeVisible()
-    expect(within(dialog).getByText('Program 6')).toBeVisible()
-    expect(within(dialog).queryByText('Department 1')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('menuitem', { name: /^Programs$/i }))
+    await waitFor(() =>
+      expect(listDepartmentsProgramsImportRows).toHaveBeenLastCalledWith({
+        sessionId: 73,
+        page: 1,
+        pageSize: 10,
+        status: 'all',
+        rowType: 'program',
+      }),
+    )
   })
 })

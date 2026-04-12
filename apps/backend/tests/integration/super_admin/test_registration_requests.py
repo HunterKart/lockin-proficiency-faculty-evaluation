@@ -137,7 +137,7 @@ async def _create_super_admin(
     )
     db_session.add(user)
     await db_session.flush()
-    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.SUPER_ADMIN].id))
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.PLATFORM_ADMIN].id))
     await db_session.commit()
     await db_session.refresh(user)
     return user, password, pin

@@ -7,7 +7,6 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Final
 
-from fastapi_users.password import PasswordHelper
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -47,20 +46,9 @@ from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
     EvaluationAnalysisRun,
 )
-from app.models.role import Role, RoleName
-from app.models.user import User, UserStatus
-from app.models.user_role import UserRole
+from app.models.user import User
 
 ANALYSIS_QA_SEED_KEY: Final = 'dev_manual_qa_analysis_pipeline_v1'
-_PASSWORD_HELPER: Final = PasswordHelper()
-_ANALYSIS_EXTRA_STUDENT: Final = {
-    'username': 'uclm.rafael.navarro',
-    'school_id': 'UCLM-STU-QA-ANL-001',
-    'first_name': 'Rafael',
-    'last_name': 'Navarro',
-    'email': 'rafael.navarro@uclm.edu.ph',
-    'password': 'Analyz3This!',
-}
 _ANALYSIS_OFFERINGS: Final = (
     {
         'subject_code': 'QA-ANL-101',
@@ -182,13 +170,9 @@ async def seed_analysis_pipeline_qa(
 
     university = await _load_uclm_university(session)
     users = await _load_seed_users(session, university_id=university.id)
-    analysis_student = await _ensure_analysis_student(
-        session,
-        university_id=university.id,
-    )
-    users['analysis_student'] = analysis_student
+    users['analysis_student'] = users['student_secondary']
     department = await _ensure_department(session, university_id=university.id, users=users)
-    analysis_student.department_id = department.id
+    users['analysis_student'].department_id = department.id
     modality = await _ensure_modality(session, name=ModalityName.FACE_TO_FACE)
     term = await _ensure_term(session, university_id=university.id)
     offerings = await _ensure_analysis_offerings(
@@ -320,8 +304,8 @@ async def seed_analysis_pipeline_qa(
         university_acronym=university.acronym,
         department_id=department.id,
         periods=periods,
-        analysis_student_username=_ANALYSIS_EXTRA_STUDENT['username'],
-        analysis_student_password=_ANALYSIS_EXTRA_STUDENT['password'],
+        analysis_student_username=users['analysis_student'].username,
+        analysis_student_password=users['analysis_student'].username,
     )
 
 
@@ -375,58 +359,6 @@ async def load_seeded_analysis_periods(session: AsyncSession) -> list[Evaluation
         for period in periods
         if (period.summary_snapshot or {}).get('seed_key') == ANALYSIS_QA_SEED_KEY
     ]
-
-
-async def _ensure_analysis_student(
-    session: AsyncSession,
-    *,
-    university_id: int,
-) -> User:
-    user = await session.scalar(
-        select(User).where(
-            User.university_id == university_id,
-            User.username == _ANALYSIS_EXTRA_STUDENT['username'],
-        )
-    )
-    if user is None:
-        user = User(
-            university_id=university_id,
-            school_id=_ANALYSIS_EXTRA_STUDENT['school_id'],
-            first_name=_ANALYSIS_EXTRA_STUDENT['first_name'],
-            last_name=_ANALYSIS_EXTRA_STUDENT['last_name'],
-            username=_ANALYSIS_EXTRA_STUDENT['username'],
-            email=_ANALYSIS_EXTRA_STUDENT['email'],
-            hashed_password=_PASSWORD_HELPER.hash(_ANALYSIS_EXTRA_STUDENT['password']),
-            status=UserStatus.ACTIVE,
-            is_active=True,
-            is_verified=True,
-            token_version=1,
-        )
-        session.add(user)
-        await session.flush()
-    else:
-        user.school_id = _ANALYSIS_EXTRA_STUDENT['school_id']
-        user.first_name = _ANALYSIS_EXTRA_STUDENT['first_name']
-        user.last_name = _ANALYSIS_EXTRA_STUDENT['last_name']
-        user.email = _ANALYSIS_EXTRA_STUDENT['email']
-        user.hashed_password = _PASSWORD_HELPER.hash(_ANALYSIS_EXTRA_STUDENT['password'])
-        user.status = UserStatus.ACTIVE
-        user.is_active = True
-        user.is_verified = True
-
-    student_role = await session.scalar(select(Role).where(Role.name == RoleName.STUDENT.value))
-    if student_role is None:
-        raise RuntimeError('Student role missing while seeding analysis pipeline QA data.')
-    existing_role = await session.scalar(
-        select(UserRole).where(
-            UserRole.user_id == user.id,
-            UserRole.role_id == student_role.id,
-        )
-    )
-    if existing_role is None:
-        session.add(UserRole(user_id=user.id, role_id=student_role.id))
-        await session.flush()
-    return user
 
 
 async def _ensure_analysis_offerings(

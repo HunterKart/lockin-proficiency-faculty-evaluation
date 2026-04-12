@@ -30,7 +30,7 @@ If two documents conflict, the earlier item in this list wins:
 4. `helpful-standards/*` — practical standards for writing and testing code.
 5. `README.md` + `DEVELOPER-SETUP.md` — onboarding and “how to run it”.
 6. `docs/*` — reference notes and runbooks (helpful, but not authoritative).
-7. `specs/*` — feature specs/design notes. These may include planned work; treat them as “direction” unless you confirm the code already matches.
+7. Archived planning artifacts outside the living docs set — treat any leftovers as historical context only.
 
 When describing something that is _not_ current behavior yet, label it clearly as **Planned** or **Direction**.
 
@@ -48,11 +48,8 @@ Guide ownership rule:
 - **Reports Center module spec:** `docs/evaluations/reports-center-module-spec.md`
 - **Faculty Directory module spec:** `docs/evaluations/faculty-directory-module-spec.md`
 - **AI Suggestions module spec:** `docs/evaluations/ai-suggestions-module-spec.md`
-- **Historical evaluations implementation handoffs:** `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-data-model-handoff.md`, `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-implementation-handoff.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
-- **Staged sentiment model + planned runtime note:** `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
-- **Analysis-pipeline implementation prompt package:** `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-prompt.md`
 - **Database schema notes:** `docs/database-schema.md`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`

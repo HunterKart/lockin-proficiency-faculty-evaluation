@@ -18,7 +18,7 @@ If guidance conflicts, follow this order:
 4. `helpful-standards/*`
 5. `README.md` and `DEVELOPER-SETUP.md`
 6. `docs/*`
-7. `specs/*` and planning notes
+7. Archived planning artifacts and legacy notes
 
 Use `docs/README.md` as the quick map for where those documents live.
 
@@ -106,7 +106,7 @@ Do:
 - Use RQ for long-running or heavy work rather than blocking request handlers or ad hoc background work.
 - Keep active "how to run it" docs current when commands, paths, CI behavior, environment variables, or runtime behavior change.
 - Keep the repo-local backend virtual environment at `apps/backend/.venv`; treat other repo-local `.venv` paths as invalid and remove them rather than teaching tools to support multiple locations.
-- Label future-only behavior in `docs/` and `specs/` as `Planned` or `Direction`.
+- Label future-only behavior in `docs/` as `Planned` or `Direction`.
 
 Do not:
 
@@ -209,9 +209,9 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Use it when: the request is a review or evaluation task with a bounded target such as a skill, spec, plan, tasks file, contract, prompt, implementation slice, or findings file.
 - Do not use it when: the request is broad critique with no target, open-ended brainstorming, premature solutioning, generic redesign, or speculative quality commentary with no grounded basis.
 - Common misuse:
-    - “Use `intent-guard` as a generic critic and find problems anywhere.”
-    - “Run `intent-guard` so we have at least one finding.”
-    - “Use `intent-guard` to design the solution before reviewing the current artifact.”
-    - “Run `intent-guard` on the whole repo” without a bounded surface.
+  - “Use `intent-guard` as a generic critic and find problems anywhere.”
+  - “Run `intent-guard` so we have at least one finding.”
+  - “Use `intent-guard` to design the solution before reviewing the current artifact.”
+  - “Run `intent-guard` on the whole repo” without a bounded surface.
 - Poor-fit behavior: narrow the scope, identify the artifact to inspect, avoid invoking `intent-guard` on vague requests, and state plainly when a grounded `intent-guard` review is not appropriate yet.
 - Maintenance note: keep misuse prevention mainly in agent guidance and eval coverage. Do not keep bloating the core `intent-guard` skill to compensate for poor routing.

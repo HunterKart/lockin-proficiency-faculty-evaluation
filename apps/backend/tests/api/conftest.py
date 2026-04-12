@@ -162,7 +162,7 @@ async def super_admin_context(
     context = await _create_context_user(
         db_session,
         university=university,
-        role=roles[RoleName.SUPER_ADMIN],
+        role=roles[RoleName.PLATFORM_ADMIN],
         password='SuperPass!2',
         pin=SUPER_ADMIN_PIN,
         username='sara.superadmin',

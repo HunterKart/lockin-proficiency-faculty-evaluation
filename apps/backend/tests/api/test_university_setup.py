@@ -8,12 +8,35 @@ from app.models.role import RoleName
 from app.models.university import University
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.services.university_setup import UniversitySetupService
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .conftest import AdminContext, login_admin, login_context
+
+
+async def _run_departments_programs_import_analysis(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_departments_programs_import_analysis_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
+async def _run_departments_programs_import_apply(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupService(db_session).run_departments_programs_import_apply_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
 
 
 async def _seed_department_head(
@@ -119,7 +142,8 @@ async def test_list_departments_programs_returns_child_departments_with_parent_l
     await db_session.commit()
 
     response = await api_client.get(
-        '/api/v1/university-admin/university-setup/departments-programs'
+        '/api/v1/university-admin/university-setup/departments-programs',
+        params={'q': '', 'page': 1, 'pageSize': 5},
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
@@ -264,8 +288,15 @@ async def test_analyze_departments_programs_import_returns_preview_and_duplicate
         files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_departments_programs_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
     assert body['rowsDetected'] == 4
     assert body['validRows'] == 4
     assert body['warningCount'] == 2
@@ -278,6 +309,7 @@ async def test_analyze_departments_programs_import_returns_preview_and_duplicate
 async def test_analyze_departments_programs_import_flags_unknown_major_department(
     api_client: AsyncClient,
     admin_context: AdminContext,
+    db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
 
@@ -290,11 +322,23 @@ async def test_analyze_departments_programs_import_flags_unknown_major_departmen
         files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_departments_programs_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
     assert body['errorCount'] == 1
-    assert body['rows'][0]['status'] == 'error'
-    assert 'Unknown major department alias "UNKNOWN".' in body['rows'][0]['messages']
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}/rows'
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows = rows_response.json()['rows']
+    assert rows[0]['status'] == 'error'
+    assert 'Unknown major department alias "UNKNOWN".' in rows[0]['messages']
 
 
 @pytest.mark.asyncio
@@ -333,41 +377,39 @@ async def test_apply_departments_programs_import_replaces_duplicates_by_code(
     )
     db_session.add(program)
     await db_session.commit()
+    new_major_id = new_major.id
 
-    payload = {
-        'duplicateMode': 'replace',
-        'rows': [
-            {
-                'rowNumber': 2,
-                'rowType': 'department',
-                'entityCode': 'COE',
-                'entityName': 'College of Engineering',
-                'majorDepartmentAlias': 'COL',
-                'departmentAlias': None,
-            },
-            {
-                'rowNumber': 3,
-                'rowType': 'program',
-                'entityCode': 'BSCHE',
-                'entityName': 'BS Chemical Engineering',
-                'majorDepartmentAlias': None,
-                'departmentAlias': 'COE',
-            },
-        ],
-    }
+    csv_payload = (
+        'row_type,entity_code,entity_name,major_department_alias,department_alias\n'
+        'department,COE,College of Engineering,COL,\n'
+        'program,BSCHE,BS Chemical Engineering,,COE\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
+        files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_departments_programs_import_analysis(db_session, session_id=session_id)
+
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/apply',
-        json=payload,
+        json={'sessionId': session_id, 'duplicateMode': 'replace'},
     )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_departments_programs_import_apply(db_session, session_id=session_id)
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()['result']
     assert body['departmentsUpdated'] == 1
     assert body['programsUpdated'] == 1
     await db_session.refresh(department)
     await db_session.refresh(program)
     assert department.name == 'College of Engineering'
-    assert department.major_department_id == new_major.id
+    assert department.major_department_id == new_major_id
     assert program.name == 'BS Chemical Engineering'
     assert program.department_id == department.id
 
@@ -403,64 +445,48 @@ async def test_apply_departments_programs_import_skips_duplicates_and_imports_ne
         )
     )
     await db_session.commit()
+    university_id = admin_context.university.id
 
-    payload = {
-        'duplicateMode': 'skip',
-        'rows': [
-            {
-                'rowNumber': 2,
-                'rowType': 'department',
-                'entityCode': 'COE',
-                'entityName': 'College of Engineering',
-                'majorDepartmentAlias': 'COL',
-                'departmentAlias': None,
-            },
-            {
-                'rowNumber': 3,
-                'rowType': 'program',
-                'entityCode': 'BSCHE',
-                'entityName': 'BS Chemical Engineering',
-                'majorDepartmentAlias': None,
-                'departmentAlias': 'COE',
-            },
-            {
-                'rowNumber': 4,
-                'rowType': 'department',
-                'entityCode': 'CHTM',
-                'entityName': 'College of Hospitality and Tourism Management',
-                'majorDepartmentAlias': 'COL',
-                'departmentAlias': None,
-            },
-            {
-                'rowNumber': 5,
-                'rowType': 'program',
-                'entityCode': 'BSHRM',
-                'entityName': 'BS Hospitality Management',
-                'majorDepartmentAlias': None,
-                'departmentAlias': 'CHTM',
-            },
-        ],
-    }
+    csv_payload = (
+        'row_type,entity_code,entity_name,major_department_alias,department_alias\n'
+        'department,COE,College of Engineering,COL,\n'
+        'program,BSCHE,BS Chemical Engineering,,COE\n'
+        'department,CHTM,College of Hospitality and Tourism Management,COL,\n'
+        'program,BSHRM,BS Hospitality Management,,CHTM\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
+        files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_departments_programs_import_analysis(db_session, session_id=session_id)
+
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/apply',
-        json=payload,
+        json={'sessionId': session_id, 'duplicateMode': 'skip'},
     )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_departments_programs_import_apply(db_session, session_id=session_id)
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()['result']
     assert body['departmentsSkipped'] == 1
     assert body['programsSkipped'] == 1
     assert body['departmentsCreated'] == 1
     assert body['programsCreated'] == 1
     created_department = await db_session.scalar(
         select(Department).where(
-            Department.university_id == admin_context.university.id,
+            Department.university_id == university_id,
             Department.short_name == 'CHTM',
         )
     )
     created_program = await db_session.scalar(
         select(Program).where(
-            Program.university_id == admin_context.university.id,
+            Program.university_id == university_id,
             Program.program_code == 'BSHRM',
         )
     )

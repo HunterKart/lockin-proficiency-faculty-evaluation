@@ -25,13 +25,13 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 async def _is_super_admin(session: AsyncSession, user: User) -> bool:
     roles = await fetch_role_names(session, user.id)
-    return RoleName.SUPER_ADMIN in roles
+    return RoleName.PLATFORM_ADMIN in roles
 
 
 @router.get(
     '/summary',
     response_model=SuperAdminDashboardSummary,
-    summary='Get super admin dashboard summary',
+    summary='Get platform admin dashboard summary',
 )
 async def get_dashboard_summary(
     request: Request,

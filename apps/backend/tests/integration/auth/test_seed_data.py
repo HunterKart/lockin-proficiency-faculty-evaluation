@@ -37,6 +37,12 @@ async def test_seed_uclm_data_populates_expected_records(db_session: AsyncSessio
     assert registration.status == 'approved'
     assert registration.city == 'Mandaue City'
     assert registration.country == 'Philippines'
+    assert registration.registrant_first_name == 'Helen'
+    assert registration.registrant_last_name == 'Bautista'
+    assert registration.registrant_email == 'helen.bautista@uclm.edu.ph'
+    assert registration.claimed_by_user_id is None
+    assert registration.claim_started_at is None
+    assert registration.claim_last_active_at is None
 
     user_count_result = await db_session.execute(
         select(func.count(User.id)).where(User.university_id == university.id)
@@ -63,14 +69,25 @@ async def test_seed_uclm_data_populates_expected_records(db_session: AsyncSessio
     verified, _ = password_helper.verify_and_update('482915', admin_user.pin_hash)
     assert verified
 
-    super_admin_result = await db_session.execute(
+    platform_admin_result = await db_session.execute(
         select(User).where(User.username == 'uclm.victor.delgado')
     )
-    super_admin = super_admin_result.scalar_one()
-    assert super_admin.pin_hash is not None
-    verified, _ = password_helper.verify_and_update('907531', super_admin.pin_hash)
+    platform_admin = platform_admin_result.scalar_one()
+    assert platform_admin.pin_hash is not None
+    verified, _ = password_helper.verify_and_update('907531', platform_admin.pin_hash)
     assert verified
-    assert super_admin.is_superuser is True
+    assert platform_admin.is_superuser is True
+
+    jim_result = await db_session.execute(select(User).where(User.username == 'uclm-25218181'))
+    jim = jim_result.scalar_one()
+    assert jim.email == 'jimlouisebranzuela@gmail.com'
+    assert jim.is_verified is True
+
+    harven_result = await db_session.execute(select(User).where(User.username == 'uclm-23246267'))
+    harven = harven_result.scalar_one()
+    assert harven.first_name == 'Harven Raye'
+    assert harven.last_name == 'Tampus'
+    assert harven.email == 'harvenraye.tampus2003@gmail.com'
 
     # Ensure standard roles never carry PINs.
     standard_users_result = await db_session.execute(
