@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterable
 from dataclasses import dataclass
 from io import StringIO
 from pathlib import Path
@@ -8,6 +9,8 @@ from typing import Literal
 
 from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +46,7 @@ from app.schemas.university_setup_users import (
     UniversitySetupUsersImportApplyRequest,
     UniversitySetupUsersImportApplyResponse,
     UniversitySetupUsersImportDuplicateMatch,
+    UniversitySetupUsersImportLeadingZeroConflict,
     UniversitySetupUsersImportRowPreview,
     UniversitySetupUsersImportSessionLookupResponse,
     UniversitySetupUsersImportSessionResponse,
@@ -53,6 +57,7 @@ from app.schemas.university_setup_users import (
 from app.services.university_setup_import_limits import get_university_setup_import_limit
 from app.services.university_setup_import_notifications import create_import_outcome_notification
 from app.services.university_setup_imports import (
+    DISCARDABLE_IMPORT_STATUSES,
     RETRYABLE_APPLY_STATUSES,
     ImportReviewFilter,
     UniversitySetupImportFileError,
@@ -62,6 +67,13 @@ from app.services.university_setup_imports import (
 )
 
 PASSWORD_HELPER = PasswordHelper()
+# Import-created users start with password == generated username. Using the full
+# interactive-login Argon2 cost here makes large onboarding imports take many minutes.
+# This lower-cost Argon2 hash remains salted and verifiable, and the main auth
+# PasswordHelper upgrades it on the user's next successful password login.
+IMPORT_PASSWORD_HELPER = PasswordHelper(
+    PasswordHash((Argon2Hasher(time_cost=1, memory_cost=8192, parallelism=1),))
+)
 MANAGED_ROLE_NAMES = (
     RoleName.STUDENT.value,
     RoleName.FACULTY.value,
@@ -105,6 +117,7 @@ class _UsersImportRow:
 class _UsersImportValidationResult:
     rows: list[UniversitySetupUsersImportRowPreview]
     duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch]
+    leading_zero_conflicts: list[UniversitySetupUsersImportLeadingZeroConflict]
     global_errors: list[str]
     rows_detected: int
     valid_rows: int
@@ -327,6 +340,7 @@ class UniversitySetupUsersService:
 
         metadata = dict(import_session.metadata_json or {})
         metadata['duplicate_mode'] = payload.duplicate_mode
+        metadata['leading_zero_conflict_mode'] = payload.leading_zero_conflict_mode
         import_session.metadata_json = metadata
         import_session.status = UniversitySetupImportStatus.APPLY_QUEUED
         import_session.last_error_code = None
@@ -386,6 +400,42 @@ class UniversitySetupUsersService:
                 message='Import session not found.',
             )
         return await self._serialize_import_session(import_session)
+
+    async def discard_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> int:
+        if university_id is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.USERS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        if import_session.status not in DISCARDABLE_IMPORT_STATUSES:
+            raise UniversitySetupUsersServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_NOT_DISCARDABLE',
+                message='Only ready-to-review or failed import sessions can be discarded.',
+            )
+        discarded_session_id = import_session.id
+        await session_service.discard_session(session=import_session)
+        await self._session.commit()
+        return discarded_session_id
 
     async def list_import_session_rows(
         self,
@@ -469,6 +519,11 @@ class UniversitySetupUsersService:
             import_session.duplicate_summary_json = [
                 match.model_dump(mode='json') for match in validation.duplicate_matches
             ]
+            metadata = dict(import_session.metadata_json or {})
+            metadata['leading_zero_conflicts'] = [
+                conflict.model_dump(mode='json') for conflict in validation.leading_zero_conflicts
+            ]
+            import_session.metadata_json = metadata
             if validation.error_count > 0 or validation.global_errors:
                 import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
                 import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
@@ -534,6 +589,11 @@ class UniversitySetupUsersService:
         duplicate_mode = str(metadata.get('duplicate_mode') or 'replace').strip().lower()
         if duplicate_mode not in {'replace', 'skip'}:
             duplicate_mode = 'replace'
+        leading_zero_conflict_mode = (
+            str(metadata.get('leading_zero_conflict_mode') or 'replace').strip().lower()
+        )
+        if leading_zero_conflict_mode not in {'replace', 'use_existing', 'skip'}:
+            leading_zero_conflict_mode = 'replace'
 
         try:
             import_session.status = UniversitySetupImportStatus.APPLYING
@@ -557,6 +617,11 @@ class UniversitySetupUsersService:
             import_session.duplicate_summary_json = [
                 match.model_dump(mode='json') for match in validation.duplicate_matches
             ]
+            metadata = dict(import_session.metadata_json or {})
+            metadata['leading_zero_conflicts'] = [
+                conflict.model_dump(mode='json') for conflict in validation.leading_zero_conflicts
+            ]
+            import_session.metadata_json = metadata
             if validation.error_count > 0 or validation.global_errors:
                 import_session.status = UniversitySetupImportStatus.APPLY_FAILED
                 import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
@@ -579,6 +644,7 @@ class UniversitySetupUsersService:
                 university_id=import_session.university_id,
                 rows=rows,
                 duplicate_mode=duplicate_mode,
+                leading_zero_conflict_mode=leading_zero_conflict_mode,
                 validation=validation,
             )
             import_session.result_summary_json = summary.model_dump(mode='json')
@@ -659,6 +725,7 @@ class UniversitySetupUsersService:
         university_id: int,
         rows: list[_UsersImportRow],
         duplicate_mode: str,
+        leading_zero_conflict_mode: str,
         validation: _UsersImportValidationResult,
     ) -> UniversitySetupUsersImportApplyResponse:
         departments_by_alias, ambiguous_department_aliases = await self._load_departments_by_alias(
@@ -675,11 +742,17 @@ class UniversitySetupUsersService:
         users_by_id = {user.id: user for user in users_by_school_id.values()}
         roles_by_name = await self._load_managed_roles_map()
         acronym = await self._load_university_acronym(university_id=university_id)
+        leading_zero_conflicts_by_row_number = {
+            conflict.row_number: conflict for conflict in validation.leading_zero_conflicts
+        }
 
         users_created = 0
         users_updated = 0
         users_skipped = 0
         department_head_assignments_applied = 0
+        leading_zero_conflicts_replaced = 0
+        leading_zero_conflicts_used_existing = 0
+        leading_zero_conflicts_skipped = 0
         new_user_role_links: list[tuple[User, int]] = []
         operations: list[tuple[_UsersImportRow, User, int, Department, bool]] = []
         departments = list(departments_by_alias.values())
@@ -692,9 +765,20 @@ class UniversitySetupUsersService:
         for row in rows:
             normalized_school_key = _normalized_key(row.school_id)
             existing_user = users_by_school_id.get(normalized_school_key)
+            leading_zero_conflict = leading_zero_conflicts_by_row_number.get(row.row_number)
+            if existing_user is None and leading_zero_conflict is not None:
+                existing_user = users_by_id.get(leading_zero_conflict.existing_id)
             if existing_user is not None and duplicate_mode == 'skip':
                 users_skipped += 1
                 continue
+            if existing_user is not None and leading_zero_conflict is not None:
+                if leading_zero_conflict_mode == 'skip':
+                    users_skipped += 1
+                    leading_zero_conflicts_skipped += 1
+                    continue
+                if leading_zero_conflict_mode == 'use_existing':
+                    leading_zero_conflicts_used_existing += 1
+                    continue
 
             department = departments_by_alias[_normalized_key(row.department_alias)]
             program = await self._ensure_program_code(
@@ -726,7 +810,7 @@ class UniversitySetupUsersService:
                     middle_name=middle_name,
                     username=username,
                     email=None,
-                    hashed_password=PASSWORD_HELPER.hash(username),
+                    hashed_password=IMPORT_PASSWORD_HELPER.hash(username),
                     is_active=True,
                     is_superuser=False,
                     is_verified=True,
@@ -738,6 +822,7 @@ class UniversitySetupUsersService:
                 new_user_role_links.append((user, role_id))
             else:
                 user = existing_user
+                previous_school_key = _normalized_key(user.school_id)
                 user.school_id = normalized_school_id
                 user.username = username
                 user.first_name = first_name
@@ -747,7 +832,16 @@ class UniversitySetupUsersService:
                 user.program_id = program.id if program is not None else None
                 user.status = UserStatus.ACTIVE
                 user.is_active = True
+                new_school_key = _normalized_key(normalized_school_id)
+                if (
+                    previous_school_key is not None
+                    and previous_school_key != new_school_key
+                    and users_by_school_id.get(previous_school_key) is user
+                ):
+                    users_by_school_id.pop(previous_school_key, None)
                 users_updated += 1
+                if leading_zero_conflict is not None:
+                    leading_zero_conflicts_replaced += 1
 
             operations.append((row, user, role_id, department, is_new))
             users_by_school_id[_normalized_key(normalized_school_id)] = user
@@ -800,6 +894,9 @@ class UniversitySetupUsersService:
             users_updated=users_updated,
             users_skipped=users_skipped,
             department_head_assignments_applied=department_head_assignments_applied,
+            leading_zero_conflicts_replaced=leading_zero_conflicts_replaced,
+            leading_zero_conflicts_used_existing=leading_zero_conflicts_used_existing,
+            leading_zero_conflicts_skipped=leading_zero_conflicts_skipped,
         )
 
     async def _serialize_import_session(
@@ -807,10 +904,26 @@ class UniversitySetupUsersService:
         import_session: UniversitySetupImportSession,
     ) -> UniversitySetupUsersImportSessionResponse:
         session_service = UniversitySetupImportSessionService(self._session)
-        duplicate_matches = [
-            UniversitySetupUsersImportDuplicateMatch.model_validate(item)
-            for item in (import_session.duplicate_summary_json or [])
+        duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch] = []
+        leading_zero_conflicts: list[UniversitySetupUsersImportLeadingZeroConflict] = [
+            UniversitySetupUsersImportLeadingZeroConflict.model_validate(item)
+            for item in ((import_session.metadata_json or {}).get('leading_zero_conflicts') or [])
         ]
+        for item in import_session.duplicate_summary_json or []:
+            if item.get('match_type') == 'leading_zero_variant':
+                leading_zero_conflicts.append(
+                    UniversitySetupUsersImportLeadingZeroConflict.model_validate(item)
+                )
+                continue
+            duplicate_matches.append(
+                UniversitySetupUsersImportDuplicateMatch.model_validate(
+                    {
+                        'match_type': 'exact_school_id',
+                        'existing_school_id': item.get('school_id', ''),
+                        **item,
+                    }
+                )
+            )
         result = (
             UniversitySetupUsersImportApplyResponse.model_validate(
                 import_session.result_summary_json
@@ -839,6 +952,7 @@ class UniversitySetupUsersService:
             ),
             expires_at=import_session.expires_at.isoformat(),
             duplicate_matches=duplicate_matches,
+            leading_zero_conflicts=leading_zero_conflicts,
             result=result,
         )
 
@@ -1315,9 +1429,13 @@ class UniversitySetupUsersService:
         )
         programs_by_code = await self._load_programs_by_code(university_id=university_id)
         users_by_school_id = await self._load_users_by_school_id(university_id=university_id)
+        users_by_loose_school_id = _group_users_by_leading_zero_school_id(
+            users_by_school_id.values()
+        )
 
         preview_rows: list[UniversitySetupUsersImportRowPreview] = []
         duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch] = []
+        leading_zero_conflicts: list[UniversitySetupUsersImportLeadingZeroConflict] = []
         seen_school_ids: set[str] = set()
         warning_count = 0
         error_count = len(global_errors)
@@ -1396,11 +1514,16 @@ class UniversitySetupUsersService:
                 existing_user = users_by_school_id.get(normalized_school_key)
                 if existing_user is not None:
                     status = 'warning'
+                    messages.append(
+                        f'School ID "{row.school_id}" already exists in your university.'
+                    )
                     duplicate_matches.append(
                         UniversitySetupUsersImportDuplicateMatch(
                             row_number=row.row_number,
                             school_id=row.school_id,
+                            match_type='exact_school_id',
                             existing_id=existing_user.id,
+                            existing_school_id=existing_user.school_id,
                             existing_username=existing_user.username,
                             existing_full_name=_full_name(
                                 existing_user.first_name,
@@ -1410,6 +1533,35 @@ class UniversitySetupUsersService:
                             or existing_user.username,
                         )
                     )
+                else:
+                    leading_zero_match = _match_existing_user_by_leading_zero_variant(
+                        school_id=normalized_school_id,
+                        first_name=row.first_name,
+                        middle_name=row.middle_name,
+                        last_name=row.last_name,
+                        users_by_loose_school_id=users_by_loose_school_id,
+                    )
+                    if leading_zero_match is not None:
+                        status = 'warning'
+                        messages.append(
+                            f'School ID "{row.school_id}" only differs by leading zeros from '
+                            f'existing user "{leading_zero_match.school_id}".'
+                        )
+                        leading_zero_conflicts.append(
+                            UniversitySetupUsersImportLeadingZeroConflict(
+                                row_number=row.row_number,
+                                school_id=row.school_id,
+                                existing_id=leading_zero_match.id,
+                                existing_school_id=leading_zero_match.school_id,
+                                existing_username=leading_zero_match.username,
+                                existing_full_name=_full_name(
+                                    leading_zero_match.first_name,
+                                    leading_zero_match.middle_name,
+                                    leading_zero_match.last_name,
+                                )
+                                or leading_zero_match.username,
+                            )
+                        )
 
             if status == 'warning':
                 warning_count += 1
@@ -1440,6 +1592,7 @@ class UniversitySetupUsersService:
         return _UsersImportValidationResult(
             rows=preview_rows,
             duplicate_matches=duplicate_matches,
+            leading_zero_conflicts=leading_zero_conflicts,
             global_errors=global_errors,
             rows_detected=len(rows),
             valid_rows=valid_rows,
@@ -1624,6 +1777,70 @@ def _parse_bool_value(value: str) -> bool | None:
     if normalized in {'false', '0', 'no', 'n', ''}:
         return False
     return None
+
+
+def _leading_zero_school_id_key(value: str | None) -> str | None:
+    normalized = _normalize_optional(value)
+    if normalized is None or not normalized.isdigit():
+        return None
+    return normalized.lstrip('0') or '0'
+
+
+def _group_users_by_leading_zero_school_id(users: Iterable[User]) -> dict[str, list[User]]:
+    grouped: dict[str, list[User]] = {}
+    for user in users:
+        key = _leading_zero_school_id_key(user.school_id)
+        if key is None:
+            continue
+        grouped.setdefault(key, []).append(user)
+    return grouped
+
+
+def _names_match_for_leading_zero_variant(
+    *,
+    first_name: str,
+    middle_name: str | None,
+    last_name: str,
+    existing_user: User,
+) -> bool:
+    if _normalized_key(first_name) != _normalized_key(existing_user.first_name):
+        return False
+    if _normalized_key(last_name) != _normalized_key(existing_user.last_name):
+        return False
+    import_middle_key = _normalized_key(middle_name)
+    existing_middle_key = _normalized_key(existing_user.middle_name)
+    return (
+        import_middle_key is None
+        or existing_middle_key is None
+        or import_middle_key == existing_middle_key
+    )
+
+
+def _match_existing_user_by_leading_zero_variant(
+    *,
+    school_id: str,
+    first_name: str,
+    middle_name: str | None,
+    last_name: str,
+    users_by_loose_school_id: dict[str, list[User]],
+) -> User | None:
+    loose_key = _leading_zero_school_id_key(school_id)
+    if loose_key is None:
+        return None
+    candidates = [
+        user
+        for user in users_by_loose_school_id.get(loose_key, [])
+        if _normalized_key(user.school_id) != _normalized_key(school_id)
+        and _names_match_for_leading_zero_variant(
+            first_name=first_name,
+            middle_name=middle_name,
+            last_name=last_name,
+            existing_user=user,
+        )
+    ]
+    if len(candidates) != 1:
+        return None
+    return candidates[0]
 
 
 def _user_import_row_from_payload(payload: dict[str, object]) -> _UsersImportRow:

@@ -114,6 +114,7 @@ def test_settings_exposes_analysis_pipeline_foundation_defaults(monkeypatch) -> 
     assert settings.analysis_pipeline_ml_queue_name == 'analysis-ml'
     assert settings.analysis_pipeline_batch_size == 100
     assert settings.analysis_pipeline_retry_limit == 3
+    assert settings.analysis_pipeline_job_timeout_seconds == 1800
     assert settings.analysis_pipeline_ml_job_timeout_seconds == 600
     assert settings.analysis_pipeline_primary_confidence_threshold == pytest.approx(0.55)
     assert (
@@ -151,6 +152,11 @@ def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_indepen
         ('ANALYSIS_PIPELINE_BATCH_SIZE', '9', 'greater than or equal to 10'),
         ('ANALYSIS_PIPELINE_BATCH_SIZE', '501', 'less than or equal to 500'),
         ('ANALYSIS_PIPELINE_RETRY_LIMIT', '-1', 'greater than or equal to 0'),
+        (
+            'ANALYSIS_PIPELINE_JOB_TIMEOUT_SECONDS',
+            '119',
+            'greater than or equal to 120',
+        ),
         (
             'ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS',
             '119',

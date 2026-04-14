@@ -68,6 +68,12 @@ HISTORY_RETAINED_IMPORT_STATUSES = {
     UniversitySetupImportStatus.APPLY_FAILED,
     UniversitySetupImportStatus.COMPLETED,
 }
+DISCARDABLE_IMPORT_STATUSES = {
+    UniversitySetupImportStatus.READY_FOR_APPLY,
+    UniversitySetupImportStatus.ANALYSIS_FAILED,
+    UniversitySetupImportStatus.APPLY_FAILED,
+    UniversitySetupImportStatus.EXPIRED,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +233,7 @@ class UniversitySetupImportSessionService:
                 UniversitySetupImportSession.university_id == university_id,
                 UniversitySetupImportSession.import_type == import_type,
                 UniversitySetupImportSession.status != UniversitySetupImportStatus.EXPIRED,
+                UniversitySetupImportSession.status != UniversitySetupImportStatus.COMPLETED,
             )
             .order_by(
                 UniversitySetupImportSession.updated_at.desc(),
@@ -466,6 +473,10 @@ class UniversitySetupImportSessionService:
     async def clear_terminal_artifacts(self, *, session: UniversitySetupImportSession) -> None:
         await self.delete_staged_file(session=session)
         await self.clear_rows(session_id=session.id)
+
+    async def discard_session(self, *, session: UniversitySetupImportSession) -> None:
+        await self.clear_terminal_artifacts(session=session)
+        await self._session.delete(session)
 
     async def mark_expired(self, *, session: UniversitySetupImportSession) -> None:
         await self.clear_terminal_artifacts(session=session)

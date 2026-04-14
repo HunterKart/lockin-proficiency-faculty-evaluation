@@ -9,6 +9,7 @@ from app.api.responses import error_response
 from app.db.session import get_session
 from app.models.role import RoleName
 from app.models.user import User
+from app.schemas.university_setup_imports import UniversitySetupImportDiscardResponse
 from app.schemas.university_setup_users import (
     UniversitySetupUserCreateRequest,
     UniversitySetupUserRead,
@@ -150,6 +151,30 @@ async def get_users_import_session(
         return _service_error_response(request, exc)
 
 
+@router.delete(
+    '/import/sessions/{session_id}',
+    response_model=UniversitySetupImportDiscardResponse,
+)
+async def discard_users_import_session(
+    session_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> UniversitySetupImportDiscardResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupUsersService(session)
+    try:
+        discarded_session_id = await service.discard_import_session(
+            university_id=user.university_id,
+            session_id=session_id,
+        )
+    except UniversitySetupUsersServiceError as exc:
+        return _service_error_response(request, exc)
+    return UniversitySetupImportDiscardResponse(session_id=discarded_session_id, discarded=True)
+
+
 @router.get(
     '/import/sessions/{session_id}/rows',
     response_model=UniversitySetupUsersImportSessionRowsResponse,
@@ -159,7 +184,7 @@ async def list_users_import_session_rows(
     request: Request,
     user: SessionUser,
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=10, alias='pageSize', ge=1, le=100),
+    page_size: int = Query(default=5, alias='pageSize', ge=1, le=100),
     row_status: str = Query(default='all', alias='status'),
     session: AsyncSession = Depends(get_session),  # noqa: B008
 ) -> UniversitySetupUsersImportSessionRowsResponse | Response:

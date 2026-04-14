@@ -15,11 +15,8 @@ import type {
 } from '@/api/evaluations/ai-suggestions'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
-import {
-  TablePagination,
-  shouldRenderTablePagination,
-  type TablePaginationState,
-} from '@/components/common/TablePagination'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {

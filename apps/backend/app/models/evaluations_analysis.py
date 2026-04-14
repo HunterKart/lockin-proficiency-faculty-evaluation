@@ -262,8 +262,10 @@ class EvaluationAnalysisBatch(Base):
         default=AnalysisBatchStatus.PENDING,
         server_default=AnalysisBatchStatus.PENDING.value,
     )
-    response_id_start: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
-    response_id_end: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    response_id_start: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    response_id_end: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    historical_record_id_start: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    historical_record_id_end: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     error_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     error_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -280,6 +282,17 @@ class EvaluationAnalysisBatch(Base):
     )
 
     run: Mapped[EvaluationAnalysisRun] = relationship(back_populates='batches')
+
+    @property
+    def has_live_scope(self) -> bool:
+        return self.response_id_start is not None and self.response_id_end is not None
+
+    @property
+    def has_historical_scope(self) -> bool:
+        return (
+            self.historical_record_id_start is not None
+            and self.historical_record_id_end is not None
+        )
 
 
 class EvaluationAnalysisQuantitativeAccumulator(Base):

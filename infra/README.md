@@ -11,17 +11,17 @@ current supported workflows.
 
 ## Supported Files
 
-| File | Purpose |
-| --- | --- |
-| `docker-compose.dev.yml` | Local Docker development stack. |
-| `docker-compose.dokploy.yml` | Supported Dokploy deployment stack. |
-| `.env.example` | Local Docker infra values. |
-| `dokploy-env-strat/project.env.example` | Dokploy Project variable template. |
-| `dokploy-env-strat/environment.production.env.example` | Dokploy Production variable template. |
-| `dokploy-env-strat/environment.staging.env.example` | Dokploy Staging variable template. |
-| `dokploy-env-strat/service-vars.env.example` | Dokploy service-variable worksheet for `${{project.KEY}}` and `${{environment.KEY}}` references. |
-| `caddy/Caddyfile.dokploy` | Dokploy-facing reverse proxy config. |
-| `db/Dockerfile` | Custom MySQL image with timezone data baked in. |
+| File                                                   | Purpose                                                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `docker-compose.dev.yml`                               | Local Docker development stack.                                                                  |
+| `docker-compose.dokploy.yml`                           | Supported Dokploy deployment stack.                                                              |
+| `.env.example`                                         | Local Docker infra values.                                                                       |
+| `dokploy-env-strat/project.env.example`                | Dokploy Project variable template.                                                               |
+| `dokploy-env-strat/environment.production.env.example` | Dokploy Production variable template.                                                            |
+| `dokploy-env-strat/environment.staging.env.example`    | Dokploy Staging variable template.                                                               |
+| `dokploy-env-strat/service-vars.env.example`           | Dokploy service-variable worksheet for `${{project.KEY}}` and `${{environment.KEY}}` references. |
+| `caddy/Caddyfile.dokploy`                              | Dokploy-facing reverse proxy config.                                                             |
+| `db/Dockerfile`                                        | Custom MySQL image with timezone data baked in.                                                  |
 
 ## Investigation Baseline
 
@@ -52,9 +52,9 @@ Key notes:
 - Redis uses both `REDIS_PASSWORD` and `REDIS_DB`.
 - The default worker topology is split by responsibility:
   - `worker` serves `email default --with-scheduler` through `python scripts/run_rq_worker.py`
-  - `import-worker` serves `imports` for University Setup analyze/apply jobs through `python scripts/run_rq_worker.py imports`
-  - `analysis-worker` serves `analysis` through the same worker bootstrap path
-  - `analysis-ml-worker` serves `analysis-ml` and verifies staged sentiment plus local keyphrase assets through `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`
+  - `import-worker` serves `imports --with-scheduler` for University Setup analyze/apply jobs and delayed cleanup through `python scripts/run_rq_worker.py`
+  - `analysis-worker` serves `analysis --with-scheduler` through the same worker bootstrap path
+  - `analysis-ml-worker` serves `analysis-ml --with-scheduler` and verifies staged sentiment plus local keyphrase assets through `python scripts/run_rq_worker.py --verify-analysis-ml-assets`
 - `backend` and `import-worker` share the named `university_setup_import_staging` volume at `/app/var/university_setup_imports` so staged University Setup uploads can be analyzed and applied outside the request process.
 - Worker-only Redis hardening lives in `RQ_WORKER_*` env vars so long-lived RQ worker connections can be tuned separately from app-side Redis usage.
 

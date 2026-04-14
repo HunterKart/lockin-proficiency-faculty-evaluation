@@ -1428,6 +1428,22 @@ export function createAnalysisRunDetail(
     },
     error_count: 1,
     error_summary: [{ code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE', message: 'Batch 3 timed out.' }],
+    issues: [
+      {
+        severity: 'medium',
+        title: 'Part of the run timed out and was skipped',
+        summary:
+          'One batch exceeded its processing window or hit a temporary worker problem. The rest of the run may still be usable.',
+        recommended_action:
+          'Retry the run. If the same batch keeps failing, contact technical support with the run details.',
+        affected_batch: 2,
+        technical_code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+        technical_details: {
+          code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+          message: 'Batch 3 timed out.',
+        },
+      },
+    ],
     ...overrides,
   }
 }
@@ -1658,6 +1674,39 @@ export function installAnalysisRunHandlers(options?: {
                 : run.status === 'failed'
                   ? [{ code: 'ANALYSIS_RUN_FAILED', message: 'The orchestrator aborted.' }]
                   : [],
+            issues:
+              run.status === 'completed_partial'
+                ? [
+                    {
+                      severity: 'medium',
+                      title: 'Part of the run timed out and was skipped',
+                      summary:
+                        'One batch exceeded its processing window or hit a temporary worker problem. The rest of the run may still be usable.',
+                      recommended_action:
+                        'Retry the run. If the same batch keeps failing, contact technical support with the run details.',
+                      affected_batch: 0,
+                      technical_code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+                      technical_details: {
+                        code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+                        message: 'One batch was skipped.',
+                      },
+                    },
+                  ]
+                : run.status === 'failed'
+                  ? [
+                      {
+                        severity: 'high',
+                        title: 'Analysis run needs attention',
+                        summary: 'The orchestrator aborted.',
+                        recommended_action: 'Review the run details and retry if needed.',
+                        technical_code: 'ANALYSIS_RUN_FAILED',
+                        technical_details: {
+                          code: 'ANALYSIS_RUN_FAILED',
+                          message: 'The orchestrator aborted.',
+                        },
+                      },
+                    ]
+                  : [],
             error_count: run.status === 'completed' ? 0 : 1,
           }),
         ]),
@@ -1757,6 +1806,7 @@ export function installAnalysisRunHandlers(options?: {
         },
         error_count: 0,
         error_summary: [],
+        issues: [],
       }
       runState.details[runId] = nextDetail
       runState.runs = {

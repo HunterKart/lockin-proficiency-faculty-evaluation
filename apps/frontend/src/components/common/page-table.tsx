@@ -60,14 +60,8 @@ export function PageTableFillerRows({
   rowCount: number
   pageSize: number
 }): JSX.Element[] {
-  const fillerCount = Math.max(pageSize - rowCount, 0)
-  return Array.from({ length: fillerCount }, (_, index) => (
-    <TableRow
-      key={`page-table-filler-${index}`}
-      aria-hidden="true"
-      className="hover:bg-transparent"
-    >
-      <TableCell colSpan={colSpan} className="h-14 p-0" />
-    </TableRow>
-  ))
+  void colSpan
+  void rowCount
+  void pageSize
+  return []
 }

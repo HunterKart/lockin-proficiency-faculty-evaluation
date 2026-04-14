@@ -4,11 +4,13 @@ from copy import deepcopy
 from decimal import Decimal
 from io import BytesIO
 
+import app.jobs.evaluation_analysis as analysis_jobs
 import pytest
 from app.models.academic import (
     Modality,
     ModalityName,
     SchoolTerm,
+    SchoolYear,
     Subject,
     SubjectOffering,
     SubjectType,
@@ -22,6 +24,11 @@ from app.models.evaluations import (
     TemplateCriterion,
     TemplateQuestion,
     TemplateStatus,
+)
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    EvaluationAnalysisRun,
+    EvaluationAnalysisTimeframe,
 )
 from app.models.historical_evaluations import (
     HistoricalEvaluationArchive,
@@ -194,6 +201,7 @@ def _section_values(count: int, *, value: int = 3) -> str:
 def _canonical_csv_payload(
     *,
     registered_on: str = '8/12/2024 16:40',
+    active_term: str = '2024-2025 1st sem',
     open_responses: tuple[str, ...] = ('Respectful teacher',),
     section_counts: tuple[int, ...] = PARTNER_SECTION_COUNTS,
 ) -> str:
@@ -234,13 +242,50 @@ def _canonical_csv_payload(
         '200324',
         'ARANZADO',
         'MARIA LEE',
-        '2024-2025 1st sem',
+        active_term,
         registered_on,
         *[value for count in section_counts for value in (_section_values(count), '4.0')],
         *open_responses,
     ]
     quoted = [f'"{value}"' if ',' in value or '"' in value else value for value in row]
     return ','.join(headers) + '\n' + ','.join(quoted) + '\n'
+
+
+async def _run_historical_analysis_run(
+    db_session: AsyncSession,
+    *,
+    run_id: int,
+):
+    result = await analysis_jobs.run_evaluation_analysis_coordinator_job(
+        session=db_session,
+        run_id=run_id,
+        queue_follow_up=False,
+    )
+    if result.action != 'queued' or result.run_id is None:
+        return result
+
+    iteration_limit = max(8, (analysis_jobs.settings.analysis_pipeline_retry_limit + 2) * 8)
+    for _ in range(iteration_limit):
+        if result.queued_batch_id is None:
+            return result
+
+        await analysis_jobs.run_evaluation_analysis_batch_job(
+            session=db_session,
+            run_id=result.run_id,
+            batch_id=result.queued_batch_id,
+            queue_follow_up=False,
+        )
+        result = await analysis_jobs.run_evaluation_analysis_coordinator_job(
+            session=db_session,
+            run_id=run_id,
+            queue_follow_up=False,
+        )
+        if result.action != 'queued':
+            return result
+
+    raise RuntimeError(
+        f'Historical analysis driver exceeded iteration limit while processing run {run_id}.'
+    )
 
 
 def _oversized_payload(size_bytes: int) -> bytes:
@@ -695,6 +740,45 @@ async def test_analyze_historical_import_returns_row_error_for_blank_registered_
 
 
 @pytest.mark.asyncio
+async def test_analyze_historical_import_reports_expected_and_actual_term_on_mismatch(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(active_term='2025-2026 1st sem'),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows_body = rows_response.json()
+    assert (
+        'Active term does not match selected academic year and semester for this import. '
+        'Expected "2024-2025 1st Semester" but found "2025-2026 1st sem".'
+        in rows_body['rows'][0]['messages']
+    )
+
+
+@pytest.mark.asyncio
 async def test_analyze_historical_import_rejects_files_above_50_mb(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -936,3 +1020,122 @@ async def test_apply_historical_import_revalidates_template_mismatch(
         }
         for item in notifications_body['items']
     )
+
+
+@pytest.mark.asyncio
+async def test_historical_import_matches_term_aware_alias_and_analysis_run_completes(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    student = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        school_id='8399206',
+        first_name='MARY JOYCE',
+        last_name='OCAÑA',
+        username='alias.student',
+    )
+    student_id = student.id
+    faculty = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        school_id='200324',
+        first_name='MARIA LEE',
+        last_name='ARANZADO',
+        username='alias.faculty',
+    )
+    faculty_id = faculty.id
+    subject = await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='BRN CHEM 101',
+        descriptive_title='BRN CHEM 101',
+    )
+    term_id = await db_session.scalar(
+        select(SchoolTerm.id)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == university_id,
+            SchoolYear.year_start == 2024,
+            SchoolYear.year_end == 2025,
+            SchoolTerm.semester == '1st Semester',
+        )
+        .limit(1)
+    )
+    assert term_id is not None
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=university_id,
+        subject_id=subject.id,
+        faculty_id=faculty_id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='39016-20242025-1S',
+        historical_edp_code='39016',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add(offering)
+    template, _version = await _seed_student_template(db_session, admin_context=admin_context)
+    offering_id = offering.id
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'completed'
+
+    archive = await db_session.get(HistoricalEvaluationArchive, session_body['result']['archiveId'])
+    assert archive is not None
+    record = await db_session.scalar(
+        select(HistoricalEvaluationRecord).where(
+            HistoricalEvaluationRecord.archive_id == archive.id
+        )
+    )
+    assert record is not None
+    assert record.student_user_id == student_id
+    assert record.faculty_user_id == faculty_id
+    assert record.subject_offering_id == offering_id
+
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun)
+        .join(
+            EvaluationAnalysisTimeframe,
+            EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+        )
+        .where(EvaluationAnalysisTimeframe.source_archive_id == archive.id)
+    )
+    assert run is not None
+    run_id = run.id
+
+    result = await _run_historical_analysis_run(
+        db_session,
+        run_id=int(run_id),
+    )
+    db_session.expire_all()
+
+    stored_run = await db_session.get(EvaluationAnalysisRun, run_id)
+    assert stored_run is not None
+    assert result.action == 'completed'
+    assert stored_run.status == AnalysisRunStatus.COMPLETED

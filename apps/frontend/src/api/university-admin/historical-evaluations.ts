@@ -1,5 +1,8 @@
 import { apiClient } from '@/api/client'
-import type { UniversitySetupPagination } from '@/api/university-admin/university-setup-imports'
+import type {
+  UniversitySetupImportDiscardResponse,
+  UniversitySetupPagination,
+} from '@/api/university-admin/university-setup-imports'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 
 export type HistoricalEvaluationArchive = {
@@ -9,6 +12,9 @@ export type HistoricalEvaluationArchive = {
   educationLevel: 'basic_ed' | 'senior_high' | 'college'
   academicYearLabel: string
   semesterLabel: string
+  groupId: string | null
+  importMode: 'students_only' | 'separate' | 'shared' | null
+  evaluatorSource: 'student' | 'department_head' | null
   templateId: number
   templateVersionId: number | null
   templateVersionNumber: number
@@ -88,15 +94,40 @@ export type HistoricalEvaluationsImportAnalyzeResponse = {
 
 export type HistoricalEvaluationsImportAnalyzeMetadata = {
   sourceLabel: string
-  educationLevel: 'basic_ed' | 'senior_high' | 'college'
   academicYearLabel: string
   semesterLabel: string
+  groupId?: string | null
+  importMode: 'students_only' | 'separate' | 'shared'
+  evaluatorSource: 'student' | 'department_head'
   templateId: number
   templateVersionNumber: number
 }
 
+export type HistoricalTaxonomyMappingInput = {
+  labelType: 'major_department' | 'department' | 'program'
+  sourceLabel: string
+  targetId: number | null
+}
+
+export type HistoricalTaxonomyMappingOption = {
+  id: number
+  label: string
+}
+
+export type HistoricalTaxonomyMappingSummary = {
+  labelType: 'major_department' | 'department' | 'program'
+  sourceLabel: string
+  matchedId: number | null
+  matchedLabel: string | null
+  options: HistoricalTaxonomyMappingOption[]
+  matchedAutomatically: boolean
+}
+
 export type HistoricalEvaluationsImportApplyPayload = {
   sessionId: number
+  duplicateWarningsAcknowledged: boolean
+  educationLevelOverride?: 'basic_ed' | 'senior_high' | 'college' | null
+  taxonomyMappings?: HistoricalTaxonomyMappingInput[]
 }
 
 export type HistoricalEvaluationsImportApplyResponse = {
@@ -137,11 +168,15 @@ export type HistoricalEvaluationsImportSession = {
   completedAt: string | null
   expiresAt: string
   sourceLabel: string
-  educationLevel: 'basic_ed' | 'senior_high' | 'college'
+  educationLevel: 'basic_ed' | 'senior_high' | 'college' | null
   academicYearLabel: string
   semesterLabel: string
+  groupId: string | null
+  importMode: 'students_only' | 'separate' | 'shared'
+  evaluatorSource: 'student' | 'department_head'
   templateId: number
   templateVersionNumber: number
+  taxonomyMappings: HistoricalTaxonomyMappingSummary[]
   duplicateCandidates: HistoricalEvaluationsImportDuplicateCandidate[]
   result: HistoricalEvaluationsImportApplyResponse | null
 }
@@ -186,9 +221,13 @@ export async function analyzeHistoricalEvaluationsImport(
 ): Promise<HistoricalEvaluationsImportSession> {
   const formData = new FormData()
   formData.append('source_label', metadata.sourceLabel)
-  formData.append('education_level', metadata.educationLevel)
   formData.append('academic_year_label', metadata.academicYearLabel)
   formData.append('semester_label', metadata.semesterLabel)
+  if (metadata.groupId && metadata.groupId.trim().length > 0) {
+    formData.append('group_id', metadata.groupId)
+  }
+  formData.append('import_mode', metadata.importMode)
+  formData.append('evaluator_source', metadata.evaluatorSource)
   formData.append('template_id', String(metadata.templateId))
   formData.append('template_version_number', String(metadata.templateVersionNumber))
   formData.append('file', file)
@@ -206,7 +245,12 @@ export async function applyHistoricalEvaluationsImport(
 ): Promise<HistoricalEvaluationsImportSession> {
   const response = await apiClient.post<HistoricalEvaluationsImportSession>(
     '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
-    payload,
+    {
+      sessionId: payload.sessionId,
+      duplicateWarningsAcknowledged: payload.duplicateWarningsAcknowledged,
+      educationLevelOverride: payload.educationLevelOverride ?? null,
+      taxonomyMappings: payload.taxonomyMappings ?? [],
+    },
   )
   return response.data
 }
@@ -222,6 +266,15 @@ export async function getHistoricalEvaluationsImportSession(
   sessionId: number,
 ): Promise<HistoricalEvaluationsImportSession> {
   const response = await apiClient.get<HistoricalEvaluationsImportSession>(
+    `/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function discardHistoricalEvaluationsImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
     `/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/${sessionId}`,
   )
   return response.data

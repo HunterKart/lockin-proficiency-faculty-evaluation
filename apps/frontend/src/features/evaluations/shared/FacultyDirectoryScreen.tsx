@@ -7,11 +7,8 @@ import { ArrowLeft, Eye, Search } from 'lucide-react'
 import type { AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
-import {
-  TablePagination,
-  shouldRenderTablePagination,
-  type TablePaginationState,
-} from '@/components/common/TablePagination'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'

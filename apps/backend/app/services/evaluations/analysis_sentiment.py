@@ -4,16 +4,19 @@ import json
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Protocol
 
 import yaml
 
+from app.core.timezone import ensure_timezone, now
 from app.services.evaluations.gemini_pool import (
     GEMINI_POOL_SENTIMENT,
     GeminiApiKeyPool,
-    should_retry_with_next_gemini_key,
+    GeminiCooldownStore,
+    classify_gemini_retry,
 )
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
@@ -500,11 +503,13 @@ class GeminiSentimentFallbackService:
         pool_name: str = GEMINI_POOL_SENTIMENT,
         client_factory: Any | None = None,
         config_factory: Any | None = None,
+        cooldown_store: GeminiCooldownStore | None = None,
     ) -> None:
         self.model_name = model_name
         self.pool_name = pool_name
         self._client_factory = client_factory or _build_gemini_client
         self._config_factory = config_factory or _build_gemini_generate_content_config
+        self._cooldown_store = cooldown_store or GeminiCooldownStore.default()
         configured_api_keys = [
             key.strip() for key in (api_keys or []) if isinstance(key, str) and key.strip()
         ]
@@ -524,6 +529,7 @@ class GeminiSentimentFallbackService:
             api_keys=pool.api_keys,
             model_name=settings.analysis_pipeline_gemini_model,
             pool_name=pool.pool_name,
+            cooldown_store=GeminiCooldownStore.default(),
         )
 
     def infer(
@@ -540,9 +546,21 @@ class GeminiSentimentFallbackService:
                 error_category='missing_api_key',
             )
 
+        reference_time = ensure_timezone(now())
+        available_keys = self._cooldown_store.available_api_keys(
+            pool_name=self.pool_name,
+            api_keys=self._api_keys,
+            reference_time=reference_time,
+        )
+        if not available_keys:
+            raise GeminiSentimentError(
+                'Gemini sentiment pool is cooling down.',
+                error_category='cooldown_active',
+            )
+
         last_retryable_error: Exception | None = None
-        total_keys = len(self._api_keys)
-        for attempt_index, api_key in enumerate(self._api_keys, start=1):
+        total_keys = len(available_keys)
+        for attempt_index, api_key in enumerate(available_keys, start=1):
             started_at = perf_counter()
             response: Any | None = None
             try:
@@ -567,27 +585,46 @@ class GeminiSentimentFallbackService:
                 )
                 raise
             except Exception as exc:
-                retry_next_key = attempt_index < total_keys and should_retry_with_next_gemini_key(
-                    exc
+                directive = classify_gemini_retry(
+                    exc,
+                    reference_time=reference_time,
                 )
+                if directive.cooldown_until is not None:
+                    self._cooldown_store.set_key_cooldown(
+                        pool_name=self.pool_name,
+                        api_key=api_key,
+                        cooldown_until=directive.cooldown_until,
+                    )
+                if directive.pool_cooldown_until is not None:
+                    self._cooldown_store.set_pool_cooldown(
+                        pool_name=self.pool_name,
+                        cooldown_until=directive.pool_cooldown_until,
+                    )
                 self._log_request(
                     metadata=metadata,
                     outcome='failed',
                     latency_ms=self._latency_ms(started_at),
                     response=response,
-                    error_category='client_error',
+                    error_category=directive.error_category,
                     exception_type=type(exc).__name__,
                     exception_message=str(exc),
                     attempt_index=attempt_index,
                     total_keys=total_keys,
-                    retry_next_key=retry_next_key,
+                    retry_next_key=attempt_index < total_keys and directive.retry_next_key,
+                    cooldown_until=directive.cooldown_until or directive.pool_cooldown_until,
                 )
+                if directive.pool_cooldown_until is not None:
+                    raise GeminiSentimentError(
+                        'Gemini sentiment pool is cooling down.',
+                        error_category='cooldown_active',
+                    ) from exc
+                retry_next_key = attempt_index < total_keys and directive.retry_next_key
                 if retry_next_key:
                     last_retryable_error = exc
                     continue
                 raise GeminiSentimentError(
                     'Gemini sentiment request failed.',
-                    error_category='client_error',
+                    error_category=directive.error_category,
                 ) from exc
 
             self._log_request(
@@ -693,6 +730,7 @@ class GeminiSentimentFallbackService:
         exception_type: str | None = None,
         exception_message: str | None = None,
         retry_next_key: bool = False,
+        cooldown_until: datetime | None = None,
     ) -> None:
         log_fields: dict[str, object] = {
             'event': 'analysis_gemini_sentiment_fallback',
@@ -728,6 +766,8 @@ class GeminiSentimentFallbackService:
             log_fields['exception_message'] = exception_message
         if retry_next_key:
             log_fields['retry_next_key'] = True
+        if cooldown_until is not None:
+            log_fields['cooldown_until'] = cooldown_until.isoformat()
         log_method = logger.info if outcome == 'success' else logger.warning
         analysis_target = 'response'
         if metadata is not None:
@@ -743,6 +783,8 @@ class GeminiSentimentFallbackService:
         if exception_message:
             message = f'{message} {exception_message.strip()}'
         message = f'{message} (pool={self.pool_name} key={attempt_index}/{total_keys})'
+        if cooldown_until is not None:
+            message = f'{message} cooldown until {cooldown_until.isoformat()}'
         if retry_next_key:
             message = f'{message} retrying next key'
         log_method(f'{message}.', extra=log_fields)

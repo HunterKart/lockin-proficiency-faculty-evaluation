@@ -9,7 +9,12 @@ from app.core.config import settings
 from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone
 from app.core.timezone import now as timezone_now
 from app.models.academic import SchoolTerm, SchoolYear
-from app.models.evaluations import EvaluationPeriod, EvaluationSubmission, PeriodState
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    EvaluationSubmission,
+    PeriodState,
+)
 from app.models.evaluations_analysis import (
     AnalysisBatchStatus,
     AnalysisRunStatus,
@@ -17,6 +22,11 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisBatch,
     EvaluationAnalysisRun,
     EvaluationAnalysisTimeframe,
+)
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationEducationLevel,
+    HistoricalEvaluationSourceKind,
 )
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -29,8 +39,12 @@ pytestmark = pytest.mark.asyncio
 @pytest.fixture(autouse=True)
 def _reset_analysis_enqueue_markers() -> None:
     analysis_jobs._MEMORY_ANALYSIS_ENQUEUE_MARKERS.clear()
+    analysis_jobs._MEMORY_ANALYSIS_RUN_ENQUEUE_MARKERS.clear()
+    analysis_jobs._MEMORY_ANALYSIS_WATCHDOG_JOB_IDS.clear()
     yield
     analysis_jobs._MEMORY_ANALYSIS_ENQUEUE_MARKERS.clear()
+    analysis_jobs._MEMORY_ANALYSIS_RUN_ENQUEUE_MARKERS.clear()
+    analysis_jobs._MEMORY_ANALYSIS_WATCHDOG_JOB_IDS.clear()
 
 
 def _reconciliation_settings(*, cutover_at: datetime):
@@ -38,6 +52,7 @@ def _reconciliation_settings(*, cutover_at: datetime):
         update={
             'analysis_pipeline_enabled': True,
             'analysis_pipeline_batch_size': 1,
+            'analysis_pipeline_job_timeout_seconds': 120,
             'analysis_pipeline_reconciliation_enabled': True,
             'analysis_pipeline_reconciliation_cutover_at': cutover_at,
         }
@@ -101,6 +116,70 @@ async def _create_analysis_run(
         status=status,
         batch_size=1,
         started_at=(normalized_started_at if status is AnalysisRunStatus.IN_PROGRESS else None),
+    )
+    db_session.add(run)
+    await db_session.commit()
+    await db_session.refresh(run)
+    return run
+
+
+async def _create_historical_analysis_run(
+    db_session: AsyncSession,
+    *,
+    period: EvaluationPeriod,
+    status: AnalysisRunStatus,
+    triggered_at: datetime,
+    started_at: datetime | None = None,
+) -> EvaluationAnalysisRun:
+    template_binding = await db_session.scalar(
+        select(EvaluationPeriodTemplate)
+        .where(EvaluationPeriodTemplate.period_id == period.id)
+        .limit(1)
+    )
+    assert template_binding is not None
+    archive = HistoricalEvaluationArchive(
+        university_id=period.university_id,
+        source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
+        source_label='historical.csv',
+        education_level=HistoricalEvaluationEducationLevel.COLLEGE,
+        academic_year_label='2024-2025',
+        semester_label='1st Semester',
+        archive_fingerprint=f'reconciliation-{period.id}',
+        template_id=template_binding.template_id,
+        template_version_id=template_binding.template_version_id,
+        template_version_number=1,
+        template_name_snapshot='Historical Template',
+        source_period_id=None,
+        created_by_user_id=None,
+        row_count=0,
+        warning_count=0,
+        error_count=0,
+    )
+    db_session.add(archive)
+    await db_session.flush()
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=period.university_id,
+        source_kind=AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
+        source_period_id=None,
+        source_archive_id=archive.id,
+        academic_year_label=archive.academic_year_label,
+        term_label=archive.semester_label,
+        assessment_period=period.assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+    run = EvaluationAnalysisRun(
+        period_id=None,
+        timeframe_id=timeframe.id,
+        timeframe=timeframe,
+        status=status,
+        batch_size=1,
+        triggered_at=triggered_at,
+        started_at=(
+            ensure_timezone(started_at, target=PREFERRED_TIMEZONE).replace(tzinfo=None)
+            if started_at is not None
+            else None
+        ),
     )
     db_session.add(run)
     await db_session.commit()
@@ -752,6 +831,116 @@ async def test_startup_reconciliation_skips_runs_with_fresh_in_progress_batches(
     assert result.queued_period_ids == ()
     assert result.stranded_run_period_ids == ()
     assert queued_period_ids == []
+
+
+@pytest.mark.asyncio
+async def test_startup_reconciliation_requeues_pending_historical_runs_by_run_id(
+    db_session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    cutover_at = datetime(2026, 4, 5, 8, 0, tzinfo=UTC)
+    patched_settings = _reconciliation_settings(cutover_at=cutover_at)
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+
+    queued_run_ids: list[int] = []
+
+    def _capture_queue(*, run_id: int, request_id: str | None = None) -> str:
+        _ = request_id
+        queued_run_ids.append(run_id)
+        return f'reconciliation-run-{run_id}'
+
+    monkeypatch.setattr(analysis_jobs, 'queue_analysis_run_job', _capture_queue)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=False,
+    )
+    historical_run = await _create_historical_analysis_run(
+        db_session,
+        period=period,
+        status=AnalysisRunStatus.PENDING,
+        triggered_at=cutover_at + timedelta(minutes=5),
+    )
+
+    result = await analysis_jobs.reconcile_analysis_runs_on_startup(session_factory=session_factory)
+
+    assert result.action == 'queued'
+    assert result.queued_run_ids == (historical_run.id,)
+    assert result.stranded_run_ids == (historical_run.id,)
+    assert result.failed_enqueue_run_ids == ()
+    assert queued_run_ids == [historical_run.id]
+
+
+@pytest.mark.asyncio
+async def test_watchdog_requeues_stale_runs_without_waiting_for_restart(
+    db_session: AsyncSession,
+    session_factory: async_sessionmaker[AsyncSession],
+    evaluation_template_factory,
+    user_factory,
+    monkeypatch,
+) -> None:
+    patched_settings = settings.model_copy(
+        update={
+            'analysis_pipeline_enabled': True,
+            'analysis_pipeline_batch_size': 1,
+            'analysis_pipeline_job_timeout_seconds': 120,
+            'analysis_pipeline_ml_job_timeout_seconds': 120,
+        }
+    )
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+    monkeypatch.setattr(
+        analysis_jobs,
+        'ensure_analysis_watchdog_job_scheduled',
+        lambda reference_time=None: 'analysis-watchdog',
+    )
+
+    queued_run_ids: list[int] = []
+
+    def _capture_queue(*, run_id: int, request_id: str | None = None) -> str:
+        _ = request_id
+        queued_run_ids.append(run_id)
+        return f'watchdog-run-{run_id}'
+
+    monkeypatch.setattr(analysis_jobs, 'queue_analysis_run_job', _capture_queue)
+
+    period = await _seed_analysis_period(
+        db_session,
+        evaluation_template_factory=evaluation_template_factory,
+        user_factory=user_factory,
+        with_submission=True,
+    )
+    await _mark_period_ended(
+        db_session,
+        period=period,
+        end_at=timezone_now() - timedelta(minutes=10),
+    )
+    run = await _create_analysis_run(
+        db_session,
+        period_id=period.id,
+        status=AnalysisRunStatus.IN_PROGRESS,
+        started_at=timezone_now() - timedelta(minutes=10),
+    )
+    await _create_analysis_batch(
+        db_session,
+        run_id=run.id,
+        period_id=period.id,
+        status=AnalysisBatchStatus.IN_PROGRESS,
+        started_at=timezone_now() - timedelta(minutes=10),
+    )
+
+    result = await analysis_jobs.reconcile_analysis_runs_with_watchdog(
+        session_factory=session_factory
+    )
+
+    assert result.action == 'queued'
+    assert result.queued_run_ids == (run.id,)
+    assert result.next_job_id == 'analysis-watchdog'
+    assert queued_run_ids == [run.id]
 
 
 @pytest.mark.asyncio

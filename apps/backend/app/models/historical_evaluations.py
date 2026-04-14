@@ -47,6 +47,17 @@ class HistoricalEvaluationEducationLevel(str, Enum):
     COLLEGE = 'college'
 
 
+class HistoricalEvaluationImportMode(str, Enum):
+    STUDENTS_ONLY = 'students_only'
+    SEPARATE = 'separate'
+    SHARED = 'shared'
+
+
+class HistoricalEvaluationEvaluatorSource(str, Enum):
+    STUDENT = 'student'
+    DEPARTMENT_HEAD = 'department_head'
+
+
 class HistoricalEvaluationArchive(Base):
     __tablename__ = 'historical_evaluation_archives'
     __table_args__ = (
@@ -95,6 +106,23 @@ class HistoricalEvaluationArchive(Base):
     )
     academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
     semester_label: Mapped[str] = mapped_column(String(32), nullable=False)
+    group_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    import_mode: Mapped[HistoricalEvaluationImportMode | None] = mapped_column(
+        SAEnum(
+            HistoricalEvaluationImportMode,
+            name='historical_evaluation_import_mode',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=True,
+    )
+    evaluator_source: Mapped[HistoricalEvaluationEvaluatorSource | None] = mapped_column(
+        SAEnum(
+            HistoricalEvaluationEvaluatorSource,
+            name='historical_evaluation_evaluator_source',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=True,
+    )
     archive_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_id: Mapped[int] = mapped_column(
         SQLBigInt,
@@ -189,6 +217,24 @@ class HistoricalEvaluationRecord(Base):
         SQLBigInt,
         ForeignKey('subject_offerings.id', ondelete='SET NULL'),
         nullable=True,
+    )
+    major_department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('major_departments.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('departments.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    program_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('programs.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
     )
     source_submission_id: Mapped[int | None] = mapped_column(
         SQLBigInt,

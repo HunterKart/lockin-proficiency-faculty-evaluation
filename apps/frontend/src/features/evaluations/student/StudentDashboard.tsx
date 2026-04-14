@@ -18,11 +18,8 @@ import {
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
-import {
-  TablePagination,
-  shouldRenderTablePagination,
-  type TablePaginationState,
-} from '@/components/common/TablePagination'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
 import { clearDraftShadow } from '@/features/evaluations/components/draft-shadow'
 import {

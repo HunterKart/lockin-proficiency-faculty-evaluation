@@ -1145,9 +1145,13 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         payload: DepartmentHeadAISuggestionsReadinessRequest,
     ) -> DepartmentHeadAISuggestionsReadinessResponse:
         self._require_department_assignment(user)
-        target_user, scope, period_meta, resolved, filter_context_label = (
-            await self._prepare_department_head_context(user=user, payload=payload)
-        )
+        (
+            target_user,
+            scope,
+            period_meta,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_department_head_context(user=user, payload=payload)
         return await self._build_department_head_readiness_response(
             target_user=target_user,
             scope=scope,
@@ -1164,16 +1168,20 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         payload: DepartmentHeadAISuggestionsGenerateRequest,
     ) -> DepartmentHeadAISuggestionsGenerateResponse:
         self._require_department_assignment(user)
-        target_user, scope, period_meta, resolved, filter_context_label = (
-            await self._prepare_department_head_context(
-                user=user,
-                payload=DepartmentHeadAISuggestionsReadinessRequest(
-                    scope=payload.scope,
-                    period_id=payload.period_id,
-                    faculty_id=payload.faculty_id,
-                    evaluator_source=payload.evaluator_source,
-                ),
-            )
+        (
+            target_user,
+            scope,
+            period_meta,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_department_head_context(
+            user=user,
+            payload=DepartmentHeadAISuggestionsReadinessRequest(
+                scope=payload.scope,
+                period_id=payload.period_id,
+                faculty_id=payload.faculty_id,
+                evaluator_source=payload.evaluator_source,
+            ),
         )
         if resolved.run is None:
             readiness = await self._build_department_head_readiness_response(
@@ -1484,9 +1492,13 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         user: User,
         payload: FacultyAISuggestionsReadinessRequest,
     ) -> FacultyAISuggestionsReadinessResponse:
-        scope, period_meta, selected_subject, resolved, filter_context_label = (
-            await self._prepare_faculty_context(user=user, payload=payload)
-        )
+        (
+            scope,
+            period_meta,
+            selected_subject,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_faculty_context(user=user, payload=payload)
         return await self._build_faculty_readiness_response(
             user=user,
             scope=scope,
@@ -1539,15 +1551,19 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         user: User,
         payload: FacultyAISuggestionsGenerateRequest,
     ) -> FacultyAISuggestionsGenerateResponse:
-        scope, period_meta, selected_subject, resolved, filter_context_label = (
-            await self._prepare_faculty_context(
-                user=user,
-                payload=FacultyAISuggestionsReadinessRequest(
-                    period_id=payload.period_id,
-                    subject_id=payload.subject_id,
-                    evaluator_source=payload.evaluator_source,
-                ),
-            )
+        (
+            scope,
+            period_meta,
+            selected_subject,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_faculty_context(
+            user=user,
+            payload=FacultyAISuggestionsReadinessRequest(
+                period_id=payload.period_id,
+                subject_id=payload.subject_id,
+                evaluator_source=payload.evaluator_source,
+            ),
         )
         if resolved.run is None:
             readiness = await self._build_faculty_readiness_response(

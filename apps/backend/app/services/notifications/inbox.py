@@ -272,6 +272,7 @@ class NotificationInboxService:
                     action_label=presentation.action_label,
                     action_path=presentation.action_path,
                     action_search=presentation.action_search,
+                    metadata=_metadata(notification) or None,
                 )
             )
 

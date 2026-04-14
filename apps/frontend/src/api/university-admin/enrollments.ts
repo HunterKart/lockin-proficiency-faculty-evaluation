@@ -1,27 +1,55 @@
 import { apiClient } from '@/api/client'
 import type {
+  UniversitySetupImportDiscardResponse,
   UniversitySetupImportStatus,
   UniversitySetupPagination,
 } from '@/api/university-admin/university-setup-imports'
-import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 
-export type UniversitySetupEnrollmentImportBatch = {
+export type UniversitySetupEnrollmentStudentOption = {
   id: number
-  academicYear: string
-  semester: string
-  uploadedAt: string
-  fileName: string
-  fileSizeBytes: number
-  rowsDetected: number
-  archived: boolean
-  downloadAvailable: boolean
+  schoolId: string
+  fullName: string
+  departmentName: string | null
+  programName: string | null
 }
 
-export type UniversitySetupEnrollmentImportBatchesResponse = {
-  batches: UniversitySetupEnrollmentImportBatch[]
-  academicYearOptions: string[]
-  semesterOptions: string[]
+export type UniversitySetupEnrollmentSubjectOfferingOption = {
+  id: number
+  edpCode: string
+  courseCode: string
+  descriptiveTitle: string | null
+  instructorName: string
+  academicTermLabel: string
+  scheduleLabel: string | null
+}
+
+export type UniversitySetupEnrollment = {
+  id: number
+  studentId: number
+  studentSchoolId: string
+  studentName: string
+  departmentName: string | null
+  programName: string | null
+  subjectOfferingId: number
+  edpCode: string
+  courseCode: string
+  descriptiveTitle: string | null
+  instructorName: string
+  academicTermLabel: string
+  scheduleLabel: string | null
+  archivedAt: string | null
+}
+
+export type UniversitySetupEnrollmentsResponse = {
+  enrollments: UniversitySetupEnrollment[]
+  students: UniversitySetupEnrollmentStudentOption[]
+  subjectOfferings: UniversitySetupEnrollmentSubjectOfferingOption[]
   pagination: UniversitySetupPagination
+}
+
+export type UniversitySetupEnrollmentPayload = {
+  studentId: number
+  subjectOfferingId: number
 }
 
 export type UniversitySetupEnrollmentImportRow = {
@@ -91,24 +119,56 @@ export type UniversitySetupEnrollmentImportRowsResponse = {
   pagination: UniversitySetupPagination
 }
 
-export async function listUniversitySetupEnrollmentImportBatches(params?: {
+export async function listUniversitySetupEnrollments(params?: {
   q?: string
-  academicYear?: string
-  semester?: string
+  status?: 'active' | 'archived' | 'all'
   page?: number
   pageSize?: number
-}): Promise<UniversitySetupEnrollmentImportBatchesResponse> {
-  const response = await apiClient.get<UniversitySetupEnrollmentImportBatchesResponse>(
-    '/api/v1/university-admin/university-setup/enrollments/import-batches',
+}): Promise<UniversitySetupEnrollmentsResponse> {
+  const response = await apiClient.get<UniversitySetupEnrollmentsResponse>(
+    '/api/v1/university-admin/university-setup/enrollments',
     {
       params: {
         q: params?.q ?? '',
-        academicYear: params?.academicYear ?? 'all',
-        semester: params?.semester ?? 'all',
+        status: params?.status ?? 'active',
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 25,
       },
     },
+  )
+  return response.data
+}
+
+export async function createUniversitySetupEnrollment(
+  payload: UniversitySetupEnrollmentPayload,
+): Promise<UniversitySetupEnrollment> {
+  const response = await apiClient.post<UniversitySetupEnrollment>(
+    '/api/v1/university-admin/university-setup/enrollments',
+    payload,
+  )
+  return response.data
+}
+
+export async function updateUniversitySetupEnrollment(
+  enrollmentId: number,
+  payload: UniversitySetupEnrollmentPayload,
+): Promise<UniversitySetupEnrollment> {
+  const response = await apiClient.patch<UniversitySetupEnrollment>(
+    `/api/v1/university-admin/university-setup/enrollments/${enrollmentId}`,
+    payload,
+  )
+  return response.data
+}
+
+export async function archiveUniversitySetupEnrollment(enrollmentId: number): Promise<void> {
+  await apiClient.delete(`/api/v1/university-admin/university-setup/enrollments/${enrollmentId}`)
+}
+
+export async function restoreUniversitySetupEnrollment(
+  enrollmentId: number,
+): Promise<UniversitySetupEnrollment> {
+  const response = await apiClient.post<UniversitySetupEnrollment>(
+    `/api/v1/university-admin/university-setup/enrollments/${enrollmentId}/restore`,
   )
   return response.data
 }
@@ -152,6 +212,15 @@ export async function getUniversitySetupEnrollmentImportSession(
   return response.data
 }
 
+export async function discardUniversitySetupEnrollmentImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
+    `/api/v1/university-admin/university-setup/enrollments/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
 export async function listUniversitySetupEnrollmentImportRows(params: {
   sessionId: number
   page: number
@@ -169,17 +238,6 @@ export async function listUniversitySetupEnrollmentImportRows(params: {
     },
   )
   return response.data
-}
-
-export async function downloadUniversitySetupEnrollmentBatch(batchId: number): Promise<void> {
-  const response = await apiClient.get<Blob>(
-    `/api/v1/university-admin/university-setup/enrollments/import-batches/${batchId}/download`,
-    { responseType: 'blob' },
-  )
-  const disposition = response.headers['content-disposition']
-  const match = disposition?.match(/filename="?([^"]+)"?/)
-  const filename = match?.[1] ?? 'enrollments-exported.csv'
-  triggerBlobDownload(response.data, filename)
 }
 
 export function downloadEnrollmentImportTemplate(): void {

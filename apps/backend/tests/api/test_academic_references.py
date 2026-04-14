@@ -58,11 +58,14 @@ async def test_list_school_terms_returns_tenant_owned_years(
 
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
-    assert len(body['data']) == 1
+    assert [year['label'] for year in body['data']] == ['AY 2026 - 2027', 'AY 2025 - 2026']
     first_year = body['data'][0]
     assert 'label' in first_year
-    assert len(first_year['terms']) >= 1
-    assert first_year['label'] == 'AY 2025 - 2026'
+    assert [term['label'] for term in first_year['terms']] == [
+        '1st Semester',
+        '2nd Semester',
+        'Summer',
+    ]
     assert all(year['owned_by_tenant'] is True for year in body['data'])
     assert {year['source'] for year in body['data']} == {'tenant'}
 
@@ -197,21 +200,23 @@ async def test_school_year_manager_lists_tenant_only_rows_with_search_and_effect
     assert default_body['pagination'] == {
         'page': 1,
         'pageSize': 5,
-        'totalItems': 3,
+        'totalItems': 4,
         'totalPages': 1,
     }
     assert [row['label'] for row in default_body['data']] == [
+        'AY 2026 - 2027',
         'AY 2025 - 2026',
         'AY 2027 - 2028',
         'AY 2024 - 2025',
     ]
-    assert [row['is_active'] for row in default_body['data']] == [True, False, False]
-    assert [row['can_retire'] for row in default_body['data']] == [False, False, False]
-    assert default_body['data'][0]['retire_lock_message'] == (
+    assert [row['is_active'] for row in default_body['data']] == [True, True, False, False]
+    assert [row['can_retire'] for row in default_body['data']] == [True, False, False, False]
+    assert default_body['data'][0]['retire_lock_message'] is None
+    assert default_body['data'][1]['retire_lock_message'] == (
         'This school year already has linked evaluation data and cannot be retired.'
     )
-    assert default_body['data'][1]['retire_lock_message'] is None
     assert default_body['data'][2]['retire_lock_message'] is None
+    assert default_body['data'][3]['retire_lock_message'] is None
     assert all(row['owned_by_tenant'] is True for row in default_body['data'])
     assert {row['source'] for row in default_body['data']} == {'tenant'}
 
@@ -276,6 +281,62 @@ async def test_school_year_create_validation_reports_duplicate_availability(
         'year_end': 2028,
         'can_create': True,
         'message': None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_school_year_reads_auto_create_current_year_on_rollover(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await login_admin(api_client, admin_context)
+    monkeypatch.setattr(academic_module, '_current_school_year_reference_year', lambda: 2027)
+
+    preexisting = await db_session.scalar(
+        select(SchoolYear.id).where(
+            SchoolYear.university_id == admin_context.university.id,
+            SchoolYear.year_start == 2027,
+            SchoolYear.year_end == 2028,
+        )
+    )
+    assert preexisting is None
+
+    terms_response = await api_client.get('/api/v1/academic/terms')
+    assert terms_response.status_code == status.HTTP_200_OK, terms_response.text
+    assert [row['label'] for row in terms_response.json()['data']] == ['AY 2027 - 2028']
+
+    created_year = await db_session.scalar(
+        select(SchoolYear).where(
+            SchoolYear.university_id == admin_context.university.id,
+            SchoolYear.year_start == 2027,
+            SchoolYear.year_end == 2028,
+        )
+    )
+    assert created_year is not None
+    assert created_year.is_active is True
+
+    created_terms = (
+        await db_session.execute(
+            select(SchoolTerm.semester).where(SchoolTerm.school_year_id == created_year.id)
+        )
+    ).scalars()
+    assert {
+        semester.value if hasattr(semester, 'value') else str(semester)
+        for semester in created_terms
+    } == {semester.value for semester in TermSemester}
+
+    validate_response = await api_client.get(
+        '/api/v1/academic/school-years/validate-create',
+        params={'yearStart': 2027},
+    )
+    assert validate_response.status_code == status.HTTP_200_OK, validate_response.text
+    assert validate_response.json() == {
+        'year_start': 2027,
+        'year_end': 2028,
+        'can_create': False,
+        'message': 'This school year already exists for your university.',
     }
 
 

@@ -6,7 +6,6 @@ from app.models.academic import (
     Modality,
     ModalityName,
     SchoolTerm,
-    SchoolYear,
     Subject,
     SubjectOffering,
     SubjectType,
@@ -277,7 +276,7 @@ async def test_apply_enrollment_import_creates_enrollments(
 
 
 @pytest.mark.asyncio
-async def test_list_enrollment_import_batches_from_existing_enrollments(
+async def test_enrollment_crud_archives_and_restores(
     api_client: AsyncClient,
     admin_context: AdminContext,
     db_session: AsyncSession,
@@ -289,9 +288,92 @@ async def test_list_enrollment_import_batches_from_existing_enrollments(
         admin_context=admin_context,
         roles=roles,
         role_name=RoleName.STUDENT,
-        username='student.batch',
+        username='student.crud',
         school_id='23210999',
-        first_name='Batch',
+        first_name='Ana',
+        last_name='Santos',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.crud',
+        school_id='20240111',
+        first_name='Paolo',
+        last_name='Reyes',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='ENG201',
+        descriptive_title='Technical Communication',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='701',
+        subject_type=SubjectType.STANDARD,
+        days='MWF',
+        room='RM-301',
+    )
+    db_session.add(offering)
+    await db_session.commit()
+
+    create_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments',
+        json={'studentId': student.id, 'subjectOfferingId': offering.id},
+    )
+    assert create_response.status_code == status.HTTP_201_CREATED, create_response.text
+    enrollment_id = create_response.json()['id']
+    assert create_response.json()['academicTermLabel']
+
+    list_response = await api_client.get('/api/v1/university-admin/university-setup/enrollments')
+    assert list_response.status_code == status.HTTP_200_OK, list_response.text
+    assert any(item['id'] == enrollment_id for item in list_response.json()['enrollments'])
+
+    archive_response = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/enrollments/{enrollment_id}'
+    )
+    assert archive_response.status_code == status.HTTP_204_NO_CONTENT, archive_response.text
+
+    archived_list_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments',
+        params={'status': 'archived'},
+    )
+    assert archived_list_response.status_code == status.HTTP_200_OK, archived_list_response.text
+    assert any(item['id'] == enrollment_id for item in archived_list_response.json()['enrollments'])
+
+    restore_response = await api_client.post(
+        f'/api/v1/university-admin/university-setup/enrollments/{enrollment_id}/restore'
+    )
+    assert restore_response.status_code == status.HTTP_200_OK, restore_response.text
+    assert restore_response.json()['archivedAt'] is None
+
+
+@pytest.mark.asyncio
+async def test_enrollment_import_history_lists_only_real_import_sessions(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.session',
+        school_id='2025101',
+        first_name='Import',
         last_name='Student',
     )
     faculty = await _seed_user_with_role(
@@ -299,9 +381,91 @@ async def test_list_enrollment_import_batches_from_existing_enrollments(
         admin_context=admin_context,
         roles=roles,
         role_name=RoleName.FACULTY,
-        username='faculty.batch',
+        username='faculty.session',
+        school_id='20240055',
+        first_name='Import',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CC-DASTRUC21',
+        descriptive_title='Data Structures',
+    )
+    term = await db_session.scalar(
+        select(SchoolTerm)
+        .where(SchoolTerm.university_id == admin_context.university.id)
+        .order_by(SchoolTerm.id.asc())
+        .limit(1)
+    )
+    assert term is not None
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term.id,
+        modality_id=modality_id,
+        edp_code='49626',
+        subject_type=SubjectType.STANDARD,
+        days='MWF',
+        room='RM-201',
+    )
+    db_session.add(offering)
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/analyze',
+        files={
+            'file': ('enrollments.csv', 'student_school_id,edp_code\n2025101,49626\n', 'text/csv')
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_enrollment_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/import-sessions',
+        params={'type': 'enrollments', 'page': 1, 'pageSize': 5},
+    )
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert [item['sessionId'] for item in body['items']] == [session_id]
+    assert body['items'][0]['sourceFilename'] == 'enrollments.csv'
+    assert body['items'][0]['rowsDetected'] == 1
+    assert body['items'][0]['createdByDisplayName']
+    assert body['summary']['totalCount'] == 1
+    assert body['summary']['readyForReviewCount'] == 1
+
+
+@pytest.mark.asyncio
+async def test_enrollment_import_history_stays_empty_without_real_import_sessions(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.liveonly',
+        school_id='23210999',
+        first_name='Live',
+        last_name='Student',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.liveonly',
         school_id='20249999',
-        first_name='Batch',
+        first_name='Live',
         last_name='Faculty',
     )
     subject = await _seed_subject(
@@ -310,13 +474,6 @@ async def test_list_enrollment_import_batches_from_existing_enrollments(
         course_code='ENG201',
         descriptive_title='Technical Writing',
     )
-    school_year = await db_session.scalar(
-        select(SchoolYear)
-        .where(SchoolYear.university_id == admin_context.university.id)
-        .order_by(SchoolYear.id.asc())
-        .limit(1)
-    )
-    assert school_year is not None
     term = await db_session.scalar(
         select(SchoolTerm)
         .where(SchoolTerm.university_id == admin_context.university.id)
@@ -349,92 +506,12 @@ async def test_list_enrollment_import_batches_from_existing_enrollments(
     )
     await db_session.commit()
 
-    list_response = await api_client.get(
-        '/api/v1/university-admin/university-setup/enrollments/import-batches'
-    )
-    assert list_response.status_code == status.HTTP_200_OK, list_response.text
-    batch = list_response.json()['batches'][0]
-    assert batch['academicYear'] == f'{school_year.year_start}-{school_year.year_end}'
-    assert batch['semester'] == term.semester.value
-    assert batch['rowsDetected'] == 1
-    assert batch['downloadAvailable'] is True
-
-
-@pytest.mark.asyncio
-async def test_download_enrollment_import_batch_exports_expected_csv(
-    api_client: AsyncClient,
-    admin_context: AdminContext,
-    db_session: AsyncSession,
-    roles,
-) -> None:
-    await login_admin(api_client, admin_context)
-    student = await _seed_user_with_role(
-        db_session,
-        admin_context=admin_context,
-        roles=roles,
-        role_name=RoleName.STUDENT,
-        username='student.export',
-        school_id='2025101',
-        first_name='Export',
-        last_name='Student',
-    )
-    faculty = await _seed_user_with_role(
-        db_session,
-        admin_context=admin_context,
-        roles=roles,
-        role_name=RoleName.FACULTY,
-        username='faculty.export',
-        school_id='20240055',
-        first_name='Export',
-        last_name='Faculty',
-    )
-    subject = await _seed_subject(
-        db_session,
-        university_id=admin_context.university.id,
-        course_code='CC-DASTRUC21',
-        descriptive_title='Data Structures',
-    )
-    term = await db_session.scalar(
-        select(SchoolTerm)
-        .where(SchoolTerm.university_id == admin_context.university.id)
-        .order_by(SchoolTerm.id.asc())
-        .limit(1)
-    )
-    assert term is not None
-    modality_id = await db_session.scalar(
-        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
-    )
-    offering = SubjectOffering(
-        university_id=admin_context.university.id,
-        subject_id=subject.id,
-        faculty_id=faculty.id,
-        school_term_id=term.id,
-        modality_id=modality_id,
-        edp_code='49626',
-        subject_type=SubjectType.STANDARD,
-        days='MWF',
-        room='RM-201',
-    )
-    db_session.add(offering)
-    await db_session.flush()
-    db_session.add(
-        Enrollment(
-            university_id=admin_context.university.id,
-            student_id=student.id,
-            subject_offering_id=offering.id,
-        )
-    )
-    await db_session.commit()
-
     response = await api_client.get(
-        f'/api/v1/university-admin/university-setup/enrollments/import-batches/{term.id}/download'
+        '/api/v1/university-admin/university-setup/import-sessions',
+        params={'type': 'enrollments', 'page': 1, 'pageSize': 5},
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
-    assert response.headers['content-type'].startswith('text/csv')
-    assert 'attachment; filename=' in response.headers['content-disposition']
-    assert response.text == (
-        'academic_year,semester,student_school_id,subject_offering_edp_code,subject_code,'
-        'subject_title\n'
-        '2024-2025,1st Semester,2025101,49626,CC-DASTRUC21,Data Structures\n'
-    )
+    body = response.json()
+    assert body['items'] == []
+    assert body['summary']['totalCount'] == 0

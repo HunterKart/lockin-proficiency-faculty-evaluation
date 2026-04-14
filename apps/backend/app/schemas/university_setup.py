@@ -16,12 +16,14 @@ class ProgramRead(CamelCaseModel):
     department_id: int
     name: str
     program_code: str
+    archived_at: str | None = None
 
 
 class SubjectRead(CamelCaseModel):
     id: int
     course_code: str
     descriptive_title: str | None = None
+    archived_at: str | None = None
 
 
 class SubjectsResponse(CamelCaseModel):
@@ -104,6 +106,7 @@ class SubjectOfferingFacultyOption(CamelCaseModel):
 class SubjectOfferingRead(CamelCaseModel):
     id: int
     edp_code: str
+    historical_edp_code: str | None = None
     subject_id: int
     course_code: str
     descriptive_title: str | None = None
@@ -118,6 +121,7 @@ class SubjectOfferingRead(CamelCaseModel):
     academic_term_label: str
     modality_id: int | None = None
     modality_label: str | None = None
+    archived_at: str | None = None
 
 
 class SubjectOfferingsImportRowInput(CamelCaseModel):
@@ -126,6 +130,7 @@ class SubjectOfferingsImportRowInput(CamelCaseModel):
     semester: str = Field(..., min_length=1, max_length=32)
     modality: str = Field(..., min_length=1, max_length=64)
     edp_code: str = Field(..., min_length=1, max_length=50)
+    historical_edp_code: str | None = Field(default=None, max_length=50)
     subject_code: str = Field(..., min_length=1, max_length=50)
     faculty_school_id: str = Field(..., min_length=1, max_length=100)
     subject_type: str = Field(..., min_length=1, max_length=32)
@@ -143,6 +148,7 @@ class SubjectOfferingsImportRowPreview(CamelCaseModel):
     semester: str | None = Field(default=None, max_length=32)
     modality: str | None = Field(default=None, max_length=64)
     edp_code: str | None = Field(default=None, max_length=50)
+    historical_edp_code: str | None = Field(default=None, max_length=50)
     subject_code: str | None = Field(default=None, max_length=50)
     faculty_school_id: str | None = Field(default=None, max_length=100)
     subject_type: str | None = Field(default=None, max_length=32)
@@ -168,6 +174,14 @@ class SubjectOfferingsImportDuplicateMatch(CamelCaseModel):
     existing_academic_term_label: str
 
 
+class SubjectOfferingsImportInstructorConflict(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    faculty_school_id: str
+    existing_id: int = Field(..., ge=1)
+    existing_school_id: str
+    existing_full_name: str
+
+
 class SubjectOfferingsImportAnalyzeResponse(CamelCaseModel):
     rows_detected: int = Field(..., ge=0)
     valid_rows: int = Field(..., ge=0)
@@ -176,11 +190,15 @@ class SubjectOfferingsImportAnalyzeResponse(CamelCaseModel):
     global_errors: list[str] = Field(default_factory=list)
     rows: list[SubjectOfferingsImportRowPreview] = Field(default_factory=list)
     duplicate_matches: list[SubjectOfferingsImportDuplicateMatch] = Field(default_factory=list)
+    instructor_conflicts: list[SubjectOfferingsImportInstructorConflict] = Field(
+        default_factory=list
+    )
 
 
 class SubjectOfferingsImportApplyRequest(CamelCaseModel):
     session_id: int = Field(..., ge=1)
     duplicate_mode: Literal['replace', 'skip']
+    instructor_conflict_mode: Literal['use_existing', 'skip_affected'] = 'use_existing'
 
 
 class SubjectOfferingsImportApplyResponse(CamelCaseModel):
@@ -195,6 +213,9 @@ class SubjectOfferingsImportApplyResponse(CamelCaseModel):
 
 class SubjectOfferingsImportSessionResponse(UniversitySetupImportSessionBase):
     duplicate_matches: list[SubjectOfferingsImportDuplicateMatch] = Field(default_factory=list)
+    instructor_conflicts: list[SubjectOfferingsImportInstructorConflict] = Field(
+        default_factory=list
+    )
     result: SubjectOfferingsImportApplyResponse | None = None
 
 
@@ -211,25 +232,6 @@ class SubjectOfferingsResponse(CamelCaseModel):
     offerings: list[SubjectOfferingRead]
     subjects: list[SubjectOfferingSubjectOption]
     faculty: list[SubjectOfferingFacultyOption]
-    pagination: UniversitySetupImportPagination
-
-
-class EnrollmentImportBatchRead(CamelCaseModel):
-    id: int
-    academic_year: str
-    semester: str
-    uploaded_at: str
-    file_name: str
-    file_size_bytes: int
-    rows_detected: int
-    archived: bool = False
-    download_available: bool = False
-
-
-class EnrollmentImportBatchesResponse(CamelCaseModel):
-    batches: list[EnrollmentImportBatchRead]
-    academic_year_options: list[str] = Field(default_factory=list)
-    semester_options: list[str] = Field(default_factory=list)
     pagination: UniversitySetupImportPagination
 
 
@@ -297,6 +299,58 @@ class EnrollmentImportSessionLookupResponse(CamelCaseModel):
     session: EnrollmentImportSessionResponse | None = None
 
 
+class EnrollmentStudentOption(CamelCaseModel):
+    id: int
+    school_id: str
+    full_name: str
+    department_name: str | None = None
+    program_name: str | None = None
+
+
+class EnrollmentSubjectOfferingOption(CamelCaseModel):
+    id: int
+    edp_code: str
+    course_code: str
+    descriptive_title: str | None = None
+    instructor_name: str
+    academic_term_label: str
+    schedule_label: str | None = None
+
+
+class EnrollmentRead(CamelCaseModel):
+    id: int
+    student_id: int
+    student_school_id: str
+    student_name: str
+    department_name: str | None = None
+    program_name: str | None = None
+    subject_offering_id: int
+    edp_code: str
+    course_code: str
+    descriptive_title: str | None = None
+    instructor_name: str
+    academic_term_label: str
+    schedule_label: str | None = None
+    archived_at: str | None = None
+
+
+class EnrollmentsResponse(CamelCaseModel):
+    enrollments: list[EnrollmentRead]
+    students: list[EnrollmentStudentOption] = Field(default_factory=list)
+    subject_offerings: list[EnrollmentSubjectOfferingOption] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class EnrollmentCreateRequest(CamelCaseModel):
+    student_id: int = Field(..., ge=1)
+    subject_offering_id: int = Field(..., ge=1)
+
+
+class EnrollmentUpdateRequest(CamelCaseModel):
+    student_id: int = Field(..., ge=1)
+    subject_offering_id: int = Field(..., ge=1)
+
+
 class HistoricalEvaluationSectionInput(CamelCaseModel):
     section_number: int = Field(..., ge=1)
     rating_values_csv: str = Field(..., min_length=1)
@@ -314,9 +368,12 @@ class HistoricalEvaluationOpenResponseInput(CamelCaseModel):
 
 class HistoricalEvaluationsImportMetadata(CamelCaseModel):
     source_label: str = Field(..., min_length=1, max_length=255)
-    education_level: Literal['basic_ed', 'senior_high', 'college']
+    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     academic_year_label: str = Field(..., min_length=1, max_length=32)
     semester_label: str = Field(..., min_length=1, max_length=32)
+    group_id: str | None = Field(default=None, min_length=1, max_length=36)
+    import_mode: Literal['students_only', 'separate', 'shared']
+    evaluator_source: Literal['student', 'department_head']
     template_id: int = Field(..., ge=1)
     template_version_number: int = Field(..., ge=1)
 
@@ -377,6 +434,29 @@ class HistoricalEvaluationsImportAnalyzeResponse(CamelCaseModel):
 
 class HistoricalEvaluationsImportApplyRequest(CamelCaseModel):
     session_id: int = Field(..., ge=1)
+    duplicate_warnings_acknowledged: bool = False
+    education_level_override: Literal['basic_ed', 'senior_high', 'college'] | None = None
+    taxonomy_mappings: list[HistoricalTaxonomyMappingInput] = Field(default_factory=list)
+
+
+class HistoricalTaxonomyMappingInput(CamelCaseModel):
+    label_type: Literal['major_department', 'department', 'program']
+    source_label: str = Field(..., min_length=1, max_length=255)
+    target_id: int | None = Field(default=None, ge=1)
+
+
+class HistoricalTaxonomyMappingOption(CamelCaseModel):
+    id: int
+    label: str
+
+
+class HistoricalTaxonomyMappingSummary(CamelCaseModel):
+    label_type: Literal['major_department', 'department', 'program']
+    source_label: str
+    matched_id: int | None = None
+    matched_label: str | None = None
+    options: list[HistoricalTaxonomyMappingOption] = Field(default_factory=list)
+    matched_automatically: bool = False
 
 
 class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
@@ -391,11 +471,15 @@ class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
 
 class HistoricalEvaluationsImportSessionResponse(UniversitySetupImportSessionBase):
     source_label: str
-    education_level: Literal['basic_ed', 'senior_high', 'college']
+    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     academic_year_label: str
     semester_label: str
+    group_id: str | None = None
+    import_mode: Literal['students_only', 'separate', 'shared']
+    evaluator_source: Literal['student', 'department_head']
     template_id: int = Field(..., ge=1)
     template_version_number: int = Field(..., ge=1)
+    taxonomy_mappings: list[HistoricalTaxonomyMappingSummary] = Field(default_factory=list)
     duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = Field(
         default_factory=list
     )
@@ -418,6 +502,9 @@ class HistoricalEvaluationArchiveRead(CamelCaseModel):
     education_level: Literal['basic_ed', 'senior_high', 'college']
     academic_year_label: str
     semester_label: str
+    group_id: str | None = None
+    import_mode: Literal['students_only', 'separate', 'shared'] | None = None
+    evaluator_source: Literal['student', 'department_head'] | None = None
     template_id: int
     template_version_id: int | None = None
     template_version_number: int
@@ -446,12 +533,14 @@ class DepartmentRead(CamelCaseModel):
     head_user_id: int | None = None
     head_display_name: str | None = None
     programs: list[ProgramRead]
+    archived_at: str | None = None
 
 
 class MajorDepartmentOption(CamelCaseModel):
     id: int
     name: str
     short_name: str | None = None
+    archived_at: str | None = None
 
 
 class MajorDepartmentCreateRequest(CamelCaseModel):

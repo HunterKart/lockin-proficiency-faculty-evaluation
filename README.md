@@ -92,8 +92,9 @@ When a migration renames or otherwise alters a MySQL column, Alembic `alter_colu
 The checked-in Docker worker topology now has three RQ services:
 
 - `worker` runs `python scripts/run_rq_worker.py --with-scheduler email default` for Evaluation Assignment lifecycle automation and existing email/default jobs.
-- `analysis-worker` runs `python scripts/run_rq_worker.py analysis` for analysis orchestration and startup reconciliation follow-up jobs.
-- `analysis-ml-worker` runs `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`, which keeps the fail-fast staged-sentiment plus KeyBERT/spaCy asset check in the startup path.
+- `import-worker` runs `python scripts/run_rq_worker.py --with-scheduler imports` so delayed import cleanup jobs also drain.
+- `analysis-worker` runs `python scripts/run_rq_worker.py --with-scheduler analysis` for analysis orchestration, retries, and startup reconciliation follow-up jobs.
+- `analysis-ml-worker` runs `python scripts/run_rq_worker.py --with-scheduler --verify-analysis-ml-assets analysis-ml`, which keeps the fail-fast staged-sentiment plus KeyBERT/spaCy asset check in the startup path.
 - Worker-only Redis hardening is configured through `RQ_WORKER_*` env vars so long-lived RQ connections can be tuned without changing app-side Redis behavior.
 
 Default ports (Docker dev stack):

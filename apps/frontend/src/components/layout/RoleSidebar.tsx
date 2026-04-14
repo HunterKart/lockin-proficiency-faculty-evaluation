@@ -104,6 +104,15 @@ function KeySquareIconFallback() {
   return <FileText />
 }
 
+function groupStateMatches(left: Record<string, boolean>, right: Record<string, boolean>): boolean {
+  const leftEntries = Object.entries(left)
+  const rightEntries = Object.entries(right)
+  if (leftEntries.length !== rightEntries.length) {
+    return false
+  }
+  return leftEntries.every(([key, value]) => right[key] === value)
+}
+
 export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.Element {
   const navigate = useNavigate()
   const { state: sidebarState } = useSidebar()
@@ -160,7 +169,7 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
       (raw && typeof raw === 'object'
         ? (raw['groups'] as Record<string, boolean> | undefined)
         : undefined) ?? {}
-    setGroupState(openMap)
+    setGroupState((current) => (groupStateMatches(current, openMap) ? current : openMap))
   }, [prefs?.admin_group_state])
   const menu = useMemo(() => getMenuForRole(role), [role])
   const footerItems = useMemo(() => getFooterItemsForRole(role), [role])
@@ -207,6 +216,9 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
           open={open}
           onOpenChange={(next) => {
             setGroupState((prev) => {
+              if ((prev[item.label] ?? isGroupActive) === !!next) {
+                return prev
+              }
               const updated = { ...(prev || {}), [item.label]: !!next }
               // Persist to preferences as JSON under admin_group_state.groups
               saveGroupState(updated)

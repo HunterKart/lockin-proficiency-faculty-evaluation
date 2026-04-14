@@ -4,6 +4,7 @@ from collections import Counter
 
 import pytest
 from app.db.seeds import SEED_USERS, seed_uclm
+from app.models.academic import SchoolTerm, SchoolYear, TermSemester
 from app.models.role import Role
 from app.models.university import University, UniversityRegistrationRequest
 from app.models.user import User
@@ -88,6 +89,41 @@ async def test_seed_uclm_data_populates_expected_records(db_session: AsyncSessio
     assert harven.first_name == 'Harven Raye'
     assert harven.last_name == 'Tampus'
     assert harven.email == 'harvenraye.tampus2003@gmail.com'
+
+    school_year_rows = (
+        await db_session.execute(
+            select(SchoolYear.year_start, SchoolYear.year_end)
+            .where(SchoolYear.university_id == university.id)
+            .order_by(SchoolYear.year_start)
+        )
+    ).all()
+    assert school_year_rows == [(year_start, year_start + 1) for year_start in range(2020, 2027)]
+
+    school_year_ids = [
+        school_year_id
+        for school_year_id in (
+            await db_session.execute(
+                select(SchoolYear.id).where(SchoolYear.university_id == university.id)
+            )
+        ).scalars()
+    ]
+    term_rows = (
+        await db_session.execute(
+            select(SchoolTerm.school_year_id, SchoolTerm.semester)
+            .where(SchoolTerm.school_year_id.in_(school_year_ids))
+            .order_by(SchoolTerm.school_year_id, SchoolTerm.semester)
+        )
+    ).all()
+    semesters_by_year: dict[int, set[str]] = {}
+    for school_year_id, semester in term_rows:
+        semesters_by_year.setdefault(int(school_year_id), set()).add(
+            semester.value if hasattr(semester, 'value') else str(semester)
+        )
+    assert semesters_by_year
+    assert all(
+        semesters == {semester.value for semester in TermSemester}
+        for semesters in semesters_by_year.values()
+    )
 
     # Ensure standard roles never carry PINs.
     standard_users_result = await db_session.execute(

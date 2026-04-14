@@ -21,13 +21,13 @@ describe('page-table helpers', () => {
     })
   })
 
-  it('adds filler rows up to page size', () => {
+  it('does not add filler rows for partially filled pages', () => {
     const { container } = render(
       <Table>
         <TableBody>{PageTableFillerRows({ colSpan: 4, rowCount: 2, pageSize: 5 })}</TableBody>
       </Table>,
     )
 
-    expect(container.querySelectorAll('tr[aria-hidden="true"]')).toHaveLength(3)
+    expect(container.querySelectorAll('tr[aria-hidden="true"]')).toHaveLength(0)
   })
 })

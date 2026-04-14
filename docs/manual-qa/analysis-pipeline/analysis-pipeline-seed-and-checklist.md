@@ -12,8 +12,9 @@ It extends the existing evaluator-execution QA seed family with an analysis-spec
 - `analysis_pipeline_enabled=true` in the backend environment.
 - Queue-backed validations now use the checked-in split worker topology:
   - `worker` handles `python scripts/run_rq_worker.py --with-scheduler email default`
-  - `analysis-worker` handles `python scripts/run_rq_worker.py analysis`
-  - `analysis-ml-worker` handles `python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml`
+  - `import-worker` handles `python scripts/run_rq_worker.py --with-scheduler imports`
+  - `analysis-worker` handles `python scripts/run_rq_worker.py --with-scheduler analysis`
+  - `analysis-ml-worker` handles `python scripts/run_rq_worker.py --with-scheduler --verify-analysis-ml-assets analysis-ml`
 - The seeded verifier below runs the analysis pipeline in-process and does not itself require the queue workers, but startup-reconciliation and rollout checks should verify the split workers are up via `docker compose -f infra/docker-compose.dev.yml ps`.
 - The in-process verifier suppresses lifecycle auto-enqueue before it runs analysis inline, so Docker-backed QA can leave live queue workers up without racing on the same `evaluation_analysis_runs` row.
 - The staged sentiment-model release exists at `apps/backend/models/sentiment/releases/hunterkart-proficiency-xlm-roberta-sentiment-analysis/`.

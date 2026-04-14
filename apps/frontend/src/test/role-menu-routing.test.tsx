@@ -357,6 +357,46 @@ describe('Role menu routing & unauthorized view redirects', () => {
       http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/readiness`, () =>
         HttpResponse.json({ items: UNIVERSITY_SETUP_READINESS_ITEMS }, { status: 200 }),
       ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/enrollments`, () =>
+        HttpResponse.json(
+          {
+            enrollments: [],
+            students: [],
+            subjectOfferings: [],
+            pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/import-sessions`, () =>
+        HttpResponse.json(
+          {
+            items: [],
+            pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
+            summary: {
+              totalCount: 0,
+              inProgressCount: 0,
+              readyForReviewCount: 0,
+              failedCount: 0,
+              completedCount: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(
+        `${API_BASE_URL}/api/v1/university-admin/university-setup/enrollments/import-batches`,
+        () =>
+          HttpResponse.json(
+            {
+              batches: [],
+              academicYearOptions: [],
+              semesterOptions: [],
+              pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
+            },
+            { status: 200 },
+          ),
+      ),
     )
 
     const queryClient = createTestQueryClient()

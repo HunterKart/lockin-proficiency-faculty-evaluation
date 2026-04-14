@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import type { UniversitySetupImportDiscardResponse } from '@/api/university-admin/university-setup-imports'
 import type { UniversitySetupPagination } from '@/api/university-admin/university-setup-imports'
 
 export type UniversitySetupUser = {
@@ -77,7 +78,18 @@ export type UniversitySetupUsersImportRowPreview = UniversitySetupUsersImportRow
 export type UniversitySetupUsersImportDuplicateMatch = {
   rowNumber: number
   schoolId: string
+  matchType: 'exact_school_id'
   existingId: number
+  existingSchoolId: string
+  existingUsername: string
+  existingFullName: string
+}
+
+export type UniversitySetupUsersImportLeadingZeroConflict = {
+  rowNumber: number
+  schoolId: string
+  existingId: number
+  existingSchoolId: string
   existingUsername: string
   existingFullName: string
 }
@@ -90,11 +102,13 @@ export type UniversitySetupUsersImportAnalyzeResponse = {
   globalErrors: string[]
   rows: UniversitySetupUsersImportRowPreview[]
   duplicateMatches: UniversitySetupUsersImportDuplicateMatch[]
+  leadingZeroConflicts: UniversitySetupUsersImportLeadingZeroConflict[]
 }
 
 export type UniversitySetupUsersImportApplyPayload = {
   sessionId: number
   duplicateMode: 'replace' | 'skip'
+  leadingZeroConflictMode: 'replace' | 'use_existing' | 'skip'
 }
 
 export type UniversitySetupUsersImportApplyResponse = {
@@ -106,6 +120,9 @@ export type UniversitySetupUsersImportApplyResponse = {
   usersUpdated: number
   usersSkipped: number
   departmentHeadAssignmentsApplied: number
+  leadingZeroConflictsReplaced: number
+  leadingZeroConflictsUsedExisting: number
+  leadingZeroConflictsSkipped: number
 }
 
 export type UniversitySetupUsersImportSessionStatus =
@@ -136,6 +153,7 @@ export type UniversitySetupUsersImportSession = {
   completedAt: string | null
   expiresAt: string
   duplicateMatches: UniversitySetupUsersImportDuplicateMatch[]
+  leadingZeroConflicts: UniversitySetupUsersImportLeadingZeroConflict[]
   result: UniversitySetupUsersImportApplyResponse | null
 }
 
@@ -209,6 +227,15 @@ export async function getUniversitySetupUsersImportSession(
   sessionId: number,
 ): Promise<UniversitySetupUsersImportSession> {
   const response = await apiClient.get<UniversitySetupUsersImportSession>(
+    `/api/v1/university-admin/university-setup/users/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function discardUniversitySetupUsersImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
     `/api/v1/university-admin/university-setup/users/import/sessions/${sessionId}`,
   )
   return response.data

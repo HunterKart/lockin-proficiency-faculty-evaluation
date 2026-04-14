@@ -71,6 +71,16 @@ class AnalysisRunFallbackSummary(BaseModel):
     total_fallback_count: int
 
 
+class AnalysisRunIssue(BaseModel):
+    severity: str
+    title: str
+    summary: str
+    recommended_action: str
+    affected_batch: int | None = None
+    technical_code: str | None = None
+    technical_details: dict[str, Any] | None = None
+
+
 class AnalysisRunDetail(AnalysisRunListItem):
     no_responses: bool
     has_incomplete_results_warning: bool
@@ -78,6 +88,7 @@ class AnalysisRunDetail(AnalysisRunListItem):
     fallback_summary: AnalysisRunFallbackSummary
     error_count: int
     error_summary: list[dict[str, Any]]
+    issues: list[AnalysisRunIssue]
 
 
 class AnalysisRunActionResponse(BaseModel):

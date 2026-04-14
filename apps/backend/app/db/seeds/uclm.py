@@ -11,6 +11,8 @@ from fastapi_users.password import PasswordHelper
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
+from app.core import timezone
+
 
 @dataclass(frozen=True)
 class SeedUser:
@@ -305,6 +307,13 @@ class SeedTables(NamedTuple):
     major_departments: sa.Table
     departments: sa.Table
     programs: sa.Table
+    school_years: sa.Table
+    school_terms: sa.Table
+
+
+SEED_SCHOOL_YEARS: Final[tuple[tuple[int, int], ...]] = tuple(
+    (year_start, year_start + 1) for year_start in range(2020, 2027)
+)
 
 
 async def seed_uclm(session: AsyncSession) -> None:
@@ -326,6 +335,7 @@ def _seed_core(session: Session) -> None:
     role_map = _ensure_roles(session, tables)
     registration = _ensure_registration_request(session, tables)
     university = _ensure_university(session, registration['id'], tables)
+    _ensure_school_years(session, university['id'], tables)
     catalog = _ensure_catalog(session, university['id'], tables)
     users = _ensure_users(session, university['id'], role_map, catalog, tables)
     _sync_department_heads(session, catalog, users, tables)
@@ -348,7 +358,70 @@ def _load_tables(session: Session) -> SeedTables:
         major_departments=sa.Table('major_departments', metadata, autoload_with=bind),
         departments=sa.Table('departments', metadata, autoload_with=bind),
         programs=sa.Table('programs', metadata, autoload_with=bind),
+        school_years=sa.Table('school_years', metadata, autoload_with=bind),
+        school_terms=sa.Table('school_terms', metadata, autoload_with=bind),
     )
+
+
+def _ensure_school_years(
+    session: Session,
+    university_id: int,
+    tables: SeedTables,
+) -> None:
+    school_years = tables.school_years
+    school_terms = tables.school_terms
+
+    existing_years = {
+        (int(row.year_start), int(row.year_end)): int(row.id)
+        for row in session.execute(
+            sa.select(
+                school_years.c.id,
+                school_years.c.year_start,
+                school_years.c.year_end,
+            ).where(school_years.c.university_id == university_id)
+        )
+    }
+    existing_terms = {
+        (int(row.school_year_id), str(row.semester))
+        for row in session.execute(
+            sa.select(
+                school_terms.c.school_year_id,
+                school_terms.c.semester,
+            ).where(school_terms.c.university_id == university_id)
+        )
+    }
+
+    current_year = timezone.now().year
+    for year_start, year_end in SEED_SCHOOL_YEARS:
+        school_year_id = existing_years.get((year_start, year_end))
+        values = {
+            'university_id': university_id,
+            'year_start': year_start,
+            'year_end': year_end,
+            'is_active': year_end >= current_year,
+            'version': 1,
+        }
+        if school_year_id is None:
+            result = session.execute(school_years.insert().values(**values))
+            school_year_id = int(result.inserted_primary_key[0])
+            existing_years[(year_start, year_end)] = school_year_id
+        else:
+            session.execute(
+                school_years.update().where(school_years.c.id == school_year_id).values(**values)
+            )
+
+        for semester in ('1st Semester', '2nd Semester', 'Summer'):
+            term_key = (school_year_id, semester)
+            if term_key in existing_terms:
+                continue
+            session.execute(
+                school_terms.insert().values(
+                    school_year_id=school_year_id,
+                    university_id=university_id,
+                    semester=semester,
+                )
+            )
+            existing_terms.add(term_key)
 
 
 def _ensure_roles(session: Session, tables: SeedTables) -> dict[str, int]:

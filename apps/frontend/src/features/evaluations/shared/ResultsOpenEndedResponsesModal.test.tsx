@@ -39,11 +39,7 @@ describe('ResultsOpenEndedResponsesModal', () => {
     ]
 
     render(
-      <ResultsOpenEndedResponsesModal
-        open
-        onOpenChange={() => undefined}
-        questions={questions}
-      />,
+      <ResultsOpenEndedResponsesModal open onOpenChange={() => undefined} questions={questions} />,
     )
 
     expect(screen.getByRole('button', { name: 'Go to next page' })).toBeInTheDocument()

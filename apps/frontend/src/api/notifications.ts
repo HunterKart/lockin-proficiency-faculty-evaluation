@@ -12,6 +12,7 @@ export interface NotificationItem {
   actionLabel: string | null
   actionPath: string | null
   actionSearch: Record<string, string> | null
+  metadata?: Record<string, unknown> | null
 }
 
 export interface NotificationListResponse {

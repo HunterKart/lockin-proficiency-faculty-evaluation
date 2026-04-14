@@ -2116,9 +2116,9 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
                 'evaluator_source': 'combined',
             },
         )
-        assert (
-            readiness_unauthorized_faculty.status_code == 404
-        ), readiness_unauthorized_faculty.text
+        assert readiness_unauthorized_faculty.status_code == 404, (
+            readiness_unauthorized_faculty.text
+        )
         assert readiness_unauthorized_faculty.json()['error']['code'] == (
             'AI_SUGGESTIONS_FACULTY_UNAVAILABLE'
         )
@@ -2208,9 +2208,9 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
                 'evaluator_source': 'department_head',
             },
         )
-        assert (
-            readiness_no_results_for_filter.status_code == 200
-        ), readiness_no_results_for_filter.text
+        assert readiness_no_results_for_filter.status_code == 200, (
+            readiness_no_results_for_filter.text
+        )
         assert readiness_no_results_for_filter.json()['empty_state'] == {
             'is_empty': True,
             'reason': 'no_results_for_filter',
@@ -2383,9 +2383,9 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
                 'evaluator_source': 'department_head',
             },
         )
-        assert (
-            readiness_no_results_for_filter.status_code == 200
-        ), readiness_no_results_for_filter.text
+        assert readiness_no_results_for_filter.status_code == 200, (
+            readiness_no_results_for_filter.text
+        )
         assert readiness_no_results_for_filter.json()['empty_state'] == {
             'is_empty': True,
             'reason': 'no_results_for_filter',

@@ -7,6 +7,7 @@ import { getUniversitySetupReadiness } from '@/api/university-admin/university-s
 import {
   analyzeHistoricalEvaluationsImport,
   applyHistoricalEvaluationsImport,
+  discardHistoricalEvaluationsImportSession,
   downloadHistoricalEvaluationArchive,
   downloadHistoricalEvaluationsImportTemplate,
   getActiveHistoricalEvaluationsImportSession,
@@ -29,6 +30,11 @@ const routerStateMock = {
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
+  useBlocker: () => ({
+    status: 'idle',
+    reset: vi.fn(),
+    proceed: vi.fn(),
+  }),
   useRouterState: ({
     select,
   }: {
@@ -84,6 +90,7 @@ vi.mock('@/api/university-admin/historical-evaluations', () => ({
   listHistoricalEvaluationArchives: vi.fn(),
   analyzeHistoricalEvaluationsImport: vi.fn(),
   applyHistoricalEvaluationsImport: vi.fn(),
+  discardHistoricalEvaluationsImportSession: vi.fn(),
   getActiveHistoricalEvaluationsImportSession: vi.fn(),
   getHistoricalEvaluationsImportSession: vi.fn(),
   listHistoricalEvaluationsImportRows: vi.fn(),
@@ -105,6 +112,7 @@ vi.mock('sonner', () => ({
 const listArchivesMock = vi.mocked(listHistoricalEvaluationArchives)
 const analyzeImportMock = vi.mocked(analyzeHistoricalEvaluationsImport)
 const applyImportMock = vi.mocked(applyHistoricalEvaluationsImport)
+const discardImportMock = vi.mocked(discardHistoricalEvaluationsImportSession)
 const getActiveImportSessionMock = vi.mocked(getActiveHistoricalEvaluationsImportSession)
 const getImportSessionMock = vi.mocked(getHistoricalEvaluationsImportSession)
 const listImportRowsMock = vi.mocked(listHistoricalEvaluationsImportRows)
@@ -157,8 +165,12 @@ const READY_IMPORT_SESSION = {
   educationLevel: 'basic_ed' as const,
   academicYearLabel: '2026-2027',
   semesterLabel: '1st Semester',
+  groupId: null,
+  importMode: 'students_only' as const,
+  evaluatorSource: 'student' as const,
   templateId: 101,
   templateVersionNumber: 3,
+  taxonomyMappings: [],
   duplicateCandidates: [],
   result: null,
 }
@@ -208,7 +220,7 @@ const IMPORT_ROWS_RESPONSE = {
   ],
   pagination: {
     page: 1,
-    pageSize: 10,
+    pageSize: 5,
     totalItems: 1,
     totalPages: 1,
   },
@@ -217,14 +229,10 @@ const IMPORT_ROWS_RESPONSE = {
 async function advanceToUploadStep(user: ReturnType<typeof userEvent.setup>): Promise<void> {
   await user.click(screen.getByRole('button', { name: /^Import$/i }))
   const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
-  await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
-  await selectOptionByLabel(user, /Select academic year/i, /^2026-2027$/i)
+  await user.click(within(dialog).getByRole('radio', { name: /^Students only$/i }))
+  await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i)
   await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
-  await selectOptionByLabel(
-    user,
-    /Evaluation Form Template/i,
-    /Student Faculty Evaluation · Active · v3/i,
-  )
+  await selectOptionByLabel(user, /Student template/i, /Student Faculty Evaluation · Active · v3/i)
   await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 }
 
@@ -286,6 +294,9 @@ describe('HistoricalDataPage', () => {
           educationLevel: 'college',
           academicYearLabel: '2024-2025',
           semesterLabel: '1st Semester',
+          groupId: 'group-101',
+          importMode: 'shared',
+          evaluatorSource: 'department_head',
           templateId: 101,
           templateVersionId: 303,
           templateVersionNumber: 3,
@@ -302,7 +313,7 @@ describe('HistoricalDataPage', () => {
       academicYearOptions: ['2024-2025'],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 1,
         totalPages: 1,
       },
@@ -325,6 +336,10 @@ describe('HistoricalDataPage', () => {
     listImportRowsMock.mockResolvedValue(IMPORT_ROWS_RESPONSE)
     analyzeImportMock.mockResolvedValue(READY_IMPORT_SESSION)
     applyImportMock.mockResolvedValue(COMPLETED_IMPORT_SESSION)
+    discardImportMock.mockResolvedValue({
+      sessionId: READY_IMPORT_SESSION.sessionId,
+      discarded: true,
+    })
     downloadArchiveMock.mockResolvedValue(undefined)
     downloadTemplateMock.mockResolvedValue(undefined)
   })
@@ -336,6 +351,8 @@ describe('HistoricalDataPage', () => {
 
     expect(await screen.findByText(/2024-2025/i)).toBeVisible()
     expect(screen.getByText(/College\.xlsx/i)).toBeVisible()
+    expect(screen.getByText(/^Shared$/i)).toBeVisible()
+    expect(screen.getByText(/^Department Head$/i)).toBeVisible()
 
     await user.click(
       screen.getByRole('button', {
@@ -352,7 +369,7 @@ describe('HistoricalDataPage', () => {
       academicYearOptions: [],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 0,
         totalPages: 1,
       },
@@ -382,7 +399,7 @@ describe('HistoricalDataPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('uses academic year, semester, and student template dropdowns in the import dialog', async () => {
+  it('filters templates by selected mode and evaluator source', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<HistoricalDataPage />)
@@ -392,28 +409,28 @@ describe('HistoricalDataPage', () => {
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
     expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
 
-    await user.click(within(dialog).getByRole('combobox', { name: /Select academic year/i }))
-    expect(screen.getByRole('option', { name: /^2025-2026$/i })).toBeVisible()
-    expect(screen.getByRole('option', { name: /^2026-2027$/i })).toBeVisible()
-
-    await user.click(screen.getByRole('option', { name: /^2026-2027$/i }))
+    await user.click(within(dialog).getByRole('radio', { name: /^Students only$/i }))
+    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i)
     await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
     await selectOptionByLabel(
       user,
-      /Evaluation Form Template/i,
+      /Student template/i,
       /Legacy Faculty Evaluation · Archived · v2/i,
     )
 
     expect(
-      within(dialog).getByText(
-        /Historical evaluations currently support student evaluation forms only\./i,
-      ),
+      within(dialog).getByText(/Students-only mode uses one student template and one file\./i),
     ).toBeVisible()
+
+    await user.click(within(dialog).getByRole('radio', { name: /Students \+ dept heads/i }))
+    await selectOptionByLabel(
+      user,
+      /Department Head template/i,
+      /Department Head Evaluation · Active · v1/i,
+    )
     expect(
-      screen.queryByRole('option', {
-        name: /Department Head Evaluation · Active · v1/i,
-      }),
-    ).not.toBeInTheDocument()
+      within(dialog).getByRole('combobox', { name: /Department Head template/i }),
+    ).toHaveTextContent(/Department Head Evaluation · Active · v1/i)
   })
 
   it('requires an evaluation form template before continuing', async () => {
@@ -424,12 +441,55 @@ describe('HistoricalDataPage', () => {
     await user.click(screen.getByRole('button', { name: /^Import$/i }))
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
-    await user.click(within(dialog).getByRole('radio', { name: /^Basic Ed$/i }))
-    await selectOptionByLabel(user, /Select academic year/i, /^2026-2027$/i)
+    await user.click(within(dialog).getByRole('radio', { name: /^Students only$/i }))
+    await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i)
     await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
     await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 
-    expect(within(dialog).getByText(/Evaluation form template is required\./i)).toBeVisible()
+    expect(within(dialog).getByText(/Student template is required\./i)).toBeVisible()
+  })
+
+  it('submits selected taxonomy mappings when applying an analyzed session', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    routerStateMock.location.search = {
+      view: 'university_setup_historical_data',
+      importSessionId: '41',
+    }
+    getImportSessionMock.mockResolvedValueOnce({
+      ...READY_IMPORT_SESSION,
+      taxonomyMappings: [
+        {
+          labelType: 'department',
+          sourceLabel: 'College of Nursing',
+          matchedId: null,
+          matchedLabel: null,
+          matchedAutomatically: false,
+          options: [
+            { id: 501, label: 'College of Nursing' },
+            { id: 502, label: 'School of Allied Health' },
+          ],
+        },
+      ],
+    })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    expect(await screen.findByText(/Taxonomy mapping/i)).toBeVisible()
+    await selectOptionByLabel(user, /Mapped value/i, /^College of Nursing$/i)
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+
+    expect(applyImportMock).toHaveBeenCalledWith({
+      sessionId: 41,
+      duplicateWarningsAcknowledged: false,
+      educationLevelOverride: null,
+      taxonomyMappings: [
+        {
+          labelType: 'department',
+          sourceLabel: 'College of Nursing',
+          targetId: 501,
+        },
+      ],
+    })
   })
 
   it('opens the evaluation form recovery chooser when no student templates are available', async () => {
@@ -442,9 +502,7 @@ describe('HistoricalDataPage', () => {
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
 
     expect(
-      within(dialog).getByText(
-        /A student evaluation form template is required before you can import historical evaluations\./i,
-      ),
+      within(dialog).getByText(/Historical imports need evaluation form templates first\./i),
     ).toBeVisible()
 
     await user.click(within(dialog).getByRole('button', { name: /Open Evaluation Form/i }))
@@ -467,7 +525,7 @@ describe('HistoricalDataPage', () => {
     await advanceToUploadStep(user)
 
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
-    await user.click(within(dialog).getByRole('button', { name: /Download Template/i }))
+    await user.click(within(dialog).getByRole('button', { name: /Download import template/i }))
 
     expect(downloadTemplateMock).toHaveBeenCalledWith({
       templateId: 101,
@@ -524,9 +582,11 @@ describe('HistoricalDataPage', () => {
     expect(analyzeImportMock).toHaveBeenCalledWith(
       {
         sourceLabel: 'BasicEd.xlsx',
-        educationLevel: 'basic_ed',
         academicYearLabel: '2026-2027',
         semesterLabel: '1st Semester',
+        groupId: null,
+        importMode: 'students_only',
+        evaluatorSource: 'student',
         templateId: 101,
         templateVersionNumber: 3,
       },
@@ -552,7 +612,7 @@ describe('HistoricalDataPage', () => {
       expect(listImportRowsMock).toHaveBeenCalledWith({
         sessionId: 41,
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         status: 'all',
       })
     })
@@ -561,6 +621,9 @@ describe('HistoricalDataPage', () => {
 
     expect(applyImportMock).toHaveBeenCalledWith({
       sessionId: 41,
+      duplicateWarningsAcknowledged: false,
+      educationLevelOverride: null,
+      taxonomyMappings: [],
     })
     expect(
       screen.queryByRole('dialog', { name: /Import Historical Evaluations/i }),

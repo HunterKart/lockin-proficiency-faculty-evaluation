@@ -8,6 +8,7 @@ from app.models.academic import (
     Modality,
     ModalityName,
     SchoolTerm,
+    SchoolYear,
     Subject,
     SubjectOffering,
     SubjectType,
@@ -102,6 +103,34 @@ async def _seed_faculty(
     return user
 
 
+async def _seed_department_head(
+    db_session: AsyncSession,
+    *,
+    admin_context: AdminContext,
+    roles,
+    username: str,
+) -> User:
+    user = User(
+        university_id=admin_context.university.id,
+        school_id=f'DH-{username}',
+        first_name='Dana',
+        last_name='Head',
+        username=username,
+        email=f'{username}@example.edu',
+        hashed_password='hashed',
+        status=UserStatus.ACTIVE,
+        is_active=True,
+        is_verified=True,
+        token_version=1,
+    )
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role_id=roles[RoleName.DEPARTMENT_HEAD].id))
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
 @pytest.mark.asyncio
 async def test_list_subject_offerings_returns_only_current_university_offerings(
     api_client: AsyncClient,
@@ -172,6 +201,28 @@ async def test_list_subject_offerings_returns_only_current_university_offerings(
     assert [item['edpCode'] for item in body['offerings']] == ['49626']
     assert any(item['courseCode'] == 'CC-DASTRUC21' for item in body['subjects'])
     assert any(item['id'] == faculty.id for item in body['faculty'])
+
+
+@pytest.mark.asyncio
+async def test_list_subject_offerings_includes_department_heads_in_instructor_options(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department_head = await _seed_department_head(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='subject-offering-department-head',
+    )
+
+    response = await api_client.get('/api/v1/university-admin/university-setup/subject-offerings')
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert any(item['id'] == department_head.id for item in body['faculty'])
 
 
 @pytest.mark.asyncio
@@ -251,7 +302,56 @@ async def test_create_update_and_delete_subject_offering(
     )
     assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
     db_session.expire_all()
-    assert await db_session.get(SubjectOffering, created['id']) is None
+    archived = await db_session.get(SubjectOffering, created['id'])
+    assert archived is not None
+    assert archived.archived_at is not None
+
+
+@pytest.mark.asyncio
+async def test_create_subject_offering_accepts_department_head_as_instructor(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department_head = await _seed_department_head(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='subject-offering-department-head-create',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='IT-SYSARCH32',
+        descriptive_title='Systems Architecture',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings',
+        json={
+            'edpCode': 'DH-49626',
+            'subjectId': subject.id,
+            'facultyId': department_head.id,
+            'schoolTermId': term_id,
+            'modalityId': modality_id,
+            'subjectType': 'Standard',
+            'days': 'MWF',
+            'startTime': '08:00',
+            'endTime': '09:00',
+            'room': 'Room DH-1',
+        },
+    )
+
+    assert response.status_code == status.HTTP_201_CREATED, response.text
+    assert response.json()['facultyId'] == department_head.id
+    assert response.json()['instructorName'] == 'Dana Head'
 
 
 @pytest.mark.asyncio
@@ -576,6 +676,367 @@ async def test_analyze_subject_offerings_import_returns_preview_and_duplicates(
     assert body['validRows'] == 2
     assert body['warningCount'] == 1
     assert body['duplicateMatches'][0]['edpCode'] == '00016'
+
+
+@pytest.mark.asyncio
+async def test_analyze_subject_offerings_import_accepts_department_head_school_id(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department_head = await _seed_department_head(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='import-department-head',
+    )
+    department_head.school_id = '0201242'
+    await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='IT-OOPROG21',
+        descriptive_title='Object-Oriented Programming',
+    )
+    await db_session.commit()
+
+    csv_payload = (
+        'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+        'subject_type,days,start_time,end_time,room\n'
+        '2025-2026,1st Semester,Face-to-Face,00452,IT-OOPROG21,0201242,Standard,'
+        'MWF,08:00,09:00,RM-201\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={'file': ('subject-offerings.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subject-offerings/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
+    assert body['errorCount'] == 0
+    assert body['validRows'] == 1
+
+
+@pytest.mark.asyncio
+async def test_apply_subject_offerings_import_accepts_department_head_school_id(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department_head = await _seed_department_head(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='apply-department-head',
+    )
+    department_head_id = department_head.id
+    university_id = admin_context.university.id
+    department_head.school_id = '0201242'
+    subject = await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='CC-COMPROG11',
+        descriptive_title='Computer Programming 1',
+    )
+    subject_id = subject.id
+    expected_term_id = await db_session.scalar(
+        select(SchoolTerm.id)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == university_id,
+            SchoolYear.year_start == 2025,
+            SchoolYear.year_end == 2026,
+            SchoolTerm.semester == '1st Semester',
+        )
+        .limit(1)
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    await db_session.commit()
+    assert expected_term_id is not None
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+                'subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Face-to-Face,00453,CC-COMPROG11,0201242,Standard,'
+                'MWF,08:00,09:00,RM-202\n',
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+    await _run_subject_offerings_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subject-offerings/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
+    assert body['result']['offeringsCreated'] == 1
+
+    created_offering = await db_session.scalar(
+        select(SubjectOffering).where(
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.edp_code == '00453',
+        )
+    )
+    assert created_offering is not None
+    assert created_offering.subject_id == subject_id
+    assert created_offering.school_term_id == expected_term_id
+    assert created_offering.modality_id == modality_id
+    assert created_offering.faculty_id == department_head_id
+
+
+@pytest.mark.asyncio
+async def test_apply_subject_offerings_import_persists_historical_edp_code(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='historical-edp-faculty',
+    )
+    faculty.school_id = '20240021'
+    await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CHEM101',
+        descriptive_title='General Chemistry',
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,historical_edp_code,'
+                'subject_code,faculty_school_id,subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Face-to-Face,00452-20252026-1S,00452,CHEM101,'
+                '20240021,Standard,MWF,08:00,09:00,RM-201\n',
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+    await _run_subject_offerings_import_apply(db_session, session_id=session_id)
+
+    created_offering = await db_session.scalar(
+        select(SubjectOffering).where(
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.edp_code == '00452-20252026-1S',
+        )
+    )
+    assert created_offering is not None
+    assert created_offering.historical_edp_code == '00452'
+
+
+@pytest.mark.asyncio
+async def test_analyze_subject_offerings_import_warns_on_leading_zero_instructor_id_variant(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='leading-zero-faculty',
+    )
+    faculty.school_id = '7777123'
+    await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='IT-DSTRUC21',
+        descriptive_title='Data Structures',
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+                'subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Face-to-Face,00458,IT-DSTRUC21,07777123,Standard,'
+                'MWF,08:00,09:00,RM-202\n',
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subject-offerings/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
+    assert body['warningCount'] == 1
+    assert body['errorCount'] == 0
+    assert body['instructorConflicts'][0]['facultySchoolId'] == '07777123'
+    assert body['instructorConflicts'][0]['existingSchoolId'] == '7777123'
+
+
+@pytest.mark.asyncio
+async def test_apply_subject_offerings_import_uses_existing_leading_zero_instructor_match(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='leading-zero-apply-faculty',
+    )
+    faculty_id = faculty.id
+    faculty.school_id = '7777123'
+    university_id = admin_context.university.id
+    await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='IT-DSTRUC21',
+        descriptive_title='Data Structures',
+    )
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+                'subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Face-to-Face,00458,IT-DSTRUC21,07777123,Standard,'
+                'MWF,08:00,09:00,RM-202\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'instructorConflictMode': 'use_existing',
+        },
+    )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_subject_offerings_import_apply(db_session, session_id=session_id)
+
+    created_offering = await db_session.scalar(
+        select(SubjectOffering).where(
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.edp_code == '00458',
+        )
+    )
+    assert created_offering is not None
+    assert created_offering.faculty_id == faculty_id
+
+
+@pytest.mark.asyncio
+async def test_apply_subject_offerings_import_skips_leading_zero_instructor_conflicts(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='leading-zero-skip-faculty',
+    )
+    faculty.school_id = '7777123'
+    university_id = admin_context.university.id
+    await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='IT-DSTRUC21',
+        descriptive_title='Data Structures',
+    )
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/analyze',
+        files={
+            'file': (
+                'subject-offerings.csv',
+                'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,'
+                'subject_type,days,start_time,end_time,room\n'
+                '2025-2026,1st Semester,Face-to-Face,00458,IT-DSTRUC21,07777123,Standard,'
+                'MWF,08:00,09:00,RM-202\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_subject_offerings_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/subject-offerings/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'instructorConflictMode': 'skip_affected',
+        },
+    )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_subject_offerings_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/subject-offerings/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['result']['offeringsSkipped'] == 1
+    created_offering = await db_session.scalar(
+        select(SubjectOffering).where(
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.edp_code == '00458',
+        )
+    )
+    assert created_offering is None
 
 
 @pytest.mark.asyncio

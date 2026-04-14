@@ -77,14 +77,19 @@ class AnalysisRunCreationResult:
 
 @dataclass(frozen=True, slots=True)
 class AnalysisStartupReconciliationCandidate:
-    period_id: int
-    period_end_at: datetime
-    run_id: int | None
+    period_id: int | None
+    period_end_at: datetime | None
+    run_id: int
     run_status: AnalysisRunStatus | None
+    source_kind: AnalysisTimeframeSourceKind
 
     @property
     def is_missing_run(self) -> bool:
-        return self.run_id is None
+        return self.period_id is not None and self.run_id <= 0
+
+    @property
+    def should_queue_by_run_id(self) -> bool:
+        return self.period_id is None
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +111,7 @@ class AnalysisRunDetail:
     fallback_counts: AnalysisRunFallbackCounts
     error_count: int
     error_summary: tuple[dict[str, object], ...]
+    issues: tuple[AnalysisAdminIssue, ...]
     period_label: str
     school_year_label: str
     semester: str
@@ -152,6 +158,7 @@ class AnalysisRunDetail:
             },
             'error_count': self.error_count,
             'error_summary': list(self.error_summary),
+            'issues': [issue.to_dict() for issue in self.issues],
             'period_label': self.period_label,
             'school_year_label': self.school_year_label,
             'semester': self.semester,
@@ -217,6 +224,32 @@ class AnalysisRunFallbackCounts:
             + self.keyphrase_gemini_count
             + self.keyphrase_primary_fallback_count
         )
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisAdminIssue:
+    severity: str
+    title: str
+    summary: str
+    recommended_action: str
+    affected_batch: int | None = None
+    technical_code: str | None = None
+    technical_details: dict[str, object] | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        payload: dict[str, object] = {
+            'severity': self.severity,
+            'title': self.title,
+            'summary': self.summary,
+            'recommended_action': self.recommended_action,
+        }
+        if self.affected_batch is not None:
+            payload['affected_batch'] = self.affected_batch
+        if self.technical_code:
+            payload['technical_code'] = self.technical_code
+        if self.technical_details:
+            payload['technical_details'] = self.technical_details
+        return payload
 
 
 class AnalysisBatchProcessingError(RuntimeError):
@@ -323,9 +356,7 @@ def derive_terminal_run_status(
 
 def build_skipped_batch_summary(
     *,
-    batch_index: int,
-    response_id_start: int,
-    response_id_end: int,
+    batch: EvaluationAnalysisBatch,
     retry_count: int,
     error: Exception,
 ) -> dict[str, object]:
@@ -337,8 +368,8 @@ def build_skipped_batch_summary(
     else:
         code = type(error).__name__.upper()
     return {
-        'batch_index': batch_index,
-        'response_id_range': {'start': response_id_start, 'end': response_id_end},
+        'batch_index': batch.batch_index,
+        'batch_scope': build_batch_scope_summary(batch=batch),
         'error_tier': classification.tier.value,
         'severity': classification.severity.value,
         'code': code,
@@ -346,6 +377,122 @@ def build_skipped_batch_summary(
         'message': str(error),
         'retry_count': retry_count,
     }
+
+
+def build_batch_scope_summary(*, batch: EvaluationAnalysisBatch) -> dict[str, object]:
+    if batch.has_historical_scope:
+        return {
+            'kind': 'historical_records',
+            'historical_record_id_range': {
+                'start': int(batch.historical_record_id_start),
+                'end': int(batch.historical_record_id_end),
+            },
+        }
+    if batch.has_live_scope:
+        return {
+            'kind': 'live_submissions',
+            'response_id_range': {
+                'start': int(batch.response_id_start),
+                'end': int(batch.response_id_end),
+            },
+        }
+    return {'kind': 'unknown'}
+
+
+def _build_issue_title(*, code: str, stage: str | None) -> str:
+    if code == 'analysis_enqueue_failed':
+        return 'Run could not enter the worker queue'
+    if code == 'analysis_orchestration_failed':
+        return 'Run stopped before completion'
+    if code == 'ANALYSIS_BATCH_TRANSIENT_FAILURE':
+        return 'Part of the run timed out and was skipped'
+    if code == 'ANALYSIS_BATCH_PERMANENT_FAILURE':
+        return 'Part of the run could not be analyzed'
+    if code == 'analysis_run_escalated_to_failed':
+        return 'Run was marked for a controlled rerun'
+    if stage == 'preflight':
+        return 'Run configuration needs attention'
+    return 'Analysis run needs attention'
+
+
+def _build_issue_summary(*, code: str, message: str, stage: str | None) -> str:
+    normalized_message = message.strip()
+    if code == 'analysis_enqueue_failed':
+        return (
+            'The system could not send this analysis run to the background workers. '
+            'No processing started.'
+        )
+    if code == 'analysis_orchestration_failed':
+        return 'The run stopped before all batches could finish.'
+    if code == 'ANALYSIS_BATCH_TRANSIENT_FAILURE':
+        return (
+            'One batch exceeded its processing window or hit a temporary worker problem. '
+            'The rest of the run may still be usable.'
+        )
+    if code == 'ANALYSIS_BATCH_PERMANENT_FAILURE':
+        return 'One batch contains records that the system could not process safely.'
+    if code == 'analysis_run_escalated_to_failed':
+        return 'A university admin intentionally moved this partial run back to failed status.'
+    if stage == 'preflight':
+        return (
+            normalized_message
+            or 'The run could not start because required assets or inputs are unavailable.'
+        )
+    return normalized_message or 'The run recorded an issue that needs review.'
+
+
+def _build_issue_recommended_action(*, code: str, stage: str | None) -> str:
+    if code == 'analysis_enqueue_failed':
+        return (
+            'Retry the run. If this keeps happening, ask technical support to check '
+            'the queue workers.'
+        )
+    if code == 'analysis_orchestration_failed':
+        return 'Retry the run. If it fails again, review worker logs for the same timestamp.'
+    if code == 'ANALYSIS_BATCH_TRANSIENT_FAILURE':
+        return (
+            'Retry the run. If the same batch keeps failing, contact technical '
+            'support with the run details.'
+        )
+    if code == 'ANALYSIS_BATCH_PERMANENT_FAILURE':
+        return 'Review the affected data and correct invalid records before rerunning.'
+    if code == 'analysis_run_escalated_to_failed':
+        return 'Rerun the analysis when you are ready.'
+    if stage == 'preflight':
+        return 'Resolve the listed setup issue, then rerun the analysis.'
+    return 'Review the run details and retry if needed.'
+
+
+def _build_issue_severity(*, code: str, stage: str | None, entry: dict[str, object]) -> str:
+    raw = str(entry.get('severity') or '').strip().lower()
+    if raw in {'low', 'medium', 'high'}:
+        return raw
+    if code in {'analysis_enqueue_failed', 'analysis_orchestration_failed'}:
+        return 'high'
+    if code == 'analysis_run_escalated_to_failed':
+        return 'medium'
+    if stage == 'preflight':
+        return 'high'
+    return 'medium'
+
+
+def build_admin_issue(entry: dict[str, object]) -> AnalysisAdminIssue:
+    code = str(entry.get('code') or 'analysis_run_issue').strip()
+    stage = str(entry.get('stage') or '').strip() or None
+    message = str(entry.get('message') or '').strip()
+    technical_details = dict(entry)
+    affected_batch = technical_details.get('batch_index')
+    if not isinstance(affected_batch, int):
+        affected_batch = None
+    return AnalysisAdminIssue(
+        severity=_build_issue_severity(code=code, stage=stage, entry=entry),
+        title=_build_issue_title(code=code, stage=stage),
+        summary=_build_issue_summary(code=code, message=message, stage=stage),
+        recommended_action=_build_issue_recommended_action(code=code, stage=stage),
+        affected_batch=affected_batch,
+        technical_code=code,
+        technical_details=technical_details,
+    )
 
 
 def is_terminal_run_status(status: AnalysisRunStatus) -> bool:
@@ -383,9 +530,12 @@ def _period_load_options():
         selectinload(EvaluationAnalysisRun.period)
         .selectinload(EvaluationPeriod.term)
         .selectinload(SchoolTerm.school_year),
-        selectinload(EvaluationAnalysisRun.timeframe).selectinload(
-            EvaluationAnalysisTimeframe.source_archive
-        ),
+        selectinload(EvaluationAnalysisRun.timeframe)
+        .selectinload(EvaluationAnalysisTimeframe.source_archive)
+        .selectinload(HistoricalEvaluationArchive.template),
+        selectinload(EvaluationAnalysisRun.timeframe)
+        .selectinload(EvaluationAnalysisTimeframe.source_archive)
+        .selectinload(HistoricalEvaluationArchive.template_version),
         selectinload(EvaluationAnalysisRun.timeframe)
         .selectinload(EvaluationAnalysisTimeframe.source_period)
         .selectinload(EvaluationPeriod.term)
@@ -398,9 +548,12 @@ def _list_run_load_options():
         selectinload(EvaluationAnalysisRun.period)
         .selectinload(EvaluationPeriod.term)
         .selectinload(SchoolTerm.school_year),
-        selectinload(EvaluationAnalysisRun.timeframe).selectinload(
-            EvaluationAnalysisTimeframe.source_archive
-        ),
+        selectinload(EvaluationAnalysisRun.timeframe)
+        .selectinload(EvaluationAnalysisTimeframe.source_archive)
+        .selectinload(HistoricalEvaluationArchive.template),
+        selectinload(EvaluationAnalysisRun.timeframe)
+        .selectinload(EvaluationAnalysisTimeframe.source_archive)
+        .selectinload(HistoricalEvaluationArchive.template_version),
         selectinload(EvaluationAnalysisRun.timeframe)
         .selectinload(EvaluationAnalysisTimeframe.source_period)
         .selectinload(EvaluationPeriod.term)
@@ -521,6 +674,26 @@ def _run_matches_list_filters(
 
 
 class EvaluationAnalysisRunService(BaseEvaluationService):
+    async def list_watchdog_run_ids(self) -> tuple[int, ...]:
+        run_ids = (
+            (
+                await self.session.execute(
+                    select(EvaluationAnalysisRun.id)
+                    .where(
+                        EvaluationAnalysisRun.status.in_(
+                            (AnalysisRunStatus.PENDING, AnalysisRunStatus.IN_PROGRESS)
+                        )
+                    )
+                    .order_by(
+                        EvaluationAnalysisRun.triggered_at.asc(), EvaluationAnalysisRun.id.asc()
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return tuple(int(run_id) for run_id in run_ids)
+
     async def list_startup_reconciliation_candidates(
         self,
         *,
@@ -528,7 +701,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         stale_in_progress_before: datetime,
         stale_batch_in_progress_before: datetime,
     ) -> tuple[AnalysisStartupReconciliationCandidate, ...]:
-        stmt = (
+        live_stmt = (
             select(
                 EvaluationPeriod.id,
                 EvaluationPeriod.end_at,
@@ -551,7 +724,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             )
             .order_by(EvaluationPeriod.end_at.asc(), EvaluationPeriod.id.asc())
         )
-        rows = (await self.session.execute(stmt)).all()
+        rows = (await self.session.execute(live_stmt)).all()
         candidates: list[AnalysisStartupReconciliationCandidate] = []
         for period_id, period_end_at, run_id, run_status, started_at in rows:
             if run_id is None or run_status is AnalysisRunStatus.PENDING:
@@ -559,8 +732,9 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                     AnalysisStartupReconciliationCandidate(
                         period_id=period_id,
                         period_end_at=period_end_at,
-                        run_id=run_id,
+                        run_id=int(run_id or 0),
                         run_status=run_status,
+                        source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
                     )
                 )
                 continue
@@ -605,8 +779,46 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                 AnalysisStartupReconciliationCandidate(
                     period_id=period_id,
                     period_end_at=period_end_at,
-                    run_id=run_id,
+                    run_id=int(run_id),
                     run_status=run_status,
+                    source_kind=AnalysisTimeframeSourceKind.LIVE_PERIOD,
+                )
+            )
+
+        historical_stmt = (
+            select(
+                EvaluationAnalysisRun.id,
+                EvaluationAnalysisRun.status,
+                EvaluationAnalysisRun.started_at,
+            )
+            .join(
+                EvaluationAnalysisTimeframe,
+                EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+            )
+            .where(
+                EvaluationAnalysisTimeframe.source_kind
+                == AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
+                EvaluationAnalysisRun.triggered_at >= cutover_at,
+                EvaluationAnalysisRun.status.in_(
+                    (AnalysisRunStatus.PENDING, AnalysisRunStatus.IN_PROGRESS)
+                ),
+            )
+            .order_by(EvaluationAnalysisRun.triggered_at.asc(), EvaluationAnalysisRun.id.asc())
+        )
+        historical_rows = (await self.session.execute(historical_stmt)).all()
+        for run_id, run_status, started_at in historical_rows:
+            if run_status is AnalysisRunStatus.IN_PROGRESS and (
+                started_at is not None
+                and normalize_analysis_run_record_datetime(started_at) > stale_in_progress_before
+            ):
+                continue
+            candidates.append(
+                AnalysisStartupReconciliationCandidate(
+                    period_id=None,
+                    period_end_at=None,
+                    run_id=int(run_id),
+                    run_status=run_status,
+                    source_kind=AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
                 )
             )
         return tuple(candidates)
@@ -1046,10 +1258,10 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         run.completed_at = now()
 
     def mark_in_progress(self, run: EvaluationAnalysisRun) -> None:
-        if run.status is AnalysisRunStatus.PENDING:
+        if run.status in {AnalysisRunStatus.PENDING, AnalysisRunStatus.FAILED}:
             run.status = AnalysisRunStatus.IN_PROGRESS
-            if run.started_at is None:
-                run.started_at = now()
+        if run.started_at is None:
+            run.started_at = now()
 
     async def begin_run(self, *, run: EvaluationAnalysisRun) -> None:
         self.mark_in_progress(run)
@@ -1167,6 +1379,71 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         run.batches_skipped = 0
         return batches
 
+    async def ensure_historical_stub_batches(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        record_ids: tuple[int, ...],
+    ) -> list[EvaluationAnalysisBatch]:
+        expected_record_ranges = [
+            record_ids[start : start + self.settings.analysis_pipeline_batch_size]
+            for start in range(0, len(record_ids), self.settings.analysis_pipeline_batch_size)
+        ]
+        if run.batches:
+            existing_batches = sorted(run.batches, key=lambda batch: batch.batch_index)
+            existing_by_index = {int(batch.batch_index): batch for batch in existing_batches}
+            batches: list[EvaluationAnalysisBatch] = []
+            for batch_index, batch_ids in enumerate(expected_record_ranges):
+                batch = existing_by_index.get(batch_index)
+                if batch is None:
+                    batch = EvaluationAnalysisBatch(
+                        run_id=run.id,
+                        batch_index=batch_index,
+                        status=AnalysisBatchStatus.PENDING,
+                        response_id_start=None,
+                        response_id_end=None,
+                        historical_record_id_start=batch_ids[0],
+                        historical_record_id_end=batch_ids[-1],
+                    )
+                    self.session.add(batch)
+                else:
+                    batch.status = AnalysisBatchStatus.PENDING
+                    batch.response_id_start = None
+                    batch.response_id_end = None
+                    batch.historical_record_id_start = batch_ids[0]
+                    batch.historical_record_id_end = batch_ids[-1]
+                    batch.retry_count = 0
+                    batch.error_tier = None
+                    batch.error_summary = None
+                    batch.started_at = None
+                    batch.completed_at = None
+                batches.append(batch)
+            for batch in existing_batches[len(expected_record_ranges) :]:
+                await self.session.delete(batch)
+            run.batch_count = len(expected_record_ranges)
+            run.batches_completed = 0
+            run.batches_skipped = 0
+            return batches
+
+        batches: list[EvaluationAnalysisBatch] = []
+        for batch_index, batch_ids in enumerate(expected_record_ranges):
+            batches.append(
+                EvaluationAnalysisBatch(
+                    run_id=run.id,
+                    batch_index=batch_index,
+                    status=AnalysisBatchStatus.PENDING,
+                    response_id_start=None,
+                    response_id_end=None,
+                    historical_record_id_start=batch_ids[0],
+                    historical_record_id_end=batch_ids[-1],
+                )
+            )
+        self.session.add_all(batches)
+        run.batch_count = len(batches)
+        run.batches_completed = 0
+        run.batches_skipped = 0
+        return batches
+
     async def mark_batch_in_progress(self, *, batch: EvaluationAnalysisBatch) -> None:
         batch.status = AnalysisBatchStatus.IN_PROGRESS
         batch.started_at = now()
@@ -1193,6 +1470,13 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         batch.completed_at = None
         await self.session.commit()
 
+    def reset_batch_for_recovery(self, *, batch: EvaluationAnalysisBatch) -> None:
+        batch.status = AnalysisBatchStatus.PENDING
+        batch.started_at = None
+        batch.completed_at = None
+        batch.error_tier = None
+        batch.error_summary = None
+
     async def skip_batch(
         self,
         *,
@@ -1207,9 +1491,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                 return existing_summary
 
         summary = build_skipped_batch_summary(
-            batch_index=batch.batch_index,
-            response_id_start=batch.response_id_start,
-            response_id_end=batch.response_id_end,
+            batch=batch,
             retry_count=batch.retry_count,
             error=exc,
         )
@@ -1351,6 +1633,11 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             ),
             error_count=len(run.error_summary or []),
             error_summary=tuple(run.error_summary or ()),
+            issues=tuple(
+                build_admin_issue(entry)
+                for entry in (run.error_summary or ())
+                if isinstance(entry, dict)
+            ),
             period_label=period_label,
             school_year_label=school_year_label,
             semester=semester,
@@ -1388,6 +1675,115 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             .all()
         )
         return tuple(int(submission_id) for submission_id in submission_ids)
+
+    async def load_historical_record_ids_for_batch(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        batch: EvaluationAnalysisBatch,
+    ) -> tuple[int, ...]:
+        archive_id = run.timeframe.source_archive_id
+        if archive_id is None:
+            return ()
+        if not batch.has_historical_scope:
+            return ()
+        record_ids = (
+            (
+                await self.session.execute(
+                    select(HistoricalEvaluationRecord.id)
+                    .where(
+                        HistoricalEvaluationRecord.archive_id == archive_id,
+                        HistoricalEvaluationRecord.id >= batch.historical_record_id_start,
+                        HistoricalEvaluationRecord.id <= batch.historical_record_id_end,
+                    )
+                    .order_by(HistoricalEvaluationRecord.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return tuple(int(record_id) for record_id in record_ids)
+
+    async def load_scope_ids_for_batch(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        batch: EvaluationAnalysisBatch,
+    ) -> tuple[int, ...]:
+        if batch.has_historical_scope:
+            return await self.load_historical_record_ids_for_batch(run=run, batch=batch)
+        return await self.load_submission_ids_for_batch(run=run, batch=batch)
+
+    async def split_batch(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        batch: EvaluationAnalysisBatch,
+        scope_ids: tuple[int, ...],
+    ) -> list[EvaluationAnalysisBatch]:
+        if len(scope_ids) < 2:
+            return [batch]
+
+        midpoint = max(1, len(scope_ids) // 2)
+        scope_slices = [scope_ids[:midpoint], scope_ids[midpoint:]]
+        while scope_slices and not scope_slices[-1]:
+            scope_slices.pop()
+        if len(scope_slices) <= 1:
+            return [batch]
+
+        ordered_batches = sorted(run.batches, key=lambda row: row.batch_index)
+        replacement_index = next(
+            (index for index, row in enumerate(ordered_batches) if row.id == batch.id),
+            None,
+        )
+        if replacement_index is None:
+            return [batch]
+
+        await self.session.delete(batch)
+        await self.session.flush()
+
+        replacement_batches: list[EvaluationAnalysisBatch] = []
+        for batch_ids in scope_slices:
+            if run.timeframe.source_kind is AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE:
+                replacement = EvaluationAnalysisBatch(
+                    run_id=run.id,
+                    batch_index=0,
+                    status=AnalysisBatchStatus.PENDING,
+                    response_id_start=None,
+                    response_id_end=None,
+                    historical_record_id_start=batch_ids[0],
+                    historical_record_id_end=batch_ids[-1],
+                )
+            else:
+                replacement = EvaluationAnalysisBatch(
+                    run_id=run.id,
+                    batch_index=0,
+                    status=AnalysisBatchStatus.PENDING,
+                    response_id_start=batch_ids[0],
+                    response_id_end=batch_ids[-1],
+                    historical_record_id_start=None,
+                    historical_record_id_end=None,
+                )
+            self.session.add(replacement)
+            replacement_batches.append(replacement)
+
+        retained_batches = [row for row in ordered_batches if row.id != batch.id]
+        final_batches = (
+            retained_batches[:replacement_index]
+            + replacement_batches
+            + retained_batches[replacement_index:]
+        )
+
+        for index, row in enumerate(final_batches):
+            row.batch_index = 1_000_000 + index
+        await self.session.flush()
+        for index, row in enumerate(final_batches):
+            row.batch_index = index
+        await self.session.flush()
+
+        run.batch_count = len(final_batches)
+        self.sync_batch_progress(run=run)
+        return replacement_batches
 
     async def _load_period_for_trigger(self, *, period_id: int) -> EvaluationPeriod | None:
         stmt = (
@@ -1453,6 +1849,7 @@ class AnalysisRunService(EvaluationAnalysisRunService):
 
 __all__ = [
     'AnalysisRunAdminError',
+    'AnalysisAdminIssue',
     'AnalysisRunBatchCounts',
     'AnalysisBatchFailureClassification',
     'AnalysisBatchProcessingError',
@@ -1471,6 +1868,8 @@ __all__ = [
     'AnalysisTransientBatchError',
     'AnalysisTransientBatchFailure',
     'build_analysis_retry_intervals',
+    'build_admin_issue',
+    'build_batch_scope_summary',
     'build_skipped_batch_summary',
     'can_retrigger_run',
     'derive_terminal_run_status',

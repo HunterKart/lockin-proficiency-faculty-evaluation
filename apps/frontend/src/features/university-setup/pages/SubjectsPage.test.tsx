@@ -6,8 +6,10 @@ import {
   analyzeUniversitySetupSubjectsImport,
   applyUniversitySetupSubjectsImport,
   createUniversitySetupSubject,
+  discardUniversitySetupSubjectsImportSession,
   deleteUniversitySetupSubject,
   downloadSubjectImportTemplate,
+  getActiveUniversitySetupSubjectsImportSession,
   getUniversitySetupSubjectsImportSession,
   listUniversitySetupSubjects,
   listUniversitySetupSubjectsImportRows,
@@ -28,6 +30,11 @@ const routerStateMock = {
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
+  useBlocker: () => ({
+    status: 'idle',
+    reset: vi.fn(),
+    proceed: vi.fn(),
+  }),
   useRouterState: ({
     select,
   }: {
@@ -45,11 +52,13 @@ vi.mock('sonner', () => ({
 vi.mock('@/api/university-admin/subjects', () => ({
   analyzeUniversitySetupSubjectsImport: vi.fn(),
   applyUniversitySetupSubjectsImport: vi.fn(),
+  discardUniversitySetupSubjectsImportSession: vi.fn(),
   listUniversitySetupSubjects: vi.fn(),
   createUniversitySetupSubject: vi.fn(),
   updateUniversitySetupSubject: vi.fn(),
   deleteUniversitySetupSubject: vi.fn(),
   downloadSubjectImportTemplate: vi.fn(),
+  getActiveUniversitySetupSubjectsImportSession: vi.fn(),
   getUniversitySetupSubjectsImportSession: vi.fn(),
   listUniversitySetupSubjectsImportRows: vi.fn(),
 }))
@@ -119,6 +128,11 @@ const COMPLETED_IMPORT_SESSION = {
   },
 }
 
+const QUEUED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'apply_queued' as const,
+}
+
 describe('SubjectsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -148,6 +162,11 @@ describe('SubjectsPage', () => {
     vi.mocked(applyUniversitySetupSubjectsImport).mockResolvedValue(
       structuredClone(COMPLETED_IMPORT_SESSION),
     )
+    vi.mocked(discardUniversitySetupSubjectsImportSession).mockResolvedValue({
+      sessionId: READY_IMPORT_SESSION.sessionId,
+      discarded: true,
+    })
+    vi.mocked(getActiveUniversitySetupSubjectsImportSession).mockResolvedValue(null)
     vi.mocked(getUniversitySetupSubjectsImportSession).mockResolvedValue(
       structuredClone(READY_IMPORT_SESSION),
     )
@@ -170,7 +189,7 @@ describe('SubjectsPage', () => {
       ],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 2,
         totalPages: 1,
       },
@@ -251,8 +270,8 @@ describe('SubjectsPage', () => {
     renderWithQueryClient(<SubjectsPage />)
     await screen.findByText('ENGL 100')
 
-    await user.click(screen.getByRole('button', { name: /Delete subject ENGL 100/i }))
-    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await user.click(screen.getByRole('button', { name: /Archive subject ENGL 100/i }))
+    await user.click(screen.getByRole('button', { name: /^Archive$/i }))
 
     expect(deleteUniversitySetupSubject).toHaveBeenCalledWith(1)
   })
@@ -264,7 +283,7 @@ describe('SubjectsPage', () => {
     await screen.findByText('ENGL 100')
 
     await user.click(screen.getByRole('button', { name: /^Import$/i }))
-    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+    await user.click(screen.getByRole('button', { name: /Download import template/i }))
 
     expect(downloadSubjectImportTemplate).toHaveBeenCalledTimes(1)
   })
@@ -304,5 +323,39 @@ describe('SubjectsPage', () => {
         duplicateMode: 'replace',
       }),
     )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Import Subjects/i })).not.toBeInTheDocument(),
+    )
+  })
+
+  it('does not refetch subjects list while import is only queued', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(applyUniversitySetupSubjectsImport).mockResolvedValueOnce(
+      structuredClone(QUEUED_IMPORT_SESSION),
+    )
+
+    renderWithQueryClient(<SubjectsPage />)
+    await screen.findByText('ENGL 100')
+    const initialListCalls = vi.mocked(listUniversitySetupSubjects).mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Import Subjects/i })
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(['subject_code,subject_title\nCHEM101,General Chemistry\n'], 'subjects.csv', {
+        type: 'text/csv',
+      }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Subjects/i })
+    await user.click(within(reviewDialog).getByRole('button', { name: /Import Rows/i }))
+
+    await waitFor(() =>
+      expect(applyUniversitySetupSubjectsImport).toHaveBeenCalledWith({
+        sessionId: 41,
+        duplicateMode: 'replace',
+      }),
+    )
+    expect(listUniversitySetupSubjects).toHaveBeenCalledTimes(initialListCalls)
   })
 })

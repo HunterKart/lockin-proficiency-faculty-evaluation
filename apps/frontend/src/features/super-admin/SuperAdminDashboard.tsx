@@ -12,7 +12,8 @@ import {
 } from '@/api/admin/dashboard'
 import { listUniversityDirectory } from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
-import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
+import { TablePagination } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {

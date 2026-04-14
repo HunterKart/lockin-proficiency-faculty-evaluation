@@ -101,8 +101,43 @@ async def test_list_notifications_returns_current_user_inbox(
         'actionLabel': None,
         'actionPath': None,
         'actionSearch': None,
+        'metadata': None,
     }
     assert all(item['content'] != 'Other user notification.' for item in body['items'])
+
+
+@pytest.mark.asyncio
+async def test_list_notifications_includes_import_metadata(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    admin_context: AdminContext,
+) -> None:
+    await _create_notification(
+        db_session,
+        ctx=admin_context,
+        action_type='UNIVERSITY_SETUP_IMPORT_COMPLETED',
+        content='Users import completed for users.csv. 10 row(s) processed.',
+        recipient_type='UniversityAdmin',
+        metadata={
+            'eventKey': 'university_setup_import:91:completed',
+            'sessionId': '91',
+            'importType': 'users',
+            'outcome': 'completed',
+        },
+    )
+    await db_session.commit()
+
+    await login_context(api_client, admin_context)
+    response = await api_client.get('/api/v1/notifications', params={'limit': 5})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body['items'][0]['metadata'] == {
+        'eventKey': 'university_setup_import:91:completed',
+        'sessionId': '91',
+        'importType': 'users',
+        'outcome': 'completed',
+    }
 
 
 @pytest.mark.asyncio

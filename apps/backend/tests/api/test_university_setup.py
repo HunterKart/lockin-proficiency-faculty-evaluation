@@ -1,11 +1,19 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
+from app.core.timezone import ensure_timezone, now
 from app.models.department import Department
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import RoleName
 from app.models.university import University
+from app.models.university_setup_import import (
+    UniversitySetupImportSession,
+    UniversitySetupImportStatus,
+    UniversitySetupImportType,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.services.university_setup import UniversitySetupService
@@ -246,13 +254,15 @@ async def test_create_update_and_delete_department_and_program(
     assert delete_department.status_code == status.HTTP_204_NO_CONTENT, delete_department.text
 
     remaining_department = await db_session.scalar(
-        select(Department.id).where(Department.id == created_department['id'])
+        select(Department).where(Department.id == created_department['id'])
     )
     remaining_program = await db_session.scalar(
-        select(Program.id).where(Program.id == created_program['id'])
+        select(Program).where(Program.id == created_program['id'])
     )
-    assert remaining_department is None
-    assert remaining_program is None
+    assert remaining_department is not None
+    assert remaining_department.archived_at is not None
+    assert remaining_program is not None
+    assert remaining_program.archived_at is not None
 
 
 @pytest.mark.asyncio
@@ -375,6 +385,102 @@ async def test_analyze_departments_programs_import_flags_unknown_major_departmen
     rows = rows_response.json()['rows']
     assert rows[0]['status'] == 'error'
     assert 'Unknown major department alias "UNKNOWN".' in rows[0]['messages']
+
+
+@pytest.mark.asyncio
+async def test_analyze_departments_programs_import_allows_missing_optional_head_columns(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_major_department(
+        db_session,
+        university=admin_context.university,
+        name='College',
+        code='COL',
+    )
+
+    csv_payload = (
+        'row_type,entity_code,entity_name,major_department_alias,department_alias\n'
+        'department,COE,College of Engineering,COL,\n'
+        'program,BSCE,BS Civil Engineering,,COE\n'
+    )
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
+        files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_departments_programs_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
+    assert body['rowsDetected'] == 2
+    assert body['validRows'] == 2
+    assert body['warningCount'] == 1
+    assert body['errorCount'] == 0
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}/rows'
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows = rows_response.json()['rows']
+    assert rows[0]['status'] == 'warning'
+    assert (
+        'Department head columns are optional. They were omitted from this file, '
+        'so head assignment will be skipped for this row.'
+    ) in rows[0]['messages']
+    assert rows[1]['status'] == 'valid'
+
+
+@pytest.mark.asyncio
+async def test_discard_departments_programs_import_session_removes_review_state(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    tmp_path,
+) -> None:
+    await login_admin(api_client, admin_context)
+    staged_file = tmp_path / 'departments-review.csv'
+    staged_file.write_text('departments draft', encoding='utf-8')
+    import_session = UniversitySetupImportSession(
+        university_id=admin_context.university.id,
+        created_by_user_id=admin_context.user.id,
+        import_type=UniversitySetupImportType.DEPARTMENTS_PROGRAMS,
+        status=UniversitySetupImportStatus.READY_FOR_APPLY,
+        source_filename='departments_programs.csv',
+        source_content_type='text/csv',
+        source_file_hash='draft-hash',
+        source_file_size_bytes=20,
+        source_file_path=str(staged_file),
+        metadata_json={},
+        duplicate_summary_json=[],
+        result_summary_json=None,
+        global_errors_json=[],
+        rows_detected=1,
+        valid_rows=1,
+        warning_count=0,
+        error_count=0,
+        expires_at=ensure_timezone(now()) + timedelta(hours=1),
+    )
+    db_session.add(import_session)
+    await db_session.commit()
+    session_id = import_session.id
+
+    response = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}'
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    assert response.json() == {'sessionId': session_id, 'discarded': True}
+    db_session.expire_all()
+    assert await db_session.get(UniversitySetupImportSession, session_id) is None
+    assert not staged_file.exists()
 
 
 @pytest.mark.asyncio
@@ -907,7 +1013,9 @@ async def test_major_department_create_update_delete_and_in_use_guard(
     )
     assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
     db_session.expire_all()
-    assert await db_session.get(MajorDepartment, created['id']) is None
+    archived = await db_session.get(MajorDepartment, created['id'])
+    assert archived is not None
+    assert archived.archived_at is not None
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ChevronLeft,
-  Download,
   FileSpreadsheet,
   Loader2,
   Pencil,
@@ -21,21 +20,23 @@ import {
   analyzeUniversitySetupSubjectsImport,
   applyUniversitySetupSubjectsImport,
   createUniversitySetupSubject,
+  discardUniversitySetupSubjectsImportSession,
   deleteUniversitySetupSubject,
   downloadSubjectImportTemplate,
+  getActiveUniversitySetupSubjectsImportSession,
   getUniversitySetupSubjectsImportSession,
   listUniversitySetupSubjects,
   listUniversitySetupSubjectsImportRows,
   type UniversitySetupSubjectsImportSession,
   updateUniversitySetupSubject,
   type UniversitySetupSubject,
-  type UniversitySetupSubjectsResponse,
 } from '@/api/university-admin/subjects'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
-import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
+import { TablePagination } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -61,18 +62,36 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
-import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
+import {
+  refreshUniversitySetupImportViews,
+  refreshUniversitySetupReadiness,
+} from '@/features/university-setup/components/import-refresh'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
 import {
   UniversitySetupImportIssueSummary,
   type UniversitySetupImportIssueRow,
 } from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { UniversitySetupImportStatusPanel } from '@/features/university-setup/components/UniversitySetupImportStatusPanel'
+import { UniversitySetupImportStepIndicator } from '@/features/university-setup/components/UniversitySetupImportStepIndicator'
+import { UniversitySetupTemplateDownloadCard } from '@/features/university-setup/components/UniversitySetupTemplateDownloadCard'
+import {
+  isUniversitySetupImportDiscardable,
+  isUniversitySetupImportPending,
+  shouldShowUniversitySetupImportReviewSurface,
+} from '@/features/university-setup/components/university-setup-import-status'
+import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
+import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
+import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'subjects'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const IMPORT_STEPS = [
+  { key: 'select', label: 'Upload File' },
+  { key: 'analyze', label: 'Review & Import' },
+] as const
 
 type SubjectModalMode = 'add' | 'edit'
 type ImportStep = 'select' | 'analyze'
@@ -119,7 +138,7 @@ function emptyImportState(): ImportState {
     duplicateMode: 'replace',
     rowStatusFilter: 'all',
     rowPage: 1,
-    rowPageSize: 10,
+    rowPageSize: 5,
     error: null,
   }
 }
@@ -197,9 +216,14 @@ export default function SubjectsPage(): JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<UniversitySetupSubject | null>(null)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
+  const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
+  const subjectsListQueryKey = useMemo(
+    () => [...QUERY_KEY, debouncedSearch, page, pageSize] as const,
+    [debouncedSearch, page, pageSize],
+  )
 
   const subjectsQuery = useQuery({
-    queryKey: [...QUERY_KEY, debouncedSearch, page, pageSize],
+    queryKey: subjectsListQueryKey,
     queryFn: () =>
       listUniversitySetupSubjects({
         q: debouncedSearch,
@@ -207,24 +231,15 @@ export default function SubjectsPage(): JSX.Element {
         pageSize,
       }),
     placeholderData: keepPreviousData,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
   const subjects = useMemo(() => subjectsQuery.data?.subjects ?? [], [subjectsQuery.data?.subjects])
 
-  const refreshSubjects = async (): Promise<UniversitySetupSubjectsResponse> => {
-    const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
-    void result
-    return queryClient.fetchQuery({
-      queryKey: [...QUERY_KEY, debouncedSearch, page, pageSize],
-      queryFn: () =>
-        listUniversitySetupSubjects({
-          q: debouncedSearch,
-          page,
-          pageSize,
-        }),
+  const refreshSubjects = async (): Promise<void> => {
+    await queryClient.refetchQueries({
+      queryKey: subjectsListQueryKey,
+      exact: true,
     })
   }
 
@@ -266,6 +281,13 @@ export default function SubjectsPage(): JSX.Element {
         : false
     },
   })
+  useUniversitySetupImportCompletionRefresh({
+    sessionId: backgroundImportSessionId,
+    sourceQueryKey: QUERY_KEY,
+    sessionQueryKeyPrefix: [...QUERY_KEY, 'import', 'session'],
+    getSession: getUniversitySetupSubjectsImportSession,
+    onSettled: () => setBackgroundImportSessionId(null),
+  })
   const importRowsQuery = useQuery({
     queryKey: [
       ...QUERY_KEY,
@@ -296,17 +318,115 @@ export default function SubjectsPage(): JSX.Element {
   const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
     importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
-  const importErrorRows = useMemo<UniversitySetupImportIssueRow[]>(
+  const importStatusErrorMessage = importSessionQuery.isError
+    ? resolveApiErrorMessage(importSessionQuery.error, 'Unable to refresh import status.')
+    : null
+  const importIsPending = isUniversitySetupImportPending(importSession?.status)
+  const importShowsReviewSurface = shouldShowUniversitySetupImportReviewSurface(importSession)
+  const importNeedsStatusPanel =
+    importSessionQuery.isLoading ||
+    importSessionQuery.isError ||
+    importSession == null ||
+    importIsPending ||
+    importSession.status === 'apply_failed' ||
+    importSession.status === 'expired' ||
+    (importSession.status === 'analysis_failed' && !importShowsReviewSurface)
+  const importCanApply = importSession?.status === 'ready_for_apply' && !importHasBlockingErrors
+  const importDialogDirty =
+    importState.open && (importState.file != null || importState.sessionId != null)
+  const importCanKeepForLater = importState.sessionId != null
+  const importCanDiscard =
+    importState.sessionId == null || isUniversitySetupImportDiscardable(importSession?.status)
+  const uploadStepHasReviewSession = importState.sessionId != null
+  const importIssueSummaryQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'rows', importState.sessionId, 'issue-summary'],
+    queryFn: () =>
+      listUniversitySetupSubjectsImportRows({
+        sessionId: importState.sessionId as number,
+        page: 1,
+        pageSize: 25,
+        status: 'issue',
+      }),
+    enabled:
+      importState.open &&
+      importState.step === 'analyze' &&
+      importState.sessionId != null &&
+      shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
+  })
+  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
     () =>
-      importRows
-        .filter((row) => row.status === 'error')
+      (importIssueSummaryQuery.data?.rows ?? [])
+        .filter(
+          (row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid',
+        )
         .map((row) => ({
           rowNumber: row.rowNumber,
-          status: 'error' as const,
+          status: row.status,
           messages: row.messages,
         })),
-    [importRows],
+    [importIssueSummaryQuery.data?.rows],
   )
+
+  const discardImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.sessionId == null) return
+      await discardUniversitySetupSubjectsImportSession(importState.sessionId)
+    },
+    onSuccess: async () => {
+      if (importState.sessionId != null) {
+        queryClient.removeQueries({
+          queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
+        })
+        queryClient.removeQueries({
+          queryKey: [...QUERY_KEY, 'import', 'rows', importState.sessionId],
+        })
+      }
+      setImportState(emptyImportState())
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
+      })
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to discard this import review.'))
+    },
+  })
+
+  const closeImportDialog = () => {
+    setImportState(emptyImportState())
+    setImportDragging(false)
+  }
+
+  const keepImportDraft = () => {
+    setImportState((current) => ({
+      ...current,
+      open: false,
+      error: null,
+    }))
+    setImportDragging(false)
+  }
+
+  const discardImportDraft = async () => {
+    if (importState.sessionId == null) {
+      closeImportDialog()
+      return
+    }
+    if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+      throw new Error('This import review cannot be discarded while processing is still active.')
+    }
+    await discardImportMutation.mutateAsync()
+  }
+
+  const importGuard = useUniversitySetupImportGuard({
+    isDirty: importDialogDirty,
+    canKeepForLater: importCanKeepForLater,
+    canDiscard: importCanDiscard,
+    isDiscarding: discardImportMutation.isPending,
+    onCloseClean: closeImportDialog,
+    onKeepForLater: keepImportDraft,
+    onDiscard: discardImportDraft,
+  })
 
   const duplicateCourseCode = useMemo(() => {
     const normalized = subjectForm.courseCode.trim().toLowerCase()
@@ -342,6 +462,7 @@ export default function SubjectsPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshSubjects()
+      await refreshUniversitySetupReadiness(queryClient)
       toast.success(subjectModalMode === 'edit' ? 'Subject updated.' : 'Subject created.')
       setSubjectModalOpen(false)
       setEditingSubjectId(null)
@@ -362,12 +483,13 @@ export default function SubjectsPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshSubjects()
-      toast.success('Subject deleted.')
+      await refreshUniversitySetupReadiness(queryClient)
+      toast.success('Subject archived.')
       setDeleteOpen(false)
       setDeleteTarget(null)
     },
     onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to delete subject.'))
+      toast.error(resolveApiErrorMessage(error, 'Unable to archive subject.'))
     },
   })
 
@@ -375,6 +497,14 @@ export default function SubjectsPage(): JSX.Element {
     mutationFn: async () => {
       if (importState.file == null) {
         throw new Error('Choose a CSV file to analyze.')
+      }
+      if (importState.sessionId != null) {
+        if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+          throw new Error(
+            'Discard the current review session or wait for it to finish before analyzing a different file.',
+          )
+        }
+        await discardUniversitySetupSubjectsImportSession(importState.sessionId)
       }
       const validation = validateUniversitySetupImportFile('subjects', importState.file)
       if (!validation.ok) {
@@ -413,13 +543,18 @@ export default function SubjectsPage(): JSX.Element {
     },
     onSuccess: async (session) => {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      if (isUniversitySetupImportPending(session.status)) {
+        setBackgroundImportSessionId(session.sessionId)
+      }
       const summary = session.result
-      await refreshSubjects()
-      await refreshUniversitySetupImportViews({
-        queryClient,
-        sourceQueryKey: QUERY_KEY,
-      })
+      setImportState(emptyImportState())
+      setImportDragging(false)
       if (summary) {
+        await refreshSubjects()
+        await refreshUniversitySetupImportViews({
+          queryClient,
+          sourceQueryKey: QUERY_KEY,
+        })
         toast.success(
           [
             `${summary.subjectsCreated} subjects created`,
@@ -428,6 +563,11 @@ export default function SubjectsPage(): JSX.Element {
           ].join(' • '),
         )
       } else {
+        void refreshUniversitySetupImportViews({
+          queryClient,
+          sourceQueryKey: QUERY_KEY,
+          includeSourceData: false,
+        })
         toast.success('Subjects import queued.')
       }
     },
@@ -485,6 +625,32 @@ export default function SubjectsPage(): JSX.Element {
     }))
   }
 
+  async function openImportDialog(): Promise<void> {
+    if (importState.file != null || importState.sessionId != null) {
+      setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    try {
+      const activeSession = await getActiveUniversitySetupSubjectsImportSession()
+      if (activeSession != null) {
+        queryClient.setQueryData(
+          [...QUERY_KEY, 'import', 'session', activeSession.sessionId],
+          activeSession,
+        )
+        setImportState({
+          ...emptyImportState(),
+          open: true,
+          step: 'analyze',
+          sessionId: activeSession.sessionId,
+        })
+        return
+      }
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, 'Unable to restore the latest import draft.'))
+    }
+    setImportState((current) => ({ ...current, open: true }))
+  }
+
   function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
@@ -503,13 +669,10 @@ export default function SubjectsPage(): JSX.Element {
       <PageSectionIntro
         eyebrow="University Setup"
         title="Subjects"
-        description="Maintain the subject catalog that feeds offerings, setup imports, and later evaluation assignment records."
+        description="Manage the subject catalog used by offerings and imports."
         actions={
           <>
-            <Button
-              variant="outline"
-              onClick={() => setImportState((current) => ({ ...current, open: true }))}
-            >
+            <Button variant="outline" onClick={() => void openImportDialog()}>
               <Upload className="mr-2 size-4" />
               Import
             </Button>
@@ -616,7 +779,7 @@ export default function SubjectsPage(): JSX.Element {
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8"
-                        aria-label={`Delete subject ${subject.courseCode}`}
+                        aria-label={`Archive subject ${subject.courseCode}`}
                         onClick={() => {
                           setDeleteTarget(subject)
                           setDeleteOpen(true)
@@ -673,28 +836,34 @@ export default function SubjectsPage(): JSX.Element {
         open={importState.open}
         onOpenChange={(open) => {
           if (!open) {
-            setImportState(emptyImportState())
-            setImportDragging(false)
-            return
+            importGuard.requestClose()
+          } else {
+            setImportState((current) => ({ ...current, open }))
           }
-          setImportState((current) => ({ ...current, open }))
         }}
       >
         <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden p-0 sm:max-w-4xl">
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle>Import Subjects</DialogTitle>
-            <DialogDescription>
-              Upload a CSV, review validation results, then import it into your live subject
-              catalog.
-            </DialogDescription>
+            <DialogDescription>Upload CSV, review results, then import subjects.</DialogDescription>
           </DialogHeader>
+
+          <UniversitySetupImportStepIndicator
+            steps={[...IMPORT_STEPS]}
+            currentStep={importState.step}
+            onStepChange={(step) =>
+              setImportState((current) => ({ ...current, step: step as ImportStep }))
+            }
+            canNavigateToStep={(step) => step === 'select' || importState.sessionId != null}
+            ariaLabel="Subjects import steps"
+          />
 
           {importState.step === 'select' ? (
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
                   <UniversitySetupImportGuidanceCard
-                    summary="Use one row per subject. This template is beginner-friendly and already includes example rows you can replace with your own subject list."
+                    summary="Use one row per subject and keep the header row unchanged."
                     columnEntries={[
                       {
                         label: 'subject_code',
@@ -826,43 +995,35 @@ export default function SubjectsPage(): JSX.Element {
                     ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex items-center gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                        <Download className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                        <p className="text-xs text-muted-foreground">
-                          Download a beginner-friendly sample CSV with example subject rows.
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="text-primary"
-                      onClick={downloadSubjectImportTemplate}
-                    >
-                      Download Template
-                      <Download className="ml-2 size-4" />
-                    </Button>
-                  </div>
+                  <UniversitySetupTemplateDownloadCard
+                    description="Download sample CSV with example subject rows."
+                    onClick={downloadSubjectImportTemplate}
+                  />
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                <Button variant="outline" onClick={importGuard.requestClose}>
                   Cancel
                 </Button>
                 <Button
-                  onClick={() => analyzeImportMutation.mutate()}
-                  disabled={importState.file == null || analyzeImportMutation.isPending}
+                  onClick={() => {
+                    if (uploadStepHasReviewSession) {
+                      setImportState((current) => ({ ...current, step: 'analyze', error: null }))
+                      return
+                    }
+                    analyzeImportMutation.mutate()
+                  }}
+                  disabled={
+                    uploadStepHasReviewSession
+                      ? false
+                      : importState.file == null || analyzeImportMutation.isPending
+                  }
                 >
-                  {analyzeImportMutation.isPending ? (
+                  {!uploadStepHasReviewSession && analyzeImportMutation.isPending ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : null}
-                  Analyze File
+                  {uploadStepHasReviewSession ? 'Continue' : 'Analyze File'}
                 </Button>
               </DialogFooter>
             </>
@@ -870,199 +1031,236 @@ export default function SubjectsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-muted/10 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium text-foreground">Validation summary</p>
-                        <p className="text-sm text-muted-foreground">
-                          Review detected rows, duplicates, warnings, and blocking issues before you
-                          apply the import.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.rowsDetected ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.validRows ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.warningCount ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.errorCount ?? 0}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <UniversitySetupImportIssueSummary rows={importErrorRows} />
-
-                  {importSession?.globalErrors.length ? (
-                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                      {importSession.globalErrors.map((message) => (
-                        <p key={message}>{message}</p>
-                      ))}
-                    </div>
+                  {importNeedsStatusPanel ? (
+                    <UniversitySetupImportStatusPanel
+                      status={importSession?.status}
+                      isLoading={importSessionQuery.isLoading}
+                      isError={importSessionQuery.isError}
+                      errorMessage={
+                        importStatusErrorMessage ??
+                        importSession?.lastErrorMessage ??
+                        importSession?.globalErrors[0] ??
+                        null
+                      }
+                    />
                   ) : null}
-
-                  {importSession?.duplicateMatches.length ? (
-                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                          <p className="font-medium text-foreground">Duplicate handling</p>
-                          <p className="text-sm text-muted-foreground">
-                            Existing subjects matched by code will follow one global action.
-                          </p>
-                        </div>
-                        <div className="w-full lg:w-72">
-                          <SelectField
-                            id="subject-import-duplicate-mode"
-                            label="Duplicate mode"
-                            value={importState.duplicateMode}
-                            onValueChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                duplicateMode: value as ImportDuplicateMode,
-                              }))
-                            }
-                            options={[
-                              { value: 'replace', label: 'Replace existing' },
-                              { value: 'skip', label: 'Skip duplicates' },
-                            ]}
-                            placeholder="Select duplicate mode"
-                          />
-                        </div>
-                      </div>
-                      <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
-                          <p className="font-medium text-foreground">
-                            {importSession.duplicateMatches.length} duplicate match
-                            {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
-                          </p>
-                          {importSession.duplicateMatches.map((match) => (
-                            <p key={`${match.rowNumber}-${match.subjectCode}`}>
-                              Row {match.rowNumber}: {match.subjectCode} matches existing subject "
-                              {match.existingCourseCode}
-                              {match.existingDescriptiveTitle
-                                ? ` - ${match.existingDescriptiveTitle}`
-                                : ''}
-                              ".
+                  {!importNeedsStatusPanel ? (
+                    <>
+                      <div className="rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">Validation summary</p>
+                            <p className="text-sm text-muted-foreground">
+                              Review detected rows, duplicates, warnings, and blocking issues before
+                              you apply the import.
                             </p>
-                          ))}
+                          </div>
+                        </div>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              ROWS DETECTED
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.rowsDetected ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              VALID ROWS
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.validRows ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.warningCount ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.errorCount ?? 0}
+                            </p>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ) : null}
 
-                  <div className="rounded-xl border border-border bg-card shadow-sm">
-                    <div className="max-h-[38vh] overflow-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Row</TableHead>
-                            <TableHead>Subject Code</TableHead>
-                            <TableHead>Subject Title</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Notes</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {importRows.map((row) => (
-                            <TableRow key={`${row.rowNumber}-${row.subjectCode}`}>
-                              <TableCell>{row.rowNumber}</TableCell>
-                              <TableCell className="font-medium text-foreground">
-                                {row.subjectCode}
-                              </TableCell>
-                              <TableCell>{row.subjectTitle ?? 'No descriptive title'}</TableCell>
-                              <TableCell>
-                                <span
-                                  className={cn(
-                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
-                                    row.status === 'error'
-                                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
-                                      : row.status === 'warning'
-                                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                                        : 'border-border bg-muted text-foreground',
-                                  )}
-                                >
-                                  {row.status}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
-                                {row.messages.length ? row.messages.join(' ') : 'Ready to import.'}
-                              </TableCell>
-                            </TableRow>
+                      <UniversitySetupImportIssueSummary
+                        rows={importIssueRows}
+                        totalRows={importIssueSummaryQuery.data?.pagination.totalItems}
+                      />
+
+                      {importSession?.globalErrors.length ? (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                          {importSession.globalErrors.map((message) => (
+                            <p key={message}>{message}</p>
                           ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                    {shouldRenderTablePagination(
-                      importRowsQuery.data?.pagination ?? {
-                        page: importState.rowPage,
-                        pageSize: importState.rowPageSize,
-                        totalItems: 0,
-                        totalPages: 1,
-                      },
-                    ) ? (
-                      <div className="border-t border-border px-4 py-3">
-                        <TablePagination
-                          pagination={
-                            importRowsQuery.data?.pagination ?? {
-                              page: importState.rowPage,
-                              pageSize: importState.rowPageSize,
-                              totalItems: 0,
-                              totalPages: 1,
-                            }
-                          }
-                          onPageChange={(nextPage) =>
-                            setImportState((current) => ({ ...current, rowPage: nextPage }))
-                          }
-                          onPageSizeChange={(nextPageSize) =>
-                            setImportState((current) => ({
-                              ...current,
-                              rowPage: 1,
-                              rowPageSize: nextPageSize,
-                            }))
-                          }
-                          pageSizeOptions={PAGE_SIZE_OPTIONS}
-                          showFirstLastButtons={false}
-                        />
+                        </div>
+                      ) : null}
+
+                      {importSession?.duplicateMatches.length ? (
+                        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div>
+                              <p className="font-medium text-foreground">Duplicate handling</p>
+                              <p className="text-sm text-muted-foreground">
+                                Existing subjects matched by code will follow one global action.
+                              </p>
+                            </div>
+                            <div className="w-full lg:w-72">
+                              <SelectField
+                                id="subject-import-duplicate-mode"
+                                label="Duplicate mode"
+                                value={importState.duplicateMode}
+                                onValueChange={(value) =>
+                                  setImportState((current) => ({
+                                    ...current,
+                                    duplicateMode: value as ImportDuplicateMode,
+                                  }))
+                                }
+                                options={[
+                                  { value: 'replace', label: 'Replace existing' },
+                                  { value: 'skip', label: 'Skip duplicates' },
+                                ]}
+                                placeholder="Select duplicate mode"
+                              />
+                            </div>
+                          </div>
+                          <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                            <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                              <p className="font-medium text-foreground">
+                                {importSession.duplicateMatches.length} duplicate match
+                                {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
+                              </p>
+                              {importSession.duplicateMatches.map((match) => (
+                                <p key={`${match.rowNumber}-${match.subjectCode}`}>
+                                  Row {match.rowNumber}: {match.subjectCode} matches existing
+                                  subject "{match.existingCourseCode}
+                                  {match.existingDescriptiveTitle
+                                    ? ` - ${match.existingDescriptiveTitle}`
+                                    : ''}
+                                  ".
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="rounded-xl border border-border bg-card shadow-sm">
+                        <div className="max-h-[38vh] overflow-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Row</TableHead>
+                                <TableHead>Subject Code</TableHead>
+                                <TableHead>Subject Title</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead>Notes</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {importRows.map((row) => (
+                                <TableRow key={`${row.rowNumber}-${row.subjectCode}`}>
+                                  <TableCell>{row.rowNumber}</TableCell>
+                                  <TableCell className="font-medium text-foreground">
+                                    {row.subjectCode}
+                                  </TableCell>
+                                  <TableCell>
+                                    {row.subjectTitle ?? 'No descriptive title'}
+                                  </TableCell>
+                                  <TableCell>
+                                    <span
+                                      className={cn(
+                                        'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                                        row.status === 'error'
+                                          ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                          : row.status === 'warning'
+                                            ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                            : 'border-border bg-muted text-foreground',
+                                      )}
+                                    >
+                                      {row.status}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">
+                                    {row.messages.length
+                                      ? row.messages.join(' ')
+                                      : 'Ready to import.'}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                        {shouldRenderTablePagination(
+                          importRowsQuery.data?.pagination ?? {
+                            page: importState.rowPage,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          },
+                        ) ? (
+                          <div className="border-t border-border px-4 py-3">
+                            <TablePagination
+                              pagination={
+                                importRowsQuery.data?.pagination ?? {
+                                  page: importState.rowPage,
+                                  pageSize: importState.rowPageSize,
+                                  totalItems: 0,
+                                  totalPages: 1,
+                                }
+                              }
+                              onPageChange={(nextPage) =>
+                                setImportState((current) => ({ ...current, rowPage: nextPage }))
+                              }
+                              onPageSizeChange={(nextPageSize) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowPage: 1,
+                                  rowPageSize: nextPageSize,
+                                }))
+                              }
+                              pageSizeOptions={PAGE_SIZE_OPTIONS}
+                              showFirstLastButtons={false}
+                            />
+                          </div>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    setImportState((current) => ({
-                      ...current,
-                      step: 'select',
-                    }))
-                  }
-                >
-                  <ChevronLeft className="mr-2 h-4 w-4" />
-                  Back
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => void importGuard.requestDiscardConfirmation()}
+                    disabled={!importCanDiscard || discardImportMutation.isPending}
+                  >
+                    Discard Review
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'select',
+                      }))
+                    }
+                  >
+                    <ChevronLeft className="mr-2 h-4 w-4" />
+                    Back
+                  </Button>
+                </div>
                 <Button
                   onClick={() => applyImportMutation.mutate()}
-                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                  disabled={!importCanApply || applyImportMutation.isPending}
                 >
                   {applyImportMutation.isPending ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1074,6 +1272,7 @@ export default function SubjectsPage(): JSX.Element {
           )}
         </DialogContent>
       </Dialog>
+      {importGuard.dialog}
 
       <Dialog
         open={subjectModalOpen}
@@ -1166,10 +1365,9 @@ export default function SubjectsPage(): JSX.Element {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
-            <DialogTitle>Delete subject?</DialogTitle>
+            <DialogTitle>Archive subject?</DialogTitle>
             <DialogDescription>
-              This will permanently remove the subject if it is not referenced by any subject
-              offering.
+              This will archive the subject if it is not referenced by any active subject offering.
             </DialogDescription>
           </DialogHeader>
 
@@ -1192,7 +1390,7 @@ export default function SubjectsPage(): JSX.Element {
               disabled={deleteMutation.isPending}
             >
               {deleteMutation.isPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
-              Delete
+              Archive
             </Button>
           </DialogFooter>
         </DialogContent>

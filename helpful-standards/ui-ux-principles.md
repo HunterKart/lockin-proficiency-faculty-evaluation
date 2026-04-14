@@ -139,7 +139,7 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - When `TablePagination` is present, do not add a second footer-level range summary or extra pagination controls beside it.
 - When a paginated table or matrix has zero visible rows, hide `TablePagination` and its footer shell entirely; do not leave behind an empty divider, padded footer strip, or placeholder pagination summary.
 - Page-level paginated tables and matrices must keep a stable body footprint that matches the current page size. Empty, error, loading, and short-result states should reserve the same canvas as a normal page instead of collapsing or jumping in height.
-- Use the shared page-table helper in `apps/frontend/src/components/common/page-table.tsx` for page-level table state rows/cards and filler rows instead of screen-local `min-h-*`, `py-*`, or ad hoc spacer rows.
+- Use the shared page-table helper in `apps/frontend/src/components/common/page-table.tsx` for page-level table state rows/cards instead of screen-local `min-h-*`, `py-*`, ad hoc spacer rows, or fake blank data rows used only to pad partially filled pages.
 - Reset pagination to page 1 when query-affecting inputs change (search, filter, tab, sort, or page size).
 - Avoid relying on long-scroll lists for operational workflows with growing datasets.
 - Treat rows and stacked cards as non-interactive containers by default. Do not rely on row-click or card-click as the primary path for opening records unless a documented exception is approved first.

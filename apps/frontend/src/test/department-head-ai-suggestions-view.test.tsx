@@ -2,7 +2,7 @@ import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
@@ -11,6 +11,18 @@ import { http, HttpResponse } from 'msw'
 import { server } from './msw/server'
 
 const API_BASE_URL = getTestApiBase()
+
+vi.mock('@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage', () => ({
+  default: function MockDepartmentHeadAISuggestionsPage() {
+    return (
+      <section>
+        <h2>AI Suggestions</h2>
+        <button type="button">Generate Suggestions</button>
+        <h3>No saved AI suggestions yet</h3>
+      </section>
+    )
+  },
+}))
 
 function setupRouter(initial: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

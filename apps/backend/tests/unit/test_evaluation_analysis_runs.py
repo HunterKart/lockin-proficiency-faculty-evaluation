@@ -146,6 +146,7 @@ def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None
         },
         'error_count': 0,
         'error_summary': [],
+        'issues': [],
         'period_label': 'Midterm evaluation for AY 2025 - 2026 · 1st Semester',
         'school_year_label': 'AY 2025 - 2026',
         'semester': '1st Semester',
@@ -213,6 +214,7 @@ def test_queue_period_analysis_job_targets_analysis_queue(monkeypatch) -> None:
         update={
             'redis_url': 'memory://',
             'analysis_pipeline_queue_name': 'analysis',
+            'analysis_pipeline_job_timeout_seconds': 1800,
         }
     )
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
@@ -234,8 +236,35 @@ def test_queue_period_analysis_job_targets_analysis_queue(monkeypatch) -> None:
     assert captured['queue_name'] == 'analysis'
     assert captured['kwargs'] == {'period_id': 41}
     assert captured['flow'] == 'evaluation.analysis.run'
-    assert captured['job_timeout_seconds'] == 120
+    assert captured['job_timeout_seconds'] == 1800
     analysis_jobs._MEMORY_ANALYSIS_ENQUEUE_MARKERS.clear()
+
+
+def test_queue_analysis_run_job_uses_configured_analysis_timeout(monkeypatch) -> None:
+    patched_settings = settings.model_copy(
+        update={
+            'redis_url': 'memory://',
+            'analysis_pipeline_queue_name': 'analysis',
+            'analysis_pipeline_job_timeout_seconds': 2400,
+        }
+    )
+    monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
+
+    captured: dict[str, object] = {}
+
+    def _capture_enqueue(job_func, **kwargs):
+        captured['job_func'] = job_func
+        captured.update(kwargs)
+        return str(kwargs['job_id'])
+
+    monkeypatch.setattr(analysis_jobs, 'enqueue_delayed_job', _capture_enqueue)
+
+    job_id = analysis_jobs.queue_analysis_run_job(run_id=77, request_id='req-2')
+
+    assert job_id == 'evaluation-analysis-run-77'
+    assert captured['job_func'] is analysis_jobs.evaluation_analysis_job
+    assert captured['kwargs'] == {'run_id': 77}
+    assert captured['job_timeout_seconds'] == 2400
 
 
 def test_queue_analysis_batch_job_targets_analysis_ml_queue(monkeypatch) -> None:

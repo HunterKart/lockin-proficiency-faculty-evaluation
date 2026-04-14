@@ -42,6 +42,11 @@ const routerStateMock = {
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
+  useBlocker: () => ({
+    status: 'idle',
+    reset: vi.fn(),
+    proceed: vi.fn(),
+  }),
   useRouterState: ({
     select,
   }: {
@@ -118,7 +123,7 @@ async function openImportReview(params: {
 
   expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
   expect(within(dialog).queryByText(/Duplicate handling/i)).not.toBeInTheDocument()
-  expect(within(dialog).getByText(/Rows per page/i)).toBeInTheDocument()
+  expect(await within(dialog).findByLabelText(/Rows per page/i)).toBeInTheDocument()
   expect(
     within(dialog).getByText(params.expectedPageText ?? /Page 1 of 2 \(6 total\)/i),
   ).toBeInTheDocument()
@@ -197,6 +202,7 @@ describe('University setup import review surfaces', () => {
       completedAt: null,
       expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
+      instructorConflicts: [],
       result: null,
     })
     vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValue({
@@ -216,6 +222,7 @@ describe('University setup import review surfaces', () => {
       completedAt: null,
       expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
+      instructorConflicts: [],
       result: null,
     })
     vi.mocked(listUniversitySetupUsersImportRows).mockResolvedValue({
@@ -263,6 +270,7 @@ describe('University setup import review surfaces', () => {
       completedAt: null,
       expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
+      instructorConflicts: [],
       result: null,
     })
     vi.mocked(getUniversitySetupSubjectsImportSession).mockResolvedValue({
@@ -282,6 +290,7 @@ describe('University setup import review surfaces', () => {
       completedAt: null,
       expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
+      instructorConflicts: [],
       result: null,
     })
     vi.mocked(listUniversitySetupSubjectsImportRows).mockResolvedValue({
@@ -341,6 +350,7 @@ describe('University setup import review surfaces', () => {
       completedAt: null,
       expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
+      instructorConflicts: [],
       result: null,
     })
     vi.mocked(getUniversitySetupSubjectOfferingsImportSession).mockResolvedValue({
@@ -360,6 +370,7 @@ describe('University setup import review surfaces', () => {
       completedAt: null,
       expiresAt: '2026-04-12T08:00:00.000Z',
       duplicateMatches: [],
+      instructorConflicts: [],
       result: null,
     })
     vi.mocked(listUniversitySetupSubjectOfferingsImportRows).mockResolvedValue({
@@ -404,7 +415,7 @@ describe('University setup import review surfaces', () => {
 
     expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
     expect(within(dialog).queryByText(/Duplicate handling/i)).not.toBeInTheDocument()
-    expect(within(dialog).getByText(/Rows per page/i)).toBeInTheDocument()
+    expect(await within(dialog).findByLabelText(/Rows per page/i)).toBeInTheDocument()
     expect(await within(dialog).findByText(/Page 1 of 2 \(11 total\)/i)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: /Go to previous page/i })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: /Go to next page/i })).toBeEnabled()
@@ -413,7 +424,7 @@ describe('University setup import review surfaces', () => {
         sessionId: 91,
         status: 'all',
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
       }),
     )
   })
@@ -436,5 +447,101 @@ describe('University setup import review surfaces', () => {
       fileLabel: /CSV File/i,
       fileName: 'offerings.csv',
     })
+  })
+
+  it('keeps subject offerings validation details visible when analysis fails with staged rows', async () => {
+    vi.mocked(analyzeUniversitySetupSubjectOfferingsImport).mockResolvedValue({
+      sessionId: 82,
+      status: 'analysis_failed',
+      sourceFilename: 'offerings.csv',
+      rowsDetected: 1,
+      validRows: 0,
+      warningCount: 0,
+      errorCount: 1,
+      globalErrors: [],
+      lastErrorCode: 'IMPORT_VALIDATION_FAILED',
+      lastErrorMessage: 'Resolve all import errors before applying the file.',
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
+      duplicateMatches: [],
+      result: null,
+    })
+    vi.mocked(getUniversitySetupSubjectOfferingsImportSession).mockResolvedValue({
+      sessionId: 82,
+      status: 'analysis_failed',
+      sourceFilename: 'offerings.csv',
+      rowsDetected: 1,
+      validRows: 0,
+      warningCount: 0,
+      errorCount: 1,
+      globalErrors: [],
+      lastErrorCode: 'IMPORT_VALIDATION_FAILED',
+      lastErrorMessage: 'Resolve all import errors before applying the file.',
+      hasStagedRows: true,
+      createdAt: '2026-04-11T08:00:00.000Z',
+      updatedAt: '2026-04-11T08:00:00.000Z',
+      completedAt: null,
+      expiresAt: '2026-04-12T08:00:00.000Z',
+      duplicateMatches: [],
+      result: null,
+    })
+    vi.mocked(listUniversitySetupSubjectOfferingsImportRows).mockResolvedValue({
+      rows: [
+        {
+          rowNumber: 2,
+          academicYearLabel: '2025-2026',
+          semester: '1st Semester',
+          modality: 'Face-to-Face',
+          edpCode: '00016',
+          subjectCode: 'CHEM101',
+          facultySchoolId: '20240021',
+          subjectType: 'BadType',
+          days: 'MWF',
+          startTime: '09:00',
+          endTime: '08:00',
+          room: 'RM-201',
+          status: 'error',
+          messages: ['End time must be later than start time.'],
+          courseCode: 'CHEM101',
+          descriptiveTitle: 'General Chemistry',
+          instructorName: 'Prof. Maria Santos',
+          academicTermLabel: '2025-2026 · 1st Semester',
+        },
+      ],
+      pagination: {
+        page: 1,
+        pageSize: 5,
+        totalItems: 1,
+        totalPages: 1,
+      },
+    })
+
+    const user = userEvent.setup()
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
+
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(['header\nvalue'], 'offerings.csv', { type: 'text/csv' }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    expect(await within(dialog).findByText(/Validation summary/i)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Import analysis failed/i)).not.toBeInTheDocument()
+    expect(
+      await within(dialog).findByText(/End time must be later than start time\./i),
+    ).toBeInTheDocument()
+    expect(listUniversitySetupSubjectOfferingsImportRows).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 82,
+        status: 'issue',
+      }),
+    )
   })
 })

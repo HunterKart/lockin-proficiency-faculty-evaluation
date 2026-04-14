@@ -1,5 +1,6 @@
 import { apiClient } from '@/api/client'
 import type {
+  UniversitySetupImportDiscardResponse,
   UniversitySetupImportStatus,
   UniversitySetupPagination,
 } from '@/api/university-admin/university-setup-imports'
@@ -7,6 +8,7 @@ import type {
 export type UniversitySetupSubjectOffering = {
   id: number
   edpCode: string
+  historicalEdpCode?: string | null
   subjectId: number
   courseCode: string
   descriptiveTitle: string | null
@@ -47,6 +49,7 @@ export type UniversitySetupSubjectOfferingsImportRow = {
   semester: string
   modality: string
   edpCode: string
+  historicalEdpCode?: string | null
   subjectCode: string
   facultySchoolId: string
   subjectType: string
@@ -74,9 +77,18 @@ export type UniversitySetupSubjectOfferingsImportDuplicateMatch = {
   existingAcademicTermLabel: string
 }
 
+export type UniversitySetupSubjectOfferingsImportInstructorConflict = {
+  rowNumber: number
+  facultySchoolId: string
+  existingId: number
+  existingSchoolId: string
+  existingFullName: string
+}
+
 export type UniversitySetupSubjectOfferingsImportApplyPayload = {
   sessionId: number
   duplicateMode: 'replace' | 'skip'
+  instructorConflictMode: 'use_existing' | 'skip_affected'
 }
 
 export type UniversitySetupSubjectOfferingsImportApplyResponse = {
@@ -106,6 +118,7 @@ export type UniversitySetupSubjectOfferingsImportSession = {
   completedAt: string | null
   expiresAt: string
   duplicateMatches: UniversitySetupSubjectOfferingsImportDuplicateMatch[]
+  instructorConflicts: UniversitySetupSubjectOfferingsImportInstructorConflict[]
   result: UniversitySetupSubjectOfferingsImportApplyResponse | null
 }
 
@@ -197,6 +210,15 @@ export async function getUniversitySetupSubjectOfferingsImportSession(
   sessionId: number,
 ): Promise<UniversitySetupSubjectOfferingsImportSession> {
   const response = await apiClient.get<UniversitySetupSubjectOfferingsImportSession>(
+    `/api/v1/university-admin/university-setup/subject-offerings/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function discardUniversitySetupSubjectOfferingsImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
     `/api/v1/university-admin/university-setup/subject-offerings/import/sessions/${sessionId}`,
   )
   return response.data

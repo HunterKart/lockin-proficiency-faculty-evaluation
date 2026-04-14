@@ -30,6 +30,7 @@ from app.schemas.academic import (
     SchoolYearTermsUpdateRequest,
     SchoolYearUpdateRequest,
 )
+from app.services.academic_school_years import ensure_current_school_year_exists
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 
@@ -245,6 +246,12 @@ async def list_school_terms(
         return AcademicTermsResponse(data=[])
 
     current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     stmt = (
         select(SchoolYear)
         .options(selectinload(SchoolYear.terms))
@@ -326,6 +333,12 @@ async def list_school_year_manager(
         )
 
     current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     base_stmt = select(SchoolYear.id).where(SchoolYear.university_id == user.university_id)
 
     if status_filter == 'active':
@@ -442,6 +455,12 @@ async def create_school_year(
 
     request_id = getattr(request.state, 'request_id', None)
     current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     year_end = payload.year_start + 1
 
     existing = await session.scalar(
@@ -521,6 +540,13 @@ async def validate_school_year_create(
             request_id=getattr(request.state, 'request_id', None),
         )
 
+    current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     year_end = year_start + 1
     existing = await session.scalar(
         select(SchoolYear.id).where(

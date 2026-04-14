@@ -18,6 +18,7 @@ from app.models.evaluations import (
     TemplateStatus,
 )
 from app.models.role import RoleName
+from app.models.university_setup_import import UniversitySetupImportSession
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from fastapi import status
@@ -583,8 +584,12 @@ async def test_download_import_example_handles_doc_and_pdf_formats(
 async def test_import_analyze_streams_progress_and_result(
     api_client: AsyncClient,
     admin_context: AdminContext,
+    db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
+    existing_sessions = (
+        (await db_session.execute(select(UniversitySetupImportSession.id))).scalars().all()
+    )
     csv_payload = (
         'criterion_label,weight_pct,question_text,type,is_required,order_index\n'
         'Teaching,100,How clear were the lectures?,likert,true,1\n'
@@ -618,6 +623,11 @@ async def test_import_analyze_streams_progress_and_result(
     assert result_data['suggested_name']
     assert len(result_data['criteria']) >= 1
     assert len(result_data['questions']) >= 1
+
+    refreshed_sessions = (
+        (await db_session.execute(select(UniversitySetupImportSession.id))).scalars().all()
+    )
+    assert refreshed_sessions == existing_sessions
 
 
 @pytest.mark.asyncio

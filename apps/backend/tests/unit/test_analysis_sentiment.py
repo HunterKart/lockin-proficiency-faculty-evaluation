@@ -22,6 +22,7 @@ from app.services.evaluations.analysis_sentiment import (
     resolve_model_release_path,
     should_route_to_gemini_fallback,
 )
+from app.services.evaluations.gemini_pool import GeminiCooldownStore
 from google.genai import errors as genai_errors
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -632,32 +633,44 @@ def test_gemini_fallback_service_logs_failure_with_error_category(caplog) -> Non
     assert '(pool=sentiment key=1/1).' in caplog.text
 
 
-def test_gemini_fallback_service_uses_next_key_after_quota_error() -> None:
+def test_gemini_fallback_service_short_circuits_pool_after_quota_error() -> None:
     quota_error = genai_errors.ClientError(
         429,
-        {'error': {'code': 429, 'status': 'RESOURCE_EXHAUSTED', 'message': 'quota hit'}},
+        {
+            'error': {
+                'code': 429,
+                'status': 'RESOURCE_EXHAUSTED',
+                'message': 'quota hit',
+                'details': [
+                    {
+                        '@type': 'type.googleapis.com/google.rpc.RetryInfo',
+                        'retryDelay': '54s',
+                    }
+                ],
+            }
+        },
     )
     first_client = _GeminiClientSpy(error=quota_error)
     second_client = _GeminiClientSpy(
         response=_GeminiResponseStub(parsed={'positive': 0.1, 'neutral': 0.8, 'negative': 0.1})
     )
     clients = iter([first_client, second_client])
+    cooldown_store = GeminiCooldownStore(redis_connection=None)
     service = GeminiSentimentFallbackService(
         api_key=None,
         api_keys=['key-1', 'key-2'],
         model_name='gemini-2.5-flash-lite',
         client_factory=lambda **kwargs: next(clients),
+        cooldown_store=cooldown_store,
     )
 
-    result = service.infer('Below threshold feedback.')
+    with pytest.raises(GeminiSentimentError, match='cooling down'):
+        service.infer('Below threshold feedback.')
 
-    assert result == GeminiSentimentInferenceResult(
-        sentiment_label='neutral',
-        confidence_score=0.8,
-        sentiment_distribution={'positive': 0.1, 'neutral': 0.8, 'negative': 0.1},
-    )
     assert len(first_client.calls) == 1
-    assert len(second_client.calls) == 1
+    assert len(second_client.calls) == 0
+    with pytest.raises(GeminiSentimentError, match='cooling down'):
+        service.infer('Below threshold feedback again.')
 
 
 def test_gemini_fallback_service_does_not_rotate_after_non_retryable_auth_error() -> None:
@@ -671,6 +684,7 @@ def test_gemini_fallback_service_does_not_rotate_after_non_retryable_auth_error(
         api_keys=['key-1', 'key-2'],
         model_name='gemini-2.5-flash-lite',
         client_factory=lambda **kwargs: first_client,
+        cooldown_store=GeminiCooldownStore(redis_connection=None),
     )
 
     with pytest.raises(GeminiSentimentError, match='Gemini sentiment request failed.'):

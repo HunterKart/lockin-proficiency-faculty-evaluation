@@ -106,10 +106,10 @@ def service_block(compose_output: str, service_name: str) -> str | None:
 def validate_worker_topology(label: str, compose_output: str) -> list[str]:
     expected_service_patterns = {
         'worker': (r'run_rq_worker\.py.*--with-scheduler.*email default',),
-        'import-worker': (r'run_rq_worker\.py.*\bimports\b',),
-        'analysis-worker': (r'run_rq_worker\.py.*\banalysis\b',),
+        'import-worker': (r'run_rq_worker\.py.*--with-scheduler.*\bimports\b',),
+        'analysis-worker': (r'run_rq_worker\.py.*--with-scheduler.*\banalysis\b',),
         'analysis-ml-worker': (
-            r'run_rq_worker\.py.*--verify-analysis-ml-assets.*analysis-ml',
+            r'run_rq_worker\.py.*--with-scheduler.*--verify-analysis-ml-assets.*analysis-ml',
         ),
     }
 

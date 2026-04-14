@@ -385,7 +385,7 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
    - This will:
      - Build and start MySQL, Redis, `worker`, `analysis-worker`, `analysis-ml-worker`, the backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
      - Start the checked-in lifecycle worker with scheduler support through `python scripts/run_rq_worker.py --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation.
-     - Start the dedicated `analysis` and `analysis-ml` workers used by the analysis pipeline through the same worker bootstrap script. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local KeyBERT/spaCy assets are unavailable.
+     - Start the dedicated `imports`, `analysis`, and `analysis-ml` workers with scheduler support through the same worker bootstrap script so delayed cleanup jobs and retry intervals keep draining. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local KeyBERT/spaCy assets are unavailable.
      - Apply worker-only Redis hardening from `RQ_WORKER_*` env vars without changing the backend app's normal Redis client behavior.
 
 2. **Apply DB migrations inside Docker**

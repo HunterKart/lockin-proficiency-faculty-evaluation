@@ -78,6 +78,16 @@ export type AnalysisRunFallbackSummary = {
   total_fallback_count: number
 }
 
+export type AnalysisRunIssue = {
+  severity: 'low' | 'medium' | 'high' | string
+  title: string
+  summary: string
+  recommended_action: string
+  affected_batch?: number | null
+  technical_code?: string | null
+  technical_details?: Record<string, unknown> | null
+}
+
 export type AnalysisRunDetail = AnalysisRunListItem & {
   no_responses: boolean
   has_incomplete_results_warning: boolean
@@ -85,6 +95,7 @@ export type AnalysisRunDetail = AnalysisRunListItem & {
   fallback_summary: AnalysisRunFallbackSummary
   error_count: number
   error_summary: Array<Record<string, unknown>>
+  issues: AnalysisRunIssue[]
 }
 
 export type AnalysisRunActionResponse = {

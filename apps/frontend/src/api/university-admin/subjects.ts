@@ -1,5 +1,6 @@
 import { apiClient } from '@/api/client'
 import type {
+  UniversitySetupImportDiscardResponse,
   UniversitySetupImportStatus,
   UniversitySetupPagination,
 } from '@/api/university-admin/university-setup-imports'
@@ -146,6 +147,15 @@ export async function getUniversitySetupSubjectsImportSession(
   sessionId: number,
 ): Promise<UniversitySetupSubjectsImportSession> {
   const response = await apiClient.get<UniversitySetupSubjectsImportSession>(
+    `/api/v1/university-admin/university-setup/subjects/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function discardUniversitySetupSubjectsImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
     `/api/v1/university-admin/university-setup/subjects/import/sessions/${sessionId}`,
   )
   return response.data

@@ -6,6 +6,7 @@ import {
   analyzeUniversitySetupUsersImport,
   applyUniversitySetupUsersImport,
   createUniversitySetupUser,
+  discardUniversitySetupUsersImportSession,
   downloadUniversityUsersTemplate,
   getActiveUniversitySetupUsersImportSession,
   getUniversitySetupUsersImportSession,
@@ -29,6 +30,11 @@ const routerStateMock = {
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
+  useBlocker: () => ({
+    status: 'idle',
+    reset: vi.fn(),
+    proceed: vi.fn(),
+  }),
   useRouterState: ({
     select,
   }: {
@@ -47,6 +53,7 @@ vi.mock('@/api/university-admin/users', () => ({
   listUniversitySetupUsers: vi.fn(),
   analyzeUniversitySetupUsersImport: vi.fn(),
   applyUniversitySetupUsersImport: vi.fn(),
+  discardUniversitySetupUsersImportSession: vi.fn(),
   getActiveUniversitySetupUsersImportSession: vi.fn(),
   getUniversitySetupUsersImportSession: vi.fn(),
   listUniversitySetupUsersImportRows: vi.fn(),
@@ -125,12 +132,21 @@ const READY_IMPORT_SESSION = {
     {
       rowNumber: 2,
       schoolId: '23210792',
+      matchType: 'exact_school_id' as const,
       existingId: 2,
+      existingSchoolId: '23210792',
       existingUsername: 'evu-2024002',
       existingFullName: 'Judy Cortes',
     },
   ],
+  leadingZeroConflicts: [],
   result: null,
+}
+
+const ANALYZING_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'analysis_queued' as const,
+  hasStagedRows: false,
 }
 
 const COMPLETED_IMPORT_SESSION = {
@@ -146,7 +162,15 @@ const COMPLETED_IMPORT_SESSION = {
     usersUpdated: 1,
     usersSkipped: 0,
     departmentHeadAssignmentsApplied: 1,
+    leadingZeroConflictsReplaced: 0,
+    leadingZeroConflictsUsedExisting: 0,
+    leadingZeroConflictsSkipped: 0,
   },
+}
+
+const QUEUED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'apply_queued' as const,
 }
 
 const IMPORT_ROWS_RESPONSE = {
@@ -184,7 +208,7 @@ const IMPORT_ROWS_RESPONSE = {
   ],
   pagination: {
     page: 1,
-    pageSize: 10,
+    pageSize: 5,
     totalItems: 2,
     totalPages: 1,
   },
@@ -204,6 +228,10 @@ describe('UsersPage', () => {
     vi.mocked(listUniversitySetupUsersImportRows).mockResolvedValue(IMPORT_ROWS_RESPONSE)
     vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValue(READY_IMPORT_SESSION)
     vi.mocked(applyUniversitySetupUsersImport).mockResolvedValue(COMPLETED_IMPORT_SESSION)
+    vi.mocked(discardUniversitySetupUsersImportSession).mockResolvedValue({
+      sessionId: READY_IMPORT_SESSION.sessionId,
+      discarded: true,
+    })
     vi.mocked(downloadUniversityUsersTemplate).mockImplementation(() => {})
     vi.mocked(createUniversitySetupUser).mockResolvedValue(MOCK_RESPONSE.users[1])
     vi.mocked(updateUniversitySetupUser).mockResolvedValue(MOCK_RESPONSE.users[0])
@@ -304,7 +332,7 @@ describe('UsersPage', () => {
     await screen.findByText('Bautista')
 
     await user.click(screen.getByRole('button', { name: /^Import$/i }))
-    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+    await user.click(screen.getByRole('button', { name: /Download import template/i }))
 
     expect(downloadUniversityUsersTemplate).toHaveBeenCalledTimes(1)
   })
@@ -338,6 +366,35 @@ describe('UsersPage', () => {
     expect(await screen.findByText(/duplicate match/i)).toBeVisible()
   })
 
+  it('shows loading panel while user import analysis is still running', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(analyzeUniversitySetupUsersImport).mockResolvedValueOnce(ANALYZING_IMPORT_SESSION)
+    vi.mocked(getUniversitySetupUsersImportSession).mockResolvedValueOnce(ANALYZING_IMPORT_SESSION)
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Users/i })
+    await user.upload(
+      within(dialog).getByLabelText(/Users import file/i),
+      new File(
+        [
+          'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n' +
+            'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n',
+        ],
+        'users.csv',
+        { type: 'text/csv' },
+      ),
+    )
+
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+
+    expect(await screen.findByText(/Analyzing import file/i)).toBeVisible()
+    expect(screen.queryByText(/Review rows/i)).not.toBeInTheDocument()
+    expect(listUniversitySetupUsersImportRows).not.toHaveBeenCalled()
+  })
+
   it('resumes a review session from the overview deep link and defaults row review to all rows', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     routerStateMock.location.search = {
@@ -352,7 +409,7 @@ describe('UsersPage', () => {
     expect(listUniversitySetupUsersImportRows).toHaveBeenCalledWith({
       sessionId: 14,
       page: 1,
-      pageSize: 10,
+      pageSize: 5,
       status: 'all',
     })
 
@@ -361,9 +418,106 @@ describe('UsersPage', () => {
 
     expect(applyUniversitySetupUsersImport).toHaveBeenCalledWith({
       duplicateMode: 'skip',
+      leadingZeroConflictMode: 'replace',
       sessionId: 14,
     })
     expect(screen.queryByRole('dialog', { name: /Import Users/i })).not.toBeInTheDocument()
+  })
+
+  it('shows leading-zero duplicate copy for user imports', async () => {
+    const leadingZeroSession = {
+      ...READY_IMPORT_SESSION,
+      duplicateMatches: [],
+      leadingZeroConflicts: [
+        {
+          rowNumber: 2,
+          schoolId: '023210792',
+          existingId: 2,
+          existingSchoolId: '23210792',
+          existingUsername: 'evu-2024002',
+          existingFullName: 'Judy Cortes',
+        },
+      ],
+    }
+    vi.mocked(getActiveUniversitySetupUsersImportSession).mockResolvedValue(leadingZeroSession)
+    vi.mocked(getUniversitySetupUsersImportSession).mockResolvedValue(leadingZeroSession)
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+    await userEvent.click(screen.getByRole('button', { name: /^Import$/i }))
+
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Users/i })
+    expect(await within(reviewDialog).findByText(/Leading-zero School ID warnings/i)).toBeVisible()
+    expect(
+      within(reviewDialog).getAllByText(
+        (_, node) =>
+          node?.textContent?.includes('leading zeros from existing School ID 23210792') ?? false,
+      )[0],
+    ).toBeVisible()
+  })
+
+  it('sends dedicated leading-zero warning mode for user imports', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    const leadingZeroSession = {
+      ...READY_IMPORT_SESSION,
+      duplicateMatches: [],
+      leadingZeroConflicts: [
+        {
+          rowNumber: 2,
+          schoolId: '023210792',
+          existingId: 2,
+          existingSchoolId: '23210792',
+          existingUsername: 'evu-2024002',
+          existingFullName: 'Judy Cortes',
+        },
+      ],
+    }
+    vi.mocked(getActiveUniversitySetupUsersImportSession).mockResolvedValue(leadingZeroSession)
+    vi.mocked(getUniversitySetupUsersImportSession).mockResolvedValue(leadingZeroSession)
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Users/i })
+    await selectOptionByLabel(user, /Warning mode/i, /^Use existing user$/i, reviewDialog)
+    await user.click(within(reviewDialog).getByRole('button', { name: /Import Rows/i }))
+
+    expect(applyUniversitySetupUsersImport).toHaveBeenCalledWith({
+      sessionId: 14,
+      duplicateMode: 'replace',
+      leadingZeroConflictMode: 'use_existing',
+    })
+  })
+
+  it('does not refetch users list while import is only queued', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(applyUniversitySetupUsersImport).mockResolvedValueOnce(
+      structuredClone(QUEUED_IMPORT_SESSION),
+    )
+
+    renderWithQueryClient(<UsersPage />)
+    await screen.findByText('Bautista')
+    const initialListCalls = vi.mocked(listUniversitySetupUsers).mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Users/i })
+    await user.upload(
+      within(dialog).getByLabelText(/Users import file/i),
+      new File(['role,school_id,last_name,first_name\nstudent,1,Doe,Jane\n'], 'users.csv', {
+        type: 'text/csv',
+      }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Users/i })
+    await user.click(within(reviewDialog).getByRole('button', { name: /Import Rows/i }))
+
+    expect(applyUniversitySetupUsersImport).toHaveBeenCalledWith({
+      sessionId: 14,
+      duplicateMode: 'replace',
+      leadingZeroConflictMode: 'replace',
+    })
+    expect(listUniversitySetupUsers).toHaveBeenCalledTimes(initialListCalls)
   })
 
   it('keeps import guidance collapsed by default and rejects oversized csv imports', async () => {

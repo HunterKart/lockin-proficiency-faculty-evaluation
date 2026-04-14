@@ -152,6 +152,7 @@ x-backend-env: &backend_env
   ANALYSIS_PIPELINE_ML_QUEUE_NAME: ${ANALYSIS_PIPELINE_ML_QUEUE_NAME}
   ANALYSIS_PIPELINE_BATCH_SIZE: ${ANALYSIS_PIPELINE_BATCH_SIZE}
   ANALYSIS_PIPELINE_RETRY_LIMIT: ${ANALYSIS_PIPELINE_RETRY_LIMIT}
+  ANALYSIS_PIPELINE_JOB_TIMEOUT_SECONDS: ${ANALYSIS_PIPELINE_JOB_TIMEOUT_SECONDS}
   ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS: ${ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS}
   ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD: ${ANALYSIS_PIPELINE_PRIMARY_CONFIDENCE_THRESHOLD}
   ANALYSIS_PIPELINE_MODEL_RELEASE_NAME: ${ANALYSIS_PIPELINE_MODEL_RELEASE_NAME}
@@ -233,7 +234,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "mysqladmin ping -h 127.0.0.1 -u \"$MYSQL_USER\" --password=\"$MYSQL_PASSWORD\"",
+          'mysqladmin ping -h 127.0.0.1 -u "$MYSQL_USER" --password="$MYSQL_PASSWORD"',
         ]
       interval: 10s
       timeout: 5s
@@ -249,7 +250,7 @@ services:
     command: >-
       sh -c "redis-server --appendonly yes --save \"\" --requirepass $${REDIS_PASSWORD}"
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping"]
+      test: ["CMD-SHELL", 'redis-cli -a "$REDIS_PASSWORD" ping']
       interval: 10s
       timeout: 5s
       retries: 5
@@ -301,7 +302,17 @@ services:
       backend:
         condition: service_started
     healthcheck:
-      test: ["CMD", "wget", "-T", "5", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      test:
+        [
+          "CMD",
+          "wget",
+          "-T",
+          "5",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1/healthz",
+        ]
       interval: 30s
       timeout: 5s
       retries: 5
@@ -332,7 +343,7 @@ services:
       <<: *backend_env
     restart: unless-stopped
     stop_grace_period: 1m
-    command: sh -lc "exec python scripts/run_rq_worker.py imports"
+    command: sh -lc "exec python scripts/run_rq_worker.py --with-scheduler imports"
     depends_on:
       redis:
         condition: service_healthy
@@ -349,7 +360,7 @@ services:
       <<: *backend_env
     restart: unless-stopped
     stop_grace_period: 1m
-    command: sh -lc "exec python scripts/run_rq_worker.py analysis"
+    command: sh -lc "exec python scripts/run_rq_worker.py --with-scheduler analysis"
     depends_on:
       redis:
         condition: service_healthy
@@ -365,7 +376,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 1m
     command: >-
-      sh -lc "exec python scripts/run_rq_worker.py --verify-analysis-ml-assets analysis-ml"
+      sh -lc "exec python scripts/run_rq_worker.py --with-scheduler --verify-analysis-ml-assets analysis-ml"
     depends_on:
       redis:
         condition: service_healthy

@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { shouldRenderTablePagination } from './table-pagination'
 
 export type TablePaginationState = {
   page: number
@@ -35,10 +36,6 @@ const DEFAULT_PAGE_SIZE_OPTIONS = [5, 10, 25, 50, 100]
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), maximum)
-}
-
-export function shouldRenderTablePagination(pagination: TablePaginationState): boolean {
-  return pagination.totalItems > 0
 }
 
 export function TablePagination({

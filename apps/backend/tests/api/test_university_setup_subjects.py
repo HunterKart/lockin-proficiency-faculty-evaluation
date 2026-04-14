@@ -118,7 +118,9 @@ async def test_create_update_and_delete_subject(
     )
     assert delete_response.status_code == status.HTTP_204_NO_CONTENT, delete_response.text
     db_session.expire_all()
-    assert await db_session.get(Subject, created['id']) is None
+    archived = await db_session.get(Subject, created['id'])
+    assert archived is not None
+    assert archived.archived_at is not None
 
 
 @pytest.mark.asyncio

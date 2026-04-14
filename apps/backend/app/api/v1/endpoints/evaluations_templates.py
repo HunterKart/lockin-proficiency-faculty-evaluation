@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import logging
+from time import perf_counter
 from typing import Annotated, Literal
 
 from fastapi import (
@@ -73,6 +75,7 @@ from app.services.evaluations.templates import (
 )
 
 router = APIRouter(prefix='/templates', tags=['Evaluation Templates'])
+logger = logging.getLogger(__name__)
 
 SessionUser = Annotated[User, Depends(require_session_user)]
 
@@ -265,6 +268,7 @@ async def import_template_preview(
     if access_denied is not None:
         return access_denied
     request_id = getattr(request.state, 'request_id', None)
+    started_at = perf_counter()
     try:
         mapping = parse_column_mapping(column_mapping)
     except ValueError as exc:
@@ -303,6 +307,14 @@ async def import_template_preview(
             message=str(exc),
             request_id=request_id,
         )
+    logger.info(
+        'evaluation_templates.import_preview_completed',
+        extra={
+            'request_id': str(request_id) if request_id else None,
+            'filename': file.filename,
+            'duration_ms': round((perf_counter() - started_at) * 1000, 2),
+        },
+    )
     return TemplateImportPreviewResponse(data=preview)
 
 
@@ -322,6 +334,7 @@ async def import_template_analyze(
     if access_denied is not None:
         return access_denied
     request_id = getattr(request.state, 'request_id', None)
+    started_at = perf_counter()
     try:
         mapping = parse_column_mapping(column_mapping)
     except ValueError as exc:
@@ -333,9 +346,13 @@ async def import_template_analyze(
         )
 
     queue: asyncio.Queue[dict[str, object] | None] = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+
+    def emit_item(item: dict[str, object] | None) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, item)
 
     def emit_progress(progress: TemplateImportProgress) -> None:
-        queue.put_nowait(
+        emit_item(
             {
                 'type': 'progress',
                 'step': progress.step,
@@ -360,9 +377,17 @@ async def import_template_analyze(
             emit_progress(
                 TemplateImportProgress(step='complete', percent=100, message='Analysis complete')
             )
-            queue.put_nowait({'type': 'result', 'data': preview.model_dump()})
+            emit_item({'type': 'result', 'data': preview.model_dump()})
+            logger.info(
+                'evaluation_templates.import_analyze_completed',
+                extra={
+                    'request_id': str(request_id) if request_id else None,
+                    'filename': file.filename,
+                    'duration_ms': round((perf_counter() - started_at) * 1000, 2),
+                },
+            )
         except TemplateImportUnsupportedType as exc:
-            queue.put_nowait(
+            emit_item(
                 {
                     'type': 'error',
                     'error': {
@@ -373,7 +398,7 @@ async def import_template_analyze(
                 }
             )
         except TemplateImportSizeError as exc:
-            queue.put_nowait(
+            emit_item(
                 {
                     'type': 'error',
                     'error': {
@@ -384,7 +409,7 @@ async def import_template_analyze(
                 }
             )
         except TemplateImportParseError as exc:
-            queue.put_nowait(
+            emit_item(
                 {
                     'type': 'error',
                     'error': {
@@ -395,7 +420,7 @@ async def import_template_analyze(
                 }
             )
         finally:
-            queue.put_nowait(None)
+            emit_item(None)
 
     async def event_stream():
         task = asyncio.create_task(run_preview())
@@ -437,6 +462,7 @@ async def import_template_metadata(
     if access_denied is not None:
         return access_denied
     request_id = getattr(request.state, 'request_id', None)
+    started_at = perf_counter()
     try:
         metadata = await importer.extract_metadata(file=file)
     except TemplateImportUnsupportedType as exc:
@@ -460,6 +486,14 @@ async def import_template_metadata(
             message=str(exc),
             request_id=request_id,
         )
+    logger.info(
+        'evaluation_templates.import_metadata_completed',
+        extra={
+            'request_id': str(request_id) if request_id else None,
+            'filename': file.filename,
+            'duration_ms': round((perf_counter() - started_at) * 1000, 2),
+        },
+    )
     return TemplateImportMetadataResponse(data=metadata)
 
 

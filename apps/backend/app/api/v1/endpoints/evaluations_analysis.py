@@ -24,6 +24,7 @@ from app.schemas.evaluations.analysis_admin import (
     AnalysisRunDetail,
     AnalysisRunFallbackSummary,
     AnalysisRunFilterOptions,
+    AnalysisRunIssue,
     AnalysisRunListItem,
     AnalysisRunPage,
     AnalysisRunPagination,
@@ -188,6 +189,18 @@ def _serialize_detail(detail) -> AnalysisRunDetail:
         ),
         error_count=detail.error_count,
         error_summary=list(detail.error_summary),
+        issues=[
+            AnalysisRunIssue(
+                severity=issue.severity,
+                title=issue.title,
+                summary=issue.summary,
+                recommended_action=issue.recommended_action,
+                affected_batch=issue.affected_batch,
+                technical_code=issue.technical_code,
+                technical_details=issue.technical_details,
+            )
+            for issue in detail.issues
+        ],
     )
 
 

@@ -83,6 +83,11 @@ export type UniversitySetupReadinessResponse = {
   items: UniversitySetupReadinessItem[]
 }
 
+export type UniversitySetupImportDiscardResponse = {
+  sessionId: number
+  discarded: boolean
+}
+
 export async function listUniversitySetupImportSessions(params: {
   type?: 'all' | UniversitySetupImportType
   status?: UniversitySetupImportOverviewFilterStatus

@@ -8,8 +8,10 @@ import {
   analyzeUniversitySetupSubjectOfferingsImport,
   applyUniversitySetupSubjectOfferingsImport,
   createUniversitySetupSubjectOffering,
+  discardUniversitySetupSubjectOfferingsImportSession,
   deleteUniversitySetupSubjectOffering,
   downloadSubjectOfferingsTemplate,
+  getActiveUniversitySetupSubjectOfferingsImportSession,
   getUniversitySetupSubjectOfferingsImportSession,
   listUniversitySetupSubjectOfferings,
   listUniversitySetupSubjectOfferingsImportRows,
@@ -31,6 +33,11 @@ const routerStateMock = {
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
+  useBlocker: () => ({
+    status: 'idle',
+    reset: vi.fn(),
+    proceed: vi.fn(),
+  }),
   useRouterState: ({
     select,
   }: {
@@ -48,11 +55,13 @@ vi.mock('sonner', () => ({
 vi.mock('@/api/university-admin/subject-offerings', () => ({
   analyzeUniversitySetupSubjectOfferingsImport: vi.fn(),
   applyUniversitySetupSubjectOfferingsImport: vi.fn(),
+  discardUniversitySetupSubjectOfferingsImportSession: vi.fn(),
   listUniversitySetupSubjectOfferings: vi.fn(),
   createUniversitySetupSubjectOffering: vi.fn(),
   updateUniversitySetupSubjectOffering: vi.fn(),
   deleteUniversitySetupSubjectOffering: vi.fn(),
   downloadSubjectOfferingsTemplate: vi.fn(),
+  getActiveUniversitySetupSubjectOfferingsImportSession: vi.fn(),
   getUniversitySetupSubjectOfferingsImportSession: vi.fn(),
   listUniversitySetupSubjectOfferingsImportRows: vi.fn(),
 }))
@@ -170,6 +179,7 @@ const READY_IMPORT_SESSION = {
       existingAcademicTermLabel: '2025-2026 · 1st Semester',
     },
   ],
+  instructorConflicts: [],
   result: null,
 }
 
@@ -186,6 +196,11 @@ const COMPLETED_IMPORT_SESSION = {
     offeringsUpdated: 1,
     offeringsSkipped: 0,
   },
+}
+
+const QUEUED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'apply_queued' as const,
 }
 
 describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS }, () => {
@@ -239,6 +254,11 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     vi.mocked(applyUniversitySetupSubjectOfferingsImport).mockResolvedValue(
       structuredClone(COMPLETED_IMPORT_SESSION),
     )
+    vi.mocked(discardUniversitySetupSubjectOfferingsImportSession).mockResolvedValue({
+      sessionId: READY_IMPORT_SESSION.sessionId,
+      discarded: true,
+    })
+    vi.mocked(getActiveUniversitySetupSubjectOfferingsImportSession).mockResolvedValue(null)
     vi.mocked(getUniversitySetupSubjectOfferingsImportSession).mockResolvedValue(
       structuredClone(READY_IMPORT_SESSION),
     )
@@ -287,7 +307,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
       ],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 2,
         totalPages: 1,
       },
@@ -425,14 +445,14 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     })
   })
 
-  it('deletes an offering from the delete dialog', async () => {
+  it('archives an offering from the archive dialog', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<SubjectOfferingsPage />)
     await screen.findByText('00049626')
 
-    await user.click(screen.getByRole('button', { name: /Delete offering 00049626/i }))
-    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await user.click(screen.getByRole('button', { name: /Archive offering 00049626/i }))
+    await user.click(screen.getByRole('button', { name: /^Archive$/i }))
 
     expect(deleteUniversitySetupSubjectOffering).toHaveBeenCalledWith(1)
   })
@@ -444,7 +464,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     await screen.findByText('00049626')
 
     await user.click(screen.getByRole('button', { name: /^Import$/i }))
-    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+    await user.click(screen.getByRole('button', { name: /Download import template/i }))
 
     expect(downloadSubjectOfferingsTemplate).toHaveBeenCalledTimes(1)
   })
@@ -519,6 +539,91 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
       expect(applyUniversitySetupSubjectOfferingsImport).toHaveBeenCalledWith({
         sessionId: 51,
         duplicateMode: 'replace',
+        instructorConflictMode: 'use_existing',
+      }),
+    )
+  })
+
+  it('does not refetch offerings list while import is only queued', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(applyUniversitySetupSubjectOfferingsImport).mockResolvedValueOnce(
+      structuredClone(QUEUED_IMPORT_SESSION),
+    )
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+    await screen.findByText('00049626')
+    const initialListCalls = vi.mocked(listUniversitySetupSubjectOfferings).mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(
+        [
+          'academic_year_label,semester,modality,edp_code,subject_code\n2025-2026,1st Semester,Face-to-Face,00016,CHEM101\n',
+        ],
+        'subject-offerings.csv',
+        {
+          type: 'text/csv',
+        },
+      ),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
+    await user.click(within(reviewDialog).getByRole('button', { name: /Import Rows/i }))
+
+    await waitFor(() =>
+      expect(applyUniversitySetupSubjectOfferingsImport).toHaveBeenCalledWith({
+        sessionId: 51,
+        duplicateMode: 'replace',
+        instructorConflictMode: 'use_existing',
+      }),
+    )
+    expect(listUniversitySetupSubjectOfferings).toHaveBeenCalledTimes(initialListCalls)
+  })
+
+  it('shows instructor leading-zero conflicts and sends chosen conflict mode', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    const instructorConflictSession = {
+      ...READY_IMPORT_SESSION,
+      duplicateMatches: [],
+      instructorConflicts: [
+        {
+          rowNumber: 4,
+          facultySchoolId: '0201242',
+          existingId: 201,
+          existingSchoolId: '201242',
+          existingFullName: 'Dr. Janette Tanquis',
+        },
+      ],
+    }
+    vi.mocked(getActiveUniversitySetupSubjectOfferingsImportSession).mockResolvedValue(
+      instructorConflictSession,
+    )
+    vi.mocked(getUniversitySetupSubjectOfferingsImportSession).mockResolvedValue(
+      instructorConflictSession,
+    )
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+    await screen.findByText('00049626')
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+
+    const reviewDialog = await screen.findByRole('dialog', { name: /Import Subject Offerings/i })
+    expect(await within(reviewDialog).findByText(/Instructor ID conflicts/i)).toBeVisible()
+    expect(
+      within(reviewDialog).getAllByText(
+        (_, node) =>
+          node?.textContent?.includes('leading zeros from existing School ID 201242') ?? false,
+      )[0],
+    ).toBeVisible()
+    await selectOptionByLabel(user, /Conflict mode/i, /^Skip affected rows$/i)
+    await user.click(screen.getByRole('button', { name: /Import Rows/i }))
+
+    await waitFor(() =>
+      expect(applyUniversitySetupSubjectOfferingsImport).toHaveBeenCalledWith({
+        sessionId: 51,
+        duplicateMode: 'replace',
+        instructorConflictMode: 'skip_affected',
       }),
     )
   })

@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 
 import type {
   AnalysisRunDetail,
+  AnalysisRunIssue,
   AnalysisRunListItem,
   AnalysisRunStatus,
 } from '@/api/evaluations/analysis'
@@ -155,6 +156,16 @@ function getRunDetailState(
 
 function buildDynamicFilterOptions(values: string[]): StatusFilterOption<string>[] {
   return values.map((value) => ({ value, label: value }))
+}
+
+function getIssueToneClassName(severity: AnalysisRunIssue['severity']): string {
+  if (severity === 'high') {
+    return 'border-destructive/30 bg-destructive/5'
+  }
+  if (severity === 'medium') {
+    return 'border-amber-300/60 bg-amber-50/80'
+  }
+  return 'border-border/70 bg-background'
 }
 
 function DetailMetricCard({
@@ -907,20 +918,54 @@ export default function AnalysisRunManagementPage(): JSX.Element {
 
                     <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
                       <h3 className="text-sm font-semibold text-foreground">Warnings and Errors</h3>
-                      {detailQuery.data.error_summary.length === 0 ? (
+                      {detailQuery.data.issues.length === 0 ? (
                         <p className="mt-4 text-sm text-muted-foreground">
-                          No recorded batch errors for this run.
+                          No recorded warnings or errors for this run.
                         </p>
                       ) : (
                         <ul className="mt-4 space-y-3">
-                          {detailQuery.data.error_summary.map((entry, index) => (
+                          {detailQuery.data.issues.map((issue, index) => (
                             <li
                               key={`${detailQuery.data.id}-error-${index}`}
-                              className="rounded-lg border border-border/70 bg-background px-3.5 py-3 text-sm text-muted-foreground"
+                              className={cn(
+                                'rounded-lg border px-3.5 py-3 text-sm text-muted-foreground',
+                                getIssueToneClassName(issue.severity),
+                              )}
                             >
-                              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-5">
-                                {JSON.stringify(entry, null, 2)}
-                              </pre>
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-semibold text-foreground">{issue.title}</p>
+                                  <Badge variant="outline" className="font-medium capitalize">
+                                    {issue.severity}
+                                  </Badge>
+                                  {issue.affected_batch != null ? (
+                                    <Badge variant="outline" className="font-medium">
+                                      Batch {issue.affected_batch + 1}
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                                <p className="text-sm text-foreground">{issue.summary}</p>
+                                <p className="text-sm text-muted-foreground">
+                                  Recommended action: {issue.recommended_action}
+                                </p>
+                                {issue.technical_details ? (
+                                  <details className="rounded-md border border-border/60 bg-background px-3 py-2">
+                                    <summary className="cursor-pointer text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                                      Technical details
+                                    </summary>
+                                    <div className="mt-2 space-y-2">
+                                      {issue.technical_code ? (
+                                        <p className="text-xs font-medium text-foreground">
+                                          Code: {issue.technical_code}
+                                        </p>
+                                      ) : null}
+                                      <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-5 text-muted-foreground">
+                                        {JSON.stringify(issue.technical_details, null, 2)}
+                                      </pre>
+                                    </div>
+                                  </details>
+                                ) : null}
+                              </div>
                             </li>
                           ))}
                         </ul>

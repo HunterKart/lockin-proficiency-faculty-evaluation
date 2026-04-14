@@ -107,7 +107,7 @@ Do:
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
 - Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, do not add a second footer summary or bespoke pagination controls beside `TablePagination`, hide pagination and its footer shell entirely when the current result set has zero rows, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
-- Page-level paginated tables and matrices must keep a stable body footprint equal to their active page size. Reuse `apps/frontend/src/components/common/page-table.tsx` for state rows/cards and filler rows instead of one-off height hacks or collapsing empty states.
+- Page-level paginated tables and matrices must keep a stable body footprint through shared state rows/cards in `apps/frontend/src/components/common/page-table.tsx`. Keep loading, empty, and error shells consistent without rendering fake blank data rows to pad partially filled pages.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.

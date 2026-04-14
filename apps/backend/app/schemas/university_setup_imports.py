@@ -83,6 +83,11 @@ class UniversitySetupImportOverviewResponse(CamelCaseModel):
     summary: UniversitySetupImportOverviewSummary
 
 
+class UniversitySetupImportDiscardResponse(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
+    discarded: bool = True
+
+
 class UniversitySetupReadinessStatus(CamelCaseModel):
     view: str
     title: str
@@ -103,6 +108,7 @@ __all__ = [
     'UniversitySetupImportOverviewStatusLiteral',
     'UniversitySetupImportOverviewSummary',
     'UniversitySetupImportPagination',
+    'UniversitySetupImportDiscardResponse',
     'UniversitySetupReadinessResponse',
     'UniversitySetupReadinessStatus',
     'UniversitySetupImportSessionBase',

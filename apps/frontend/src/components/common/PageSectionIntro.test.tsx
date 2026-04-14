@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 
 describe('PageSectionIntro', () => {
-  it('renders actions inside the header, omits subtitle copy, and keeps body content below it', () => {
+  it('renders actions and description inside the header, and keeps body content below it', () => {
     render(
       <PageSectionIntro
         eyebrow="Evaluations"
@@ -37,7 +37,7 @@ describe('PageSectionIntro', () => {
       'text-foreground',
       'sm:text-4xl',
     )
-    expect(within(header as HTMLElement).queryByText('Section description')).not.toBeInTheDocument()
+    expect(within(header as HTMLElement).getByText('Section description')).toBeInTheDocument()
     expect(
       within(header as HTMLElement).getByRole('button', { name: 'Primary action' }),
     ).toBeInTheDocument()

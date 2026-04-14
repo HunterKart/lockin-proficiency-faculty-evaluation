@@ -18,7 +18,15 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.db.session import async_session_factory
-from app.jobs.evaluation_analysis import reconcile_analysis_runs_on_startup
+from app.jobs.academic_rollover import (
+    ensure_next_school_year_rollover_job_scheduled,
+    is_missing_academic_rollover_schema_error,
+    reconcile_current_school_years_on_startup,
+)
+from app.jobs.evaluation_analysis import (
+    ensure_analysis_watchdog_job_scheduled,
+    reconcile_analysis_runs_on_startup,
+)
 from app.middleware.request_id import RequestIDMiddleware
 
 logger = logging.getLogger(__name__)
@@ -28,6 +36,24 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     _ = app
     await reconcile_analysis_runs_on_startup(session_factory=async_session_factory)
+    try:
+        ensure_analysis_watchdog_job_scheduled()
+    except Exception as exc:  # pragma: no cover - startup fallback logging
+        logger.warning('evaluation_analysis.watchdog_schedule_failed', extra={'reason': str(exc)})
+    try:
+        await reconcile_current_school_years_on_startup(session_factory=async_session_factory)
+    except Exception as exc:  # pragma: no cover - startup fallback logging
+        if is_missing_academic_rollover_schema_error(exc):
+            logger.warning(
+                'academic_rollover.bootstrap_skipped_missing_schema',
+                extra={'reason': str(exc)},
+            )
+        else:
+            raise
+    try:
+        ensure_next_school_year_rollover_job_scheduled()
+    except Exception as exc:  # pragma: no cover - startup fallback logging
+        logger.warning('academic_rollover.schedule_failed', extra={'reason': str(exc)})
     yield
 
 

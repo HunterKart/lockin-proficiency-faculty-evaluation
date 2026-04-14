@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 
 import type { AnalysisSentimentLabel, AnalysisTextResponseItem } from '@/api/evaluations/analysis'
-import {
-  TablePagination,
-  shouldRenderTablePagination,
-  type TablePaginationState,
-} from '@/components/common/TablePagination'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import {
   Dialog,
   DialogContent,

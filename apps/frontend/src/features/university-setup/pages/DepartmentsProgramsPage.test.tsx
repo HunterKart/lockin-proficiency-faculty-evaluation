@@ -11,10 +11,12 @@ import {
   createDepartment,
   createMajorDepartment,
   createProgram,
+  discardDepartmentsProgramsImportSession,
   deleteDepartment,
   deleteMajorDepartment,
   deleteProgram,
   downloadDepartmentsProgramsTemplate,
+  getActiveDepartmentsProgramsImportSession,
   getDepartmentsProgramsImportSession,
   listDepartmentsPrograms,
   listDepartmentsProgramsImportRows,
@@ -35,6 +37,11 @@ const routerStateMock = {
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigateMock,
+  useBlocker: () => ({
+    status: 'idle',
+    reset: vi.fn(),
+    proceed: vi.fn(),
+  }),
   useRouterState: ({
     select,
   }: {
@@ -53,7 +60,9 @@ vi.mock('@/api/university-admin/university-setup', () => ({
   listDepartmentsPrograms: vi.fn(),
   analyzeDepartmentsProgramsImport: vi.fn(),
   applyDepartmentsProgramsImport: vi.fn(),
+  discardDepartmentsProgramsImportSession: vi.fn(),
   downloadDepartmentsProgramsTemplate: vi.fn(),
+  getActiveDepartmentsProgramsImportSession: vi.fn(),
   getDepartmentsProgramsImportSession: vi.fn(),
   listDepartmentsProgramsImportRows: vi.fn(),
   createMajorDepartment: vi.fn(),
@@ -167,6 +176,11 @@ const COMPLETED_IMPORT_SESSION = {
   },
 }
 
+const QUEUED_IMPORT_SESSION = {
+  ...READY_IMPORT_SESSION,
+  status: 'apply_queued' as const,
+}
+
 describe('DepartmentsProgramsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -203,6 +217,11 @@ describe('DepartmentsProgramsPage', () => {
     vi.mocked(applyDepartmentsProgramsImport).mockResolvedValue(
       structuredClone(COMPLETED_IMPORT_SESSION),
     )
+    vi.mocked(discardDepartmentsProgramsImportSession).mockResolvedValue({
+      sessionId: READY_IMPORT_SESSION.sessionId,
+      discarded: true,
+    })
+    vi.mocked(getActiveDepartmentsProgramsImportSession).mockResolvedValue(null)
     vi.mocked(getDepartmentsProgramsImportSession).mockResolvedValue(
       structuredClone(READY_IMPORT_SESSION),
     )
@@ -237,7 +256,7 @@ describe('DepartmentsProgramsPage', () => {
       ],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 2,
         totalPages: 1,
       },
@@ -288,7 +307,9 @@ describe('DepartmentsProgramsPage', () => {
     await screen.findByText('College of Computer Science')
 
     await user.click(screen.getByRole('button', { name: /Add Department/i }))
-    await user.click(screen.getByRole('button', { name: /Departments Create a department\. Choose/i }))
+    await user.click(
+      screen.getByRole('button', { name: /Departments Create a department\. Choose/i }),
+    )
 
     const dialog = screen.getByRole('dialog', { name: /Add Academic Structure/i })
     await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i, dialog)
@@ -406,21 +427,21 @@ describe('DepartmentsProgramsPage', () => {
     )
   })
 
-  it('deletes persisted department and program rows after confirmation', async () => {
+  it('archives persisted department and program rows after confirmation', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<DepartmentsProgramsPage />)
     await screen.findByText('College of Computer Science')
 
     await user.click(
-      screen.getByRole('button', { name: /Delete department Basic Education Department/i }),
+      screen.getByRole('button', { name: /Archive department Basic Education Department/i }),
     )
-    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await user.click(screen.getByRole('button', { name: /^Archive$/i }))
     await waitFor(() => expect(deleteDepartment).toHaveBeenCalledWith(101))
 
     await user.click(screen.getByRole('button', { name: /Expand College of Computer Science/i }))
-    await user.click(screen.getByRole('button', { name: /Delete program BS Computer Science/i }))
-    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await user.click(screen.getByRole('button', { name: /Archive program BS Computer Science/i }))
+    await user.click(screen.getByRole('button', { name: /^Archive$/i }))
     await waitFor(() => expect(deleteProgram).toHaveBeenCalledWith(1000))
   })
 
@@ -484,15 +505,15 @@ describe('DepartmentsProgramsPage', () => {
     )
   })
 
-  it('deletes a major department from the management dialog', async () => {
+  it('archives a major department from the management dialog', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
     renderWithQueryClient(<DepartmentsProgramsPage />)
     await screen.findByText('College of Computer Science')
 
     await user.click(screen.getByRole('button', { name: /Manage Major Departments/i }))
-    await user.click(screen.getByRole('button', { name: /Delete major department College/i }))
-    await user.click(screen.getByRole('button', { name: /^Delete$/i }))
+    await user.click(screen.getByRole('button', { name: /Archive major department College/i }))
+    await user.click(screen.getByRole('button', { name: /^Archive$/i }))
 
     await waitFor(() => expect(deleteMajorDepartment).toHaveBeenCalledWith(1))
   })
@@ -504,7 +525,7 @@ describe('DepartmentsProgramsPage', () => {
     await screen.findByText('College of Computer Science')
 
     await user.click(screen.getByRole('button', { name: /^Import$/i }))
-    await user.click(screen.getByRole('button', { name: /Download Template/i }))
+    await user.click(screen.getByRole('button', { name: /Download import template/i }))
 
     expect(downloadDepartmentsProgramsTemplate).toHaveBeenCalledTimes(1)
   })
@@ -551,6 +572,44 @@ describe('DepartmentsProgramsPage', () => {
     )
   })
 
+  it('does not refetch departments/programs list while import is only queued', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(applyDepartmentsProgramsImport).mockResolvedValueOnce(
+      structuredClone(QUEUED_IMPORT_SESSION),
+    )
+
+    renderWithQueryClient(<DepartmentsProgramsPage />)
+    await screen.findByText('College of Computer Science')
+    const initialListCalls = vi.mocked(listDepartmentsPrograms).mock.calls.length
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+    const dialog = screen.getByRole('dialog', { name: /Import Departments & Programs/i })
+    await user.upload(
+      within(dialog).getByLabelText(/CSV File/i),
+      new File(
+        [
+          'row_type,entity_code,entity_name,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n' +
+            'department,COE,College of Engineering,COL,,DH-1001,Dahlia,Head\n',
+        ],
+        'departments_programs.csv',
+        { type: 'text/csv' },
+      ),
+    )
+    await user.click(within(dialog).getByRole('button', { name: /Analyze File/i }))
+    const reviewDialog = await screen.findByRole('dialog', {
+      name: /Import Departments & Programs/i,
+    })
+    await user.click(within(reviewDialog).getByRole('button', { name: /^Import Rows$/i }))
+
+    await waitFor(() =>
+      expect(applyDepartmentsProgramsImport).toHaveBeenCalledWith({
+        sessionId: 71,
+        duplicateMode: 'replace',
+      }),
+    )
+    expect(listDepartmentsPrograms).toHaveBeenCalledTimes(initialListCalls)
+  })
+
   it('keeps final import disabled when analysis returns blocking errors', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     vi.mocked(analyzeDepartmentsProgramsImport).mockResolvedValueOnce({
@@ -587,7 +646,7 @@ describe('DepartmentsProgramsPage', () => {
       ],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 1,
         totalPages: 1,
       },
@@ -616,13 +675,13 @@ describe('DepartmentsProgramsPage', () => {
     const reviewDialog = await screen.findByRole('dialog', {
       name: /Import Departments & Programs/i,
     })
-    expect(await within(reviewDialog).findByText(/Rows with errors/i)).toBeInTheDocument()
+    expect(await within(reviewDialog).findByText(/Issue summary/i)).toBeInTheDocument()
     await user.click(
-      within(reviewDialog).getByRole('button', { name: /Show errored rows summary/i }),
+      within(reviewDialog).getByRole('button', { name: /Show import issue summary/i }),
     )
     expect(
       within(reviewDialog).getAllByText(/Unknown major department alias "UNKNOWN"\./i),
-    ).toHaveLength(2)
+    ).toHaveLength(1)
 
     const importButton = await within(reviewDialog).findByRole('button', { name: /^Import Rows$/i })
     expect(importButton).toBeDisabled()
@@ -812,7 +871,7 @@ describe('DepartmentsProgramsPage', () => {
       ],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 13,
         totalPages: 2,
       },
@@ -835,7 +894,7 @@ describe('DepartmentsProgramsPage', () => {
       ],
       pagination: {
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         totalItems: 6,
         totalPages: 1,
       },
@@ -848,14 +907,14 @@ describe('DepartmentsProgramsPage', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /Import Departments & Programs/i })
     await user.click(
-      within(dialog).getByRole('button', { name: /Filter import rows by row type/i }),
+      await within(dialog).findByRole('button', { name: /Filter import rows by row type/i }),
     )
     await user.click(await screen.findByRole('menuitem', { name: /^Programs$/i }))
     await waitFor(() =>
       expect(listDepartmentsProgramsImportRows).toHaveBeenLastCalledWith({
         sessionId: 73,
         page: 1,
-        pageSize: 10,
+        pageSize: 5,
         status: 'all',
         rowType: 'program',
       }),

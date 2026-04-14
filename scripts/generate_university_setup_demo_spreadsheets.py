@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -38,9 +39,10 @@ _parse_historical_evaluation_tabular_rows = (
 )
 
 SOURCE_ROOT = REPO_ROOT / 'docs' / 'temp'
+SOURCE_DATA_ROOT = SOURCE_ROOT / 'Evaluation Data'
 GENERATED_ROOT = SOURCE_ROOT / 'university-setup-generated'
 HISTORICAL_GENERATED_ROOT = GENERATED_ROOT / 'historical-evaluations-canonical'
-AUDIT_WORKBOOK_PATH = REPO_ROOT / 'output' / 'spreadsheet' / 'historical-evaluations-audit.xlsx'
+AUDIT_WORKBOOK_PATH = GENERATED_ROOT / 'historical-evaluations-audit.xlsx'
 
 EXPECTED_SECTION_NUMBERS = (1, 2, 3, 4, 5)
 EXPECTED_SECTION_VALUE_COUNTS = {1: 8, 2: 16, 3: 7, 4: 11, 5: 11}
@@ -119,6 +121,8 @@ class SourceAudit:
     invalid_section_count_rows: int = 0
     invalid_rating_count_rows: int = 0
     invalid_rating_value_rows: int = 0
+    exact_duplicate_rows: int = 0
+    same_key_variant_rows: int = 0
     action: str = ''
     recommended_chunk_count: int = 0
 
@@ -154,7 +158,7 @@ class HistoricalCanonicalChunk:
 
 
 def _iter_source_paths() -> list[Path]:
-    return sorted(SOURCE_ROOT.rglob('*.xlsx'))
+    return sorted(SOURCE_DATA_ROOT.rglob('*.xlsx'))
 
 
 def _parse_source_meta(path: Path) -> SourceMeta:
@@ -162,13 +166,13 @@ def _parse_source_meta(path: Path) -> SourceMeta:
     source_index_match = re.match(r'(\d+)\.', folder)
     source_index = int(source_index_match.group(1)) if source_index_match else 0
     education_stem = path.stem.casefold()
-    if education_stem in {'basiced', 'be'}:
+    if re.search(r'\b(?:basiced|be)\w*', education_stem):
         education_level = 'basic_ed'
         education_level_label = 'Basic Ed'
-    elif education_stem in {'seniorhigh', 'sh'}:
+    elif re.search(r'\b(?:seniorhigh|sh)\w*', education_stem):
         education_level = 'senior_high'
         education_level_label = 'Senior High'
-    elif education_stem in {'college', 'cl'}:
+    elif re.search(r'\b(?:college|cl)\w*', education_stem):
         education_level = 'college'
         education_level_label = 'College'
     else:
@@ -224,6 +228,52 @@ def _canonical_headers(raw_headers: Iterable[Any]) -> tuple[dict[int, str], list
     return canonical_headers, normalized_headers, duplicates
 
 
+def _normalize_source_header_name(value: Any) -> str | None:
+    normalized = re.sub(r'[^a-z0-9]+', '_', str(value or '').strip().lower()).strip('_')
+    return normalized or None
+
+
+def _locate_header_row(
+    raw_rows: Iterable[tuple[Any, ...]],
+    *,
+    preview_limit: int = 5,
+) -> tuple[int, list[Any], Iterable[tuple[Any, ...]]]:
+    preview_rows: list[tuple[int, list[Any]]] = []
+    row_iterator = iter(raw_rows)
+    required_headers = set(HISTORICAL_IMPORT_REQUIRED_HEADERS)
+    best_match: tuple[int, int, list[Any]] | None = None
+
+    for row_number in range(1, preview_limit + 1):
+        try:
+            raw_row = next(row_iterator)
+        except StopIteration as exc:
+            raise ValueError('Workbook ended before header row was found') from exc
+
+        row_values = list(raw_row)
+        _canonical, normalized_headers, _duplicates = _canonical_headers(row_values)
+        recognized_headers = set(normalized_headers)
+        score = len(recognized_headers & required_headers)
+        preview_rows.append((row_number, row_values))
+
+        if best_match is None or score > best_match[1]:
+            best_match = (row_number, score, row_values)
+
+        if score >= 6 and 'registered_on' in recognized_headers:
+            buffered_rows = [
+                values for candidate_row, values in preview_rows if candidate_row > row_number
+            ]
+            return row_number, row_values, chain(buffered_rows, row_iterator)
+
+    if best_match is None or best_match[1] == 0:
+        raise ValueError('Unable to locate historical import header row')
+
+    header_row_number, _score, header_row = best_match
+    buffered_rows = [
+        values for candidate_row, values in preview_rows if candidate_row > header_row_number
+    ]
+    return header_row_number, header_row, chain(buffered_rows, row_iterator)
+
+
 def _coerce_cell(value: Any) -> str:
     if value is None:
         return ''
@@ -254,7 +304,7 @@ def _normalize_name_for_import(raw: str | None, *, field_label: str) -> str | No
 
 
 def _row_tag_count(path: Path) -> int:
-    pattern = re.compile(br'<row r="(\d+)"')
+    pattern = re.compile(rb'<row r="(\d+)"')
     with ZipFile(path) as archive:
         sheet_name = [
             name for name in archive.namelist() if name.startswith('xl/worksheets/sheet')
@@ -316,6 +366,24 @@ def _subject_code_from_label(
 
 def _normalized_subject_key(label: str) -> str:
     return ' '.join(label.upper().split())
+
+
+def _clean_subject_label(label: str | None) -> str | None:
+    candidate = ' '.join(str(label or '').split())
+    return candidate or None
+
+
+def _historical_row_signature(row: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    return tuple((header, row.get(header, '')) for header in HISTORICAL_TEMPLATE_HEADERS)
+
+
+def _historical_duplicate_key(row: dict[str, str]) -> tuple[str, str, str] | None:
+    student_school_id = _normalize_historical_optional(row.get('student_school_id'))
+    subject_offering_edp_code = _normalize_historical_optional(row.get('subject_offering_edp_code'))
+    registered_on = _normalize_historical_optional(row.get('registered_on'))
+    if student_school_id is None or subject_offering_edp_code is None or registered_on is None:
+        return None
+    return (student_school_id, subject_offering_edp_code, registered_on)
 
 
 def _synthetic_edp_code(raw_edp_code: str, academic_year_label: str, semester_label: str) -> str:
@@ -389,6 +457,7 @@ def _build_audit_workbook(
     source_audits: list[SourceAudit],
     derived: DerivedFiles,
     generated_file_paths: dict[str, Path],
+    collected: dict[str, Any],
 ) -> None:
     AUDIT_WORKBOOK_PATH.parent.mkdir(parents=True, exist_ok=True)
     workbook = Workbook()
@@ -398,21 +467,46 @@ def _build_audit_workbook(
 
     overview.append(['Historical Evaluations Audit'])
     overview.append(['Generated at', datetime.now().isoformat(timespec='seconds')])
-    overview.append(['Source root', str(SOURCE_ROOT)])
+    overview.append(['Source root', str(SOURCE_DATA_ROOT)])
     overview.append(['Generated CSV root', str(GENERATED_ROOT)])
     overview.append([])
     overview.append(['Metric', 'Value'])
-    overview.append(['Source workbooks', '=COUNTA(\'Source Files\'!A2:A1048576)'])
-    overview.append(['Direct XLSX safe', '=COUNTIF(\'Source Files\'!K:K,"direct_xlsx_safe")'])
-    overview.append(['Convert to CSV', '=COUNTIF(\'Source Files\'!K:K,"convert_to_csv")'])
-    overview.append(['Split required', '=COUNTIF(\'Source Files\'!K:K,"split_required")'])
-    overview.append(['Historical canonical rows', '=SUM(\'Source Files\'!L:L)'])
+    overview.append(['Source workbooks', len(source_audits)])
+    overview.append(
+        [
+            'Direct XLSX safe',
+            sum(1 for audit in source_audits if audit.action == 'direct_xlsx_safe'),
+        ]
+    )
+    overview.append(
+        ['Convert to CSV', sum(1 for audit in source_audits if audit.action == 'convert_to_csv')]
+    )
+    overview.append(
+        ['Split required', sum(1 for audit in source_audits if audit.action == 'split_required')]
+    )
+    overview.append(
+        ['Historical canonical rows', sum(audit.compatible_row_count for audit in source_audits)]
+    )
     overview.append(['Departments rows', len(derived.departments_programs_rows)])
     overview.append(['Users rows', len(derived.users_rows)])
     overview.append(['Subjects rows', len(derived.subjects_rows)])
     overview.append(['Subject offerings rows', len(derived.subject_offerings_rows)])
     overview.append(['Enrollments rows', len(derived.enrollments_rows)])
     overview.append(['Skipped derivation rows', len(derived.skips)])
+    overview.append(
+        ['Exact historical duplicates dropped', len(collected['exact_historical_duplicates'])]
+    )
+    overview.append(
+        ['Same-key historical variants', len(collected['same_key_historical_variants'])]
+    )
+    overview.append(['Subject title variants', len(collected['subject_title_variants'])])
+    overview.append(['Raw EDP reused across terms', len(collected['raw_edp_term_reuse'])])
+    overview.append(
+        [
+            'Exact generated user duplicates dropped',
+            len(collected['exact_generated_user_duplicates']),
+        ]
+    )
     overview.append(['Program collisions', len(derived.collisions['program_mappings'])])
     overview.append(['Student profile collisions', len(derived.collisions['student_profiles'])])
     overview.append(['Faculty profile collisions', len(derived.collisions['faculty_profiles'])])
@@ -456,6 +550,8 @@ def _build_audit_workbook(
             'invalid_section_count_rows',
             'invalid_rating_count_rows',
             'invalid_rating_value_rows',
+            'exact_duplicate_rows',
+            'same_key_variant_rows',
         ]
     )
     for audit in source_audits:
@@ -483,6 +579,8 @@ def _build_audit_workbook(
                 audit.invalid_section_count_rows,
                 audit.invalid_rating_count_rows,
                 audit.invalid_rating_value_rows,
+                audit.exact_duplicate_rows,
+                audit.same_key_variant_rows,
             ]
         )
     _apply_header_style(source_sheet[1])
@@ -518,6 +616,95 @@ def _build_audit_workbook(
     _apply_header_style(summary_sheet[1])
     _apply_table_style(summary_sheet)
 
+    exact_dups_sheet = workbook.create_sheet('Historical Exact Dups')
+    exact_dups_sheet.append(
+        [
+            'source_path',
+            'row_number',
+            'first_row_number',
+            'student_school_id',
+            'subject_offering_edp_code',
+            'registered_on',
+        ]
+    )
+    for item in collected['exact_historical_duplicates']:
+        exact_dups_sheet.append(
+            [
+                item['source_path'],
+                item['row_number'],
+                item['first_row_number'],
+                item['student_school_id'],
+                item['subject_offering_edp_code'],
+                item['registered_on'],
+            ]
+        )
+    _apply_header_style(exact_dups_sheet[1])
+    _apply_table_style(exact_dups_sheet)
+
+    variant_dups_sheet = workbook.create_sheet('Historical Key Variants')
+    variant_dups_sheet.append(
+        [
+            'source_path',
+            'row_number',
+            'first_row_number',
+            'student_school_id',
+            'subject_offering_edp_code',
+            'registered_on',
+        ]
+    )
+    for item in collected['same_key_historical_variants']:
+        variant_dups_sheet.append(
+            [
+                item['source_path'],
+                item['row_number'],
+                item['first_row_number'],
+                item['student_school_id'],
+                item['subject_offering_edp_code'],
+                item['registered_on'],
+            ]
+        )
+    _apply_header_style(variant_dups_sheet[1])
+    _apply_table_style(variant_dups_sheet)
+
+    title_variants_sheet = workbook.create_sheet('Subject Title Variants')
+    title_variants_sheet.append(['normalized_key', 'variants'])
+    for item in collected['subject_title_variants']:
+        title_variants_sheet.append([item['normalized_key'], item['variants']])
+    _apply_header_style(title_variants_sheet[1])
+    _apply_table_style(title_variants_sheet)
+
+    raw_edp_sheet = workbook.create_sheet('Raw EDP Reuse')
+    raw_edp_sheet.append(['raw_edp_code', 'term_count', 'terms'])
+    for item in collected['raw_edp_term_reuse']:
+        raw_edp_sheet.append([item['raw_edp_code'], item['term_count'], item['terms']])
+    _apply_header_style(raw_edp_sheet[1])
+    _apply_table_style(raw_edp_sheet)
+
+    generated_user_dups_sheet = workbook.create_sheet('Generated User Dups')
+    generated_user_dups_sheet.append(
+        [
+            'role',
+            'school_id',
+            'last_name',
+            'first_name',
+            'department_alias',
+            'program_code',
+        ]
+    )
+    for item in collected['exact_generated_user_duplicates']:
+        generated_user_dups_sheet.append(
+            [
+                item['role'],
+                item['school_id'],
+                item['last_name'],
+                item['first_name'],
+                item['department_alias'],
+                item['program_code'],
+            ]
+        )
+    _apply_header_style(generated_user_dups_sheet[1])
+    _apply_table_style(generated_user_dups_sheet)
+
     collisions_sheet = workbook.create_sheet('Collisions')
     collisions_sheet.append(['type', 'key', 'details'])
     for collision_type, items in derived.collisions.items():
@@ -538,11 +725,21 @@ def _build_audit_workbook(
     workbook.save(AUDIT_WORKBOOK_PATH)
 
 
-def _most_common_choice(counter: Counter[tuple[Any, ...]]) -> tuple[Any, ...]:
+def _choice_is_blank(choice: Any) -> bool:
+    if isinstance(choice, tuple):
+        return all(not str(part).strip() for part in choice)
+    return not str(choice).strip()
+
+
+def _most_common_choice(counter: Counter[Any], *, prefer_non_empty: bool = False) -> Any:
     ranked = sorted(
         counter.items(),
         key=lambda item: (-item[1], tuple(str(part) for part in item[0])),
     )
+    if prefer_non_empty:
+        for choice, _count in ranked:
+            if not _choice_is_blank(choice):
+                return choice
     return ranked[0][0]
 
 
@@ -567,14 +764,26 @@ def _collect_data() -> tuple[
         defaultdict(Counter)
     )
     enrollment_pairs: Counter[tuple[str, str, str, str]] = Counter()
+    exact_historical_duplicates: list[dict[str, Any]] = []
+    same_key_historical_variants: list[dict[str, Any]] = []
     for path in _iter_source_paths():
         source_meta = _parse_source_meta(path)
         canonical_import_rows: list[dict[str, str]] = []
+        seen_canonical_signatures: dict[tuple[tuple[str, str], ...], int] = {}
+        seen_duplicate_keys: dict[
+            tuple[str, str, str], tuple[int, tuple[tuple[str, str], ...]]
+        ] = {}
         workbook = load_workbook(path, read_only=True, data_only=True)
         sheet = workbook[workbook.sheetnames[0]]
-        raw_rows = sheet.iter_rows(values_only=True)
-        raw_headers = list(next(raw_rows))
+        header_row_number, raw_headers, raw_rows = _locate_header_row(
+            sheet.iter_rows(values_only=True)
+        )
         canonical_headers, normalized_headers, duplicate_headers = _canonical_headers(raw_headers)
+        source_headers = {
+            index: normalized
+            for index, raw_header in enumerate(raw_headers)
+            if (normalized := _normalize_source_header_name(raw_header)) is not None
+        }
         seen_headers = set(normalized_headers)
         missing_headers = [
             header for header in HISTORICAL_IMPORT_REQUIRED_HEADERS if header not in seen_headers
@@ -605,11 +814,15 @@ def _collect_data() -> tuple[
             open_response_orders=open_response_orders,
         )
 
-        for _row_number, raw_values in enumerate(raw_rows, start=2):
+        for row_number, raw_values in enumerate(raw_rows, start=header_row_number + 1):
             values = list(raw_values)
             canonical_row = {
                 canonical: _coerce_cell(values[index] if index < len(values) else None)
                 for index, canonical in canonical_headers.items()
+            }
+            source_row = {
+                header_name: _coerce_cell(values[index] if index < len(values) else None)
+                for index, header_name in source_headers.items()
             }
             if not any(_normalize_historical_optional(value) for value in canonical_row.values()):
                 continue
@@ -630,16 +843,22 @@ def _collect_data() -> tuple[
             major_department = _normalize_historical_optional(
                 canonical_row.get('major_department_label')
             )
+            if major_department is None:
+                major_department = _normalize_historical_optional(source_row.get('department'))
             department = _normalize_historical_optional(canonical_row.get('department_label'))
+            if department is None:
+                department = _normalize_historical_optional(
+                    source_row.get('course_department_abbr')
+                )
             program = _normalize_historical_optional(canonical_row.get('program_label'))
             class_section = _normalize_historical_optional(canonical_row.get('class_section_label'))
             subject_edp_code = _normalize_historical_optional(
                 canonical_row.get('subject_offering_edp_code')
             )
-            subject_label = _normalize_historical_optional(canonical_row.get('subject_title'))
-            subject_sub_type = _normalize_historical_optional(
-                canonical_row.get('subject_sub_type')
+            subject_label = _clean_subject_label(
+                _normalize_historical_optional(canonical_row.get('subject_title'))
             )
+            subject_sub_type = _normalize_historical_optional(canonical_row.get('subject_sub_type'))
             faculty_school_id = _normalize_historical_optional(
                 canonical_row.get('faculty_school_id')
             )
@@ -677,9 +896,11 @@ def _collect_data() -> tuple[
             for section_number in section_numbers:
                 rating_values_csv = canonical_row.get(f'section_{section_number}_values', '')
                 section_score = canonical_row.get(f'section_{section_number}_score', '')
-                if not _normalize_historical_optional(
-                    rating_values_csv
-                ) and not _normalize_historical_optional(section_score):
+                normalized_rating_values = _normalize_historical_optional(rating_values_csv)
+                normalized_section_score = _normalize_historical_optional(section_score)
+                if not normalized_rating_values and (
+                    normalized_section_score is None or normalized_section_score in {'0', '0.0'}
+                ):
                     continue
                 provided_sections.append(section_number)
                 rating_values = _parse_historical_rating_values(rating_values_csv)
@@ -712,8 +933,47 @@ def _collect_data() -> tuple[
                 and not invalid_rating_value
             )
             if is_parser_compatible:
-                audit.compatible_row_count += 1
-                canonical_import_rows.append(_historical_canonical_row(canonical_row))
+                exported_row = _historical_canonical_row(canonical_row)
+                signature = _historical_row_signature(exported_row)
+                first_seen_row_number = seen_canonical_signatures.get(signature)
+                if first_seen_row_number is not None:
+                    audit.exact_duplicate_rows += 1
+                    exact_historical_duplicates.append(
+                        {
+                            'source_path': str(path.relative_to(REPO_ROOT)),
+                            'row_number': row_number,
+                            'first_row_number': first_seen_row_number,
+                            'student_school_id': exported_row.get('student_school_id', ''),
+                            'subject_offering_edp_code': exported_row.get(
+                                'subject_offering_edp_code', ''
+                            ),
+                            'registered_on': exported_row.get('registered_on', ''),
+                        }
+                    )
+                else:
+                    duplicate_key = _historical_duplicate_key(exported_row)
+                    if duplicate_key is not None and duplicate_key in seen_duplicate_keys:
+                        first_key_row_number, first_signature = seen_duplicate_keys[duplicate_key]
+                        if first_signature != signature:
+                            audit.same_key_variant_rows += 1
+                            same_key_historical_variants.append(
+                                {
+                                    'source_path': str(path.relative_to(REPO_ROOT)),
+                                    'row_number': row_number,
+                                    'first_row_number': first_key_row_number,
+                                    'student_school_id': exported_row.get('student_school_id', ''),
+                                    'subject_offering_edp_code': exported_row.get(
+                                        'subject_offering_edp_code', ''
+                                    ),
+                                    'registered_on': exported_row.get('registered_on', ''),
+                                }
+                            )
+                    else:
+                        if duplicate_key is not None:
+                            seen_duplicate_keys[duplicate_key] = (row_number, signature)
+                    seen_canonical_signatures[signature] = row_number
+                    audit.compatible_row_count += 1
+                    canonical_import_rows.append(exported_row)
 
             if student_school_id is not None:
                 try:
@@ -808,15 +1068,53 @@ def _collect_data() -> tuple[
             }
         )
 
-    return source_audits, historical_manifest_rows, historical_sources, {
-        'department_major_counts': department_major_counts,
-        'program_department_counts': program_department_counts,
-        'student_profile_counts': student_profile_counts,
-        'faculty_profile_counts': faculty_profile_counts,
-        'subject_label_display': subject_label_display,
-        'offering_group_counts': offering_group_counts,
-        'enrollment_pairs': enrollment_pairs,
-    }
+    subject_title_variants = [
+        {
+            'normalized_key': subject_key,
+            'variants': ', '.join(
+                f'{label} ({count})'
+                for label, count in sorted(counter.items(), key=lambda item: (-item[1], item[0]))
+            ),
+        }
+        for subject_key, counter in sorted(subject_label_display.items())
+        if len(counter) > 1
+    ]
+    raw_edp_term_reuse = []
+    raw_edp_groups: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+    for offering_key in sorted(offering_group_counts):
+        raw_edp_groups[offering_key[0]].append(offering_key)
+    for raw_edp_code, offering_keys in sorted(raw_edp_groups.items()):
+        if len(offering_keys) <= 1:
+            continue
+        raw_edp_term_reuse.append(
+            {
+                'raw_edp_code': raw_edp_code,
+                'term_count': len(offering_keys),
+                'terms': ', '.join(
+                    f'{academic_year_label} · {semester_label}'
+                    for _, academic_year_label, semester_label in offering_keys
+                ),
+            }
+        )
+
+    return (
+        source_audits,
+        historical_manifest_rows,
+        historical_sources,
+        {
+            'department_major_counts': department_major_counts,
+            'program_department_counts': program_department_counts,
+            'student_profile_counts': student_profile_counts,
+            'faculty_profile_counts': faculty_profile_counts,
+            'subject_label_display': subject_label_display,
+            'offering_group_counts': offering_group_counts,
+            'enrollment_pairs': enrollment_pairs,
+            'exact_historical_duplicates': exact_historical_duplicates,
+            'same_key_historical_variants': same_key_historical_variants,
+            'subject_title_variants': subject_title_variants,
+            'raw_edp_term_reuse': raw_edp_term_reuse,
+        },
+    )
 
 
 def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
@@ -827,13 +1125,17 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
     subject_label_display = collected['subject_label_display']
     offering_group_counts = collected['offering_group_counts']
     enrollment_pairs: Counter[tuple[str, str, str, str]] = collected['enrollment_pairs']
+    collected['exact_generated_user_duplicates'] = []
 
     skips: list[dict[str, Any]] = []
     collisions: dict[str, list[dict[str, Any]]] = defaultdict(list)
 
     canonical_department_major: dict[str, str] = {}
     for department_alias, counter in sorted(department_major_counts.items()):
-        canonical_department_major[department_alias] = _most_common_choice(counter)
+        canonical_department_major[department_alias] = _most_common_choice(
+            counter,
+            prefer_non_empty=True,
+        )
         if len(counter) > 1:
             collisions['program_mappings'].append(
                 {
@@ -844,7 +1146,10 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
 
     canonical_program_department: dict[str, str] = {}
     for program_code, counter in sorted(program_department_counts.items()):
-        canonical_program_department[program_code] = _most_common_choice(counter)
+        canonical_program_department[program_code] = _most_common_choice(
+            counter,
+            prefer_non_empty=True,
+        )
         if len(counter) > 1:
             collisions['program_mappings'].append(
                 {
@@ -957,8 +1262,7 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
                     'source_path': '',
                     'row_number': '',
                     'reason': (
-                        f'Faculty {school_id} resolved to unknown department '
-                        f'{department_alias}.'
+                        f'Faculty {school_id} resolved to unknown department {department_alias}.'
                     ),
                 }
             )
@@ -1048,8 +1352,7 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
                     'source_path': '',
                     'row_number': '',
                     'reason': (
-                        f'Offering {offering_key} references missing faculty '
-                        f'{faculty_school_id}.'
+                        f'Offering {offering_key} references missing faculty {faculty_school_id}.'
                     ),
                 }
             )
@@ -1073,6 +1376,7 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
                 'semester': semester_label,
                 'modality': 'Face-to-Face',
                 'edp_code': offering_key_to_import_edp_code[offering_key],
+                'historical_edp_code': raw_edp_code,
                 'subject_code': subject_code,
                 'faculty_school_id': faculty_school_id,
                 'subject_type': subject_type,
@@ -1119,6 +1423,17 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
             {'student_school_id': student_school_id, 'edp_code': import_edp_code}
         )
 
+    deduped_users_rows: list[dict[str, Any]] = []
+    seen_user_rows: set[tuple[tuple[str, Any], ...]] = set()
+    for row in users_rows:
+        signature = tuple(sorted(row.items()))
+        if signature in seen_user_rows:
+            collected['exact_generated_user_duplicates'].append(dict(row))
+            continue
+        seen_user_rows.add(signature)
+        deduped_users_rows.append(row)
+    users_rows = deduped_users_rows
+
     return DerivedFiles(
         departments_programs_rows=departments_programs_rows,
         users_rows=users_rows,
@@ -1151,12 +1466,8 @@ def _validate_generated_files(derived: DerivedFiles) -> None:
         if row['row_type'] == 'program'
     }
     subject_codes = {row['subject_code'] for row in derived.subjects_rows}
-    faculty_ids = {
-        row['school_id'] for row in derived.users_rows if row['role'] == 'faculty'
-    }
-    student_ids = {
-        row['school_id'] for row in derived.users_rows if row['role'] == 'student'
-    }
+    faculty_ids = {row['school_id'] for row in derived.users_rows if row['role'] == 'faculty'}
+    student_ids = {row['school_id'] for row in derived.users_rows if row['role'] == 'student'}
     offering_edp_codes = {row['edp_code'] for row in derived.subject_offerings_rows}
 
     assert len(department_aliases) == len(
@@ -1368,6 +1679,7 @@ def main() -> None:
             'semester',
             'modality',
             'edp_code',
+            'historical_edp_code',
             'subject_code',
             'faculty_school_id',
             'subject_type',
@@ -1384,7 +1696,7 @@ def main() -> None:
         derived.enrollments_rows,
     )
 
-    _build_audit_workbook(source_audits, derived, generated_paths)
+    _build_audit_workbook(source_audits, derived, generated_paths, collected)
 
     print(f'Wrote audit workbook: {AUDIT_WORKBOOK_PATH}')
     for artifact, path in generated_paths.items():

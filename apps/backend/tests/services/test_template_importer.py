@@ -1,13 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
+import time
 from collections import Counter
 from pathlib import Path
 
 import pytest
 from app.core.config import settings
 from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType
+from app.schemas.evaluations.templates import (
+    TemplateCriterionInput,
+    TemplateImportPreviewData,
+    TemplateQuestionInput,
+)
 from app.services.evaluations.exceptions import TemplateExportError
 from app.services.evaluations.template_examples import ExampleQuestion, TemplateExampleFactory
 from app.services.evaluations.template_exporter import TemplateExporter
@@ -93,6 +100,46 @@ async def test_importer_accepts_human_headers_without_mapping() -> None:
     assert len(preview.questions) == 3
     assert preview.questions[1].type == QuestionType.LIKERT
     assert preview.questions[2].type == QuestionType.OPEN_ENDED
+
+
+@pytest.mark.asyncio
+async def test_importer_offloads_blocking_preview_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    importer = TemplateImporter(settings=settings)
+    upload = UploadFile(filename='sample.csv', file=io.BytesIO(b'header\nvalue\n'))
+
+    def fake_build_preview_from_raw(**_: object) -> TemplateImportPreviewData:
+        time.sleep(0.15)
+        return TemplateImportPreviewData(
+            criteria=[
+                TemplateCriterionInput(title='Teaching', weight_pct=100, order_index=0),
+            ],
+            questions=[
+                TemplateQuestionInput(
+                    criterion_id=None,
+                    type=QuestionType.LIKERT,
+                    prompt='Question',
+                    is_required=True,
+                    order_index=0,
+                ),
+            ],
+            suggested_name='sample',
+        )
+
+    monkeypatch.setattr(importer, '_build_preview_from_raw', fake_build_preview_from_raw)
+
+    task = asyncio.create_task(
+        importer.build_preview(
+            file=upload,
+            intended_evaluator=IntendedEvaluator.STUDENT,
+            likert_scale=LikertScale.FIVE_POINT,
+        )
+    )
+
+    await asyncio.sleep(0)
+    await asyncio.wait_for(asyncio.sleep(0.01), timeout=0.05)
+    preview = await asyncio.wait_for(task, timeout=1)
+
+    assert preview.suggested_name == 'sample'
 
 
 @pytest.mark.asyncio

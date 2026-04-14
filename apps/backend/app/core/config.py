@@ -180,6 +180,7 @@ class Settings(BaseSettings):
     analysis_pipeline_ml_queue_name: str = 'analysis-ml'
     analysis_pipeline_batch_size: int = Field(default=100, ge=10, le=500)
     analysis_pipeline_retry_limit: int = Field(default=3, ge=0)
+    analysis_pipeline_job_timeout_seconds: int = Field(default=1800, ge=120)
     analysis_pipeline_ml_job_timeout_seconds: int = Field(default=600, ge=120, le=1800)
     # This threshold is analysis-pipeline-specific and must remain distinct from the
     # existing evaluation_low_confidence_threshold submission heuristic.

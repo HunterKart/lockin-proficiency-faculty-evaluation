@@ -20,12 +20,14 @@ type PageSectionIntroProps = {
 export function PageSectionIntro({
   eyebrow,
   title,
+  description,
   actions,
   children,
   className,
   contentClassName,
   eyebrowClassName,
   titleClassName,
+  descriptionClassName,
   actionsClassName,
   bodyClassName,
 }: PageSectionIntroProps) {
@@ -51,6 +53,11 @@ export function PageSectionIntro({
           >
             {title}
           </h2>
+          {description ? (
+            <p className={cn('text-sm leading-7 text-muted-foreground', descriptionClassName)}>
+              {description}
+            </p>
+          ) : null}
         </div>
 
         {actions ? (

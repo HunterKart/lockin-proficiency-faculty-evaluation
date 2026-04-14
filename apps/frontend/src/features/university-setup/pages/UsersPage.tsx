@@ -6,7 +6,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ChevronLeft,
-  Download,
   FileSpreadsheet,
   Loader2,
   Pencil,
@@ -21,7 +20,9 @@ import {
   analyzeUniversitySetupUsersImport,
   applyUniversitySetupUsersImport,
   createUniversitySetupUser,
+  discardUniversitySetupUsersImportSession,
   downloadUniversityUsersTemplate,
+  getActiveUniversitySetupUsersImportSession,
   getUniversitySetupUsersImportSession,
   listUniversitySetupUsersImportRows,
   listUniversitySetupUsers,
@@ -29,7 +30,6 @@ import {
   type UniversitySetupUsersImportSession,
   updateUniversitySetupUser,
   type UniversitySetupUser,
-  type UniversitySetupUsersResponse,
 } from '@/api/university-admin/users'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
@@ -40,7 +40,8 @@ import {
   PageTableStateCard,
 } from '@/components/common/page-table'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
-import { TablePagination, shouldRenderTablePagination } from '@/components/common/TablePagination'
+import { TablePagination } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -67,17 +68,39 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
-import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
+import {
+  refreshUniversitySetupImportViews,
+  refreshUniversitySetupReadiness,
+} from '@/features/university-setup/components/import-refresh'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
+import {
+  UniversitySetupImportIssueSummary,
+  type UniversitySetupImportIssueRow,
+} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { UniversitySetupImportStatusPanel } from '@/features/university-setup/components/UniversitySetupImportStatusPanel'
+import { UniversitySetupImportStepIndicator } from '@/features/university-setup/components/UniversitySetupImportStepIndicator'
+import { UniversitySetupTemplateDownloadCard } from '@/features/university-setup/components/UniversitySetupTemplateDownloadCard'
+import {
+  isUniversitySetupImportDiscardable,
+  isUniversitySetupImportPending,
+  shouldShowUniversitySetupImportReviewSurface,
+} from '@/features/university-setup/components/university-setup-import-status'
+import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
+import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
+import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'users'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
-const IMPORT_PAGE_SIZE_OPTIONS = [10, 25, 50]
+const IMPORT_PAGE_SIZE_OPTIONS = [5, 10, 25, 50]
 const NO_DEPARTMENT_VALUE = '__no_department__'
 const NO_PROGRAM_VALUE = '__none__'
+const IMPORT_STEPS = [
+  { key: 'select', label: 'Upload File' },
+  { key: 'review', label: 'Review & Import' },
+] as const
 
 type UserModalMode = 'add' | 'edit'
 
@@ -93,6 +116,7 @@ type UserFormState = {
 
 type ImportStep = 'select' | 'review'
 type ImportDuplicateMode = 'replace' | 'skip'
+type ImportLeadingZeroConflictMode = 'replace' | 'use_existing' | 'skip'
 type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
 
 type ImportState = {
@@ -101,6 +125,7 @@ type ImportState = {
   file: File | null
   sessionId: number | null
   duplicateMode: ImportDuplicateMode
+  leadingZeroConflictMode: ImportLeadingZeroConflictMode
   rowStatusFilter: ImportRowStatusFilter
   rowPage: number
   rowPageSize: number
@@ -138,9 +163,10 @@ function emptyImportState(): ImportState {
     file: null,
     sessionId: null,
     duplicateMode: 'replace',
+    leadingZeroConflictMode: 'replace',
     rowStatusFilter: 'all',
     rowPage: 1,
-    rowPageSize: 10,
+    rowPageSize: 5,
     error: null,
   }
 }
@@ -260,11 +286,16 @@ export default function UsersPage(): JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<UniversitySetupUser | null>(null)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
+  const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
   const selectedDepartmentFilter =
     departmentFilter !== 'all' ? Number.parseInt(departmentFilter, 10) : null
+  const usersListQueryKey = useMemo(
+    () => [...QUERY_KEY, debouncedSearch, roleFilter, departmentFilter, page, pageSize] as const,
+    [debouncedSearch, departmentFilter, page, pageSize, roleFilter],
+  )
 
   const usersQuery = useQuery({
-    queryKey: [...QUERY_KEY, debouncedSearch, roleFilter, departmentFilter, page, pageSize],
+    queryKey: usersListQueryKey,
     queryFn: () =>
       listUniversitySetupUsers({
         q: debouncedSearch,
@@ -274,9 +305,7 @@ export default function UsersPage(): JSX.Element {
         pageSize,
       }),
     placeholderData: keepPreviousData,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
   const users = useMemo(() => usersQuery.data?.users ?? [], [usersQuery.data?.users])
@@ -285,21 +314,10 @@ export default function UsersPage(): JSX.Element {
   const departments = useMemo(() => meta?.departments ?? [], [meta?.departments])
   const programs = useMemo(() => meta?.programs ?? [], [meta?.programs])
 
-  const refreshUsers = async (): Promise<UniversitySetupUsersResponse> => {
-    const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
-    void result
-    return queryClient.fetchQuery({
-      queryKey: [...QUERY_KEY, debouncedSearch, roleFilter, departmentFilter, page, pageSize],
-      queryFn: () =>
-        listUniversitySetupUsers({
-          q: debouncedSearch,
-          role: roleFilter,
-          departmentId: Number.isInteger(selectedDepartmentFilter)
-            ? selectedDepartmentFilter
-            : null,
-          page,
-          pageSize,
-        }),
+  const refreshUsers = async (): Promise<void> => {
+    await queryClient.refetchQueries({
+      queryKey: usersListQueryKey,
+      exact: true,
     })
   }
 
@@ -378,6 +396,13 @@ export default function UsersPage(): JSX.Element {
         : false
     },
   })
+  useUniversitySetupImportCompletionRefresh({
+    sessionId: backgroundImportSessionId,
+    sourceQueryKey: QUERY_KEY,
+    sessionQueryKeyPrefix: [...QUERY_KEY, 'import', 'session'],
+    getSession: getUniversitySetupUsersImportSession,
+    onSettled: () => setBackgroundImportSessionId(null),
+  })
 
   const importRowsQuery = useQuery({
     queryKey: [
@@ -403,10 +428,119 @@ export default function UsersPage(): JSX.Element {
       importSessionQuery.data.status !== 'analysis_queued' &&
       importSessionQuery.data.status !== 'analyzing',
   })
+  const importIssueSummaryQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'rows', importState.sessionId, 'issue-summary'],
+    queryFn: () =>
+      listUniversitySetupUsersImportRows({
+        sessionId: importState.sessionId as number,
+        page: 1,
+        pageSize: 25,
+        status: 'issue',
+      }),
+    enabled:
+      importState.open &&
+      importState.step === 'review' &&
+      importState.sessionId != null &&
+      shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
+  })
 
   const importSession = importSessionQuery.data
   const importHasBlockingErrors =
     importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
+  const importStatusErrorMessage = importSessionQuery.isError
+    ? resolveApiErrorMessage(importSessionQuery.error, 'Unable to refresh import status.')
+    : null
+  const importIsPending = isUniversitySetupImportPending(importSession?.status)
+  const importShowsReviewSurface = shouldShowUniversitySetupImportReviewSurface(importSession)
+  const importNeedsStatusPanel =
+    importSessionQuery.isLoading ||
+    importSessionQuery.isError ||
+    importSession == null ||
+    importIsPending ||
+    importSession.status === 'apply_failed' ||
+    importSession.status === 'expired' ||
+    (importSession.status === 'analysis_failed' && !importShowsReviewSurface)
+  const importCanApply = importSession?.status === 'ready_for_apply' && !importHasBlockingErrors
+  const importDialogDirty =
+    importState.open && (importState.file != null || importState.sessionId != null)
+  const importCanKeepForLater = importState.sessionId != null
+  const importCanDiscard =
+    importState.sessionId == null || isUniversitySetupImportDiscardable(importSession?.status)
+  const uploadStepHasReviewSession = importState.sessionId != null
+  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importIssueSummaryQuery.data?.rows ?? [])
+        .filter(
+          (row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid',
+        )
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: row.status,
+          messages: row.messages,
+        })),
+    [importIssueSummaryQuery.data?.rows],
+  )
+
+  const discardImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.sessionId == null) {
+        return
+      }
+      await discardUniversitySetupUsersImportSession(importState.sessionId)
+    },
+    onSuccess: async () => {
+      if (importState.sessionId != null) {
+        queryClient.removeQueries({
+          queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
+        })
+        queryClient.removeQueries({
+          queryKey: [...QUERY_KEY, 'import', 'rows', importState.sessionId],
+        })
+      }
+      setImportState(emptyImportState())
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
+      })
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to discard this import review.'))
+    },
+  })
+
+  const closeImportDialog = () => {
+    setImportState(emptyImportState())
+  }
+
+  const keepImportDraft = () => {
+    setImportState((current) => ({
+      ...current,
+      open: false,
+      error: null,
+    }))
+  }
+
+  const discardImportDraft = async () => {
+    if (importState.sessionId == null) {
+      closeImportDialog()
+      return
+    }
+    if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+      throw new Error('This import review cannot be discarded while processing is still active.')
+    }
+    await discardImportMutation.mutateAsync()
+  }
+
+  const importGuard = useUniversitySetupImportGuard({
+    isDirty: importDialogDirty,
+    canKeepForLater: importCanKeepForLater,
+    canDiscard: importCanDiscard,
+    isDiscarding: discardImportMutation.isPending,
+    onCloseClean: closeImportDialog,
+    onKeepForLater: keepImportDraft,
+    onDiscard: discardImportDraft,
+  })
 
   useEffect(() => {
     if (searchImportSessionId == null) return
@@ -465,6 +599,7 @@ export default function UsersPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshUsers()
+      await refreshUniversitySetupReadiness(queryClient)
       toast.success(userModalMode === 'edit' ? 'User updated.' : 'User created.')
       setUserModalOpen(false)
       setEditingUserId(null)
@@ -485,7 +620,8 @@ export default function UsersPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshUsers()
-      toast.success('User deleted.')
+      await refreshUniversitySetupReadiness(queryClient)
+      toast.success('User archived.')
       setDeleteOpen(false)
       setDeleteTarget(null)
     },
@@ -498,6 +634,14 @@ export default function UsersPage(): JSX.Element {
     mutationFn: async () => {
       if (importState.file == null) {
         throw new Error('Choose a CSV file to analyze.')
+      }
+      if (importState.sessionId != null) {
+        if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+          throw new Error(
+            'Discard the current review session or wait for it to finish before analyzing a different file.',
+          )
+        }
+        await discardUniversitySetupUsersImportSession(importState.sessionId)
       }
       const validation = validateUniversitySetupImportFile('users', importState.file)
       if (!validation.ok) {
@@ -534,16 +678,21 @@ export default function UsersPage(): JSX.Element {
       return applyUniversitySetupUsersImport({
         sessionId: importState.sessionId,
         duplicateMode: importState.duplicateMode,
+        leadingZeroConflictMode: importState.leadingZeroConflictMode,
       })
     },
-    onSuccess: async (session) => {
+    onSuccess: (session) => {
       queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      if (isUniversitySetupImportPending(session.status)) {
+        setBackgroundImportSessionId(session.sessionId)
+      }
       setImportState(emptyImportState())
       setImportDragging(false)
-      await refreshUsers()
-      await refreshUniversitySetupImportViews({
+      void refreshUniversitySetupImportViews({
         queryClient,
         sourceQueryKey: QUERY_KEY,
+        includeSourceData: false,
+        includeReadiness: true,
       })
       toast.success(
         'Users import is continuing in the background. Monitor it from University Setup Overview.',
@@ -608,6 +757,32 @@ export default function UsersPage(): JSX.Element {
     }))
   }
 
+  async function openImportDialog(): Promise<void> {
+    if (importState.file != null || importState.sessionId != null) {
+      setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    try {
+      const activeSession = await getActiveUniversitySetupUsersImportSession()
+      if (activeSession != null) {
+        queryClient.setQueryData(
+          [...QUERY_KEY, 'import', 'session', activeSession.sessionId],
+          activeSession,
+        )
+        setImportState({
+          ...emptyImportState(),
+          open: true,
+          step: 'review',
+          sessionId: activeSession.sessionId,
+        })
+        return
+      }
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, 'Unable to restore the latest import draft.'))
+    }
+    setImportState((current) => ({ ...current, open: true }))
+  }
+
   function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
@@ -626,13 +801,10 @@ export default function UsersPage(): JSX.Element {
       <PageSectionIntro
         eyebrow="University Setup"
         title="Users"
-        description="Manage faculty, students, and department-head records backed by your university tenant data."
+        description="Manage faculty, students, and department heads."
         actions={
           <>
-            <Button
-              variant="outline"
-              onClick={() => setImportState((current) => ({ ...current, open: true }))}
-            >
+            <Button variant="outline" onClick={() => void openImportDialog()}>
               <Upload className="mr-2 size-4" />
               Import
             </Button>
@@ -832,7 +1004,11 @@ export default function UsersPage(): JSX.Element {
       <Dialog
         open={importState.open}
         onOpenChange={(open) => {
-          setImportState((current) => (open ? { ...current, open: true } : emptyImportState()))
+          if (open) {
+            setImportState((current) => ({ ...current, open: true }))
+          } else {
+            importGuard.requestClose()
+          }
           setImportDragging(false)
         }}
       >
@@ -841,18 +1017,27 @@ export default function UsersPage(): JSX.Element {
             <div className="border-b px-6 py-5">
               <DialogTitle>Import Users</DialogTitle>
               <DialogDescription className="mt-2">
-                Upload a CSV, review validation results, then import users into your university
-                account list.
+                Upload CSV, review results, then import users.
               </DialogDescription>
             </div>
           </DialogHeader>
+
+          <UniversitySetupImportStepIndicator
+            steps={[...IMPORT_STEPS]}
+            currentStep={importState.step}
+            onStepChange={(step) =>
+              setImportState((current) => ({ ...current, step: step as ImportStep }))
+            }
+            canNavigateToStep={(step) => step === 'select' || importState.sessionId != null}
+            ariaLabel="Users import steps"
+          />
 
           {importState.step === 'select' ? (
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
                   <UniversitySetupImportGuidanceCard
-                    summary="Use the template as your guide. Usernames are generated automatically, and new users start with a password that matches that generated username."
+                    summary="Use template as guide. Usernames auto-generate, and starting password matches generated username."
                     columnEntries={[
                       {
                         label: 'role',
@@ -988,44 +1173,35 @@ export default function UsersPage(): JSX.Element {
                     ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex items-center gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                        <Download className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                        <p className="text-xs text-muted-foreground">
-                          Download a beginner-friendly sample CSV with example student, faculty, and
-                          department-head rows.
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="text-primary"
-                      onClick={downloadUniversityUsersTemplate}
-                    >
-                      Download Template
-                      <Download className="ml-2 size-4" />
-                    </Button>
-                  </div>
+                  <UniversitySetupTemplateDownloadCard
+                    description="Download sample CSV with example student, faculty, and department-head rows."
+                    onClick={downloadUniversityUsersTemplate}
+                  />
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                <Button variant="outline" onClick={importGuard.requestClose}>
                   Cancel
                 </Button>
                 <Button
-                  onClick={() => analyzeImportMutation.mutate()}
-                  disabled={importState.file == null || analyzeImportMutation.isPending}
+                  onClick={() => {
+                    if (uploadStepHasReviewSession) {
+                      setImportState((current) => ({ ...current, step: 'review', error: null }))
+                      return
+                    }
+                    analyzeImportMutation.mutate()
+                  }}
+                  disabled={
+                    uploadStepHasReviewSession
+                      ? false
+                      : importState.file == null || analyzeImportMutation.isPending
+                  }
                 >
-                  {analyzeImportMutation.isPending ? (
+                  {!uploadStepHasReviewSession && analyzeImportMutation.isPending ? (
                     <Loader2 className="mr-2 size-4 animate-spin" />
                   ) : null}
-                  Analyze File
+                  {uploadStepHasReviewSession ? 'Continue' : 'Analyze File'}
                 </Button>
               </DialogFooter>
             </>
@@ -1033,311 +1209,393 @@ export default function UsersPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-muted/10 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium text-foreground">Validation summary</p>
-                        <p className="text-sm text-muted-foreground">
-                          Review detected rows, duplicates, warnings, and blocking issues before you
-                          apply the import.
-                        </p>
-                      </div>
-                      <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
-                        {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
-                      </Badge>
-                    </div>
-
-                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.rowsDetected ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.validRows ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.warningCount ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importSession?.errorCount ?? 0}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {importSession?.globalErrors.length ? (
-                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                      {importSession.globalErrors.map((message) => (
-                        <p key={message}>{message}</p>
-                      ))}
-                    </div>
+                  {importNeedsStatusPanel ? (
+                    <UniversitySetupImportStatusPanel
+                      status={importSession?.status}
+                      isLoading={importSessionQuery.isLoading}
+                      isError={importSessionQuery.isError}
+                      errorMessage={
+                        importStatusErrorMessage ??
+                        importSession?.lastErrorMessage ??
+                        importSession?.globalErrors[0] ??
+                        null
+                      }
+                    />
                   ) : null}
-
-                  {importSession?.status === 'analysis_queued' ||
-                  importSession?.status === 'analyzing' ? (
-                    <div className="flex min-h-56 items-center justify-center rounded-xl border border-border bg-card">
-                      <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-                        <Loader2 className="size-5 animate-spin text-primary" />
-                        <div className="space-y-1">
-                          <p className="font-medium text-foreground">Analyzing import file</p>
-                          <p className="text-sm text-muted-foreground">
-                            The CSV is being validated in the background. This dialog will update
-                            automatically.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {importSession?.duplicateMatches.length ? (
-                    <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                        <div>
-                          <p className="font-medium text-foreground">Duplicate handling</p>
-                          <p className="text-sm text-muted-foreground">
-                            Existing users matched by School ID will follow one global action.
-                          </p>
-                        </div>
-                        <div className="w-full lg:w-72">
-                          <SelectField
-                            id="user-import-duplicate-mode"
-                            label="Duplicate mode"
-                            value={importState.duplicateMode}
-                            onValueChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                duplicateMode: value as ImportDuplicateMode,
-                              }))
-                            }
-                            options={[
-                              { value: 'replace', label: 'Replace existing' },
-                              { value: 'skip', label: 'Skip duplicates' },
-                            ]}
-                            placeholder="Select duplicate mode"
-                          />
-                        </div>
-                      </div>
-                      <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
-                          <p className="font-medium text-foreground">
-                            {importSession.duplicateMatches.length} duplicate match
-                            {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
-                          </p>
-                          {importSession.duplicateMatches.map((match) => (
-                            <p key={`${match.rowNumber}-${match.schoolId}`}>
-                              Row {match.rowNumber}: {match.schoolId} matches existing user "
-                              {match.existingFullName}" ({match.existingUsername}).
+                  {!importNeedsStatusPanel ? (
+                    <>
+                      <div className="rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">Validation summary</p>
+                            <p className="text-sm text-muted-foreground">
+                              Review detected rows, duplicates, warnings, and blocking issues before
+                              you apply the import.
                             </p>
+                          </div>
+                          <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
+                            {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
+                          </Badge>
+                        </div>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              ROWS DETECTED
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.rowsDetected ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              VALID ROWS
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.validRows ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.warningCount ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.errorCount ?? 0}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {importSession?.globalErrors.length ? (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                          {importSession.globalErrors.map((message) => (
+                            <p key={message}>{message}</p>
                           ))}
                         </div>
-                      </div>
-                    </div>
-                  ) : null}
+                      ) : null}
 
-                  <div className="rounded-xl border border-border bg-card shadow-sm">
-                    <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-end sm:justify-between">
-                      <div>
-                        <p className="font-medium text-foreground">Review rows</p>
-                        <p className="text-sm text-muted-foreground">
-                          Review the analyzed rows from the server and narrow the list when you need
-                          to inspect only warnings or errors.
-                        </p>
-                      </div>
-                      <div className="w-full sm:w-56">
-                        <SelectField
-                          id="users-import-row-status-filter"
-                          label="Review filter"
-                          value={importState.rowStatusFilter}
-                          onValueChange={(value) =>
-                            setImportState((current) => ({
-                              ...current,
-                              rowStatusFilter: value as ImportRowStatusFilter,
-                              rowPage: 1,
-                            }))
-                          }
-                          options={[
-                            { value: 'all', label: 'All rows' },
-                            { value: 'issue', label: 'Errors & warnings' },
-                            { value: 'error', label: 'Errors only' },
-                            { value: 'warning', label: 'Warnings only' },
-                            { value: 'valid', label: 'Valid only' },
-                          ]}
-                          placeholder="Select review filter"
-                        />
-                      </div>
-                    </div>
-                    <div className="max-h-[40vh] overflow-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Row</TableHead>
-                            <TableHead>Role</TableHead>
-                            <TableHead>School ID</TableHead>
-                            <TableHead>Name</TableHead>
-                            <TableHead>Assignment</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Notes</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {importRowsQuery.isLoading ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={7}
-                                className="p-6 text-center text-sm text-muted-foreground"
-                              >
-                                Loading review rows...
-                              </TableCell>
-                            </TableRow>
-                          ) : importRowsQuery.isError ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={7}
-                                className="p-6 text-center text-sm text-destructive"
-                              >
-                                {resolveApiErrorMessage(
-                                  importRowsQuery.error,
-                                  'Unable to load import review rows.',
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          ) : (importRowsQuery.data?.rows.length ?? 0) === 0 ? (
-                            <TableRow>
-                              <TableCell
-                                colSpan={7}
-                                className="p-6 text-center text-sm text-muted-foreground"
-                              >
-                                No rows match the selected review filter.
-                              </TableCell>
-                            </TableRow>
-                          ) : (
-                            importRowsQuery.data?.rows.map((row) => (
-                              <TableRow
-                                key={`${row.rowNumber}-${row.schoolId}`}
-                                className={
-                                  row.assignAsDepartmentHead ? 'bg-orange-500/5' : undefined
+                      <UniversitySetupImportIssueSummary
+                        rows={importIssueRows}
+                        totalRows={importIssueSummaryQuery.data?.pagination.totalItems}
+                      />
+
+                      {importSession?.status === 'analysis_queued' ||
+                      importSession?.status === 'analyzing' ? (
+                        <div className="flex min-h-56 items-center justify-center rounded-xl border border-border bg-card">
+                          <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+                            <Loader2 className="size-5 animate-spin text-primary" />
+                            <div className="space-y-1">
+                              <p className="font-medium text-foreground">Analyzing import file</p>
+                              <p className="text-sm text-muted-foreground">
+                                The CSV is being validated in the background. This dialog will
+                                update automatically.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {importSession?.duplicateMatches.length ? (
+                        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div>
+                              <p className="font-medium text-foreground">Duplicate handling</p>
+                              <p className="text-sm text-muted-foreground">
+                                Existing users matched by exact School ID will follow one global
+                                action.
+                              </p>
+                            </div>
+                            <div className="w-full lg:w-72">
+                              <SelectField
+                                id="user-import-duplicate-mode"
+                                label="Duplicate mode"
+                                value={importState.duplicateMode}
+                                onValueChange={(value) =>
+                                  setImportState((current) => ({
+                                    ...current,
+                                    duplicateMode: value as ImportDuplicateMode,
+                                  }))
                                 }
-                              >
-                                <TableCell>{row.rowNumber}</TableCell>
-                                <TableCell>
-                                  <UserRoleBadge role={row.role} />
-                                </TableCell>
-                                <TableCell>{row.schoolId}</TableCell>
-                                <TableCell>
-                                  <div>
-                                    <p className="font-medium text-foreground">
-                                      {row.lastName}, {row.firstName}
-                                      {row.middleName ? ` ${row.middleName}` : ''}
-                                    </p>
-                                    {row.assignAsDepartmentHead ? (
-                                      <p className="mt-1 text-xs font-medium text-orange-700 dark:text-orange-300">
-                                        Will also become the assigned department head
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="space-y-1 text-sm text-muted-foreground">
-                                    <p>{row.departmentName ?? row.departmentAlias}</p>
-                                    <p>{row.programName ?? row.programCode ?? 'No program'}</p>
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge
-                                    variant={
-                                      row.status === 'error'
-                                        ? 'destructive'
-                                        : row.status === 'warning'
-                                          ? 'secondary'
-                                          : 'outline'
+                                options={[
+                                  { value: 'replace', label: 'Replace existing' },
+                                  { value: 'skip', label: 'Skip duplicates' },
+                                ]}
+                                placeholder="Select duplicate mode"
+                              />
+                            </div>
+                          </div>
+                          <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                            <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                              <p className="font-medium text-foreground">
+                                {importSession.duplicateMatches.length} duplicate match
+                                {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
+                              </p>
+                              {importSession.duplicateMatches.map((match) => (
+                                <p key={`${match.rowNumber}-${match.schoolId}`}>
+                                  Row {match.rowNumber}: {match.schoolId} matches existing School ID{' '}
+                                  {match.existingSchoolId} for "{match.existingFullName}" (
+                                  {match.existingUsername}).
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {importSession?.leadingZeroConflicts?.length ? (
+                        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div>
+                              <p className="font-medium text-foreground">
+                                Leading-zero School ID warnings
+                              </p>
+                              <p className="text-sm text-muted-foreground">
+                                These rows matched an existing user only after trimming leading
+                                zeros from School ID.
+                              </p>
+                            </div>
+                            <div className="w-full lg:w-72">
+                              <SelectField
+                                id="user-import-leading-zero-conflict-mode"
+                                label="Warning mode"
+                                value={importState.leadingZeroConflictMode}
+                                onValueChange={(value) =>
+                                  setImportState((current) => ({
+                                    ...current,
+                                    leadingZeroConflictMode: value as ImportLeadingZeroConflictMode,
+                                  }))
+                                }
+                                options={[
+                                  { value: 'replace', label: 'Replace existing' },
+                                  { value: 'use_existing', label: 'Use existing user' },
+                                  { value: 'skip', label: 'Skip affected rows' },
+                                ]}
+                                placeholder="Select warning mode"
+                              />
+                            </div>
+                          </div>
+                          <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                            <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                              <p className="font-medium text-foreground">
+                                {(importSession.leadingZeroConflicts ?? []).length} leading-zero
+                                warning
+                                {(importSession.leadingZeroConflicts ?? []).length === 1
+                                  ? ''
+                                  : 's'}{' '}
+                                detected
+                              </p>
+                              {(importSession.leadingZeroConflicts ?? []).map((conflict) => (
+                                <p key={`${conflict.rowNumber}-${conflict.schoolId}`}>
+                                  Row {conflict.rowNumber}: {conflict.schoolId} only differs by
+                                  leading zeros from existing School ID {conflict.existingSchoolId}{' '}
+                                  for "{conflict.existingFullName}" ({conflict.existingUsername}).
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="rounded-xl border border-border bg-card shadow-sm">
+                        <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-end sm:justify-between">
+                          <div>
+                            <p className="font-medium text-foreground">Review rows</p>
+                            <p className="text-sm text-muted-foreground">
+                              Review the analyzed rows from the server and narrow the list when you
+                              need to inspect only warnings or errors.
+                            </p>
+                          </div>
+                          <div className="w-full sm:w-56">
+                            <SelectField
+                              id="users-import-row-status-filter"
+                              label="Review filter"
+                              value={importState.rowStatusFilter}
+                              onValueChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowStatusFilter: value as ImportRowStatusFilter,
+                                  rowPage: 1,
+                                }))
+                              }
+                              options={[
+                                { value: 'all', label: 'All rows' },
+                                { value: 'issue', label: 'Errors & warnings' },
+                                { value: 'error', label: 'Errors only' },
+                                { value: 'warning', label: 'Warnings only' },
+                                { value: 'valid', label: 'Valid only' },
+                              ]}
+                              placeholder="Select review filter"
+                            />
+                          </div>
+                        </div>
+                        <div className="max-h-[40vh] overflow-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Row</TableHead>
+                                <TableHead>Role</TableHead>
+                                <TableHead>School ID</TableHead>
+                                <TableHead>Name</TableHead>
+                                <TableHead>Assignment</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead>Notes</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {importRowsQuery.isLoading ? (
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={7}
+                                    className="p-6 text-center text-sm text-muted-foreground"
+                                  >
+                                    Loading review rows...
+                                  </TableCell>
+                                </TableRow>
+                              ) : importRowsQuery.isError ? (
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={7}
+                                    className="p-6 text-center text-sm text-destructive"
+                                  >
+                                    {resolveApiErrorMessage(
+                                      importRowsQuery.error,
+                                      'Unable to load import review rows.',
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              ) : (importRowsQuery.data?.rows.length ?? 0) === 0 ? (
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={7}
+                                    className="p-6 text-center text-sm text-muted-foreground"
+                                  >
+                                    No rows match the selected review filter.
+                                  </TableCell>
+                                </TableRow>
+                              ) : (
+                                importRowsQuery.data?.rows.map((row) => (
+                                  <TableRow
+                                    key={`${row.rowNumber}-${row.schoolId}`}
+                                    className={
+                                      row.assignAsDepartmentHead ? 'bg-orange-500/5' : undefined
                                     }
                                   >
-                                    {row.status}
-                                  </Badge>
-                                </TableCell>
-                                <TableCell className="text-sm text-muted-foreground">
-                                  {row.messages.length
-                                    ? row.messages.join(' ')
-                                    : 'Ready to import.'}
-                                </TableCell>
-                              </TableRow>
-                            ))
-                          )}
-                        </TableBody>
-                      </Table>
-                    </div>
-                    {shouldRenderTablePagination(
-                      importRowsQuery.data?.pagination ?? {
-                        page: 1,
-                        pageSize: importState.rowPageSize,
-                        totalItems: 0,
-                        totalPages: 1,
-                      },
-                    ) ? (
-                      <div className="border-t border-border px-4 py-3">
-                        <TablePagination
-                          pagination={
-                            importRowsQuery.data?.pagination ?? {
-                              page: 1,
-                              pageSize: importState.rowPageSize,
-                              totalItems: 0,
-                              totalPages: 1,
-                            }
-                          }
-                          onPageChange={(nextPage) =>
-                            setImportState((current) => ({ ...current, rowPage: nextPage }))
-                          }
-                          onPageSizeChange={(nextPageSize) =>
-                            setImportState((current) => ({
-                              ...current,
-                              rowPageSize: nextPageSize,
-                              rowPage: 1,
-                            }))
-                          }
-                          pageSizeOptions={IMPORT_PAGE_SIZE_OPTIONS}
-                          showFirstLastButtons={false}
-                        />
+                                    <TableCell>{row.rowNumber}</TableCell>
+                                    <TableCell>
+                                      <UserRoleBadge role={row.role} />
+                                    </TableCell>
+                                    <TableCell>{row.schoolId}</TableCell>
+                                    <TableCell>
+                                      <div>
+                                        <p className="font-medium text-foreground">
+                                          {row.lastName}, {row.firstName}
+                                          {row.middleName ? ` ${row.middleName}` : ''}
+                                        </p>
+                                        {row.assignAsDepartmentHead ? (
+                                          <p className="mt-1 text-xs font-medium text-orange-700 dark:text-orange-300">
+                                            Will also become the assigned department head
+                                          </p>
+                                        ) : null}
+                                      </div>
+                                    </TableCell>
+                                    <TableCell>
+                                      <div className="space-y-1 text-sm text-muted-foreground">
+                                        <p>{row.departmentName ?? row.departmentAlias}</p>
+                                        <p>{row.programName ?? row.programCode ?? 'No program'}</p>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell>
+                                      <Badge
+                                        variant={
+                                          row.status === 'error'
+                                            ? 'destructive'
+                                            : row.status === 'warning'
+                                              ? 'secondary'
+                                              : 'outline'
+                                        }
+                                      >
+                                        {row.status}
+                                      </Badge>
+                                    </TableCell>
+                                    <TableCell className="text-sm text-muted-foreground">
+                                      {row.messages.length
+                                        ? row.messages.join(' ')
+                                        : 'Ready to import.'}
+                                    </TableCell>
+                                  </TableRow>
+                                ))
+                              )}
+                            </TableBody>
+                          </Table>
+                        </div>
+                        {shouldRenderTablePagination(
+                          importRowsQuery.data?.pagination ?? {
+                            page: 1,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          },
+                        ) ? (
+                          <div className="border-t border-border px-4 py-3">
+                            <TablePagination
+                              pagination={
+                                importRowsQuery.data?.pagination ?? {
+                                  page: 1,
+                                  pageSize: importState.rowPageSize,
+                                  totalItems: 0,
+                                  totalPages: 1,
+                                }
+                              }
+                              onPageChange={(nextPage) =>
+                                setImportState((current) => ({ ...current, rowPage: nextPage }))
+                              }
+                              onPageSizeChange={(nextPageSize) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowPageSize: nextPageSize,
+                                  rowPage: 1,
+                                }))
+                              }
+                              pageSizeOptions={IMPORT_PAGE_SIZE_OPTIONS}
+                              showFirstLastButtons={false}
+                            />
+                          </div>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    setImportState((current) => ({
-                      ...current,
-                      step: 'select',
-                      sessionId: null,
-                    }))
-                  }
-                >
-                  <ChevronLeft className="mr-2 size-4" />
-                  Back
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => void importGuard.requestDiscardConfirmation()}
+                    disabled={!importCanDiscard || discardImportMutation.isPending}
+                  >
+                    Discard Review
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'select',
+                      }))
+                    }
+                  >
+                    <ChevronLeft className="mr-2 size-4" />
+                    Back
+                  </Button>
+                </div>
                 <Button
                   onClick={() => applyImportMutation.mutate()}
-                  disabled={
-                    importHasBlockingErrors ||
-                    importSession == null ||
-                    importSession.status === 'analysis_queued' ||
-                    importSession.status === 'analyzing' ||
-                    importSession.status === 'apply_queued' ||
-                    importSession.status === 'applying' ||
-                    applyImportMutation.isPending
-                  }
+                  disabled={!importCanApply || applyImportMutation.isPending}
                 >
                   {applyImportMutation.isPending ||
                   importSession?.status === 'apply_queued' ||
@@ -1353,6 +1611,7 @@ export default function UsersPage(): JSX.Element {
           )}
         </DialogContent>
       </Dialog>
+      {importGuard.dialog}
 
       <Dialog
         open={userModalOpen}
