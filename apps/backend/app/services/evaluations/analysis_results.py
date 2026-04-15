@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from statistics import mean
+from typing import Literal
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
@@ -45,10 +47,14 @@ from app.schemas.evaluations.analysis_results import (
     AnalysisDashboardTrendPoint,
     AnalysisDepartmentOption,
     AnalysisFeedbackBuckets,
+    AnalysisOpenEndedResponseItem,
+    AnalysisOpenEndedResponsesPage,
     AnalysisOverviewCollections,
     AnalysisOverviewCriteriaBreakdown,
     AnalysisOverviewCriteriaSection,
     AnalysisOverviewSummary,
+    AnalysisRecordFilterOptions,
+    AnalysisRecordPagination,
     AnalysisResultContextLabel,
     AnalysisResultDepartmentScope,
     AnalysisResultEmptyReason,
@@ -59,6 +65,7 @@ from app.schemas.evaluations.analysis_results import (
     AnalysisResultPeriodRecordMetadata,
     AnalysisResultUniversityScope,
     AnalysisResultWarningState,
+    AnalysisSentimentCountSummary,
     AnalysisSubjectOption,
     AnalysisTemplateCriterionMetric,
     AnalysisTemplateDetailCollections,
@@ -779,6 +786,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         self,
         *,
         user: User,
+        page: int = 1,
+        page_size: int = 5,
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
     ) -> FacultyRecordsResponse:
         scope = await self._build_faculty_scope(user=user)
         visible_runs = await self._list_visible_runs_for_university(
@@ -815,16 +828,43 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             )
 
+        filtered_records = self._filter_record_items(
+            records=records,
+            search=search,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+        )
         return FacultyRecordsResponse(
             scope=scope,
-            empty_state=self._records_empty_state(visible_runs=visible_runs, records=records),
-            records=records,
+            empty_state=self._filtered_records_empty_state(
+                visible_runs=visible_runs,
+                all_records=records,
+                filtered_records=filtered_records,
+            ),
+            filters=self._record_filter_options(records),
+            pagination=self._record_pagination(
+                page=page,
+                page_size=page_size,
+                total_items=len(filtered_records),
+            ),
+            records=self._paginate_record_items(
+                records=filtered_records,
+                page=page,
+                page_size=page_size,
+            ),
         )
 
     async def get_department_records(
         self,
         *,
         user: User,
+        page: int = 1,
+        page_size: int = 5,
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
     ) -> DepartmentRecordsResponse:
         scope = await self._build_department_scope(user=user)
         visible_runs = await self._list_visible_runs_for_university(
@@ -849,16 +889,43 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             )
 
+        filtered_records = self._filter_record_items(
+            records=records,
+            search=search,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+        )
         return DepartmentRecordsResponse(
             scope=scope,
-            empty_state=self._records_empty_state(visible_runs=visible_runs, records=records),
-            records=records,
+            empty_state=self._filtered_records_empty_state(
+                visible_runs=visible_runs,
+                all_records=records,
+                filtered_records=filtered_records,
+            ),
+            filters=self._record_filter_options(records),
+            pagination=self._record_pagination(
+                page=page,
+                page_size=page_size,
+                total_items=len(filtered_records),
+            ),
+            records=self._paginate_record_items(
+                records=filtered_records,
+                page=page,
+                page_size=page_size,
+            ),
         )
 
     async def get_university_records(
         self,
         *,
         user: User,
+        page: int = 1,
+        page_size: int = 5,
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
     ) -> UniversityRecordsResponse:
         visible_runs = await self._list_visible_runs_for_university(
             university_id=user.university_id
@@ -880,10 +947,31 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             )
 
+        filtered_records = self._filter_record_items(
+            records=records,
+            search=search,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+        )
         return UniversityRecordsResponse(
             scope=UniversityScopeMetadata(university_id=user.university_id),
-            empty_state=self._records_empty_state(visible_runs=visible_runs, records=records),
-            records=records,
+            empty_state=self._filtered_records_empty_state(
+                visible_runs=visible_runs,
+                all_records=records,
+                filtered_records=filtered_records,
+            ),
+            filters=self._record_filter_options(records),
+            pagination=self._record_pagination(
+                page=page,
+                page_size=page_size,
+                total_items=len(filtered_records),
+            ),
+            records=self._paginate_record_items(
+                records=filtered_records,
+                page=page,
+                page_size=page_size,
+            ),
         )
 
     async def get_faculty_dashboard(
@@ -1265,6 +1353,105 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             available_departments=await self._department_options(user.university_id),
         )
 
+    async def get_faculty_open_ended_responses(
+        self,
+        *,
+        user: User,
+        timeframe_id: int,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None,
+        template_question_id: int | None,
+        sentiment: str | None,
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage:
+        return await self._build_open_ended_responses_for_faculty_scope(
+            university_id=user.university_id,
+            timeframe_id=timeframe_id,
+            faculty_id=user.id,
+            evaluator_source=evaluator_source,
+            subject_id=subject_id,
+            template_question_id=template_question_id,
+            sentiment=sentiment,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def get_department_open_ended_responses(
+        self,
+        *,
+        user: User,
+        timeframe_id: int,
+        scope: AnalysisResultDepartmentScope,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None,
+        template_question_id: int | None,
+        sentiment: str | None,
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage:
+        if scope is AnalysisResultDepartmentScope.SELF:
+            return await self._build_open_ended_responses_for_faculty_scope(
+                university_id=user.university_id,
+                timeframe_id=timeframe_id,
+                faculty_id=user.id,
+                evaluator_source=evaluator_source,
+                subject_id=subject_id,
+                template_question_id=template_question_id,
+                sentiment=sentiment,
+                page=page,
+                page_size=page_size,
+            )
+        return await self._build_open_ended_responses_for_department_scope(
+            university_id=user.university_id,
+            timeframe_id=timeframe_id,
+            department_id=int(user.department_id),
+            evaluator_source=evaluator_source,
+            template_question_id=template_question_id,
+            sentiment=sentiment,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def get_university_open_ended_responses(
+        self,
+        *,
+        user: User,
+        timeframe_id: int,
+        scope: AnalysisResultUniversityScope,
+        department_id: int | None,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        template_question_id: int | None,
+        sentiment: str | None,
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage | None:
+        if scope is AnalysisResultUniversityScope.DEPARTMENT:
+            if not await self._department_exists_in_university(
+                university_id=user.university_id,
+                department_id=int(department_id),
+            ):
+                return None
+            return await self._build_open_ended_responses_for_department_scope(
+                university_id=user.university_id,
+                timeframe_id=timeframe_id,
+                department_id=int(department_id),
+                evaluator_source=evaluator_source,
+                template_question_id=template_question_id,
+                sentiment=sentiment,
+                page=page,
+                page_size=page_size,
+            )
+        return await self._build_open_ended_responses_for_university_scope(
+            university_id=user.university_id,
+            timeframe_id=timeframe_id,
+            evaluator_source=evaluator_source,
+            template_question_id=template_question_id,
+            sentiment=sentiment,
+            page=page,
+            page_size=page_size,
+        )
+
     async def _resolve_run_for_university(
         self,
         *,
@@ -1484,6 +1671,116 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             reason=AnalysisResultEmptyReason.NO_SCOPE_RESULTS,
         )
 
+    def _filtered_records_empty_state(
+        self,
+        *,
+        visible_runs: list[_ResolvedResultRun],
+        all_records: list[object],
+        filtered_records: list[object],
+    ) -> AnalysisResultEmptyState:
+        if filtered_records:
+            return AnalysisResultEmptyState(is_empty=False, reason=None)
+        if all_records:
+            return AnalysisResultEmptyState(
+                is_empty=True,
+                reason=AnalysisResultEmptyReason.NO_RESULTS_FOR_FILTER,
+            )
+        return self._records_empty_state(visible_runs=visible_runs, records=all_records)
+
+    def _record_filter_options(
+        self,
+        records: list[FacultyRecordItem | DepartmentRecordItem | UniversityRecordItem],
+    ) -> AnalysisRecordFilterOptions:
+        school_year_labels: list[str] = []
+        semesters: list[str] = []
+        assessment_periods: list[Literal['midterm', 'final']] = []
+        for record in records:
+            period = record.period
+            if period.school_year_label and period.school_year_label not in school_year_labels:
+                school_year_labels.append(period.school_year_label)
+            if period.semester and period.semester not in semesters:
+                semesters.append(period.semester)
+            if (
+                period.assessment_period in {'midterm', 'final'}
+                and period.assessment_period not in assessment_periods
+            ):
+                assessment_periods.append(period.assessment_period)
+        return AnalysisRecordFilterOptions(
+            school_year_labels=school_year_labels,
+            semesters=semesters,
+            assessment_periods=assessment_periods,
+        )
+
+    def _filter_record_items(
+        self,
+        *,
+        records: list[FacultyRecordItem | DepartmentRecordItem | UniversityRecordItem],
+        search: str | None,
+        school_year_label: str | None,
+        semester: str | None,
+        assessment_period: str | None,
+    ) -> list[FacultyRecordItem | DepartmentRecordItem | UniversityRecordItem]:
+        normalized_search = (search or '').strip().lower()
+        normalized_school_year = (school_year_label or '').strip()
+        normalized_semester = (semester or '').strip()
+        normalized_assessment_period = (assessment_period or '').strip()
+        filtered: list[FacultyRecordItem | DepartmentRecordItem | UniversityRecordItem] = []
+        for record in records:
+            period = record.period
+            search_text = ' '.join(
+                value
+                for value in [
+                    period.period_label,
+                    period.school_year_label,
+                    period.semester,
+                    period.assessment_period,
+                    period.assessment_period_label,
+                ]
+                if value
+            ).lower()
+            if normalized_search and normalized_search not in search_text:
+                continue
+            if normalized_school_year and period.school_year_label != normalized_school_year:
+                continue
+            if normalized_semester and period.semester != normalized_semester:
+                continue
+            if (
+                normalized_assessment_period
+                and period.assessment_period != normalized_assessment_period
+            ):
+                continue
+            filtered.append(record)
+        return filtered
+
+    def _record_pagination(
+        self,
+        *,
+        page: int,
+        page_size: int,
+        total_items: int,
+    ) -> AnalysisRecordPagination:
+        safe_page = max(page, 1)
+        safe_page_size = max(page_size, 1)
+        total_pages = 0 if total_items == 0 else math.ceil(total_items / safe_page_size)
+        return AnalysisRecordPagination(
+            page=safe_page,
+            page_size=safe_page_size,
+            total_items=total_items,
+            total_pages=total_pages,
+        )
+
+    def _paginate_record_items(
+        self,
+        *,
+        records: list[FacultyRecordItem | DepartmentRecordItem | UniversityRecordItem],
+        page: int,
+        page_size: int,
+    ) -> list[FacultyRecordItem | DepartmentRecordItem | UniversityRecordItem]:
+        safe_page = max(page, 1)
+        safe_page_size = max(page_size, 1)
+        start_index = (safe_page - 1) * safe_page_size
+        return records[start_index : start_index + safe_page_size]
+
     def _build_record_period_metadata(
         self,
         *,
@@ -1597,6 +1894,282 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             return DepartmentTemplateDetailResponse(**payload)
         return UniversityTemplateDetailResponse(**payload)
 
+    def _open_ended_responses_page(
+        self,
+        *,
+        items: list[AnalysisOpenEndedResponseItem],
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage:
+        pagination = self._record_pagination(
+            page=page,
+            page_size=page_size,
+            total_items=len(items),
+        )
+        safe_page = max(page, 1)
+        safe_page_size = max(page_size, 1)
+        start_index = (safe_page - 1) * safe_page_size
+        return AnalysisOpenEndedResponsesPage(
+            items=items[start_index : start_index + safe_page_size],
+            pagination=pagination,
+        )
+
+    async def _build_open_ended_responses_for_faculty_scope(
+        self,
+        *,
+        university_id: int,
+        timeframe_id: int,
+        faculty_id: int,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        subject_id: int | None,
+        template_question_id: int | None,
+        sentiment: str | None,
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage:
+        resolved = await self._resolve_run_for_university(
+            university_id=university_id,
+            timeframe_id=timeframe_id,
+        )
+        if resolved.run is None:
+            return self._open_ended_responses_page(items=[], page=page, page_size=page_size)
+
+        bindings = self._template_bindings(resolved)
+        subject_allowed = evaluator_source in (
+            AnalysisResultEvaluatorSource.COMBINED,
+            AnalysisResultEvaluatorSource.STUDENT,
+        )
+        selected_subject_id = subject_id if subject_allowed else None
+        items: list[AnalysisOpenEndedResponseItem] = []
+
+        if self._resolved_template_mode(resolved) == TemplateMode.SEPARATE.value:
+            role_specs = (
+                (
+                    AnalysisEvaluatorRole.STUDENT,
+                    'Student Evaluation',
+                    AnalysisResultEvaluatorSource.STUDENT,
+                ),
+                (
+                    AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                    'Department Head Evaluation',
+                    AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+                ),
+            )
+            if evaluator_source is not AnalysisResultEvaluatorSource.COMBINED:
+                role_specs = tuple(
+                    role_spec for role_spec in role_specs if role_spec[2] is evaluator_source
+                )
+            for role, label, role_source in role_specs:
+                binding = bindings.get(IntendedEvaluator(role.value))
+                if binding is None:
+                    continue
+                qualitative_rows = await self._load_scope_qualitative_rows(
+                    run_id=resolved.run.id,
+                    faculty_ids=[faculty_id],
+                    evaluator_source=role_source,
+                    subject_id=(
+                        selected_subject_id if role is AnalysisEvaluatorRole.STUDENT else None
+                    ),
+                )
+                items.extend(
+                    self._build_template_open_ended_response_items(
+                        binding=binding,
+                        label=label,
+                        qualitative_rows=qualitative_rows,
+                        current_user_id=faculty_id,
+                    )
+                )
+        else:
+            binding = bindings.get(IntendedEvaluator.STUDENT) or bindings.get(
+                IntendedEvaluator.DEPARTMENT_HEAD
+            )
+            if binding is not None:
+                qualitative_rows = await self._load_scope_qualitative_rows(
+                    run_id=resolved.run.id,
+                    faculty_ids=[faculty_id],
+                    evaluator_source=evaluator_source,
+                    subject_id=selected_subject_id,
+                )
+                items.extend(
+                    self._build_template_open_ended_response_items(
+                        binding=binding,
+                        label='Combined',
+                        qualitative_rows=qualitative_rows,
+                        current_user_id=faculty_id,
+                    )
+                )
+
+        filtered_items = self._filter_open_ended_response_items(
+            items=items,
+            template_question_id=template_question_id,
+            sentiment=sentiment,
+        )
+        return self._open_ended_responses_page(
+            items=filtered_items,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def _build_open_ended_responses_for_department_scope(
+        self,
+        *,
+        university_id: int,
+        timeframe_id: int,
+        department_id: int,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        template_question_id: int | None,
+        sentiment: str | None,
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage:
+        resolved = await self._resolve_run_for_university(
+            university_id=university_id,
+            timeframe_id=timeframe_id,
+        )
+        if resolved.run is None:
+            return self._open_ended_responses_page(items=[], page=page, page_size=page_size)
+
+        faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
+        if not faculty_ids:
+            return self._open_ended_responses_page(items=[], page=page, page_size=page_size)
+
+        bindings = self._template_bindings(resolved)
+        items: list[AnalysisOpenEndedResponseItem] = []
+        role_specs = (
+            (
+                AnalysisEvaluatorRole.STUDENT,
+                'Student Evaluation',
+                AnalysisResultEvaluatorSource.STUDENT,
+            ),
+            (
+                AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                'Department Head Evaluation',
+                AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+            ),
+        )
+        if self._resolved_template_mode(resolved) == TemplateMode.SHARED.value:
+            role_specs = ((AnalysisEvaluatorRole.STUDENT, 'Combined', evaluator_source),)
+        elif evaluator_source is not AnalysisResultEvaluatorSource.COMBINED:
+            role_specs = tuple(
+                role_spec for role_spec in role_specs if role_spec[2] is evaluator_source
+            )
+
+        for role, label, role_source in role_specs:
+            binding = bindings.get(IntendedEvaluator(role.value))
+            if binding is None:
+                continue
+            if (
+                self._resolved_template_mode(resolved) == TemplateMode.SHARED.value
+                and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+            ):
+                qualitative_rows = await self._load_scope_qualitative_rows(
+                    run_id=resolved.run.id,
+                    faculty_ids=faculty_ids,
+                )
+            else:
+                qualitative_rows = await self._load_scope_qualitative_rows(
+                    run_id=resolved.run.id,
+                    faculty_ids=faculty_ids,
+                    evaluator_source=role_source,
+                )
+            items.extend(
+                self._build_template_open_ended_response_items(
+                    binding=binding,
+                    label=label,
+                    qualitative_rows=qualitative_rows,
+                )
+            )
+
+        filtered_items = self._filter_open_ended_response_items(
+            items=items,
+            template_question_id=template_question_id,
+            sentiment=sentiment,
+        )
+        return self._open_ended_responses_page(
+            items=filtered_items,
+            page=page,
+            page_size=page_size,
+        )
+
+    async def _build_open_ended_responses_for_university_scope(
+        self,
+        *,
+        university_id: int,
+        timeframe_id: int,
+        evaluator_source: AnalysisResultEvaluatorSource,
+        template_question_id: int | None,
+        sentiment: str | None,
+        page: int,
+        page_size: int,
+    ) -> AnalysisOpenEndedResponsesPage:
+        resolved = await self._resolve_run_for_university(
+            university_id=university_id,
+            timeframe_id=timeframe_id,
+        )
+        if resolved.run is None:
+            return self._open_ended_responses_page(items=[], page=page, page_size=page_size)
+
+        bindings = self._template_bindings(resolved)
+        items: list[AnalysisOpenEndedResponseItem] = []
+        if self._resolved_template_mode(resolved) == TemplateMode.SEPARATE.value:
+            role_specs = (
+                (
+                    AnalysisEvaluatorRole.STUDENT,
+                    'Student Evaluation',
+                    AnalysisResultEvaluatorSource.STUDENT,
+                ),
+                (
+                    AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                    'Department Head Evaluation',
+                    AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+                ),
+            )
+        else:
+            role_specs = (
+                (
+                    AnalysisEvaluatorRole.STUDENT,
+                    'Combined',
+                    AnalysisResultEvaluatorSource.COMBINED,
+                ),
+            )
+
+        for role, label, role_source in role_specs:
+            binding = bindings.get(IntendedEvaluator(role.value))
+            if binding is None:
+                continue
+            if (
+                self._resolved_template_mode(resolved) == TemplateMode.SHARED.value
+                and evaluator_source is AnalysisResultEvaluatorSource.COMBINED
+            ):
+                qualitative_rows = await self._load_scope_qualitative_rows(run_id=resolved.run.id)
+            else:
+                qualitative_rows = await self._load_scope_qualitative_rows(
+                    run_id=resolved.run.id,
+                    evaluator_source=(
+                        role_source
+                        if role_source is not AnalysisResultEvaluatorSource.COMBINED
+                        else evaluator_source
+                    ),
+                )
+            items.extend(
+                self._build_template_open_ended_response_items(
+                    binding=binding,
+                    label=label,
+                    qualitative_rows=qualitative_rows,
+                )
+            )
+
+        filtered_items = self._filter_open_ended_response_items(
+            items=items,
+            template_question_id=template_question_id,
+            sentiment=sentiment,
+        )
+        return self._open_ended_responses_page(
+            items=filtered_items,
+            page=page,
+            page_size=page_size,
+        )
+
     async def _self_available(
         self,
         *,
@@ -1684,6 +2257,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         run_id: int,
         faculty_ids: list[int] | None = None,
         evaluator_source: AnalysisResultEvaluatorSource | None = None,
+        subject_id: int | None = None,
     ) -> list[EvaluationAnalysisQualitativeResponse]:
         stmt = (
             select(EvaluationAnalysisQualitativeResponse)
@@ -1706,6 +2280,17 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             stmt = stmt.where(
                 EvaluationAnalysisQualitativeResponse.evaluator_role == evaluator_role_filter
             )
+        if subject_id is not None:
+            if evaluator_source is AnalysisResultEvaluatorSource.COMBINED:
+                stmt = stmt.where(
+                    (
+                        EvaluationAnalysisQualitativeResponse.evaluator_role
+                        == AnalysisEvaluatorRole.DEPARTMENT_HEAD
+                    )
+                    | (EvaluationAnalysisQualitativeResponse.subject_id == subject_id)
+                )
+            else:
+                stmt = stmt.where(EvaluationAnalysisQualitativeResponse.subject_id == subject_id)
         return list((await self.session.execute(stmt)).scalars().all())
 
     def _build_scope_sentiment_distribution(
@@ -3121,7 +3706,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     if score_by_question.get(int(question['id']), [])
                     else None
                 ),
-                responses=text_items_by_question.get(int(question['id']), []),
+                response_count=len(text_items_by_question.get(int(question['id']), [])),
+                sentiment_counts=self._sentiment_count_summary(
+                    text_items_by_question.get(int(question['id']), [])
+                ),
             )
             for question in payload_questions
             if question.get('type') == QuestionType.OPEN_ENDED.value
@@ -3136,6 +3724,72 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             criteria=criteria,
             open_ended_questions=open_ended_questions,
         )
+
+    def _sentiment_count_summary(
+        self,
+        responses: list[AnalysisTextResponseItem],
+    ) -> AnalysisSentimentCountSummary:
+        return AnalysisSentimentCountSummary(
+            positive=sum(1 for response in responses if response.sentiment_label == 'positive'),
+            neutral=sum(1 for response in responses if response.sentiment_label == 'neutral'),
+            negative=sum(1 for response in responses if response.sentiment_label == 'negative'),
+        )
+
+    def _build_template_open_ended_response_items(
+        self,
+        *,
+        binding: _ResultTemplateBinding,
+        label: str,
+        qualitative_rows: list[EvaluationAnalysisQualitativeResponse],
+        current_user_id: int | None = None,
+    ) -> list[AnalysisOpenEndedResponseItem]:
+        question_prompts = {
+            int(question['id']): str(question.get('prompt') or '')
+            for question in binding.questions
+            if (
+                question.get('type') == QuestionType.OPEN_ENDED.value
+                and question.get('id') is not None
+            )
+        }
+        items: list[AnalysisOpenEndedResponseItem] = []
+        for row in qualitative_rows:
+            if row.template_question_id is None:
+                continue
+            question_id = int(row.template_question_id)
+            if question_id not in question_prompts:
+                continue
+            item = self._build_text_response_item(row, current_user_id=current_user_id)
+            if item is None:
+                continue
+            payload = item.model_dump()
+            payload['prompt'] = question_prompts[question_id]
+            items.append(
+                AnalysisOpenEndedResponseItem(
+                    **payload,
+                    section_label=label,
+                )
+            )
+        return items
+
+    def _filter_open_ended_response_items(
+        self,
+        *,
+        items: list[AnalysisOpenEndedResponseItem],
+        template_question_id: int | None,
+        sentiment: str | None,
+    ) -> list[AnalysisOpenEndedResponseItem]:
+        filtered: list[AnalysisOpenEndedResponseItem] = []
+        normalized_sentiment = (sentiment or '').strip()
+        for item in items:
+            if (
+                template_question_id is not None
+                and item.template_question_id != template_question_id
+            ):
+                continue
+            if normalized_sentiment and item.sentiment_label != normalized_sentiment:
+                continue
+            filtered.append(item)
+        return filtered
 
     def _faculty_quantitative_score(
         self,

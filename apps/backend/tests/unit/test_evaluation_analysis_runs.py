@@ -7,13 +7,15 @@ import app.jobs.evaluation_analysis as analysis_jobs
 from app.core.config import settings
 from app.jobs.evaluation_analysis import analysis_retry_intervals
 from app.models.academic import SchoolTerm, SchoolYear, TermSemester
-from app.models.evaluations import EvaluationPeriod
+from app.models.evaluations import EvaluationPeriod, TemplateMode
 from app.models.evaluations_analysis import (
     AnalysisRunStatus,
+    AnalysisScoreComposition,
     AnalysisTimeframeSourceKind,
     EvaluationAnalysisRun,
     EvaluationAnalysisTimeframe,
 )
+from app.services.evaluations.analysis_preflight import AnalysisPreflightResult
 from app.services.evaluations.analysis_runs import (
     AnalysisFailureSeverity,
     AnalysisFailureTier,
@@ -193,6 +195,45 @@ def test_run_detail_uses_term_metadata_when_summary_snapshot_labels_are_missing(
 def test_retry_intervals_follow_fixed_backoff() -> None:
     assert analysis_retry_intervals(retry_limit=0) == []
     assert analysis_retry_intervals(retry_limit=3) == [2, 4, 8]
+
+
+def test_apply_preflight_result_persists_source_record_count() -> None:
+    service = EvaluationAnalysisRunService(
+        session=None,  # type: ignore[arg-type]
+        settings=SimpleNamespace(analysis_pipeline_batch_size=100),
+    )
+    run = EvaluationAnalysisRun(
+        id=77,
+        period_id=10,
+        timeframe_id=20,
+        status=AnalysisRunStatus.PENDING,
+        batch_size=100,
+        source_record_count=0,
+        triggered_at=datetime(2026, 4, 6, 12, 0, tzinfo=UTC),
+        timeframe=_live_timeframe(
+            timeframe_id=20,
+            period_id=10,
+            academic_year_label='2025-2026',
+            term_label='1st Semester',
+            assessment_period='midterm',
+        ),
+    )
+
+    service.apply_preflight_result(
+        run=run,
+        preflight=AnalysisPreflightResult(
+            form_config_type=TemplateMode.SHARED,
+            score_composition=AnalysisScoreComposition.COMPOSITE,
+            submission_ids=(11, 12, 13),
+            batch_count=2,
+            no_responses=False,
+            weight_normalization_applied=False,
+            original_weights=None,
+            normalized_weights=None,
+        ),
+    )
+
+    assert run.source_record_count == 3
 
 
 def test_batch_error_classification_uses_explicit_failure_taxonomy() -> None:

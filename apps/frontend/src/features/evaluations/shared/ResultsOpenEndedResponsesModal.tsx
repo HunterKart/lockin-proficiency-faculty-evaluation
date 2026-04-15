@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState, type JSX } from 'react'
 
-import type { AnalysisSentimentLabel, AnalysisTextResponseItem } from '@/api/evaluations/analysis'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+
+import type {
+  AnalysisOpenEndedResponsesPage,
+  AnalysisSentimentCountSummary,
+  AnalysisSentimentLabel,
+  AnalysisTextResponseItem,
+} from '@/api/evaluations/analysis'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
 import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import {
@@ -22,15 +29,25 @@ import {
 import { formatResultsQualitativeScore } from '@/features/evaluations/shared/evaluation-results-utils'
 
 export type ResultsOpenEndedQuestionGroup = {
+  templateQuestionId: number | null
   sectionLabel: string
   questionPrompt: string
-  responses: AnalysisTextResponseItem[]
+  responseCount: number
+  sentimentCounts: AnalysisSentimentCountSummary
+  responses?: AnalysisTextResponseItem[]
 }
 
 type ResultsOpenEndedResponsesModalProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   questions: ResultsOpenEndedQuestionGroup[]
+  queryKeyBase?: readonly unknown[]
+  loadResponses?: (params: {
+    templateQuestionId?: number
+    sentiment?: AnalysisSentimentLabel
+    page: number
+    pageSize: number
+  }) => Promise<AnalysisOpenEndedResponsesPage>
 }
 
 type SentimentFilterValue = 'all' | AnalysisSentimentLabel
@@ -67,11 +84,14 @@ export function ResultsOpenEndedResponsesModal({
   open,
   onOpenChange,
   questions,
+  queryKeyBase,
+  loadResponses,
 }: ResultsOpenEndedResponsesModalProps): JSX.Element {
   const [sentimentFilter, setSentimentFilter] = useState<SentimentFilterValue>('all')
   const [questionFilter, setQuestionFilter] = useState<QuestionFilterValue>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const usesServerPagination = loadResponses != null
 
   useEffect(() => {
     if (!open) {
@@ -87,13 +107,29 @@ export function ResultsOpenEndedResponsesModal({
   }, [questionFilter, sentimentFilter, pageSize])
 
   const questionCount = questions.length
+  const questionValues = useMemo(
+    () =>
+      new Map(
+        questions.map((question, index) => {
+          const value =
+            question.templateQuestionId != null
+              ? `question:${question.templateQuestionId}`
+              : `${question.sectionLabel}::${question.questionPrompt}::${index}`
+          return [value, question]
+        }),
+      ),
+    [questions],
+  )
   const questionOptions = useMemo<SelectFieldOption[]>(() => {
     const baseOptions: SelectFieldOption[] = [{ value: 'all', label: 'All questions' }]
 
     return [
       ...baseOptions,
       ...questions.map((question, index) => {
-        const value = `${question.sectionLabel}::${question.questionPrompt}::${index}`
+        const value =
+          question.templateQuestionId != null
+            ? `question:${question.templateQuestionId}`
+            : `${question.sectionLabel}::${question.questionPrompt}::${index}`
         const label =
           new Set(questions.map((item) => item.sectionLabel)).size > 1
             ? `${question.sectionLabel} — ${question.questionPrompt}`
@@ -103,13 +139,20 @@ export function ResultsOpenEndedResponsesModal({
       }),
     ]
   }, [questions])
+  const selectedTemplateQuestionId =
+    questionFilter === 'all'
+      ? undefined
+      : (questionValues.get(questionFilter)?.templateQuestionId ?? undefined)
   const flattenedResponses = useMemo<FlattenedOpenEndedResponse[]>(() => {
     return questions.flatMap((question, questionIndex) =>
-      question.responses.map((response) => ({
+      (question.responses ?? []).map((response) => ({
         ...response,
         questionPrompt: question.questionPrompt,
         sectionLabel: question.sectionLabel,
-        questionKey: `${question.sectionLabel}::${question.questionPrompt}::${questionIndex}`,
+        questionKey:
+          question.templateQuestionId != null
+            ? `question:${question.templateQuestionId}`
+            : `${question.sectionLabel}::${question.questionPrompt}::${questionIndex}`,
       })),
     )
   }, [questions])
@@ -132,17 +175,56 @@ export function ResultsOpenEndedResponsesModal({
     })
   }, [flattenedResponses, questionFilter, sentimentFilter])
 
+  const serverResponsesQuery = useQuery({
+    queryKey: [
+      ...(queryKeyBase ?? ['evaluations', 'analysis', 'open-ended-responses']),
+      {
+        templateQuestionId: selectedTemplateQuestionId,
+        sentiment: sentimentFilter === 'all' ? undefined : sentimentFilter,
+        page,
+        pageSize,
+      },
+    ],
+    queryFn: () =>
+      loadResponses!({
+        templateQuestionId: selectedTemplateQuestionId,
+        sentiment: sentimentFilter === 'all' ? undefined : sentimentFilter,
+        page,
+        pageSize,
+      }),
+    enabled: open && usesServerPagination,
+    placeholderData: keepPreviousData,
+  })
+
   const totalPages =
     filteredResponses.length === 0 ? 0 : Math.ceil(filteredResponses.length / pageSize)
   const currentPage = totalPages === 0 ? 1 : Math.min(Math.max(page, 1), Math.max(totalPages, 1))
   const startIndex = (currentPage - 1) * pageSize
-  const visibleResponses = filteredResponses.slice(startIndex, startIndex + pageSize)
-  const pagination: TablePaginationState = {
-    page: currentPage,
-    pageSize,
-    totalItems: filteredResponses.length,
-    totalPages,
-  }
+  const localVisibleResponses = filteredResponses.slice(startIndex, startIndex + pageSize)
+  const visibleResponses = usesServerPagination
+    ? (serverResponsesQuery.data?.items ?? []).map((response) => ({
+        ...response,
+        questionPrompt: response.prompt ?? 'Untitled question',
+        sectionLabel: response.section_label,
+        questionKey:
+          response.template_question_id != null
+            ? `question:${response.template_question_id}`
+            : `${response.section_label}::${response.prompt ?? 'Untitled question'}`,
+      }))
+    : localVisibleResponses
+  const pagination: TablePaginationState = usesServerPagination
+    ? {
+        page: serverResponsesQuery.data?.pagination.page ?? page,
+        pageSize: serverResponsesQuery.data?.pagination.page_size ?? pageSize,
+        totalItems: serverResponsesQuery.data?.pagination.total_items ?? 0,
+        totalPages: serverResponsesQuery.data?.pagination.total_pages ?? 0,
+      }
+    : {
+        page: currentPage,
+        pageSize,
+        totalItems: filteredResponses.length,
+        totalPages,
+      }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -204,7 +286,16 @@ export function ResultsOpenEndedResponsesModal({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {visibleResponses.length === 0 ? (
+                    {usesServerPagination && serverResponsesQuery.isPending ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={5}
+                          className="px-4 py-12 text-center text-sm text-muted-foreground"
+                        >
+                          Loading comments...
+                        </TableCell>
+                      </TableRow>
+                    ) : visibleResponses.length === 0 ? (
                       <TableRow>
                         <TableCell
                           colSpan={5}
@@ -253,7 +344,7 @@ export function ResultsOpenEndedResponsesModal({
                   onPageChange={setPage}
                   onPageSizeChange={setPageSize}
                   pageSizeOptions={[5, 10, 25]}
-                  disabled={filteredResponses.length === 0}
+                  disabled={pagination.totalItems === 0}
                 />
               </div>
             ) : null}

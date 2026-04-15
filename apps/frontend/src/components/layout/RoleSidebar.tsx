@@ -47,7 +47,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { REPORT_CENTER_ENTRY_SEARCH_KEYS } from '@/features/evaluations/shared/report-center-prefill'
+import {
+  buildDashboardSearchForView,
+  getDashboardView,
+  searchToObject,
+} from '@/routes/dashboard-search'
 import { getFooterItemsForRole, getMenuForRole, type RoleMenuItem } from '@/routes/role-menu'
 import { publicPaths } from '@/routes/paths'
 import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayContext'
@@ -55,18 +59,6 @@ import { useNotificationsOverlay } from '@/features/shell/NotificationsOverlayCo
 type RoleSidebarProps = {
   role: import('@/api/auth').RoleName
   onLogout?: () => void
-}
-
-function searchToObject(search: unknown): Record<string, unknown> {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  return search as Record<string, unknown>
 }
 
 function iconForView(view: string) {
@@ -122,32 +114,10 @@ export default function RoleSidebar({ role, onLogout }: RoleSidebarProps): JSX.E
     structuralSharing: false,
   })
   const currentSearch = useMemo(() => searchToObject(searchStr), [searchStr])
-  const viewFromSearch = useMemo(() => {
-    const view = currentSearch.view
-    return typeof view === 'string' && view.length > 0 ? view : 'home'
-  }, [currentSearch])
+  const viewFromSearch = useMemo(() => getDashboardView(currentSearch), [currentSearch])
   const activeView = viewFromSearch
   const { openOverlay } = useNotificationsOverlay()
-  const buildViewSearch = (view: string) => {
-    const next: Record<string, unknown> = { ...currentSearch, view }
-    REPORT_CENTER_ENTRY_SEARCH_KEYS.forEach((key) => {
-      delete next[key]
-    })
-    delete next.templateMode
-    delete next.templateId
-    delete next.templateStatus
-    delete next.templateSearch
-    delete next.registrationMode
-    delete next.onboardingHistory
-    delete next.analysisRunSearch
-    delete next.analysisRunSchoolYear
-    delete next.analysisRunSemester
-    delete next.analysisRunAssessmentPeriod
-    delete next.analysisRunStatus
-    delete next.analysisRunPage
-    delete next.analysisRunPageSize
-    return next
-  }
+  const buildViewSearch = (view: string) => buildDashboardSearchForView(currentSearch, view)
 
   const { data: profile } = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const { data: prefs } = useQuery({

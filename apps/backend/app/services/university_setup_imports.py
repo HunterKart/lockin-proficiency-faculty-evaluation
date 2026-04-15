@@ -8,7 +8,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import UploadFile
-from sqlalchemy import String, cast, delete, func, or_, select
+from sqlalchemy import String, and_, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -27,6 +27,26 @@ from app.schemas.university_setup_imports import (
     UniversitySetupImportPagination,
 )
 from app.services.university_setup_import_limits import get_university_setup_import_limit
+
+
+def _search_query_tokens(value: str | None) -> list[str]:
+    return [token for token in (value or '').strip().split() if token]
+
+
+def _build_tokenized_ilike_filter(
+    query: str | None,
+    *columns,
+):
+    tokens = _search_query_tokens(query)
+    if not tokens:
+        return None
+    return and_(
+        *[
+            or_(*[column.ilike(f'%{token}%') for column in columns])  # type: ignore[union-attr]
+            for token in tokens
+        ]
+    )
+
 
 ImportReviewFilter = Literal['all', 'valid', 'warning', 'error', 'issue']
 ImportOverviewTypeFilter = Literal[
@@ -189,6 +209,7 @@ class UniversitySetupImportSessionService:
             valid_rows=0,
             warning_count=0,
             error_count=0,
+            staged_row_count=0,
             expires_at=expires_at,
         )
         self._session.add(session)
@@ -253,6 +274,11 @@ class UniversitySetupImportSessionService:
                 UniversitySetupImportRow.session_id == session_id
             )
         )
+        await self._session.execute(
+            update(UniversitySetupImportSession)
+            .where(UniversitySetupImportSession.id == session_id)
+            .values(staged_row_count=len(rows))
+        )
         if not rows:
             return
         self._session.add_all(
@@ -274,14 +300,19 @@ class UniversitySetupImportSessionService:
                 UniversitySetupImportRow.session_id == session_id
             )
         )
+        await self._session.execute(
+            update(UniversitySetupImportSession)
+            .where(UniversitySetupImportSession.id == session_id)
+            .values(staged_row_count=0)
+        )
 
     async def session_has_rows(self, *, session_id: int) -> bool:
-        row_id = await self._session.scalar(
-            select(UniversitySetupImportRow.id)
-            .where(UniversitySetupImportRow.session_id == session_id)
-            .limit(1)
+        staged_row_count = await self._session.scalar(
+            select(UniversitySetupImportSession.staged_row_count).where(
+                UniversitySetupImportSession.id == session_id
+            )
         )
-        return row_id is not None
+        return int(staged_row_count or 0) > 0
 
     async def list_rows_page(
         self,
@@ -339,33 +370,22 @@ class UniversitySetupImportSessionService:
         import_type = _overview_import_type_value(import_type_filter)
         if import_type is not None:
             base_filters.append(UniversitySetupImportSession.import_type == import_type)
-        normalized_query = (search_query or '').strip()
-        if normalized_query:
-            pattern = f'%{normalized_query}%'
-            base_filters.append(
-                or_(
-                    UniversitySetupImportSession.source_filename.ilike(pattern),
-                    cast(UniversitySetupImportSession.id, String).ilike(pattern),
-                    cast(UniversitySetupImportSession.import_type, String).ilike(pattern),
-                    User.first_name.ilike(pattern),
-                    User.last_name.ilike(pattern),
-                    User.username.ilike(pattern),
-                    User.school_id.ilike(pattern),
-                )
-            )
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            UniversitySetupImportSession.source_filename,
+            cast(UniversitySetupImportSession.id, String),
+            cast(UniversitySetupImportSession.import_type, String),
+            User.first_name,
+            User.last_name,
+            User.username,
+            User.school_id,
+        )
+        if search_filter is not None:
+            base_filters.append(search_filter)
         filters = list(base_filters)
         statuses = _overview_status_filter_values(status_filter)
         if statuses is not None:
             filters.append(UniversitySetupImportSession.status.in_(statuses))
-
-        rows_count_subquery = (
-            select(
-                UniversitySetupImportRow.session_id.label('session_id'),
-                func.count(UniversitySetupImportRow.id).label('row_count'),
-            )
-            .group_by(UniversitySetupImportRow.session_id)
-            .subquery()
-        )
 
         total_items = int(
             await self._session.scalar(
@@ -380,16 +400,8 @@ class UniversitySetupImportSessionService:
         safe_page = min(max(page, 1), total_pages)
 
         result = await self._session.execute(
-            select(
-                UniversitySetupImportSession,
-                User,
-                func.coalesce(rows_count_subquery.c.row_count, 0),
-            )
+            select(UniversitySetupImportSession, User)
             .outerjoin(User, User.id == UniversitySetupImportSession.created_by_user_id)
-            .outerjoin(
-                rows_count_subquery,
-                rows_count_subquery.c.session_id == UniversitySetupImportSession.id,
-            )
             .where(*filters)
             .order_by(
                 UniversitySetupImportSession.updated_at.desc(),
@@ -412,7 +424,7 @@ class UniversitySetupImportSessionService:
                 global_errors=list(import_session.global_errors_json or []),
                 last_error_code=import_session.last_error_code,
                 last_error_message=import_session.last_error_message,
-                has_staged_rows=bool(row_count),
+                has_staged_rows=import_session.staged_row_count > 0,
                 created_at=import_session.created_at.isoformat(),
                 updated_at=import_session.updated_at.isoformat(),
                 completed_at=(
@@ -425,7 +437,7 @@ class UniversitySetupImportSessionService:
                 created_by_display_name=_user_display_name(user),
                 result_summary=import_session.result_summary_json or None,
             )
-            for import_session, user, row_count in result.all()
+            for import_session, user in result.all()
         ]
 
         grouped_counts = (

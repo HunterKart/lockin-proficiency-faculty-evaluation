@@ -27,6 +27,8 @@ from app.schemas.university_setup import (
     EnrollmentImportSessionRowsResponse,
     EnrollmentRead,
     EnrollmentsResponse,
+    EnrollmentStudentOptionsResponse,
+    EnrollmentSubjectOfferingOptionsResponse,
     EnrollmentUpdateRequest,
     HistoricalEvaluationArchivesResponse,
     HistoricalEvaluationsImportApplyRequest,
@@ -42,12 +44,14 @@ from app.schemas.university_setup import (
     ProgramUpdateRequest,
     SubjectCreateRequest,
     SubjectOfferingCreateRequest,
+    SubjectOfferingFacultyOptionsResponse,
     SubjectOfferingRead,
     SubjectOfferingsImportApplyRequest,
     SubjectOfferingsImportSessionLookupResponse,
     SubjectOfferingsImportSessionResponse,
     SubjectOfferingsImportSessionRowsResponse,
     SubjectOfferingsResponse,
+    SubjectOfferingSubjectOptionsResponse,
     SubjectOfferingUpdateRequest,
     SubjectRead,
     SubjectsImportApplyRequest,
@@ -132,6 +136,10 @@ async def list_enrollments(
     user: SessionUser,
     q: str = Query(default=''),
     status_filter: str = Query(default='active', alias='status'),
+    school_term_id: int | None = Query(default=None, alias='schoolTermId', ge=1),
+    current_only: bool = Query(default=False, alias='currentOnly'),
+    include_options: bool = Query(default=False, alias='includeOptions'),
+    include_records: bool = Query(default=True, alias='includeRecords'),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, alias='pageSize', ge=1, le=100),
     session: AsyncSession = Depends(get_session),  # noqa: B008
@@ -145,8 +153,67 @@ async def list_enrollments(
             university_id=user.university_id,
             search_query=q,
             status_filter=status_filter,  # type: ignore[arg-type]
+            school_term_id=school_term_id,
+            current_only=current_only,
+            include_options=include_options,
+            include_records=include_records,
             page=page,
             page_size=page_size,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get('/enrollments/student-options', response_model=EnrollmentStudentOptionsResponse)
+async def list_enrollment_student_options(
+    request: Request,
+    user: SessionUser,
+    q: str = Query(default=''),
+    limit: int = Query(default=25, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentStudentOptionsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return EnrollmentStudentOptionsResponse(
+            students=await service.list_enrollment_student_options(
+                university_id=user.university_id,
+                search_query=q,
+                limit=limit,
+            )
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get(
+    '/enrollments/subject-offering-options',
+    response_model=EnrollmentSubjectOfferingOptionsResponse,
+)
+async def list_enrollment_subject_offering_options(
+    request: Request,
+    user: SessionUser,
+    q: str = Query(default=''),
+    school_term_id: int | None = Query(default=None, alias='schoolTermId', ge=1),
+    current_only: bool = Query(default=False, alias='currentOnly'),
+    limit: int = Query(default=25, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentSubjectOfferingOptionsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return EnrollmentSubjectOfferingOptionsResponse(
+            subject_offerings=await service.list_enrollment_subject_offering_options(
+                university_id=user.university_id,
+                search_query=q,
+                school_term_id=school_term_id,
+                current_only=current_only,
+                limit=limit,
+            )
         )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
@@ -1241,6 +1308,10 @@ async def list_subject_offerings(
     q: str = Query(default=''),
     subject_id: int | None = Query(default=None, alias='subjectId', ge=1),
     faculty_id: int | None = Query(default=None, alias='facultyId', ge=1),
+    school_term_id: int | None = Query(default=None, alias='schoolTermId', ge=1),
+    current_only: bool = Query(default=False, alias='currentOnly'),
+    include_options: bool = Query(default=False, alias='includeOptions'),
+    include_records: bool = Query(default=True, alias='includeRecords'),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, alias='pageSize', ge=1, le=100),
     session: AsyncSession = Depends(get_session),  # noqa: B008
@@ -1255,8 +1326,66 @@ async def list_subject_offerings(
             search_query=q,
             subject_id=subject_id,
             faculty_id=faculty_id,
+            school_term_id=school_term_id,
+            current_only=current_only,
+            include_options=include_options,
+            include_records=include_records,
             page=page,
             page_size=page_size,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get(
+    '/subject-offerings/subject-options',
+    response_model=SubjectOfferingSubjectOptionsResponse,
+)
+async def list_subject_offering_subject_options(
+    request: Request,
+    user: SessionUser,
+    q: str = Query(default=''),
+    limit: int = Query(default=25, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectOfferingSubjectOptionsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return SubjectOfferingSubjectOptionsResponse(
+            subjects=await service.list_subject_offering_subject_options(
+                university_id=user.university_id,
+                search_query=q,
+                limit=limit,
+            )
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get(
+    '/subject-offerings/faculty-options',
+    response_model=SubjectOfferingFacultyOptionsResponse,
+)
+async def list_subject_offering_faculty_options(
+    request: Request,
+    user: SessionUser,
+    q: str = Query(default=''),
+    limit: int = Query(default=25, ge=1, le=50),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> SubjectOfferingFacultyOptionsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return SubjectOfferingFacultyOptionsResponse(
+            faculty=await service.list_subject_offering_faculty_options(
+                university_id=user.university_id,
+                search_query=q,
+                limit=limit,
+            )
         )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)

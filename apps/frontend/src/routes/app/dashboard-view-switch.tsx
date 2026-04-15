@@ -10,6 +10,7 @@ import {
   renderEvaluationView,
 } from '@/features/evaluations'
 import StudentDashboard from '@/features/evaluations/student/StudentDashboard'
+import { getDashboardView } from '@/routes/dashboard-search'
 
 const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
 const ContactView = lazy(() => import('@/features/shell/ContactView'))
@@ -60,18 +61,6 @@ type DashboardViewSwitchProps = {
   role: RoleName
 }
 
-function searchToObject(search: unknown): Record<string, unknown> {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  return search as Record<string, unknown>
-}
-
 function renderDashboardViewFallback(label: string): JSX.Element {
   return <div className="px-4 py-10 text-sm text-muted-foreground">Loading {label}…</div>
 }
@@ -86,10 +75,7 @@ function toFallbackTitle(view: string): string {
 
 export default function DashboardViewSwitch({ role }: DashboardViewSwitchProps): JSX.Element {
   const location = useRouterState({ select: (s) => s.location })
-  const search = searchToObject(location.search) as { view?: unknown }
-  const view = (
-    typeof search.view === 'string' && search.view.length > 0 ? search.view : 'home'
-  ).toString()
+  const view = getDashboardView(location.search)
 
   if (view === 'home') {
     if (role === 'student') {

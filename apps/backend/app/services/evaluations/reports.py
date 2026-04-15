@@ -2622,10 +2622,14 @@ class EvaluationReportsService(FacultyDirectoryService):
         return f'verdict-{tone}'
 
     def _open_ended_sentiment_counts(self, question) -> tuple[int, int, int]:
+        counts = getattr(question, 'sentiment_counts', None)
+        if counts is not None:
+            return int(counts.positive), int(counts.neutral), int(counts.negative)
+
         positive = 0
         neutral = 0
         negative = 0
-        for response in question.responses:
+        for response in getattr(question, 'responses', []):
             sentiment = str(response.sentiment_label or '').strip().lower()
             if sentiment == 'positive':
                 positive += 1

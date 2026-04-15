@@ -30,7 +30,7 @@ class QueueJobError(RuntimeError):
 def get_rq_redis_connection() -> redis.Redis:
     """Create a cached Redis client for RQ workers and enqueue operations."""
 
-    redis_url = settings.redis_url or settings.redis_dsn
+    redis_url = settings.rq_worker_redis_dsn
     return redis.from_url(redis_url)
 
 
@@ -42,7 +42,7 @@ def get_queue(name: str) -> Queue:
 
 
 def _is_memory_queue_mode() -> bool:
-    redis_url = (settings.redis_url or '').strip().lower()
+    redis_url = settings.rq_worker_redis_dsn.strip().lower()
     return redis_url.startswith('memory://')
 
 

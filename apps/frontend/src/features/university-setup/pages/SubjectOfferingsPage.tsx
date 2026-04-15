@@ -5,6 +5,8 @@ import axios from 'axios'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
+  Check,
+  ChevronDown,
   ChevronLeft,
   FileSpreadsheet,
   Loader2,
@@ -27,21 +29,32 @@ import {
   downloadSubjectOfferingsTemplate,
   getActiveUniversitySetupSubjectOfferingsImportSession,
   getUniversitySetupSubjectOfferingsImportSession,
+  listUniversitySetupSubjectOfferingFacultyOptions,
+  listUniversitySetupSubjectOfferingSubjectOptions,
   listUniversitySetupSubjectOfferings,
   listUniversitySetupSubjectOfferingsImportRows,
+  type UniversitySetupSubjectOfferingFacultyOption,
   type UniversitySetupSubjectOfferingsImportSession,
   updateUniversitySetupSubjectOffering,
   type UniversitySetupSubjectOffering,
+  type UniversitySetupSubjectOfferingSubjectOption,
 } from '@/api/university-admin/subject-offerings'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
-import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
 import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@/components/ui/command'
 import {
   Dialog,
   DialogContent,
@@ -51,6 +64,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   SelectField as SharedSelectField,
   type SelectFieldOption,
@@ -87,15 +101,34 @@ import {
 } from '@/features/university-setup/components/university-setup-import-status'
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
-import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
+import {
+  UNIVERSITY_SETUP_READINESS_QUERY_KEY,
+  UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+} from '@/features/university-setup/query-defaults'
+import {
+  LookupSelectField,
+  type LookupSelectOption,
+} from '@/features/university-setup/components/LookupSelectField'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { usePageBulkSelection } from '@/hooks/use-page-bulk-selection'
 import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'subject-offerings'] as const
-const ACADEMIC_TERMS_QUERY_KEY = ['academic', 'terms']
+const SUBJECT_OPTIONS_QUERY_KEY = [
+  'university-setup',
+  'subject-offerings',
+  'subject-options',
+] as const
+const FACULTY_OPTIONS_QUERY_KEY = [
+  'university-setup',
+  'subject-offerings',
+  'faculty-options',
+] as const
+const ACADEMIC_TERMS_QUERY_KEY = ['academic', 'terms', 'all']
 const MODALITIES_QUERY_KEY = ['academic', 'modalities']
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const CURRENT_TERM_FILTER_VALUE = 'current'
+const ALL_TERM_FILTER_VALUE = 'all'
 const IMPORT_STEPS = [
   { key: 'select', label: 'Upload File' },
   { key: 'analyze', label: 'Review & Import' },
@@ -118,6 +151,15 @@ type ImportStep = 'select' | 'analyze'
 type ImportDuplicateMode = 'replace' | 'skip'
 type ImportInstructorConflictMode = 'use_existing' | 'skip_affected'
 type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
+type SubjectOfferingsTermFilter =
+  | typeof CURRENT_TERM_FILTER_VALUE
+  | typeof ALL_TERM_FILTER_VALUE
+  | `${number}`
+type SearchableFilterOption = {
+  value: string
+  label: string
+  searchLabel?: string
+}
 
 type OfferingFormState = {
   edpCode: string
@@ -219,6 +261,123 @@ function parseImportSessionId(search: unknown): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null
 }
 
+function SearchableFilterDropdown({
+  value,
+  options,
+  allValue,
+  triggerPlaceholder,
+  allOptionLabel,
+  searchPlaceholder,
+  emptyMessage,
+  ariaLabel,
+  searchValue,
+  onSearchValueChange,
+  loading = false,
+  onValueChange,
+}: {
+  value: string
+  options: SearchableFilterOption[]
+  allValue: string
+  triggerPlaceholder: string
+  allOptionLabel: string
+  searchPlaceholder: string
+  emptyMessage: string
+  ariaLabel: string
+  searchValue: string
+  onSearchValueChange: (value: string) => void
+  loading?: boolean
+  onValueChange: (value: string) => void
+}): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const selectedOption = options.find((option) => option.value === value) ?? null
+
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen)
+        if (!nextOpen) {
+          onSearchValueChange('')
+        }
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          aria-label={ariaLabel}
+          className="h-11 min-w-56 justify-between rounded-xl bg-background px-4 text-left text-sm font-medium shadow-none"
+        >
+          <span
+            className={cn('truncate', selectedOption ? 'text-foreground' : 'text-muted-foreground')}
+          >
+            {selectedOption ? selectedOption.label : triggerPlaceholder}
+          </span>
+          <ChevronDown className="ml-3 size-4 shrink-0 text-muted-foreground" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+        <Command shouldFilter={false}>
+          <CommandInput
+            placeholder={searchPlaceholder}
+            value={searchValue}
+            onValueChange={onSearchValueChange}
+            autoFocus
+          />
+          <CommandList
+            className="max-h-56"
+            data-testid={`${ariaLabel.toLowerCase().replace(/\s+/g, '-')}-options`}
+          >
+            <CommandEmpty>{loading ? 'Loading options…' : emptyMessage}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                value={allOptionLabel}
+                onSelect={() => {
+                  onValueChange(allValue)
+                  setOpen(false)
+                }}
+                className="gap-3 px-3 py-3"
+              >
+                <Check
+                  className={cn(
+                    'size-4 shrink-0 text-primary transition-opacity',
+                    value === allValue ? 'opacity-100' : 'opacity-0',
+                  )}
+                />
+                <span>{allOptionLabel}</span>
+              </CommandItem>
+              {options.map((option) => {
+                const isSelected = option.value === value
+                return (
+                  <CommandItem
+                    key={option.value}
+                    value={option.searchLabel ?? option.label}
+                    onSelect={() => {
+                      onValueChange(option.value)
+                      setOpen(false)
+                    }}
+                    className="gap-3 px-3 py-3"
+                  >
+                    <Check
+                      className={cn(
+                        'size-4 shrink-0 text-primary transition-opacity',
+                        isSelected ? 'opacity-100' : 'opacity-0',
+                      )}
+                    />
+                    <span className="truncate">{option.label}</span>
+                  </CommandItem>
+                )
+              })}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function toMinutes(time: string): number {
   const match = time.trim().match(/^(\d{2}):(\d{2})$/)
   if (!match) return Number.NaN
@@ -246,8 +405,65 @@ function formatSchedule(row: UniversitySetupSubjectOffering): string {
   return `${row.days} • ${formatTimeRange(row.startTime, row.endTime)}`
 }
 
+function buildSubjectOfferingTermFilterOptions(
+  terms: Awaited<ReturnType<typeof fetchAcademicTerms>>,
+): Array<{ value: SubjectOfferingsTermFilter; label: string }> {
+  const options: Array<{ value: SubjectOfferingsTermFilter; label: string }> = [
+    { value: CURRENT_TERM_FILTER_VALUE, label: 'Current / active terms' },
+    { value: ALL_TERM_FILTER_VALUE, label: 'All terms' },
+  ]
+  for (const schoolYear of terms) {
+    for (const term of schoolYear.terms) {
+      options.push({
+        value: String(term.id) as SubjectOfferingsTermFilter,
+        label: `${schoolYear.year_start}-${schoolYear.year_end} · ${term.label}`,
+      })
+    }
+  }
+  return options
+}
+
 function formatDisplayedEdpCode(edpCode: string): string {
   return edpCode.trim().padStart(8, '0')
+}
+
+function formatSubjectLookupLabel(option: UniversitySetupSubjectOfferingSubjectOption): string {
+  return option.descriptiveTitle
+    ? `${option.courseCode} — ${option.descriptiveTitle}`
+    : option.courseCode
+}
+
+function buildSubjectLookupOptions(
+  base: UniversitySetupSubjectOfferingSubjectOption[],
+  current: UniversitySetupSubjectOffering | null,
+): UniversitySetupSubjectOfferingSubjectOption[] {
+  if (current == null || base.some((option) => option.id === current.subjectId)) {
+    return base
+  }
+  return [
+    {
+      id: current.subjectId,
+      courseCode: current.courseCode,
+      descriptiveTitle: current.descriptiveTitle,
+    },
+    ...base,
+  ]
+}
+
+function buildFacultyLookupOptions(
+  base: UniversitySetupSubjectOfferingFacultyOption[],
+  current: UniversitySetupSubjectOffering | null,
+): UniversitySetupSubjectOfferingFacultyOption[] {
+  if (current == null || base.some((option) => option.id === current.facultyId)) {
+    return base
+  }
+  return [
+    {
+      id: current.facultyId,
+      fullName: current.instructorName,
+    },
+    ...base,
+  ]
 }
 
 function SelectField(props: {
@@ -319,14 +535,24 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const searchImportSessionId = parseImportSessionId(location.search)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
+  const [termFilter, setTermFilter] =
+    useState<SubjectOfferingsTermFilter>(CURRENT_TERM_FILTER_VALUE)
   const [courseFilter, setCourseFilter] = useState('all')
   const [teacherFilter, setTeacherFilter] = useState('all')
+  const [subjectFilterSearch, setSubjectFilterSearch] = useState('')
+  const [facultyFilterSearch, setFacultyFilterSearch] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [offeringModalOpen, setOfferingModalOpen] = useState(false)
   const [offeringModalMode, setOfferingModalMode] = useState<OfferingModalMode>('add')
   const [editingOfferingId, setEditingOfferingId] = useState<number | null>(null)
   const [offeringForm, setOfferingForm] = useState<OfferingFormState>(emptyOfferingForm)
+  const [subjectLookupSearch, setSubjectLookupSearch] = useState('')
+  const [facultyLookupSearch, setFacultyLookupSearch] = useState('')
+  const debouncedSubjectFilterSearch = useDebouncedValue(subjectFilterSearch, 250)
+  const debouncedFacultyFilterSearch = useDebouncedValue(facultyFilterSearch, 250)
+  const debouncedSubjectLookupSearch = useDebouncedValue(subjectLookupSearch, 250)
+  const debouncedFacultyLookupSearch = useDebouncedValue(facultyLookupSearch, 250)
   const [edpCodeUnlocked, setEdpCodeUnlocked] = useState(false)
   const [showValidation, setShowValidation] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -335,11 +561,25 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
+  const selectedSchoolTermId =
+    termFilter !== CURRENT_TERM_FILTER_VALUE && termFilter !== ALL_TERM_FILTER_VALUE
+      ? Number.parseInt(termFilter, 10)
+      : null
+  const useCurrentTermScope = termFilter === CURRENT_TERM_FILTER_VALUE
   const selectedSubjectFilter = courseFilter !== 'all' ? Number.parseInt(courseFilter, 10) : null
   const selectedFacultyFilter = teacherFilter !== 'all' ? Number.parseInt(teacherFilter, 10) : null
   const offeringsListQueryKey = useMemo(
-    () => [...QUERY_KEY, debouncedSearch, courseFilter, teacherFilter, page, pageSize] as const,
-    [courseFilter, debouncedSearch, page, pageSize, teacherFilter],
+    () =>
+      [
+        ...QUERY_KEY,
+        debouncedSearch,
+        termFilter,
+        courseFilter,
+        teacherFilter,
+        page,
+        pageSize,
+      ] as const,
+    [courseFilter, debouncedSearch, page, pageSize, teacherFilter, termFilter],
   )
 
   const offeringsQuery = useQuery({
@@ -349,15 +589,61 @@ export default function SubjectOfferingsPage(): JSX.Element {
         q: debouncedSearch,
         subjectId: Number.isInteger(selectedSubjectFilter) ? selectedSubjectFilter : null,
         facultyId: Number.isInteger(selectedFacultyFilter) ? selectedFacultyFilter : null,
+        schoolTermId: Number.isInteger(selectedSchoolTermId) ? selectedSchoolTermId : null,
+        currentOnly: useCurrentTermScope,
+        includeOptions: false,
+        includeRecords: true,
         page,
         pageSize,
       }),
     placeholderData: keepPreviousData,
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
+  const subjectFilterOptionsQuery = useQuery({
+    queryKey: [...SUBJECT_OPTIONS_QUERY_KEY, 'filter', debouncedSubjectFilterSearch] as const,
+    queryFn: () =>
+      listUniversitySetupSubjectOfferingSubjectOptions({
+        q: debouncedSubjectFilterSearch,
+        limit: 25,
+      }),
+    placeholderData: keepPreviousData,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+  const facultyFilterOptionsQuery = useQuery({
+    queryKey: [...FACULTY_OPTIONS_QUERY_KEY, 'filter', debouncedFacultyFilterSearch] as const,
+    queryFn: () =>
+      listUniversitySetupSubjectOfferingFacultyOptions({
+        q: debouncedFacultyFilterSearch,
+        limit: 25,
+      }),
+    placeholderData: keepPreviousData,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+  const subjectLookupOptionsQuery = useQuery({
+    queryKey: [...SUBJECT_OPTIONS_QUERY_KEY, 'dialog', debouncedSubjectLookupSearch] as const,
+    queryFn: () =>
+      listUniversitySetupSubjectOfferingSubjectOptions({
+        q: debouncedSubjectLookupSearch,
+        limit: 25,
+      }),
+    enabled: offeringModalOpen,
+    placeholderData: keepPreviousData,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+  const facultyLookupOptionsQuery = useQuery({
+    queryKey: [...FACULTY_OPTIONS_QUERY_KEY, 'dialog', debouncedFacultyLookupSearch] as const,
+    queryFn: () =>
+      listUniversitySetupSubjectOfferingFacultyOptions({
+        q: debouncedFacultyLookupSearch,
+        limit: 25,
+      }),
+    enabled: offeringModalOpen,
+    placeholderData: keepPreviousData,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
   const termsQuery = useQuery({
     queryKey: ACADEMIC_TERMS_QUERY_KEY,
-    queryFn: () => fetchAcademicTerms(),
+    queryFn: () => fetchAcademicTerms({ includeInactive: true }),
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
   const modalitiesQuery = useQuery({
@@ -366,7 +652,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
   const readinessQuery = useQuery({
-    queryKey: [...QUERY_KEY, 'readiness'],
+    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
   })
@@ -376,10 +662,25 @@ export default function SubjectOfferingsPage(): JSX.Element {
     () => offeringsResponse?.offerings ?? [],
     [offeringsResponse?.offerings],
   )
-  const subjects = useMemo(() => offeringsResponse?.subjects ?? [], [offeringsResponse?.subjects])
-  const faculty = useMemo(() => offeringsResponse?.faculty ?? [], [offeringsResponse?.faculty])
+  const subjects = useMemo(
+    () => subjectFilterOptionsQuery.data ?? [],
+    [subjectFilterOptionsQuery.data],
+  )
+  const faculty = useMemo(
+    () => facultyFilterOptionsQuery.data ?? [],
+    [facultyFilterOptionsQuery.data],
+  )
+  const subjectLookupOptions = useMemo(
+    () => subjectLookupOptionsQuery.data ?? [],
+    [subjectLookupOptionsQuery.data],
+  )
+  const facultyLookupOptions = useMemo(
+    () => facultyLookupOptionsQuery.data ?? [],
+    [facultyLookupOptionsQuery.data],
+  )
   const terms = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
   const modalities = useMemo(() => modalitiesQuery.data ?? [], [modalitiesQuery.data])
+  const termFilterOptions = useMemo(() => buildSubjectOfferingTermFilterOptions(terms), [terms])
   const offeringsReadiness = useMemo(
     () =>
       readinessQuery.data?.items.find(
@@ -398,36 +699,67 @@ export default function SubjectOfferingsPage(): JSX.Element {
   }
 
   const courseFilterOptions = useMemo(() => {
-    return [
-      { value: 'all', label: 'All Course' },
-      ...subjects.map((subject) => ({
-        value: String(subject.id),
-        label: subject.courseCode,
-      })),
-    ]
+    return subjects.map((subject) => ({
+      value: String(subject.id),
+      label: subject.descriptiveTitle
+        ? `${subject.courseCode} — ${subject.descriptiveTitle}`
+        : subject.courseCode,
+      searchLabel: `${subject.courseCode} ${subject.descriptiveTitle ?? ''}`.trim(),
+    }))
   }, [subjects])
 
   const teacherFilterOptions = useMemo(() => {
-    return [
-      { value: 'all', label: 'All Teachers' },
-      ...faculty.map((item) => ({ value: String(item.id), label: item.fullName })),
-    ]
+    return faculty.map((item) => ({
+      value: String(item.id),
+      label: item.fullName,
+    }))
   }, [faculty])
 
+  const selectedOffering = useMemo(
+    () => offerings.find((offering) => offering.id === editingOfferingId) ?? null,
+    [editingOfferingId, offerings],
+  )
+  const subjectDialogOptions = useMemo(
+    () => buildSubjectLookupOptions(subjectLookupOptions, selectedOffering),
+    [selectedOffering, subjectLookupOptions],
+  )
+  const facultyDialogOptions = useMemo(
+    () => buildFacultyLookupOptions(facultyLookupOptions, selectedOffering),
+    [facultyLookupOptions, selectedOffering],
+  )
   const subjectOptions: SelectFieldOption[] = useMemo(
     () =>
-      subjects.map((subject) => ({
+      subjectDialogOptions.map((subject) => ({
         value: String(subject.id),
-        label: subject.descriptiveTitle
-          ? `${subject.courseCode} — ${subject.descriptiveTitle}`
-          : subject.courseCode,
+        label: formatSubjectLookupLabel(subject),
       })),
-    [subjects],
+    [subjectDialogOptions],
   )
 
   const facultyOptions: SelectFieldOption[] = useMemo(
-    () => faculty.map((member) => ({ value: String(member.id), label: member.fullName })),
-    [faculty],
+    () =>
+      facultyDialogOptions.map((member) => ({ value: String(member.id), label: member.fullName })),
+    [facultyDialogOptions],
+  )
+  const selectedSubjectOption = useMemo<LookupSelectOption | null>(
+    () =>
+      subjectDialogOptions
+        .map((subject) => ({
+          value: String(subject.id),
+          label: formatSubjectLookupLabel(subject),
+        }))
+        .find((option) => option.value === offeringForm.subjectId) ?? null,
+    [offeringForm.subjectId, subjectDialogOptions],
+  )
+  const selectedFacultyOption = useMemo<LookupSelectOption | null>(
+    () =>
+      facultyDialogOptions
+        .map((member) => ({
+          value: String(member.id),
+          label: member.fullName,
+        }))
+        .find((option) => option.value === offeringForm.facultyId) ?? null,
+    [facultyDialogOptions, offeringForm.facultyId],
   )
 
   const termOptions: SelectFieldOption[] = useMemo(
@@ -448,7 +780,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
 
   useEffect(() => {
     setPage(1)
-  }, [debouncedSearch, courseFilter, teacherFilter])
+  }, [debouncedSearch, termFilter, courseFilter, teacherFilter])
 
   useEffect(() => {
     if (searchImportSessionId == null) return
@@ -470,7 +802,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
     { disabled: offeringsQuery.isLoading || offeringsQuery.isError },
   )
   const hasActiveTableFilters =
-    search.trim().length > 0 || courseFilter !== 'all' || teacherFilter !== 'all'
+    search.trim().length > 0 ||
+    termFilter !== CURRENT_TERM_FILTER_VALUE ||
+    courseFilter !== 'all' ||
+    teacherFilter !== 'all'
   const importSessionQuery = useQuery({
     queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
     queryFn: () => getUniversitySetupSubjectOfferingsImportSession(importState.sessionId as number),
@@ -660,7 +995,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
 
   const canSave =
     Object.keys(requiredErrors).length === 0 &&
-    !offeringsQuery.isLoading &&
+    !subjectLookupOptionsQuery.isLoading &&
+    !facultyLookupOptionsQuery.isLoading &&
     !termsQuery.isLoading &&
     !modalitiesQuery.isLoading
 
@@ -899,6 +1235,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
 
   function clearTableFilters(): void {
     setSearch('')
+    setTermFilter(CURRENT_TERM_FILTER_VALUE)
     setCourseFilter('all')
     setTeacherFilter('all')
     setPage(1)
@@ -961,23 +1298,45 @@ export default function SubjectOfferingsPage(): JSX.Element {
         }
         filters={
           <>
-            <StatusFilterDropdown
+            <div className="w-full sm:w-64">
+              <SharedSelectField
+                id="subject-offerings-term-filter"
+                label="Subject offerings academic term filter"
+                labelClassName="sr-only"
+                value={termFilter}
+                onValueChange={(value) => setTermFilter(value as SubjectOfferingsTermFilter)}
+                options={termFilterOptions}
+                placeholder="Current / active terms"
+                triggerClassName="h-11 px-4"
+              />
+            </div>
+            <SearchableFilterDropdown
               value={courseFilter}
               options={courseFilterOptions}
               allValue="all"
               onValueChange={setCourseFilter}
-              triggerPlaceholder="Filter by Course"
-              allOptionLabel="All courses"
-              ariaLabel="Filter offerings by course"
+              triggerPlaceholder="Filter by Subject"
+              allOptionLabel="All subjects"
+              searchPlaceholder="Search subjects"
+              emptyMessage="No subjects found."
+              ariaLabel="Filter offerings by subject"
+              searchValue={subjectFilterSearch}
+              onSearchValueChange={setSubjectFilterSearch}
+              loading={subjectFilterOptionsQuery.isLoading}
             />
-            <StatusFilterDropdown
+            <SearchableFilterDropdown
               value={teacherFilter}
               options={teacherFilterOptions}
               allValue="all"
               onValueChange={setTeacherFilter}
               triggerPlaceholder="Filter by Teacher"
               allOptionLabel="All teachers"
+              searchPlaceholder="Search teachers"
+              emptyMessage="No teachers found."
               ariaLabel="Filter offerings by teacher"
+              searchValue={facultyFilterSearch}
+              onSearchValueChange={setFacultyFilterSearch}
+              loading={facultyFilterOptionsQuery.isLoading}
             />
           </>
         }
@@ -1723,6 +2082,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
             setEdpCodeUnlocked(false)
             setUnlockEdpConfirmOpen(false)
             setShowValidation(false)
+            setSubjectLookupSearch('')
+            setFacultyLookupSearch('')
           }
           setOfferingModalOpen(next)
         }}
@@ -1738,6 +2099,14 @@ export default function SubjectOfferingsPage(): JSX.Element {
           </DialogHeader>
 
           <div className="grid gap-4 sm:grid-cols-2">
+            {subjectLookupOptionsQuery.isError || facultyLookupOptionsQuery.isError ? (
+              <p className="sm:col-span-2 text-sm text-destructive">
+                {resolveApiErrorMessage(
+                  subjectLookupOptionsQuery.error ?? facultyLookupOptionsQuery.error,
+                  'Unable to load subject or instructor options.',
+                )}
+              </p>
+            ) : null}
             <div className="space-y-1.5">
               <label htmlFor="edpCode" className="text-sm font-medium text-foreground">
                 EDP Code
@@ -1774,16 +2143,31 @@ export default function SubjectOfferingsPage(): JSX.Element {
               ) : null}
             </div>
 
-            <SelectField
-              id="subjectId"
-              label="Course Code"
-              value={offeringForm.subjectId}
-              placeholder="Select course code"
-              options={subjectOptions}
-              disabled={saveMutation.isPending}
-              onChange={(value) => setOfferingForm((prev) => ({ ...prev, subjectId: value }))}
-              error={showValidation ? requiredErrors.subjectId : undefined}
-            />
+            <div className="space-y-1.5">
+              <label htmlFor="subjectId" className="text-sm font-medium text-foreground">
+                Course Code
+              </label>
+              <LookupSelectField
+                id="subjectId"
+                value={offeringForm.subjectId}
+                options={subjectOptions}
+                selectedOption={selectedSubjectOption}
+                placeholder="Select course code"
+                searchPlaceholder="Search subjects"
+                emptyMessage="No subjects found."
+                disabled={saveMutation.isPending}
+                loading={subjectLookupOptionsQuery.isLoading}
+                onValueChange={(value) =>
+                  setOfferingForm((prev) => ({ ...prev, subjectId: value }))
+                }
+                ariaInvalid={showValidation && !!requiredErrors.subjectId}
+                searchValue={subjectLookupSearch}
+                onSearchValueChange={setSubjectLookupSearch}
+              />
+              {showValidation && requiredErrors.subjectId ? (
+                <p className="text-xs text-destructive">{requiredErrors.subjectId}</p>
+              ) : null}
+            </div>
 
             <SelectField
               id="days"
@@ -1848,16 +2232,31 @@ export default function SubjectOfferingsPage(): JSX.Element {
               ) : null}
             </div>
 
-            <SelectField
-              id="facultyId"
-              label="Instructor"
-              value={offeringForm.facultyId}
-              placeholder="Select instructor"
-              options={facultyOptions}
-              disabled={saveMutation.isPending}
-              onChange={(value) => setOfferingForm((prev) => ({ ...prev, facultyId: value }))}
-              error={showValidation ? requiredErrors.facultyId : undefined}
-            />
+            <div className="space-y-1.5">
+              <label htmlFor="facultyId" className="text-sm font-medium text-foreground">
+                Instructor
+              </label>
+              <LookupSelectField
+                id="facultyId"
+                value={offeringForm.facultyId}
+                options={facultyOptions}
+                selectedOption={selectedFacultyOption}
+                placeholder="Select instructor"
+                searchPlaceholder="Search instructors"
+                emptyMessage="No instructors found."
+                disabled={saveMutation.isPending}
+                loading={facultyLookupOptionsQuery.isLoading}
+                onValueChange={(value) =>
+                  setOfferingForm((prev) => ({ ...prev, facultyId: value }))
+                }
+                ariaInvalid={showValidation && !!requiredErrors.facultyId}
+                searchValue={facultyLookupSearch}
+                onSearchValueChange={setFacultyLookupSearch}
+              />
+              {showValidation && requiredErrors.facultyId ? (
+                <p className="text-xs text-destructive">{requiredErrors.facultyId}</p>
+              ) : null}
+            </div>
 
             <SelectField
               id="schoolTermId"

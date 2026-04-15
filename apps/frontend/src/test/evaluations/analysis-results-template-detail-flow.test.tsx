@@ -9,7 +9,9 @@ import { server } from '@/test/msw/server'
 
 import {
   API_BASE_URL,
+  createDepartmentOpenEndedResponsesPage,
   createFacultyOverviewResponse,
+  createFacultyOpenEndedResponsesPage,
   createFacultyTemplateDetailResponse,
   createDepartmentTemplateDetailResponse,
   installAnalysisResultsHandlers,
@@ -55,23 +57,36 @@ describe('evaluation results template-detail flow', () => {
               {
                 ...createFacultyTemplateDetailResponse().collections.sections[0]
                   .open_ended_questions[0],
-                responses: [
-                  {
-                    ...createFacultyTemplateDetailResponse().collections.sections[0]
-                      .open_ended_questions[0].responses[0],
-                    text: 'Template kept line 1\nTemplate kept line 2',
-                    raw_text: 'TEMPLATE RAW TEXT SHOULD NOT RENDER',
-                    author_name: 'Hidden Evaluator',
-                  },
-                ],
+                response_count: 1,
+                sentiment_counts: { positive: 1, neutral: 0, negative: 0 },
               },
             ],
           },
         ],
       },
     }
+    const openEndedResponses = createFacultyOpenEndedResponsesPage({
+      items: [
+        {
+          ...createFacultyOpenEndedResponsesPage().items[0],
+          template_question_id: 201,
+          prompt: 'What helped your learning the most?',
+          text: 'Template kept line 1\nTemplate kept line 2',
+          raw_text: 'TEMPLATE RAW TEXT SHOULD NOT RENDER',
+          author_name: 'Hidden Evaluator',
+        },
+      ],
+      pagination: {
+        page: 1,
+        page_size: 5,
+        total_items: 1,
+        total_pages: 1,
+      },
+    })
 
-    installAnalysisResultsHandlers()
+    installAnalysisResultsHandlers({
+      facultyOpenEndedResponses: openEndedResponses,
+    })
     server.use(
       http.get(`${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/overview`, () =>
         HttpResponse.json(overviewResponse),
@@ -183,9 +198,60 @@ describe('evaluation results template-detail flow', () => {
 
   it('shows the canonical open-ended summary and opens the sentiment-filtered response modal without refetching', async () => {
     const baseTemplateDetail = createDepartmentTemplateDetailResponse()
-    const baseResponse =
-      baseTemplateDetail.collections.sections[0].open_ended_questions[0].responses[0]
     const templateDetailRequests: string[] = []
+    const openEndedRequests: string[] = []
+    const departmentOpenEndedResponses = createDepartmentOpenEndedResponsesPage({
+      items: [
+        {
+          ...createDepartmentOpenEndedResponsesPage().items[0],
+          analysis_response_id: 1201,
+          template_question_id: 401,
+          prompt: 'What should faculty keep doing?',
+          sentiment_label: 'positive',
+          text: 'Positive response 1',
+        },
+        {
+          ...createDepartmentOpenEndedResponsesPage().items[0],
+          analysis_response_id: 1202,
+          template_question_id: 401,
+          prompt: 'What should faculty keep doing?',
+          sentiment_label: 'positive',
+          text: 'Positive response 2',
+        },
+        {
+          ...createDepartmentOpenEndedResponsesPage().items[0],
+          analysis_response_id: 1203,
+          template_question_id: 401,
+          prompt: 'What should faculty keep doing?',
+          sentiment_label: 'positive',
+          text: 'Positive response 3',
+        },
+        {
+          ...createDepartmentOpenEndedResponsesPage().items[0],
+          analysis_response_id: 1204,
+          template_question_id: 401,
+          prompt: 'What should faculty keep doing?',
+          sentiment_label: 'positive',
+          text: 'Positive response 4',
+        },
+        {
+          ...createDepartmentOpenEndedResponsesPage().items[0],
+          analysis_response_id: 1205,
+          template_question_id: 401,
+          prompt: 'What should faculty keep doing?',
+          sentiment_label: 'neutral',
+          text: 'Neutral response 1',
+        },
+        {
+          ...createDepartmentOpenEndedResponsesPage().items[0],
+          analysis_response_id: 1206,
+          template_question_id: 401,
+          prompt: 'What should faculty keep doing?',
+          sentiment_label: 'negative',
+          text: 'Negative response 1',
+        },
+      ],
+    })
 
     installAnalysisResultsHandlers({
       departmentTemplateDetail: createDepartmentTemplateDetailResponse({
@@ -196,44 +262,8 @@ describe('evaluation results template-detail flow', () => {
               open_ended_questions: [
                 {
                   ...baseTemplateDetail.collections.sections[0].open_ended_questions[0],
-                  responses: [
-                    {
-                      ...baseResponse,
-                      analysis_response_id: 1201,
-                      sentiment_label: 'positive',
-                      text: 'Positive response 1',
-                    },
-                    {
-                      ...baseResponse,
-                      analysis_response_id: 1202,
-                      sentiment_label: 'positive',
-                      text: 'Positive response 2',
-                    },
-                    {
-                      ...baseResponse,
-                      analysis_response_id: 1203,
-                      sentiment_label: 'positive',
-                      text: 'Positive response 3',
-                    },
-                    {
-                      ...baseResponse,
-                      analysis_response_id: 1204,
-                      sentiment_label: 'positive',
-                      text: 'Positive response 4',
-                    },
-                    {
-                      ...baseResponse,
-                      analysis_response_id: 1205,
-                      sentiment_label: 'neutral',
-                      text: 'Neutral response 1',
-                    },
-                    {
-                      ...baseResponse,
-                      analysis_response_id: 1206,
-                      sentiment_label: 'negative',
-                      text: 'Negative response 1',
-                    },
-                  ],
+                  response_count: 6,
+                  sentiment_counts: { positive: 4, neutral: 1, negative: 1 },
                 },
               ],
             },
@@ -241,8 +271,12 @@ describe('evaluation results template-detail flow', () => {
           ],
         },
       }),
+      departmentOpenEndedResponses,
       onDepartmentTemplateDetailRequest: (request) => {
         templateDetailRequests.push(new URL(request.url).search)
+      },
+      onDepartmentOpenEndedResponsesRequest: (request) => {
+        openEndedRequests.push(new URL(request.url).search)
       },
     })
 
@@ -262,18 +296,21 @@ describe('evaluation results template-detail flow', () => {
     expect(screen.getByText('Comment Rating Average')).toBeInTheDocument()
     expect(screen.queryByText('Positive response 1')).not.toBeInTheDocument()
 
-    const requestsBeforeModal = templateDetailRequests.length
+    const templateRequestsBeforeModal = templateDetailRequests.length
+    const openEndedRequestsBeforeModal = openEndedRequests.length
     await user.click(screen.getByRole('button', { name: /View Detailed Comments/i }))
 
     const modal = await screen.findByRole('dialog')
     expect(within(modal).getByText('Page 1 of 2 (6 total)')).toBeInTheDocument()
-    expect(templateDetailRequests).toHaveLength(requestsBeforeModal)
+    expect(templateDetailRequests).toHaveLength(templateRequestsBeforeModal)
+    expect(openEndedRequests).toHaveLength(openEndedRequestsBeforeModal + 1)
     expect(within(modal).queryByRole('textbox')).not.toBeInTheDocument()
     expect(within(modal).getAllByRole('button', { name: /close/i })).toHaveLength(1)
 
     await user.click(within(modal).getByRole('combobox', { name: 'Question' }))
     await user.click(await screen.findByRole('option', { name: 'What should faculty keep doing?' }))
     expect(await within(modal).findByText('Page 1 of 2 (6 total)')).toBeInTheDocument()
+    expect(openEndedRequests.at(-1)).toContain('template_question_id=401')
 
     await user.click(within(modal).getByRole('button', { name: 'Go to next page' }))
     expect(await within(modal).findByText('Negative response 1')).toBeInTheDocument()
@@ -283,6 +320,7 @@ describe('evaluation results template-detail flow', () => {
     expect(await within(modal).findByText('Page 1 of 1 (1 total)')).toBeInTheDocument()
     expect(within(modal).getByText('Negative response 1')).toBeInTheDocument()
     expect(within(modal).queryByText('Positive response 1')).not.toBeInTheDocument()
-    expect(templateDetailRequests).toHaveLength(requestsBeforeModal)
+    expect(templateDetailRequests).toHaveLength(templateRequestsBeforeModal)
+    expect(openEndedRequests.at(-1)).toContain('sentiment=negative')
   })
 })

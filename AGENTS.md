@@ -40,8 +40,8 @@ Read the scoped guides as soon as the task shape is clear:
 
 ## Codex communication and compression policy
 
-- For Codex tasks, prefer `Caveman` plugin capabilities when they are available in the active environment, especially `caveman:caveman` for repo-facing natural-language output and `caveman:compress` for natural-language governance-doc maintenance.
-- Use `caveman:caveman` as the default style for status updates, plans, findings, review notes, summaries, and final handoff messages unless safety, irreversible actions, or ambiguity require temporarily fuller wording.
+- For Codex tasks, when `Caveman` plugin capabilities are available in the active environment, use `caveman:caveman` in `full` mode by default for repo-facing natural-language output. Treat this as the required default for status updates, plans, findings, review notes, summaries, and final handoff messages unless clarity, safety, or irreversible actions require temporarily fuller wording.
+- Prefer other `Caveman` plugin capabilities when they fit, especially `caveman:compress` for natural-language governance-doc maintenance.
 - When editing authoritative natural-language docs such as `AGENTS.md`, scoped `AGENTS.md`, `.specify/memory/constitution.md`, `GEMINI.md`, `docs/README.md`, or similar standards/memory files, use `caveman:compress` when it is available and safe for that file. Preserve headings, code blocks, inline code, links, commands, file paths, and policy meaning exactly.
 - If the active environment lacks those `Caveman` capabilities, keep the same terse, high-signal, low-filler style manually rather than reverting to verbose assistant prose.
 
@@ -186,7 +186,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Frontend test architecture, batching, or performance guardrail changes: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/testing-guidelines.md`, `GEMINI.md`, and `.specify/memory/constitution.md` together when the change affects how contributors should write or run tests.
 - Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
 - Shared data-table or matrix interaction rules such as pagination, search/filter coupling, and row-vs-action behavior: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and `docs/README.md` together.
-- Agent communication/compression policy and `Caveman` skill guidance: update this file, both scoped `AGENTS.md`, `.specify/memory/constitution.md`, `docs/README.md`, `GEMINI.md`, and the relevant `helpful-standards/*` docs together when the caveman policy changes.
+- Agent communication/compression policy and `Caveman` skill guidance: update this file, both scoped `AGENTS.md`, `.specify/memory/constitution.md`, `docs/README.md`, `GEMINI.md`, and the relevant `helpful-standards/*` docs together when the caveman policy changes, including the default `caveman:caveman` `full`-mode requirement when it changes.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
 
 ## Tooling and infra notes

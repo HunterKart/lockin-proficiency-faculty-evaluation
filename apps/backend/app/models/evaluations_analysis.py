@@ -203,6 +203,11 @@ class EvaluationAnalysisRun(Base):
     )
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     batch_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+    source_record_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default='0',
+    )
     batches_completed: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     batches_skipped: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     no_responses: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='0')

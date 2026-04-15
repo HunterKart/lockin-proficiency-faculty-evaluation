@@ -16,6 +16,7 @@ type UseUniversitySetupImportCompletionRefreshArgs<TSession extends ImportSessio
   additionalSourceQueryKeys?: QueryKey[]
   sessionQueryKeyPrefix: QueryKey
   getSession: (sessionId: number) => Promise<TSession>
+  onTerminalStatus?: (session: TSession) => void
   onSettled?: () => void
 }
 
@@ -27,6 +28,7 @@ export function useUniversitySetupImportCompletionRefresh<
   additionalSourceQueryKeys,
   sessionQueryKeyPrefix,
   getSession,
+  onTerminalStatus,
   onSettled,
 }: UseUniversitySetupImportCompletionRefreshArgs<TSession>): void {
   const queryClient = useQueryClient()
@@ -45,7 +47,8 @@ export function useUniversitySetupImportCompletionRefresh<
 
   useEffect(() => {
     const status = sessionStatusQuery.data?.status
-    if (sessionId == null || status == null) {
+    const session = sessionStatusQuery.data
+    if (sessionId == null || status == null || session == null) {
       sawPendingStateRef.current = false
       return
     }
@@ -57,6 +60,7 @@ export function useUniversitySetupImportCompletionRefresh<
       return
     }
     sawPendingStateRef.current = false
+    onTerminalStatus?.(session)
     void refreshUniversitySetupImportViews({
       queryClient,
       sourceQueryKey,
@@ -67,9 +71,11 @@ export function useUniversitySetupImportCompletionRefresh<
     })
   }, [
     additionalSourceQueryKeys,
+    onTerminalStatus,
     onSettled,
     queryClient,
     sessionId,
+    sessionStatusQuery.data,
     sessionStatusQuery.data?.status,
     sourceQueryKey,
   ])

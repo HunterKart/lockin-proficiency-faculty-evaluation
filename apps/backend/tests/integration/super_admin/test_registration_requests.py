@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import os
 import shutil
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from app.core.config import settings
+from app.core.timezone import now
 from app.models.audit_log import AuditLog
 from app.models.document import Document
 from app.models.notification import Notification, NotificationStatus
@@ -612,3 +615,96 @@ async def test_super_admin_can_bulk_archive_requests_and_filter_archived(
     archived_ids = {item['id'] for item in archived_list.json()['items']}
     assert pending_request.id in archived_ids
     assert archived_request.id in archived_ids
+
+
+@pytest.mark.asyncio
+async def test_list_requests_supports_in_review_composite_filter(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    super_admin_user: tuple[User, str, str],
+) -> None:
+    super_admin, password, pin = super_admin_user
+    active_claim_request = UniversityRegistrationRequest(
+        university_name='Active Claim University',
+        acronym='ACU',
+        registrant_first_name='Avery',
+        registrant_last_name='Claimed',
+        registrant_job_title='Director',
+        registrant_email='avery.claimed@acu.edu',
+        registrant_phone='+639111111111',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='active-claim-university',
+        street='123 Claim Street',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6000',
+        official_website='https://acu.edu',
+        status=RegistrationRequestStatus.PENDING_REVIEW.value,
+        claim_status='active',
+        claimed_by_user_id=super_admin.id,
+        claim_started_at=now(),
+        claim_last_active_at=now(),
+    )
+    stale_claim_request = UniversityRegistrationRequest(
+        university_name='Stale Claim University',
+        acronym='SCU',
+        registrant_first_name='Sam',
+        registrant_last_name='Stale',
+        registrant_job_title='Director',
+        registrant_email='sam.stale@scu.edu',
+        registrant_phone='+639122222222',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='stale-claim-university',
+        street='456 Stale Street',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6001',
+        official_website='https://scu.edu',
+        status=RegistrationRequestStatus.PENDING_CONTRACT.value,
+        claim_status='active',
+        claimed_by_user_id=super_admin.id,
+        claim_started_at=now(),
+        claim_last_active_at=now()
+        - timedelta(minutes=settings.registration_claim_expiry_minutes + 1),
+    )
+    approved_request = UniversityRegistrationRequest(
+        university_name='Approved Claim University',
+        acronym='APU',
+        registrant_first_name='Alex',
+        registrant_last_name='Approved',
+        registrant_job_title='Director',
+        registrant_email='alex.approved@apu.edu',
+        registrant_phone='+639133333333',
+        has_authority=True,
+        accepted_terms=True,
+        public_lookup_hash='approved-claim-university',
+        street='789 Approved Street',
+        city='Cebu City',
+        country='Philippines',
+        province='Cebu',
+        postal_code='6002',
+        official_website='https://apu.edu',
+        status=RegistrationRequestStatus.APPROVED.value,
+        claim_status='active',
+        claimed_by_user_id=super_admin.id,
+        claim_started_at=now(),
+        claim_last_active_at=now(),
+    )
+    db_session.add_all([active_claim_request, stale_claim_request, approved_request])
+    await db_session.commit()
+
+    await _login_super_admin(api_client, email=super_admin.email, password=password, pin=pin)
+
+    response = await api_client.get(
+        '/api/v1/super-admin/requests',
+        params={'status': 'in_review', 'page': 1, 'pageSize': 25},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    body = response.json()
+    assert body['total'] == 1
+    assert [item['id'] for item in body['items']] == [active_claim_request.id]

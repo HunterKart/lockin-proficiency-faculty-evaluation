@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import Integer, String, and_, case, cast, func, literal, or_, select
 from sqlalchemy.exc import (
     DataError,
     DisconnectionError,
@@ -16,7 +16,7 @@ from sqlalchemy.exc import (
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import PREFERRED_TIMEZONE, ensure_timezone, now
-from app.models.academic import SchoolTerm
+from app.models.academic import SchoolTerm, SchoolYear
 from app.models.evaluations import (
     EvaluationPeriod,
     EvaluationSubmission,
@@ -636,6 +636,121 @@ def _normalize_run_filter(value: str | None) -> str | None:
     return normalized or None
 
 
+def _trimmed_non_empty_sql(value):
+    return func.nullif(func.trim(value), '')
+
+
+def _school_year_display_label_sql(value):
+    trimmed_value = func.trim(value)
+    return case(
+        (value.is_(None), None),
+        (trimmed_value == '', None),
+        (trimmed_value.like('AY %'), trimmed_value),
+        (trimmed_value.like('____-____'), literal('AY ') + func.replace(trimmed_value, '-', ' - ')),
+        else_=trimmed_value,
+    )
+
+
+def _run_list_label_expressions():
+    snapshot_school_year_label = _trimmed_non_empty_sql(
+        EvaluationPeriod.summary_snapshot['school_year_label'].as_string()
+    )
+    snapshot_semester_label = _trimmed_non_empty_sql(
+        EvaluationPeriod.summary_snapshot['semester'].as_string()
+    )
+    snapshot_assessment_label = _trimmed_non_empty_sql(
+        EvaluationPeriod.summary_snapshot['assessment_period_label'].as_string()
+    )
+    timeframe_school_year_display = _school_year_display_label_sql(
+        EvaluationAnalysisTimeframe.academic_year_label
+    )
+    live_school_year_display = func.coalesce(
+        snapshot_school_year_label,
+        case(
+            (
+                SchoolYear.id.is_not(None),
+                literal('AY ')
+                + cast(SchoolYear.year_start, String)
+                + literal(' - ')
+                + cast(SchoolYear.year_end, String),
+            ),
+            else_=None,
+        ),
+        timeframe_school_year_display,
+    )
+    school_year_display = case(
+        (
+            EvaluationAnalysisTimeframe.source_kind == AnalysisTimeframeSourceKind.LIVE_PERIOD,
+            live_school_year_display,
+        ),
+        else_=timeframe_school_year_display,
+    )
+    semester_display = case(
+        (
+            EvaluationAnalysisTimeframe.source_kind == AnalysisTimeframeSourceKind.LIVE_PERIOD,
+            func.coalesce(
+                snapshot_semester_label,
+                cast(SchoolTerm.semester, String),
+                _trimmed_non_empty_sql(EvaluationAnalysisTimeframe.term_label),
+            ),
+        ),
+        else_=_trimmed_non_empty_sql(EvaluationAnalysisTimeframe.term_label),
+    )
+    assessment_period_value = case(
+        (
+            EvaluationAnalysisTimeframe.source_kind == AnalysisTimeframeSourceKind.LIVE_PERIOD,
+            EvaluationPeriod.assessment_period,
+        ),
+        else_=EvaluationAnalysisTimeframe.assessment_period,
+    )
+    derived_assessment_label = case(
+        (func.lower(assessment_period_value) == 'midterm', 'Midterm'),
+        (func.lower(assessment_period_value) == 'final', 'Finals'),
+        else_=assessment_period_value,
+    )
+    assessment_period_label = case(
+        (
+            EvaluationAnalysisTimeframe.source_kind == AnalysisTimeframeSourceKind.LIVE_PERIOD,
+            func.coalesce(snapshot_assessment_label, derived_assessment_label),
+        ),
+        else_=derived_assessment_label,
+    )
+    return (
+        school_year_display,
+        semester_display,
+        assessment_period_value,
+        assessment_period_label,
+    )
+
+
+def _build_run_list_search_filter(
+    search: str | None,
+    *,
+    school_year_label,
+    semester,
+    assessment_period,
+    assessment_period_label,
+):
+    normalized_search = _normalize_run_filter(search)
+    if normalized_search is None:
+        return None
+    tokens = [token for token in normalized_search.split() if token]
+    if not tokens:
+        return None
+
+    return and_(
+        *[
+            or_(
+                school_year_label.ilike(f'%{token}%'),
+                semester.ilike(f'%{token}%'),
+                assessment_period.ilike(f'%{token}%'),
+                assessment_period_label.ilike(f'%{token}%'),
+            )
+            for token in tokens
+        ]
+    )
+
+
 def _run_matches_list_filters(
     *,
     run: EvaluationAnalysisRun,
@@ -877,6 +992,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             timeframe_id=timeframe.id,
             status=AnalysisRunStatus.PENDING,
             batch_size=self.settings.analysis_pipeline_batch_size,
+            source_record_count=0,
             triggered_at=now(),
         )
         self.session.add(run)
@@ -901,6 +1017,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             timeframe_id=timeframe.id,
             status=AnalysisRunStatus.PENDING,
             batch_size=self.settings.analysis_pipeline_batch_size,
+            source_record_count=0,
             triggered_at=now(),
         )
         self.session.add(run)
@@ -935,6 +1052,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             timeframe_id=timeframe.id,
             status=AnalysisRunStatus.PENDING,
             batch_size=self.settings.analysis_pipeline_batch_size,
+            source_record_count=0,
             triggered_at=now(),
         )
         self.session.add(run)
@@ -984,43 +1102,166 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         assessment_period: str | None = None,
         status: AnalysisRunStatus | None = None,
     ) -> AnalysisRunListResult:
-        stmt = (
-            select(EvaluationAnalysisRun)
-            .join(
-                EvaluationAnalysisTimeframe,
-                EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
-            )
-            .options(*_list_run_load_options())
-            .where(EvaluationAnalysisTimeframe.university_id == university_id)
-            .order_by(EvaluationAnalysisRun.triggered_at.desc(), EvaluationAnalysisRun.id.desc())
-        )
-        runs = (await self.session.execute(stmt)).scalars().all()
+        (
+            resolved_school_year_label,
+            resolved_semester_label,
+            resolved_assessment_period,
+            resolved_assessment_period_label,
+        ) = _run_list_label_expressions()
         filter_metadata = AnalysisRunFilterMetadata(
-            school_year_labels=_distinct_non_empty([_run_labels(run)[1] for run in runs]),
-            semesters=_distinct_non_empty([_run_labels(run)[2] for run in runs]),
+            school_year_labels=_distinct_non_empty(
+                [
+                    str(label or '').strip()
+                    for label in (
+                        await self.session.execute(
+                            select(resolved_school_year_label)
+                            .select_from(EvaluationAnalysisRun)
+                            .join(
+                                EvaluationAnalysisTimeframe,
+                                EvaluationAnalysisTimeframe.id
+                                == EvaluationAnalysisRun.timeframe_id,
+                            )
+                            .outerjoin(
+                                EvaluationPeriod,
+                                EvaluationPeriod.id == EvaluationAnalysisRun.period_id,
+                            )
+                            .outerjoin(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                            .outerjoin(
+                                SchoolYear,
+                                SchoolYear.id == SchoolTerm.school_year_id,
+                            )
+                            .where(EvaluationAnalysisTimeframe.university_id == university_id)
+                            .distinct()
+                            .order_by(resolved_school_year_label.asc())
+                        )
+                    )
+                    .scalars()
+                    .all()
+                ]
+            ),
+            semesters=_distinct_non_empty(
+                [
+                    str(label or '').strip()
+                    for label in (
+                        await self.session.execute(
+                            select(resolved_semester_label)
+                            .select_from(EvaluationAnalysisRun)
+                            .join(
+                                EvaluationAnalysisTimeframe,
+                                EvaluationAnalysisTimeframe.id
+                                == EvaluationAnalysisRun.timeframe_id,
+                            )
+                            .outerjoin(
+                                EvaluationPeriod,
+                                EvaluationPeriod.id == EvaluationAnalysisRun.period_id,
+                            )
+                            .outerjoin(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                            .outerjoin(
+                                SchoolYear,
+                                SchoolYear.id == SchoolTerm.school_year_id,
+                            )
+                            .where(EvaluationAnalysisTimeframe.university_id == university_id)
+                            .distinct()
+                            .order_by(resolved_semester_label.asc())
+                        )
+                    )
+                    .scalars()
+                    .all()
+                ]
+            ),
         )
 
-        filtered_runs: list[tuple[EvaluationAnalysisRun, str, str, str]] = []
-        for run in runs:
-            period_label, resolved_school_year, resolved_semester = _run_labels(run)
-            if _run_matches_list_filters(
-                run=run,
-                period_label=period_label,
-                school_year_label=resolved_school_year,
-                semester=resolved_semester,
-                search=_normalize_run_filter(search),
-                school_year_filter=_normalize_run_filter(school_year_label),
-                semester_filter=_normalize_run_filter(semester),
-                assessment_period_filter=_normalize_run_filter(assessment_period),
-                status_filter=status,
-            ):
-                filtered_runs.append((run, period_label, resolved_school_year, resolved_semester))
+        filters = [EvaluationAnalysisTimeframe.university_id == university_id]
+        normalized_school_year = _normalize_run_filter(school_year_label)
+        if normalized_school_year is not None:
+            filters.append(resolved_school_year_label == normalized_school_year)
+        normalized_semester = _normalize_run_filter(semester)
+        if normalized_semester is not None:
+            filters.append(resolved_semester_label == normalized_semester)
+        normalized_assessment_period = _normalize_run_filter(assessment_period)
+        if normalized_assessment_period is not None:
+            filters.append(resolved_assessment_period == normalized_assessment_period)
+        if status is not None:
+            filters.append(EvaluationAnalysisRun.status == status)
+        search_filter = _build_run_list_search_filter(
+            search,
+            school_year_label=resolved_school_year_label,
+            semester=resolved_semester_label,
+            assessment_period=resolved_assessment_period,
+            assessment_period_label=resolved_assessment_period_label,
+        )
+        if search_filter is not None:
+            filters.append(search_filter)
 
-        total = len(filtered_runs)
-        page_slice = filtered_runs[(page - 1) * page_size : page * page_size]
-        counts = await self._load_run_volume_counts(run_ids=[run.id for run, *_ in page_slice])
+        total = int(
+            await self.session.scalar(
+                select(func.count(EvaluationAnalysisRun.id))
+                .select_from(EvaluationAnalysisRun)
+                .join(
+                    EvaluationAnalysisTimeframe,
+                    EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+                )
+                .outerjoin(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
+                .outerjoin(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                .outerjoin(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+                .where(*filters)
+            )
+            or 0
+        )
+        page_run_ids = [
+            int(run_id)
+            for run_id in (
+                (
+                    await self.session.execute(
+                        select(EvaluationAnalysisRun.id)
+                        .select_from(EvaluationAnalysisRun)
+                        .join(
+                            EvaluationAnalysisTimeframe,
+                            EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+                        )
+                        .outerjoin(
+                            EvaluationPeriod,
+                            EvaluationPeriod.id == EvaluationAnalysisRun.period_id,
+                        )
+                        .outerjoin(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                        .outerjoin(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+                        .where(*filters)
+                        .order_by(
+                            EvaluationAnalysisRun.triggered_at.desc(),
+                            EvaluationAnalysisRun.id.desc(),
+                        )
+                        .offset(max(page - 1, 0) * page_size)
+                        .limit(page_size)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        ]
+        if not page_run_ids:
+            return AnalysisRunListResult(
+                items=tuple(),
+                total=total,
+                filters=filter_metadata,
+            )
+
+        page_runs = (
+            (
+                await self.session.execute(
+                    select(EvaluationAnalysisRun)
+                    .options(*_list_run_load_options())
+                    .where(EvaluationAnalysisRun.id.in_(page_run_ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        runs_by_id = {int(run.id): run for run in page_runs}
+        ordered_runs = [runs_by_id[run_id] for run_id in page_run_ids if run_id in runs_by_id]
+        counts = await self._load_run_volume_counts(run_ids=page_run_ids, runs=ordered_runs)
         items: list[AnalysisRunListItem] = []
-        for run, period_label, resolved_school_year, resolved_semester in page_slice:
+        for run in ordered_runs:
+            period_label, resolved_school_year, resolved_semester = _run_labels(run)
             submission_count, qualitative_response_count = counts.get(run.id, (0, 0))
             items.append(
                 AnalysisRunListItem(
@@ -1102,7 +1343,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             for source, count in keyphrase_fallback_rows
             if source is not None
         }
-        run_volume_counts = await self._load_run_volume_counts(run_ids=[run.id])
+        run_volume_counts = await self._load_run_volume_counts(run_ids=[run.id], runs=[run])
         submission_count, qualitative_response_count = run_volume_counts.get(run.id, (0, 0))
         return self.build_run_detail(
             run=run,
@@ -1124,65 +1365,11 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         self,
         *,
         run_ids: list[int],
+        runs: list[EvaluationAnalysisRun] | None = None,
     ) -> dict[int, tuple[int, int]]:
         if not run_ids:
             return {}
 
-        live_submission_rows = (
-            await self.session.execute(
-                select(
-                    EvaluationAnalysisRun.id,
-                    func.count(func.distinct(EvaluationSubmission.id)),
-                )
-                .select_from(EvaluationAnalysisRun)
-                .join(
-                    EvaluationAnalysisTimeframe,
-                    EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
-                )
-                .outerjoin(
-                    EvaluationAnalysisBatch,
-                    EvaluationAnalysisBatch.run_id == EvaluationAnalysisRun.id,
-                )
-                .outerjoin(
-                    EvaluationSubmission,
-                    and_(
-                        EvaluationSubmission.period_id == EvaluationAnalysisRun.period_id,
-                        EvaluationSubmission.id >= EvaluationAnalysisBatch.response_id_start,
-                        EvaluationSubmission.id <= EvaluationAnalysisBatch.response_id_end,
-                    ),
-                )
-                .where(
-                    EvaluationAnalysisRun.id.in_(run_ids),
-                    EvaluationAnalysisTimeframe.source_kind
-                    == AnalysisTimeframeSourceKind.LIVE_PERIOD,
-                )
-                .group_by(EvaluationAnalysisRun.id)
-            )
-        ).all()
-        historical_record_rows = (
-            await self.session.execute(
-                select(
-                    EvaluationAnalysisRun.id,
-                    func.count(HistoricalEvaluationRecord.id),
-                )
-                .select_from(EvaluationAnalysisRun)
-                .join(
-                    EvaluationAnalysisTimeframe,
-                    EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
-                )
-                .outerjoin(
-                    HistoricalEvaluationRecord,
-                    HistoricalEvaluationRecord.archive_id
-                    == EvaluationAnalysisTimeframe.source_archive_id,
-                )
-                .where(
-                    EvaluationAnalysisRun.id.in_(run_ids),
-                    EvaluationAnalysisTimeframe.source_kind
-                    == AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
-                )
-                .group_by(EvaluationAnalysisRun.id)
-            )
-        ).all()
         qualitative_rows = (
             await self.session.execute(
                 select(
@@ -1194,9 +1381,23 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             )
         ).all()
 
-        submission_counts = {int(run_id): int(count) for run_id, count in live_submission_rows}
-        for run_id, count in historical_record_rows:
-            submission_counts[int(run_id)] = int(count)
+        submission_counts: dict[int, int] = {}
+        if runs is not None:
+            submission_counts = {
+                int(run.id): int(run.source_record_count or 0)
+                for run in runs
+                if int(run.id) in run_ids
+            }
+        else:
+            submission_rows = (
+                await self.session.execute(
+                    select(
+                        EvaluationAnalysisRun.id,
+                        EvaluationAnalysisRun.source_record_count,
+                    ).where(EvaluationAnalysisRun.id.in_(run_ids))
+                )
+            ).all()
+            submission_counts = {int(run_id): int(count or 0) for run_id, count in submission_rows}
         qualitative_counts = {int(run_id): int(count) for run_id, count in qualitative_rows}
         return {
             run_id: (
@@ -1220,6 +1421,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         run.score_composition = None
         run.batch_size = self.settings.analysis_pipeline_batch_size
         run.batch_count = 0
+        run.source_record_count = 0
         run.batches_completed = 0
         run.batches_skipped = 0
         run.no_responses = False
@@ -1277,6 +1479,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         run.score_composition = preflight.score_composition
         run.batch_size = self.settings.analysis_pipeline_batch_size
         run.batch_count = preflight.batch_count
+        run.source_record_count = len(preflight.submission_ids)
         run.no_responses = preflight.no_responses
         run.weight_normalization_applied = preflight.weight_normalization_applied
         run.original_weights = preflight.original_weights
@@ -1297,6 +1500,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         run.status = AnalysisRunStatus.COMPLETED
         run.completed_at = now()
         run.batch_count = 0
+        run.source_record_count = 0
         run.batches_completed = 0
         run.batches_skipped = 0
         run.no_responses = True
@@ -1383,17 +1587,13 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         self,
         *,
         run: EvaluationAnalysisRun,
-        record_ids: tuple[int, ...],
+        record_ranges: tuple[tuple[int, int], ...],
     ) -> list[EvaluationAnalysisBatch]:
-        expected_record_ranges = [
-            record_ids[start : start + self.settings.analysis_pipeline_batch_size]
-            for start in range(0, len(record_ids), self.settings.analysis_pipeline_batch_size)
-        ]
         if run.batches:
             existing_batches = sorted(run.batches, key=lambda batch: batch.batch_index)
             existing_by_index = {int(batch.batch_index): batch for batch in existing_batches}
             batches: list[EvaluationAnalysisBatch] = []
-            for batch_index, batch_ids in enumerate(expected_record_ranges):
+            for batch_index, (record_id_start, record_id_end) in enumerate(record_ranges):
                 batch = existing_by_index.get(batch_index)
                 if batch is None:
                     batch = EvaluationAnalysisBatch(
@@ -1402,31 +1602,31 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                         status=AnalysisBatchStatus.PENDING,
                         response_id_start=None,
                         response_id_end=None,
-                        historical_record_id_start=batch_ids[0],
-                        historical_record_id_end=batch_ids[-1],
+                        historical_record_id_start=record_id_start,
+                        historical_record_id_end=record_id_end,
                     )
                     self.session.add(batch)
                 else:
                     batch.status = AnalysisBatchStatus.PENDING
                     batch.response_id_start = None
                     batch.response_id_end = None
-                    batch.historical_record_id_start = batch_ids[0]
-                    batch.historical_record_id_end = batch_ids[-1]
+                    batch.historical_record_id_start = record_id_start
+                    batch.historical_record_id_end = record_id_end
                     batch.retry_count = 0
                     batch.error_tier = None
                     batch.error_summary = None
                     batch.started_at = None
                     batch.completed_at = None
                 batches.append(batch)
-            for batch in existing_batches[len(expected_record_ranges) :]:
+            for batch in existing_batches[len(record_ranges) :]:
                 await self.session.delete(batch)
-            run.batch_count = len(expected_record_ranges)
+            run.batch_count = len(record_ranges)
             run.batches_completed = 0
             run.batches_skipped = 0
             return batches
 
         batches: list[EvaluationAnalysisBatch] = []
-        for batch_index, batch_ids in enumerate(expected_record_ranges):
+        for batch_index, (record_id_start, record_id_end) in enumerate(record_ranges):
             batches.append(
                 EvaluationAnalysisBatch(
                     run_id=run.id,
@@ -1434,8 +1634,8 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                     status=AnalysisBatchStatus.PENDING,
                     response_id_start=None,
                     response_id_end=None,
-                    historical_record_id_start=batch_ids[0],
-                    historical_record_id_end=batch_ids[-1],
+                    historical_record_id_start=record_id_start,
+                    historical_record_id_end=record_id_end,
                 )
             )
         self.session.add_all(batches)
@@ -1443,6 +1643,58 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         run.batches_completed = 0
         run.batches_skipped = 0
         return batches
+
+    async def list_historical_record_ranges(
+        self,
+        *,
+        archive_id: int,
+    ) -> tuple[tuple[int, int], ...]:
+        row_number = (
+            func.row_number().over(order_by=HistoricalEvaluationRecord.id.asc()).label('row_number')
+        )
+        numbered_records = (
+            select(
+                HistoricalEvaluationRecord.id.label('record_id'),
+                row_number,
+            )
+            .where(
+                HistoricalEvaluationRecord.archive_id == archive_id,
+                HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+            )
+            .subquery()
+        )
+        bucket = cast(
+            (numbered_records.c.row_number - 1) / self.settings.analysis_pipeline_batch_size,
+            Integer,
+        )
+        rows = (
+            await self.session.execute(
+                select(
+                    func.min(numbered_records.c.record_id),
+                    func.max(numbered_records.c.record_id),
+                )
+                .group_by(bucket)
+                .order_by(bucket.asc())
+            )
+        ).all()
+        return tuple(
+            (int(start), int(end)) for start, end in rows if start is not None and end is not None
+        )
+
+    async def count_historical_records(
+        self,
+        *,
+        archive_id: int,
+    ) -> int:
+        return int(
+            await self.session.scalar(
+                select(func.count(HistoricalEvaluationRecord.id)).where(
+                    HistoricalEvaluationRecord.archive_id == archive_id,
+                    HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+                )
+            )
+            or 0
+        )
 
     async def mark_batch_in_progress(self, *, batch: EvaluationAnalysisBatch) -> None:
         batch.status = AnalysisBatchStatus.IN_PROGRESS
@@ -1693,6 +1945,7 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                     select(HistoricalEvaluationRecord.id)
                     .where(
                         HistoricalEvaluationRecord.archive_id == archive_id,
+                        HistoricalEvaluationRecord.faculty_user_id.is_not(None),
                         HistoricalEvaluationRecord.id >= batch.historical_record_id_start,
                         HistoricalEvaluationRecord.id <= batch.historical_record_id_end,
                     )
@@ -1831,6 +2084,7 @@ class AnalysisRunService(EvaluationAnalysisRunService):
         run.score_composition = score_composition
         run.batch_size = self.settings.analysis_pipeline_batch_size
         run.batch_count = 0
+        run.source_record_count = 0
         run.batches_completed = 0
         run.batches_skipped = 0
         run.no_responses = no_responses

@@ -315,6 +315,157 @@ describe('Role menu routing & unauthorized view redirects', () => {
     await screen.findByRole('heading', { name: /Overview/i }, { timeout: 5000 })
   })
 
+  it('strips foreign dashboard params while preserving setup deep-link params', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'university_admin',
+            tenantId: 1,
+            redirectPath: '/university-admin/dashboard',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'UA-1001',
+            first_name: 'Alice',
+            last_name: 'Reeves',
+            middle_name: null,
+            username: 'alice.reeves',
+            token_version: 1,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false, new_email: null }, { status: 200 }),
+      ),
+      http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({}, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/readiness`, () =>
+        HttpResponse.json({ items: UNIVERSITY_SETUP_READINESS_ITEMS }, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/import-sessions`, () =>
+        HttpResponse.json(
+          {
+            items: [],
+            pagination: { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
+            summary: {
+              totalCount: 0,
+              inProgressCount: 0,
+              readyForReviewCount: 0,
+              failedCount: 0,
+              completedCount: 0,
+            },
+          },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const queryClient = createTestQueryClient()
+    const history = createMemoryHistory({
+      initialEntries: [
+        '/university-admin/dashboard?view=university_setup_overview&importSessionId=19&assignmentSearch=stale&random=value',
+      ],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toEqual({
+          view: 'university_setup_overview',
+          importSessionId: '19',
+        })
+      },
+      { timeout: 5000 },
+    )
+  })
+
+  it('preserves report-center deep-link params while stripping foreign dashboard params', async () => {
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
+        HttpResponse.json(
+          {
+            userId: 1,
+            role: 'faculty',
+            tenantId: 1,
+            redirectPath: '/faculty/dashboard',
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () =>
+        HttpResponse.json(
+          { theme_mode: 'system', panel_collapsed: false, admin_group_state: null },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
+        HttpResponse.json(
+          {
+            university_id: 1,
+            school_id: 'FA-1001',
+            first_name: 'Faye',
+            last_name: 'Ortiz',
+            middle_name: null,
+            username: 'faye.ortiz',
+            token_version: 1,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({ pending: false, new_email: null }, { status: 200 }),
+      ),
+      http.options(`${API_BASE_URL}/api/v1/users/me/email/change-status`, () =>
+        HttpResponse.json({}, { status: 200 }),
+      ),
+    )
+
+    const queryClient = createTestQueryClient()
+    const history = createMemoryHistory({
+      initialEntries: [
+        '/faculty/dashboard?view=reports_center&report_context_token=faculty-directory-14-report&assignmentSearch=stale&random=value',
+      ],
+    })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(
+      () => {
+        expect(getSearchObject(router.state.location.search)).toEqual({
+          view: 'reports_center',
+          report_context_token: 'faculty-directory-14-report',
+        })
+      },
+      { timeout: 5000 },
+    )
+  })
+
   it('navigates from the university setup group to the enrollments page for university admins', async () => {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
@@ -356,6 +507,31 @@ describe('Role menu routing & unauthorized view redirects', () => {
       ),
       http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/readiness`, () =>
         HttpResponse.json({ items: UNIVERSITY_SETUP_READINESS_ITEMS }, { status: 200 }),
+      ),
+      http.get(`${API_BASE_URL}/api/v1/academic/terms`, () =>
+        HttpResponse.json(
+          {
+            data: [
+              {
+                id: 1,
+                year_start: 2025,
+                year_end: 2026,
+                label: 'AY 2025 - 2026',
+                is_active: true,
+                can_retire: true,
+                retire_lock_message: null,
+                version: 1,
+                owned_by_tenant: true,
+                source: 'tenant',
+                terms: [
+                  { id: 301, semester: '1st Semester', label: '1st Semester' },
+                  { id: 302, semester: '2nd Semester', label: '2nd Semester' },
+                ],
+              },
+            ],
+          },
+          { status: 200 },
+        ),
       ),
       http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/enrollments`, () =>
         HttpResponse.json(

@@ -9,6 +9,13 @@ import { canAccessEvaluationView, hasEvaluationView } from '@/features/evaluatio
 import { getManualSignupDraft } from '@/lib/manual-signup/draft'
 import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
 import { publicPaths } from '@/routes/paths'
+import {
+  normalizeDashboardSearchForView,
+  pruneViewLocalSearch,
+  searchToObject,
+  type DashboardSearch,
+  validateDashboardSearch,
+} from '@/routes/dashboard-search'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { allowedViewsForRole } from '@/routes/role-menu'
 
@@ -38,271 +45,22 @@ export type RouterContext = {
 }
 
 type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEGMENTS]
-type DashboardSearch = Record<string, unknown> & {
-  view?: string
-  notice?: string
-  importSessionId?: string
-  registrationMode?: 'generate'
-  manageSchoolYears?: 'open'
-  assignmentStatus?: 'all' | 'scheduled' | 'active' | 'ended' | 'archived'
-  assignmentRole?: 'all' | 'student' | 'department_head'
-  assignmentSchoolYearId?: string
-  assignmentTemplateId?: string
-  assignmentSearch?: string
-  assignmentPage?: string
-  assignmentPageSize?: string
-  analysisRunSearch?: string
-  analysisRunSchoolYear?: string
-  analysisRunSemester?: string
-  analysisRunAssessmentPeriod?: 'midterm' | 'final'
-  analysisRunStatus?: 'pending' | 'in_progress' | 'completed' | 'completed_partial' | 'failed'
-  analysisRunPage?: string
-  analysisRunPageSize?: string
-  schoolYearStatus?: 'active' | 'inactive' | 'all'
-  schoolYearSearch?: string
-  schoolYearPage?: string
-  schoolYearPageSize?: string
-}
-
 const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
 
 const isRoleRouteSegment = (value: string): value is RoleRouteSegment =>
   roleSegments.includes(value as RoleRouteSegment)
 
-const searchToObject = (search: unknown): Record<string, unknown> => {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  if (typeof search === 'object') {
-    return search as Record<string, unknown>
-  }
-  return {}
-}
-
-const parsePositiveIntegerSearch = (value: unknown): string | undefined => {
-  const parsed =
-    typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    return undefined
-  }
-  return String(parsed)
-}
-
-const validateDashboardSearch = (search: Record<string, unknown>): DashboardSearch => {
-  const next: DashboardSearch = { ...search }
-  const view = typeof next.view === 'string' && next.view.length > 0 ? next.view : undefined
-  const notice = typeof next.notice === 'string' && next.notice.length > 0 ? next.notice : undefined
-  const importSessionId = parsePositiveIntegerSearch(next.importSessionId)
-  const registrationMode =
-    typeof next.registrationMode === 'string' && next.registrationMode.length > 0
-      ? next.registrationMode
-      : undefined
-  const manageSchoolYears = next.manageSchoolYears === 'open' ? 'open' : undefined
-  const assignmentStatus =
-    next.assignmentStatus === 'all' ||
-    next.assignmentStatus === 'scheduled' ||
-    next.assignmentStatus === 'active' ||
-    next.assignmentStatus === 'ended' ||
-    next.assignmentStatus === 'archived'
-      ? next.assignmentStatus
-      : undefined
-  const assignmentRole =
-    next.assignmentRole === 'all' ||
-    next.assignmentRole === 'student' ||
-    next.assignmentRole === 'department_head'
-      ? next.assignmentRole
-      : undefined
-  const assignmentSchoolYearId = parsePositiveIntegerSearch(next.assignmentSchoolYearId)
-  const assignmentTemplateId = parsePositiveIntegerSearch(next.assignmentTemplateId)
-  const assignmentPage = parsePositiveIntegerSearch(next.assignmentPage)
-  const assignmentPageSize = parsePositiveIntegerSearch(next.assignmentPageSize)
-  const analysisRunPage = parsePositiveIntegerSearch(next.analysisRunPage)
-  const analysisRunPageSize = parsePositiveIntegerSearch(next.analysisRunPageSize)
-  const schoolYearStatus =
-    next.schoolYearStatus === 'all' ||
-    next.schoolYearStatus === 'active' ||
-    next.schoolYearStatus === 'inactive'
-      ? next.schoolYearStatus
-      : undefined
-  const schoolYearPage = parsePositiveIntegerSearch(next.schoolYearPage)
-  const schoolYearPageSize = parsePositiveIntegerSearch(next.schoolYearPageSize)
-  const assignmentSearch =
-    typeof next.assignmentSearch === 'string' && next.assignmentSearch.trim().length > 0
-      ? next.assignmentSearch.trim()
-      : undefined
-  const analysisRunSearch =
-    typeof next.analysisRunSearch === 'string' && next.analysisRunSearch.trim().length > 0
-      ? next.analysisRunSearch.trim()
-      : undefined
-  const analysisRunSchoolYear =
-    typeof next.analysisRunSchoolYear === 'string' && next.analysisRunSchoolYear.trim().length > 0
-      ? next.analysisRunSchoolYear.trim()
-      : undefined
-  const analysisRunSemester =
-    typeof next.analysisRunSemester === 'string' && next.analysisRunSemester.trim().length > 0
-      ? next.analysisRunSemester.trim()
-      : undefined
-  const analysisRunAssessmentPeriod =
-    next.analysisRunAssessmentPeriod === 'midterm' || next.analysisRunAssessmentPeriod === 'final'
-      ? next.analysisRunAssessmentPeriod
-      : undefined
-  const analysisRunStatus =
-    next.analysisRunStatus === 'pending' ||
-    next.analysisRunStatus === 'in_progress' ||
-    next.analysisRunStatus === 'completed' ||
-    next.analysisRunStatus === 'completed_partial' ||
-    next.analysisRunStatus === 'failed'
-      ? next.analysisRunStatus
-      : undefined
-  const schoolYearSearch =
-    typeof next.schoolYearSearch === 'string' && next.schoolYearSearch.trim().length > 0
-      ? next.schoolYearSearch.trim()
-      : undefined
-
-  if (view) {
-    next.view = view
-  } else {
-    delete next.view
-  }
-
-  if (notice) {
-    next.notice = notice
-  } else {
-    delete next.notice
-  }
-
-  if (importSessionId) {
-    next.importSessionId = importSessionId
-  } else {
-    delete next.importSessionId
-  }
-
-  if (registrationMode === 'generate') {
-    next.registrationMode = 'generate'
-  } else {
-    delete next.registrationMode
-  }
-
-  if (manageSchoolYears === 'open') {
-    next.manageSchoolYears = 'open'
-  } else {
-    delete next.manageSchoolYears
-  }
-
-  if (assignmentStatus) {
-    next.assignmentStatus = assignmentStatus
-  } else {
-    delete next.assignmentStatus
-  }
-
-  if (assignmentRole) {
-    next.assignmentRole = assignmentRole
-  } else {
-    delete next.assignmentRole
-  }
-
-  if (assignmentSchoolYearId) {
-    next.assignmentSchoolYearId = assignmentSchoolYearId
-  } else {
-    delete next.assignmentSchoolYearId
-  }
-
-  if (assignmentTemplateId) {
-    next.assignmentTemplateId = assignmentTemplateId
-  } else {
-    delete next.assignmentTemplateId
-  }
-
-  if (assignmentSearch) {
-    next.assignmentSearch = assignmentSearch
-  } else {
-    delete next.assignmentSearch
-  }
-
-  if (assignmentPage) {
-    next.assignmentPage = assignmentPage
-  } else {
-    delete next.assignmentPage
-  }
-
-  if (assignmentPageSize) {
-    next.assignmentPageSize = assignmentPageSize
-  } else {
-    delete next.assignmentPageSize
-  }
-
-  if (analysisRunSearch) {
-    next.analysisRunSearch = analysisRunSearch
-  } else {
-    delete next.analysisRunSearch
-  }
-
-  if (analysisRunSchoolYear) {
-    next.analysisRunSchoolYear = analysisRunSchoolYear
-  } else {
-    delete next.analysisRunSchoolYear
-  }
-
-  if (analysisRunSemester) {
-    next.analysisRunSemester = analysisRunSemester
-  } else {
-    delete next.analysisRunSemester
-  }
-
-  if (analysisRunAssessmentPeriod) {
-    next.analysisRunAssessmentPeriod = analysisRunAssessmentPeriod
-  } else {
-    delete next.analysisRunAssessmentPeriod
-  }
-
-  if (analysisRunStatus) {
-    next.analysisRunStatus = analysisRunStatus
-  } else {
-    delete next.analysisRunStatus
-  }
-
-  if (analysisRunPage) {
-    next.analysisRunPage = analysisRunPage
-  } else {
-    delete next.analysisRunPage
-  }
-
-  if (analysisRunPageSize) {
-    next.analysisRunPageSize = analysisRunPageSize
-  } else {
-    delete next.analysisRunPageSize
-  }
-
-  if (schoolYearStatus) {
-    next.schoolYearStatus = schoolYearStatus
-  } else {
-    delete next.schoolYearStatus
-  }
-
-  if (schoolYearSearch) {
-    next.schoolYearSearch = schoolYearSearch
-  } else {
-    delete next.schoolYearSearch
-  }
-
-  if (schoolYearPage) {
-    next.schoolYearPage = schoolYearPage
-  } else {
-    delete next.schoolYearPage
-  }
-
-  if (schoolYearPageSize) {
-    next.schoolYearPageSize = schoolYearPageSize
-  } else {
-    delete next.schoolYearPageSize
-  }
-
-  return next
+const dashboardSearchEquals = (
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+): boolean => {
+  const leftEntries = Object.entries(left)
+    .filter(([, value]) => typeof value !== 'undefined')
+    .sort(([a], [b]) => a.localeCompare(b))
+  const rightEntries = Object.entries(right)
+    .filter(([, value]) => typeof value !== 'undefined')
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify(leftEntries) === JSON.stringify(rightEntries)
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -438,25 +196,6 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
   return context.queryClient
 }
 
-const pruneViewLocalSearch = (search: Record<string, unknown>) => {
-  const cleaned = { ...search }
-  delete cleaned.importSessionId
-  delete cleaned.templateMode
-  delete cleaned.templateId
-  delete cleaned.templateStatus
-  delete cleaned.templateSearch
-  delete cleaned.registrationMode
-  delete cleaned.onboardingHistory
-  delete cleaned.analysisRunSearch
-  delete cleaned.analysisRunSchoolYear
-  delete cleaned.analysisRunSemester
-  delete cleaned.analysisRunAssessmentPeriod
-  delete cleaned.analysisRunStatus
-  delete cleaned.analysisRunPage
-  delete cleaned.analysisRunPageSize
-  return cleaned
-}
-
 // New canonical structure: /$role/dashboard
 const roleRoute = new Route({
   getParentRoute: () => rootRoute,
@@ -488,7 +227,8 @@ const dashboardRoute = new Route({
       const queryClient = requireQueryClient(context)
       const session = await ensureSession(queryClient)
       const allowedViews = new Set(allowedViewsForRole(session.role))
-      const currentSearch = validateDashboardSearch(searchToObject(location.search))
+      const rawSearch = searchToObject(location.search)
+      const currentSearch = validateDashboardSearch(rawSearch)
 
       const view = typeof currentSearch.view === 'string' ? currentSearch.view : undefined
       if (!view) {
@@ -527,6 +267,16 @@ const dashboardRoute = new Route({
           to: dashboardRoute.to,
           params: { role: params.role },
           search: cleanedSearch,
+          replace: true,
+        })
+      }
+
+      const normalizedSearch = normalizeDashboardSearchForView(currentSearch, view)
+      if (!dashboardSearchEquals(rawSearch, normalizedSearch)) {
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: normalizedSearch,
           replace: true,
         })
       }

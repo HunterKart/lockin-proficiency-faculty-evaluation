@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     alembic_database_url: str = (
         'mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
     )
+    db_pool_pre_ping: bool = True
+    db_pool_recycle_seconds: int = Field(default=3600, ge=1)
+    db_pool_size: int = Field(default=10, ge=1)
+    db_pool_max_overflow: int = Field(default=20, ge=0)
+    db_pool_timeout_seconds: int = Field(default=30, ge=1)
 
     redis_host: str = 'localhost'
     redis_port: int = 6379
@@ -171,6 +176,7 @@ class Settings(BaseSettings):
     university_setup_import_staging_ttl_seconds: int = Field(default=24 * 60 * 60, ge=60)
     university_setup_import_batch_size: int = Field(default=500, ge=50, le=2000)
     university_setup_import_staging_dir: str = 'var/university_setup_imports'
+    university_setup_readiness_cache_ttl_seconds: int = Field(default=30, ge=5, le=300)
 
     evaluation_max_template_overlap: int = 3
     evaluation_template_lock_min_evaluators: int = 5

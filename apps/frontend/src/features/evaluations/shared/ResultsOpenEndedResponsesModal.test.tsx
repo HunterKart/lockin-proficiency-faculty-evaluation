@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 
@@ -6,6 +6,7 @@ import {
   ResultsOpenEndedResponsesModal,
   type ResultsOpenEndedQuestionGroup,
 } from '@/features/evaluations/shared/ResultsOpenEndedResponsesModal'
+import { renderWithQueryClient } from '@/test/utils'
 import { selectOptionByLabel } from '@/test/utils'
 
 function buildResponse(id: number) {
@@ -38,7 +39,7 @@ describe('ResultsOpenEndedResponsesModal', () => {
       },
     ]
 
-    render(
+    renderWithQueryClient(
       <ResultsOpenEndedResponsesModal open onOpenChange={() => undefined} questions={questions} />,
     )
 

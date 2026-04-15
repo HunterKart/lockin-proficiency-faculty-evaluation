@@ -354,21 +354,40 @@ export type UniversityRecordItem = {
   overall_score: number | null
 }
 
+export type AnalysisRecordPagination = {
+  page: number
+  page_size: number
+  total_items: number
+  total_pages: number
+}
+
+export type AnalysisRecordFilterOptions = {
+  school_year_labels: string[]
+  semesters: string[]
+  assessment_periods: Array<'midterm' | 'final'>
+}
+
 export type FacultyRecordsResponse = {
   scope: FacultyScopeMetadata
   empty_state: AnalysisResultEmptyState
+  filters: AnalysisRecordFilterOptions
+  pagination: AnalysisRecordPagination
   records: FacultyRecordItem[]
 }
 
 export type DepartmentRecordsResponse = {
   scope: DepartmentScopeMetadata
   empty_state: AnalysisResultEmptyState
+  filters: AnalysisRecordFilterOptions
+  pagination: AnalysisRecordPagination
   records: DepartmentRecordItem[]
 }
 
 export type UniversityRecordsResponse = {
   scope: UniversityScopeMetadata
   empty_state: AnalysisResultEmptyState
+  filters: AnalysisRecordFilterOptions
+  pagination: AnalysisRecordPagination
   records: UniversityRecordItem[]
 }
 
@@ -509,7 +528,24 @@ export type AnalysisTemplateOpenEndedQuestion = {
   template_question_id: number | null
   prompt: string
   average_qualitative_score: number | null
-  responses: AnalysisTextResponseItem[]
+  response_count: number
+  sentiment_counts: AnalysisSentimentCountSummary
+  responses?: AnalysisTextResponseItem[]
+}
+
+export type AnalysisSentimentCountSummary = {
+  positive: number
+  neutral: number
+  negative: number
+}
+
+export type AnalysisOpenEndedResponseItem = AnalysisTextResponseItem & {
+  section_label: string
+}
+
+export type AnalysisOpenEndedResponsesPage = {
+  items: AnalysisOpenEndedResponseItem[]
+  pagination: AnalysisRecordPagination
 }
 
 export type AnalysisTemplateCriterionMetric = {
@@ -591,6 +627,15 @@ export type AnalysisResultParams = {
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
+export type AnalysisRecordListParams = {
+  page?: number
+  page_size?: number
+  search?: string
+  school_year_label?: string
+  semester?: string
+  assessment_period?: 'midterm' | 'final'
+}
+
 export type FacultyOverviewParams = {
   timeframe_id: number
 }
@@ -624,6 +669,38 @@ export type UniversityTemplateDetailParams = {
   scope?: AnalysisResultUniversityScope
   department_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
+}
+
+export type FacultyOpenEndedResponsesParams = {
+  timeframe_id: number
+  evaluator_source?: AnalysisResultEvaluatorSource
+  subject_id?: number
+  template_question_id?: number
+  sentiment?: AnalysisSentimentLabel
+  page?: number
+  page_size?: number
+}
+
+export type DepartmentOpenEndedResponsesParams = {
+  timeframe_id: number
+  scope?: AnalysisResultDepartmentScope
+  evaluator_source?: AnalysisResultEvaluatorSource
+  subject_id?: number
+  template_question_id?: number
+  sentiment?: AnalysisSentimentLabel
+  page?: number
+  page_size?: number
+}
+
+export type UniversityOpenEndedResponsesParams = {
+  timeframe_id: number
+  scope?: AnalysisResultUniversityScope
+  department_id?: number
+  evaluator_source?: AnalysisResultEvaluatorSource
+  template_question_id?: number
+  sentiment?: AnalysisSentimentLabel
+  page?: number
+  page_size?: number
 }
 
 export type DepartmentDashboardParams = {
@@ -789,23 +866,32 @@ export async function getUniversityAnalysisDetail(
   return response.data
 }
 
-export async function getFacultyAnalysisRecords(): Promise<FacultyRecordsResponse> {
+export async function getFacultyAnalysisRecords(
+  params: AnalysisRecordListParams = {},
+): Promise<FacultyRecordsResponse> {
   const response = await apiClient.get<FacultyRecordsResponse>(
     '/api/v1/evaluations/analysis/results/faculty/records',
+    { params },
   )
   return response.data
 }
 
-export async function getDepartmentAnalysisRecords(): Promise<DepartmentRecordsResponse> {
+export async function getDepartmentAnalysisRecords(
+  params: AnalysisRecordListParams = {},
+): Promise<DepartmentRecordsResponse> {
   const response = await apiClient.get<DepartmentRecordsResponse>(
     '/api/v1/evaluations/analysis/results/department/records',
+    { params },
   )
   return response.data
 }
 
-export async function getUniversityAnalysisRecords(): Promise<UniversityRecordsResponse> {
+export async function getUniversityAnalysisRecords(
+  params: AnalysisRecordListParams = {},
+): Promise<UniversityRecordsResponse> {
   const response = await apiClient.get<UniversityRecordsResponse>(
     '/api/v1/evaluations/analysis/results/university/records',
+    { params },
   )
   return response.data
 }
@@ -870,6 +956,18 @@ export async function getFacultyAnalysisTemplateDetail(
   return response.data
 }
 
+export async function getFacultyAnalysisOpenEndedResponses(
+  params: FacultyOpenEndedResponsesParams,
+): Promise<AnalysisOpenEndedResponsesPage> {
+  const response = await apiClient.get<AnalysisOpenEndedResponsesPage>(
+    '/api/v1/evaluations/analysis/results/faculty/open-ended-responses',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
 export async function getDepartmentAnalysisTemplateDetail(
   params: DepartmentTemplateDetailParams,
 ): Promise<DepartmentTemplateDetailResponse> {
@@ -882,11 +980,35 @@ export async function getDepartmentAnalysisTemplateDetail(
   return response.data
 }
 
+export async function getDepartmentAnalysisOpenEndedResponses(
+  params: DepartmentOpenEndedResponsesParams,
+): Promise<AnalysisOpenEndedResponsesPage> {
+  const response = await apiClient.get<AnalysisOpenEndedResponsesPage>(
+    '/api/v1/evaluations/analysis/results/department/open-ended-responses',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
 export async function getUniversityAnalysisTemplateDetail(
   params: UniversityTemplateDetailParams,
 ): Promise<UniversityTemplateDetailResponse> {
   const response = await apiClient.get<UniversityTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/university/template-detail',
+    {
+      params,
+    },
+  )
+  return response.data
+}
+
+export async function getUniversityAnalysisOpenEndedResponses(
+  params: UniversityOpenEndedResponsesParams,
+): Promise<AnalysisOpenEndedResponsesPage> {
+  const response = await apiClient.get<AnalysisOpenEndedResponsesPage>(
+    '/api/v1/evaluations/analysis/results/university/open-ended-responses',
     {
       params,
     },

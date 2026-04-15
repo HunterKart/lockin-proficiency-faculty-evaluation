@@ -304,6 +304,107 @@ async def test_pending_list_requires_matching_evaluator_role(
 
 
 @pytest.mark.asyncio
+async def test_pending_list_supports_search_filter(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    await login_context(api_client, fixture.owner)
+
+    response = await api_client.get(
+        '/api/v1/me/evaluations/pending',
+        params={'role': 'student', 'q': 'EXEC-API-001'},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['pagination']['total_items'] == 1
+    assert len(body['items']) == 1
+    assert body['items'][0]['subject_offering']['edp_code'] == 'EXEC-API-001'
+
+    empty_response = await api_client.get(
+        '/api/v1/me/evaluations/pending',
+        params={'role': 'student', 'q': 'missing-record'},
+    )
+
+    assert empty_response.status_code == status.HTTP_200_OK, empty_response.text
+    empty_body = empty_response.json()
+    assert empty_body['pagination']['total_items'] == 0
+    assert empty_body['items'] == []
+
+
+@pytest.mark.asyncio
+async def test_history_list_supports_filters_and_returns_filter_metadata(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    university_factory,
+    evaluation_template_factory,
+    roles: dict[RoleName, Role],
+) -> None:
+    fixture = await _seed_student_execution_fixture(
+        db_session,
+        university_factory=university_factory,
+        evaluation_template_factory=evaluation_template_factory,
+        roles=roles,
+    )
+    await login_context(api_client, fixture.owner)
+
+    valid_payload = {
+        'responses': [
+            {'question_id': fixture.question_ids[0], 'likert_value': 5},
+            {'question_id': fixture.question_ids[1], 'likert_value': 4},
+            {'question_id': fixture.question_ids[2], 'likert_value': 5},
+            {
+                'question_id': fixture.question_ids[3],
+                'text_value': (
+                    'The practical examples and structured walkthroughs made the lessons much '
+                    'easier to understand throughout the term.'
+                ),
+            },
+        ]
+    }
+    submit_response = await api_client.post(
+        f'/api/v1/me/evaluations/pending/{fixture.task.id}/submission',
+        json=valid_payload,
+    )
+    assert submit_response.status_code == status.HTTP_201_CREATED, submit_response.text
+
+    response = await api_client.get('/api/v1/me/evaluations/history', params={'role': 'student'})
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['pagination']['total_items'] == 1
+    assert body['items'][0]['subject_offering']['edp_code'] == 'EXEC-API-001'
+    assert body['filters']['school_year_labels']
+    assert body['filters']['semesters']
+    assert body['filters']['assessment_periods'] == ['midterm']
+
+    filtered_response = await api_client.get(
+        '/api/v1/me/evaluations/history',
+        params={
+            'role': 'student',
+            'q': 'Faculty Member',
+            'school_year_label': body['filters']['school_year_labels'][0],
+            'semester': body['filters']['semesters'][0],
+            'assessment_period': 'midterm',
+        },
+    )
+
+    assert filtered_response.status_code == status.HTTP_200_OK, filtered_response.text
+    filtered_body = filtered_response.json()
+    assert filtered_body['pagination']['total_items'] == 1
+    assert filtered_body['items'][0]['faculty']['display_name'] == 'Faculty Member'
+
+
+@pytest.mark.asyncio
 async def test_overview_returns_role_scoped_active_recently_ended_and_upcoming_periods(
     api_client: AsyncClient,
     db_session: AsyncSession,

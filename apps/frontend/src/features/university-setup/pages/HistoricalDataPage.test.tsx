@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
 
 import type { TemplateStatus, TemplateSummary } from '@/api/evaluations/templates'
 import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
@@ -172,6 +173,7 @@ const READY_IMPORT_SESSION = {
   templateVersionNumber: 3,
   taxonomyMappings: [],
   duplicateCandidates: [],
+  potentialDuplicateMode: null,
   result: null,
 }
 
@@ -481,6 +483,7 @@ describe('HistoricalDataPage', () => {
     expect(applyImportMock).toHaveBeenCalledWith({
       sessionId: 41,
       duplicateWarningsAcknowledged: false,
+      potentialDuplicateMode: null,
       educationLevelOverride: null,
       taxonomyMappings: [
         {
@@ -489,6 +492,54 @@ describe('HistoricalDataPage', () => {
           targetId: 501,
         },
       ],
+    })
+  })
+
+  it('shows one potential duplicate handling surface and sends selected duplicate mode', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    routerStateMock.location.search = {
+      view: 'university_setup_historical_data',
+      importSessionId: '41',
+    }
+    getImportSessionMock.mockResolvedValueOnce({
+      ...READY_IMPORT_SESSION,
+      warningCount: 1,
+      duplicateCandidates: [
+        {
+          rowNumber: 3,
+          matchingRowNumbers: [2],
+          studentSchoolId: '8399206',
+          subjectOfferingEdpCode: '39016',
+          registeredOn: '8/12/2024 16:40',
+        },
+      ],
+    })
+    listImportRowsMock.mockResolvedValueOnce({
+      rows: [
+        {
+          ...IMPORT_ROWS_RESPONSE.rows[0],
+          rowNumber: 3,
+          status: 'warning',
+          messages: ['This row looks like a duplicate of an earlier row in the same file.'],
+        },
+      ],
+      pagination: IMPORT_ROWS_RESPONSE.pagination,
+    })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    expect(await screen.findByText(/Potential duplicate handling/i)).toBeVisible()
+    expect(screen.queryByText(/Issue summary/i)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: /Skip later duplicate rows/i }))
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+
+    expect(applyImportMock).toHaveBeenCalledWith({
+      sessionId: 41,
+      duplicateWarningsAcknowledged: false,
+      potentialDuplicateMode: 'skip_later',
+      educationLevelOverride: null,
+      taxonomyMappings: [],
     })
   })
 
@@ -531,6 +582,49 @@ describe('HistoricalDataPage', () => {
       templateId: 101,
       templateVersionNumber: 3,
     })
+  })
+
+  it('surfaces background historical analysis failures from terminal session status', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    const queuedSession = {
+      ...READY_IMPORT_SESSION,
+      status: 'analysis_queued' as const,
+    }
+    const failedSession = {
+      ...queuedSession,
+      status: 'analysis_failed' as const,
+      errorCount: 1,
+      lastErrorCode: 'IMPORT_VALIDATION_FAILED',
+      lastErrorMessage: 'Resolve all import errors before applying.',
+    }
+    analyzeImportMock.mockResolvedValueOnce(queuedSession)
+    let pollCount = 0
+    getImportSessionMock.mockImplementation(async () => {
+      pollCount += 1
+      return pollCount < 4 ? queuedSession : failedSession
+    })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+    await advanceToUploadStep(user)
+
+    const fileInput = screen
+      .getByRole('dialog', { name: /Import Historical Evaluations/i })
+      .ownerDocument.getElementById('historical-import-file') as HTMLInputElement
+
+    await user.upload(
+      fileInput,
+      new File(['header\nvalue\n'], 'BasicEd.xlsx', {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    )
+    await user.click(screen.getByRole('button', { name: /^Analyze File$/i }))
+
+    await waitFor(
+      () => {
+        expect(toast.error).toHaveBeenCalledWith('Resolve all import errors before applying.')
+      },
+      { timeout: 5_000 },
+    )
   })
 
   it('shows the updated 50 MB helper copy and rejects oversized historical files', async () => {
@@ -622,6 +716,7 @@ describe('HistoricalDataPage', () => {
     expect(applyImportMock).toHaveBeenCalledWith({
       sessionId: 41,
       duplicateWarningsAcknowledged: false,
+      potentialDuplicateMode: null,
       educationLevelOverride: null,
       taxonomyMappings: [],
     })

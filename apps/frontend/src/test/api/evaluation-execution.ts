@@ -442,6 +442,41 @@ function paginate<T>(items: T[], page: number, pageSize: number) {
   }
 }
 
+function buildPendingListResult(
+  items: EvaluationPendingListItem[],
+  page: number,
+  pageSize: number,
+) {
+  const paginated = paginate(items, page, pageSize)
+  return {
+    ...paginated,
+    items: paginated.items,
+    pagination: paginated.pagination,
+  }
+}
+
+function buildHistoryListResult(
+  items: EvaluationHistoryListItem[],
+  page: number,
+  pageSize: number,
+) {
+  const paginated = paginate(items, page, pageSize)
+  return {
+    ...paginated,
+    items: paginated.items,
+    pagination: paginated.pagination,
+    filters: {
+      school_year_labels: Array.from(
+        new Set(items.map((item) => item.period.school_year_label).filter(Boolean)),
+      ),
+      semesters: Array.from(new Set(items.map((item) => item.period.semester).filter(Boolean))),
+      assessment_periods: Array.from(
+        new Set(items.map((item) => item.period.assessment_period).filter(Boolean)),
+      ) as Array<'midterm' | 'final'>,
+    },
+  }
+}
+
 function getRoleFromRequest(url: URL): EvaluationExecutionRole {
   const role = url.searchParams.get('role')
   return role === 'department_head' ? 'department_head' : 'student'
@@ -581,12 +616,26 @@ export function getEvaluationExecutionHandlers(): HttpHandler[] {
       const role = getRoleFromRequest(url)
       const page = Number(url.searchParams.get('page') ?? '1')
       const pageSize = Number(url.searchParams.get('page_size') ?? '20')
-      const paginated = paginate(
-        executionState.pendingByRole[role].map((item) => item.item),
-        page,
-        pageSize,
-      )
-      return HttpResponse.json(paginated, { status: 200 })
+      const query = url.searchParams.get('q')?.trim().toLowerCase() ?? ''
+      const items = executionState.pendingByRole[role]
+        .map((item) => item.item)
+        .filter((item) => {
+          if (!query) {
+            return true
+          }
+          return [
+            item.faculty.display_name,
+            item.subject?.subject_name_abbreviated ?? '',
+            item.subject?.subject_full_name ?? '',
+            item.subject_offering?.edp_code ?? '',
+            item.period.school_year_label ?? '',
+            item.period.semester,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(query)
+        })
+      return HttpResponse.json(buildPendingListResult(items, page, pageSize), { status: 200 })
     }),
 
     http.get(`${API_BASE_URL}/me/evaluations/pending/:evaluationId`, ({ params }) => {
@@ -665,12 +714,38 @@ export function getEvaluationExecutionHandlers(): HttpHandler[] {
       const role = getRoleFromRequest(url)
       const page = Number(url.searchParams.get('page') ?? '1')
       const pageSize = Number(url.searchParams.get('page_size') ?? '20')
-      const paginated = paginate(
-        executionState.historyByRole[role].map((item) => item.listItem),
-        page,
-        pageSize,
-      )
-      return HttpResponse.json(paginated, { status: 200 })
+      const query = url.searchParams.get('q')?.trim().toLowerCase() ?? ''
+      const schoolYearLabel = url.searchParams.get('school_year_label')?.trim() ?? ''
+      const semester = url.searchParams.get('semester')?.trim() ?? ''
+      const assessmentPeriod = url.searchParams.get('assessment_period')?.trim() ?? ''
+      const items = executionState.historyByRole[role]
+        .map((item) => item.listItem)
+        .filter((item) => {
+          if (schoolYearLabel && (item.period.school_year_label ?? '') !== schoolYearLabel) {
+            return false
+          }
+          if (semester && item.period.semester !== semester) {
+            return false
+          }
+          if (assessmentPeriod && item.period.assessment_period !== assessmentPeriod) {
+            return false
+          }
+          if (!query) {
+            return true
+          }
+          return [
+            item.faculty.display_name,
+            item.subject?.subject_name_abbreviated ?? '',
+            item.subject?.subject_full_name ?? '',
+            item.subject_offering?.edp_code ?? '',
+            item.period.school_year_label ?? '',
+            item.period.semester,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(query)
+        })
+      return HttpResponse.json(buildHistoryListResult(items, page, pageSize), { status: 200 })
     }),
 
     http.get(`${API_BASE_URL}/me/evaluations/history/:submissionId`, ({ params }) => {

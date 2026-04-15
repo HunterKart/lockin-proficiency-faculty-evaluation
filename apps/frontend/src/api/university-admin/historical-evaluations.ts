@@ -123,9 +123,12 @@ export type HistoricalTaxonomyMappingSummary = {
   matchedAutomatically: boolean
 }
 
+export type HistoricalPotentialDuplicateMode = 'keep' | 'skip_later'
+
 export type HistoricalEvaluationsImportApplyPayload = {
   sessionId: number
   duplicateWarningsAcknowledged: boolean
+  potentialDuplicateMode?: HistoricalPotentialDuplicateMode | null
   educationLevelOverride?: 'basic_ed' | 'senior_high' | 'college' | null
   taxonomyMappings?: HistoricalTaxonomyMappingInput[]
 }
@@ -178,6 +181,7 @@ export type HistoricalEvaluationsImportSession = {
   templateVersionNumber: number
   taxonomyMappings: HistoricalTaxonomyMappingSummary[]
   duplicateCandidates: HistoricalEvaluationsImportDuplicateCandidate[]
+  potentialDuplicateMode: HistoricalPotentialDuplicateMode | null
   result: HistoricalEvaluationsImportApplyResponse | null
 }
 
@@ -248,6 +252,7 @@ export async function applyHistoricalEvaluationsImport(
     {
       sessionId: payload.sessionId,
       duplicateWarningsAcknowledged: payload.duplicateWarningsAcknowledged,
+      potentialDuplicateMode: payload.potentialDuplicateMode ?? null,
       educationLevelOverride: payload.educationLevelOverride ?? null,
       taxonomyMappings: payload.taxonomyMappings ?? [],
     },

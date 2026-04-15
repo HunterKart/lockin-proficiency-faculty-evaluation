@@ -1202,14 +1202,36 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     faculty_records = await api_client.get('/api/v1/evaluations/analysis/results/faculty/records')
     assert faculty_records.status_code == 200, faculty_records.text
     faculty_records_body = faculty_records.json()
-    assert list(faculty_records_body.keys()) == ['scope', 'empty_state', 'records']
+    assert list(faculty_records_body.keys()) == [
+        'scope',
+        'empty_state',
+        'filters',
+        'pagination',
+        'records',
+    ]
     assert faculty_records_body['empty_state'] == {'is_empty': False, 'reason': None}
+    assert faculty_records_body['pagination']['total_items'] == 3
+    assert faculty_records_body['filters']['school_year_labels']
     assert [record['period']['period_id'] for record in faculty_records_body['records']] == [
         analysis_result_seed.single_source_period_id,
         analysis_result_seed.partial_period_id,
         analysis_result_seed.completed_period_id,
     ]
     assert faculty_records_body['records'][0]['department_head_overall_score'] is None
+
+    filtered_faculty_records = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/records',
+        params={'assessment_period': 'midterm'},
+    )
+    assert filtered_faculty_records.status_code == 200, filtered_faculty_records.text
+    filtered_faculty_body = filtered_faculty_records.json()
+    assert filtered_faculty_body['pagination']['total_items'] == 2
+    assert [
+        record['period']['assessment_period'] for record in filtered_faculty_body['records']
+    ] == [
+        'midterm',
+        'midterm',
+    ]
 
     faculty_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/dashboard',
@@ -1231,7 +1253,13 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert department_records.status_code == 200, department_records.text
     department_records_body = department_records.json()
-    assert list(department_records_body.keys()) == ['scope', 'empty_state', 'records']
+    assert list(department_records_body.keys()) == [
+        'scope',
+        'empty_state',
+        'filters',
+        'pagination',
+        'records',
+    ]
     assert len(department_records_body['records']) == 3
 
     department_dashboard = await api_client.get(
@@ -1255,7 +1283,13 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert university_records.status_code == 200, university_records.text
     university_records_body = university_records.json()
-    assert list(university_records_body.keys()) == ['scope', 'empty_state', 'records']
+    assert list(university_records_body.keys()) == [
+        'scope',
+        'empty_state',
+        'filters',
+        'pagination',
+        'records',
+    ]
     assert len(university_records_body['records']) == 4
 
     university_dashboard = await api_client.get(
@@ -1755,10 +1789,28 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     template_detail_body = template_detail.json()
     subject_id = template_detail_body['subject_options'][0]['subject_id']
     first_section = template_detail_body['collections']['sections'][0]
-    open_ended_response = first_section['open_ended_questions'][0]['responses'][0]
+    open_ended_question = first_section['open_ended_questions'][0]
     assert first_section['scale_max'] == 5.0
     assert first_section['criteria'][0]['weight_pct'] == 50.0
-    assert open_ended_response['text'].startswith('Student kept line 1')
+    assert open_ended_question['response_count'] == 1
+    assert open_ended_question['sentiment_counts'] == {
+        'positive': 1,
+        'neutral': 0,
+        'negative': 0,
+    }
+
+    open_ended_responses = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/open-ended-responses',
+        params={
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
+            'evaluator_source': 'student',
+            'template_question_id': open_ended_question['template_question_id'],
+        },
+    )
+    assert open_ended_responses.status_code == 200, open_ended_responses.text
+    open_ended_body = open_ended_responses.json()
+    assert open_ended_body['pagination']['total_items'] == 1
+    assert open_ended_body['items'][0]['text'].startswith('Student kept line 1')
 
     subject_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/template-detail',

@@ -1,13 +1,7 @@
 import type { JSX } from 'react'
 import { useEffect, useState } from 'react'
 
-import {
-  keepPreviousData,
-  useMutation,
-  useQueries,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
   BadgeCheck,
@@ -27,7 +21,6 @@ import {
   listRegistrationRequests,
   type ListRegistrationRequestsParams,
   type RegistrationListItem,
-  type RegistrationListResponse,
   type RegistrationQueryStatus,
   type RegistrationStatus,
 } from '@/api/admin/registration'
@@ -77,7 +70,6 @@ const STATUS_FILTER_OPTIONS: Array<{ value: RegistrationQueueFilter; label: stri
   { value: 'rejected', label: 'Rejected' },
   { value: 'archived', label: 'Archived' },
 ]
-const IN_REVIEW_SOURCE_STATUSES: RegistrationStatus[] = ['pending_review', 'pending_contract']
 const EMPTY_REQUEST_ROWS: RegistrationListItem[] = []
 
 function buildListParams(
@@ -94,57 +86,6 @@ function buildListParams(
     params.search = search
   }
   return params
-}
-
-function sortBySubmittedAtDesc(items: RegistrationListItem[]): RegistrationListItem[] {
-  return [...items].sort((left, right) => {
-    const leftTime = left.submittedAt ? Date.parse(left.submittedAt) : 0
-    const rightTime = right.submittedAt ? Date.parse(right.submittedAt) : 0
-    if (leftTime === rightTime) return right.id - left.id
-    return rightTime - leftTime
-  })
-}
-
-async function listAllRequestsByStatus(
-  status: RegistrationStatus,
-  search: string,
-): Promise<RegistrationListItem[]> {
-  const pageSize = 100
-  const firstPage = await listRegistrationRequests(buildListParams(status, search, 1, pageSize))
-  const totalPages = Math.max(1, Math.ceil(firstPage.total / pageSize))
-  if (totalPages <= 1) {
-    return firstPage.items
-  }
-  const remaining = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, index) =>
-      listRegistrationRequests(buildListParams(status, search, index + 2, pageSize)),
-    ),
-  )
-  return [...firstPage.items, ...remaining.flatMap((response) => response.items)]
-}
-
-async function listInReviewRequests(
-  search: string,
-  page: number,
-  pageSize: number,
-): Promise<RegistrationListResponse> {
-  const groupedItems = await Promise.all(
-    IN_REVIEW_SOURCE_STATUSES.map((status) => listAllRequestsByStatus(status, search)),
-  )
-  const filtered = sortBySubmittedAtDesc(
-    groupedItems.flat().filter((item) => item.claim?.status === 'active'),
-  )
-  const safePage = Math.max(page, 1)
-  const safePageSize = Math.max(pageSize, 1)
-  const start = (safePage - 1) * safePageSize
-  const end = start + safePageSize
-
-  return {
-    items: filtered.slice(start, end),
-    page: safePage,
-    pageSize: safePageSize,
-    total: filtered.length,
-  }
 }
 
 function formatSubmittedAt(value: string | null): string {
@@ -250,33 +191,6 @@ function acronymLabel(acronym: string | null | undefined): string {
   return resolvedAcronym ? resolvedAcronym : '—'
 }
 
-async function countInReviewRequests(status: RegistrationStatus): Promise<number> {
-  const pageSize = 100
-  const firstPage = await listRegistrationRequests({ status, page: 1, pageSize })
-  let inReviewCount = firstPage.items.filter((item) => item.claim?.status === 'active').length
-  const totalPages = Math.ceil(firstPage.total / pageSize)
-
-  if (totalPages <= 1) {
-    return inReviewCount
-  }
-
-  const remainingPages = await Promise.all(
-    Array.from({ length: totalPages - 1 }, (_, index) =>
-      listRegistrationRequests({
-        status,
-        page: index + 2,
-        pageSize,
-      }),
-    ),
-  )
-
-  for (const response of remainingPages) {
-    inReviewCount += response.items.filter((item) => item.claim?.status === 'active').length
-  }
-
-  return inReviewCount
-}
-
 export default function RequestsWorkbench(): JSX.Element {
   const queryClient = useQueryClient()
   const [searchInput, setSearchInput] = useState('')
@@ -299,31 +213,29 @@ export default function RequestsWorkbench(): JSX.Element {
       pageSize,
     ],
     queryFn: () =>
-      statusFilter === 'in_review'
-        ? listInReviewRequests(debouncedSearch, page, pageSize)
-        : listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
+      listRegistrationRequests(buildListParams(statusFilter, debouncedSearch, page, pageSize)),
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   })
 
-  const metricQueries = useQueries({
-    queries: (['pending_review', 'pending_contract', 'approved'] as RegistrationStatus[]).map(
-      (status) => ({
-        queryKey: ['super-admin', 'registration-requests', 'metric', status],
-        queryFn: () => listRegistrationRequests({ status, page: 1, pageSize: 1 }),
-        staleTime: 30_000,
-      }),
-    ),
+  const pendingReviewMetricQuery = useQuery({
+    queryKey: ['super-admin', 'registration-requests', 'metric', 'pending_review'],
+    queryFn: () => listRegistrationRequests({ status: 'pending_review', page: 1, pageSize: 1 }),
+    staleTime: 30_000,
+  })
+  const pendingContractMetricQuery = useQuery({
+    queryKey: ['super-admin', 'registration-requests', 'metric', 'pending_contract'],
+    queryFn: () => listRegistrationRequests({ status: 'pending_contract', page: 1, pageSize: 1 }),
+    staleTime: 30_000,
+  })
+  const approvedMetricQuery = useQuery({
+    queryKey: ['super-admin', 'registration-requests', 'metric', 'approved'],
+    queryFn: () => listRegistrationRequests({ status: 'approved', page: 1, pageSize: 1 }),
+    staleTime: 30_000,
   })
   const inReviewMetricQuery = useQuery({
     queryKey: ['super-admin', 'registration-requests', 'metric', 'in_review'],
-    queryFn: async () => {
-      const [pendingReviewInReview, pendingContractInReview] = await Promise.all([
-        countInReviewRequests('pending_review'),
-        countInReviewRequests('pending_contract'),
-      ])
-      return pendingReviewInReview + pendingContractInReview
-    },
+    queryFn: () => listRegistrationRequests({ status: 'in_review', page: 1, pageSize: 1 }),
     staleTime: 30_000,
   })
 
@@ -382,10 +294,10 @@ export default function RequestsWorkbench(): JSX.Element {
   }, [rows])
 
   const counts = {
-    pendingReview: metricQueries[0].data?.total ?? 0,
-    pendingContract: metricQueries[1].data?.total ?? 0,
-    approved: metricQueries[2].data?.total ?? 0,
-    inReview: inReviewMetricQuery.data ?? 0,
+    pendingReview: pendingReviewMetricQuery.data?.total ?? 0,
+    pendingContract: pendingContractMetricQuery.data?.total ?? 0,
+    approved: approvedMetricQuery.data?.total ?? 0,
+    inReview: inReviewMetricQuery.data?.total ?? 0,
   }
 
   const metricCards: SuperAdminMetricCardDefinition[] = [
@@ -480,8 +392,10 @@ export default function RequestsWorkbench(): JSX.Element {
 
       <>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {metricQueries.some((query) => query.isLoading && !query.data) ||
-          (inReviewMetricQuery.isLoading && inReviewMetricQuery.data === undefined)
+          {(pendingReviewMetricQuery.isLoading && !pendingReviewMetricQuery.data) ||
+          (pendingContractMetricQuery.isLoading && !pendingContractMetricQuery.data) ||
+          (approvedMetricQuery.isLoading && !approvedMetricQuery.data) ||
+          (inReviewMetricQuery.isLoading && !inReviewMetricQuery.data)
             ? Array.from({ length: 4 }).map((_, index) => (
                 <div
                   key={`registration-metric-skeleton-${index}`}

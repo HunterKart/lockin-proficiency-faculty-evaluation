@@ -18,7 +18,7 @@ Scoped AGENTS policy:
 - Current Gemini CLI memory checks surface this root file from each app directory, so load the scoped app guide manually when you need backend- or frontend-specific rules.
 
 Codex skill note:
-- When the active environment supports the `Caveman` plugin, use `caveman:caveman` for repo-facing natural-language output and `caveman:compress` for safe compression of authoritative natural-language governance or memory docs.
+- When the active environment supports the `Caveman` plugin, use `caveman:caveman` in `full` mode by default for repo-facing natural-language output and `caveman:compress` for safe compression of authoritative natural-language governance or memory docs.
 - Gemini should mirror the same terse, high-signal, low-filler communication standard even when those Codex-specific skills are unavailable.
 - `caveman:compress`-style maintenance must preserve headings, code blocks, inline code, URLs, commands, file paths, and policy meaning exactly.
 - `AGENTS.md` may require Codex-only skills such as `uncodixfy` for UI/UX work when those skills are available in the active Codex environment.

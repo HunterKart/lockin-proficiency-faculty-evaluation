@@ -58,6 +58,18 @@ async def _first_school_term_id(db_session: AsyncSession, *, university_id: int)
     return int(term_id)
 
 
+async def _latest_school_term_id(db_session: AsyncSession, *, university_id: int) -> int:
+    term_id = await db_session.scalar(
+        select(SchoolTerm.id)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(SchoolTerm.university_id == university_id)
+        .order_by(SchoolYear.year_end.desc(), SchoolTerm.id.desc())
+        .limit(1)
+    )
+    assert term_id is not None
+    return int(term_id)
+
+
 async def _seed_subject(
     db_session: AsyncSession,
     *,
@@ -194,7 +206,10 @@ async def test_list_subject_offerings_returns_only_current_university_offerings(
     )
     await db_session.commit()
 
-    response = await api_client.get('/api/v1/university-admin/university-setup/subject-offerings')
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/subject-offerings',
+        params={'includeOptions': 'true'},
+    )
 
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
@@ -218,11 +233,114 @@ async def test_list_subject_offerings_includes_department_heads_in_instructor_op
         username='subject-offering-department-head',
     )
 
-    response = await api_client.get('/api/v1/university-admin/university-setup/subject-offerings')
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/subject-offerings',
+        params={'includeOptions': 'true'},
+    )
 
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
     assert any(item['id'] == department_head.id for item in body['faculty'])
+
+
+@pytest.mark.asyncio
+async def test_list_subject_offerings_supports_current_scope_and_option_omission(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='subject-offering-current-scope',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='CS101',
+        descriptive_title='Current Scope Subject',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    old_term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    current_term_id = await _latest_school_term_id(
+        db_session,
+        university_id=admin_context.university.id,
+    )
+    db_session.add_all(
+        [
+            SubjectOffering(
+                university_id=admin_context.university.id,
+                subject_id=subject.id,
+                faculty_id=faculty.id,
+                school_term_id=old_term_id,
+                modality_id=modality_id,
+                edp_code='OLD-101',
+                subject_type=SubjectType.STANDARD,
+            ),
+            SubjectOffering(
+                university_id=admin_context.university.id,
+                subject_id=subject.id,
+                faculty_id=faculty.id,
+                school_term_id=current_term_id,
+                modality_id=modality_id,
+                edp_code='CUR-101',
+                subject_type=SubjectType.STANDARD,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/subject-offerings',
+        params={'currentOnly': 'true', 'includeOptions': 'false'},
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert [item['edpCode'] for item in body['offerings']] == ['CUR-101']
+    assert body['subjects'] == []
+    assert body['faculty'] == []
+
+
+@pytest.mark.asyncio
+async def test_subject_offering_lookup_endpoints_return_capped_filtered_options(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='subject-offering-lookup-faculty',
+    )
+    await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='LOOK-204',
+        descriptive_title='Lookup Driven Development',
+    )
+
+    subject_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/subject-offerings/subject-options',
+        params={'q': 'Lookup', 'limit': 5},
+    )
+    assert subject_response.status_code == status.HTTP_200_OK, subject_response.text
+    assert [item['courseCode'] for item in subject_response.json()['subjects']] == ['LOOK-204']
+
+    faculty_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/subject-offerings/faculty-options',
+        params={'q': 'Faye Faculty', 'limit': 5},
+    )
+    assert faculty_response.status_code == status.HTTP_200_OK, faculty_response.text
+    assert [item['id'] for item in faculty_response.json()['faculty']] == [faculty.id]
 
 
 @pytest.mark.asyncio

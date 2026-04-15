@@ -12,13 +12,15 @@ This repository has a few “core” docs that define how the project is built a
 - **Project overview + quick commands:** `README.md`
 - **Infrastructure / deployment notes:** `infra/README.md`
 - **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
+- **Repository scale baseline / observability runbook:** `docs/runbooks/repository-scale-baseline-and-observability.md`
 - **Repo worktree / workspace / secret hygiene runbook:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
+- **Planned active roadmap / recovery checkpoints:** `docs/planned/`
 
 Secret-scan note:
 
 - `make secret-scan` treats explicit placeholders such as `<your-gemini-developer-api-key>` as safe examples, including shell-doc snippets that use a trailing line-continuation `\`.
 
-For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. Repo-facing agent output defaults to `caveman:caveman` when the active environment exposes the `Caveman` plugin, and authoritative natural-language governance docs may use `caveman:compress` when that keeps headings, code, links, commands, paths, and policy meaning intact. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, stable page-table state shells, search/filter, zero-row footer hiding, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
+For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. Repo-facing agent output defaults to `caveman:caveman` in `full` mode when the active environment exposes the `Caveman` plugin, and authoritative natural-language governance docs may use `caveman:compress` when that keeps headings, code, links, commands, paths, and policy meaning intact. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, stable page-table state shells, search/filter, zero-row footer hiding, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
 
 ## Authority & intent (to prevent drift)
 
@@ -51,9 +53,11 @@ Guide ownership rule:
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
 - **Database schema notes:** `docs/database-schema.md`
+- **Repository scale hardening + URL hygiene plan (Planned):** `docs/planned/repository-scale-hardening-and-url-hygiene-plan.md`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
 - **Dashboard end-to-end seed + checklist:** `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
 - **Analysis-pipeline manual QA checklists:** `docs/manual-qa/analysis-pipeline/`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
+- **Repository scale baseline + observability runbook:** `docs/runbooks/repository-scale-baseline-and-observability.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

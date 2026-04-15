@@ -202,6 +202,8 @@ def _canonical_csv_payload(
     *,
     registered_on: str = '8/12/2024 16:40',
     active_term: str = '2024-2025 1st sem',
+    major_department: str = 'College',
+    subject_title: str = 'BRN CHEM 101',
     open_responses: tuple[str, ...] = ('Respectful teacher',),
     section_counts: tuple[int, ...] = PARTNER_SECTION_COUNTS,
 ) -> str:
@@ -232,12 +234,12 @@ def _canonical_csv_payload(
         '8399206',
         'OCAÑA',
         'MARY JOYCE',
-        'College',
+        major_department,
         'College of Nursing',
         'BSN',
         'BSN-1A',
         '39016',
-        'BRN CHEM 101',
+        subject_title,
         '',
         '200324',
         'ARANZADO',
@@ -373,6 +375,73 @@ async def _run_historical_import_apply(
         session_id=session_id
     )
     db_session.expire_all()
+
+
+async def _seed_historical_matching_context(
+    db_session: AsyncSession,
+    *,
+    admin_context: AdminContext,
+    roles,
+) -> tuple[EvaluationTemplate, SubjectOffering]:
+    university_id = admin_context.university.id
+    student = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        school_id='8399206',
+        first_name='MARY JOYCE',
+        last_name='OCAÑA',
+        username='historical.student',
+    )
+    faculty = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        school_id='200324',
+        first_name='MARIA LEE',
+        last_name='ARANZADO',
+        username='historical.faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='BRN CHEM 101',
+        descriptive_title='BRN CHEM 101',
+    )
+    term_id = await db_session.scalar(
+        select(SchoolTerm.id)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == university_id,
+            SchoolYear.year_start == 2024,
+            SchoolYear.year_end == 2025,
+            SchoolTerm.semester == '1st Semester',
+        )
+        .limit(1)
+    )
+    assert term_id is not None
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=university_id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='39016-20242025-1S',
+        historical_edp_code='39016',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add(offering)
+    template, _version = await _seed_student_template(db_session, admin_context=admin_context)
+    await db_session.commit()
+    await db_session.refresh(student)
+    await db_session.refresh(faculty)
+    await db_session.refresh(offering)
+    return template, offering
 
 
 @pytest.mark.asyncio
@@ -740,6 +809,96 @@ async def test_analyze_historical_import_returns_row_error_for_blank_registered_
 
 
 @pytest.mark.asyncio
+async def test_analyze_historical_import_returns_row_error_for_blank_major_department(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(major_department=''),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['majorDepartmentLabel'] == ''
+    assert 'major department is required.' in [
+        message.lower() for message in rows_body['rows'][0]['messages']
+    ]
+
+
+@pytest.mark.asyncio
+async def test_analyze_historical_import_returns_row_error_for_blank_subject_title(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(subject_title=''),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['subjectTitle'] == ''
+    assert 'subject title is required.' in [
+        message.lower() for message in rows_body['rows'][0]['messages']
+    ]
+
+
+@pytest.mark.asyncio
 async def test_analyze_historical_import_reports_expected_and_actual_term_on_mismatch(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -1020,6 +1179,112 @@ async def test_apply_historical_import_revalidates_template_mismatch(
         }
         for item in notifications_body['items']
     )
+
+
+@pytest.mark.asyncio
+async def test_apply_historical_import_keeps_potential_duplicates_when_requested(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    canonical_csv = _canonical_csv_payload()
+    duplicate_csv = canonical_csv + canonical_csv.splitlines()[1] + '\n'
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', duplicate_csv, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': session_id, 'potentialDuplicateMode': 'keep'},
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['potentialDuplicateMode'] == 'keep'
+
+    records = (
+        (
+            await db_session.execute(
+                select(HistoricalEvaluationRecord).order_by(
+                    HistoricalEvaluationRecord.source_row_number.asc()
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [record.source_row_number for record in records] == [2, 3]
+
+
+@pytest.mark.asyncio
+async def test_apply_historical_import_skips_later_potential_duplicates_when_requested(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    canonical_csv = _canonical_csv_payload()
+    duplicate_csv = canonical_csv + canonical_csv.splitlines()[1] + '\n'
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', duplicate_csv, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': session_id, 'potentialDuplicateMode': 'skip_later'},
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['potentialDuplicateMode'] == 'skip_later'
+
+    records = (
+        (
+            await db_session.execute(
+                select(HistoricalEvaluationRecord).order_by(
+                    HistoricalEvaluationRecord.source_row_number.asc()
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [record.source_row_number for record in records] == [2]
 
 
 @pytest.mark.asyncio

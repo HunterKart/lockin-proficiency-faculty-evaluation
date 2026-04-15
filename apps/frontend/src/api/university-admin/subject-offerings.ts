@@ -43,6 +43,14 @@ export type UniversitySetupSubjectOfferingsResponse = {
   pagination: UniversitySetupPagination
 }
 
+export type UniversitySetupSubjectOfferingSubjectOptionsResponse = {
+  subjects: UniversitySetupSubjectOfferingSubjectOption[]
+}
+
+export type UniversitySetupSubjectOfferingFacultyOptionsResponse = {
+  faculty: UniversitySetupSubjectOfferingFacultyOption[]
+}
+
 export type UniversitySetupSubjectOfferingsImportRow = {
   rowNumber: number
   academicYearLabel: string
@@ -148,6 +156,10 @@ export async function listUniversitySetupSubjectOfferings(params?: {
   q?: string
   subjectId?: number | null
   facultyId?: number | null
+  schoolTermId?: number | null
+  currentOnly?: boolean
+  includeOptions?: boolean
+  includeRecords?: boolean
   page?: number
   pageSize?: number
 }): Promise<UniversitySetupSubjectOfferingsResponse> {
@@ -158,12 +170,48 @@ export async function listUniversitySetupSubjectOfferings(params?: {
         q: params?.q ?? '',
         subjectId: params?.subjectId ?? undefined,
         facultyId: params?.facultyId ?? undefined,
+        schoolTermId: params?.schoolTermId ?? undefined,
+        currentOnly: params?.currentOnly ?? undefined,
+        includeOptions: params?.includeOptions ?? false,
+        includeRecords: params?.includeRecords ?? undefined,
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 25,
       },
     },
   )
   return response.data
+}
+
+export async function listUniversitySetupSubjectOfferingSubjectOptions(params?: {
+  q?: string
+  limit?: number
+}): Promise<UniversitySetupSubjectOfferingSubjectOption[]> {
+  const response = await apiClient.get<UniversitySetupSubjectOfferingSubjectOptionsResponse>(
+    '/api/v1/university-admin/university-setup/subject-offerings/subject-options',
+    {
+      params: {
+        q: params?.q ?? '',
+        limit: params?.limit ?? 25,
+      },
+    },
+  )
+  return response.data.subjects
+}
+
+export async function listUniversitySetupSubjectOfferingFacultyOptions(params?: {
+  q?: string
+  limit?: number
+}): Promise<UniversitySetupSubjectOfferingFacultyOption[]> {
+  const response = await apiClient.get<UniversitySetupSubjectOfferingFacultyOptionsResponse>(
+    '/api/v1/university-admin/university-setup/subject-offerings/faculty-options',
+    {
+      params: {
+        q: params?.q ?? '',
+        limit: params?.limit ?? 25,
+      },
+    },
+  )
+  return response.data.faculty
 }
 
 export async function createUniversitySetupSubjectOffering(

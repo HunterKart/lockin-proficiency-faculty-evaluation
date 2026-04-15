@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { fetchAcademicTerms } from '@/api/academic'
 import {
   getUniversitySetupReadiness,
   listUniversitySetupImportSessions,
@@ -15,6 +16,8 @@ import {
   downloadEnrollmentImportTemplate,
   getActiveUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentImportSession,
+  listUniversitySetupEnrollmentStudentOptions,
+  listUniversitySetupEnrollmentSubjectOfferingOptions,
   listUniversitySetupEnrollmentImportRows,
   listUniversitySetupEnrollments,
   restoreUniversitySetupEnrollment,
@@ -59,11 +62,17 @@ vi.mock('@/api/university-admin/enrollments', () => ({
   getActiveUniversitySetupEnrollmentImportSession: vi.fn(),
   getUniversitySetupEnrollmentImportSession: vi.fn(),
   listUniversitySetupEnrollmentImportRows: vi.fn(),
+  listUniversitySetupEnrollmentStudentOptions: vi.fn(),
+  listUniversitySetupEnrollmentSubjectOfferingOptions: vi.fn(),
 }))
 
 vi.mock('@/api/university-admin/university-setup-imports', () => ({
   getUniversitySetupReadiness: vi.fn(),
   listUniversitySetupImportSessions: vi.fn(),
+}))
+
+vi.mock('@/api/academic', () => ({
+  fetchAcademicTerms: vi.fn(),
 }))
 
 vi.mock('sonner', () => ({
@@ -196,6 +205,25 @@ const ARCHIVED_RECORDS_RESPONSE = {
   ],
 }
 
+const MOCK_TERMS = [
+  {
+    id: 1,
+    year_start: 2025,
+    year_end: 2026,
+    label: 'AY 2025 - 2026',
+    is_active: true,
+    can_retire: true,
+    retire_lock_message: null,
+    version: 1,
+    owned_by_tenant: true,
+    source: 'tenant',
+    terms: [
+      { id: 301, semester: '1st Semester', label: '1st Semester' },
+      { id: 302, semester: '2nd Semester', label: '2nd Semester' },
+    ],
+  },
+]
+
 describe('EnrollmentsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -224,6 +252,23 @@ describe('EnrollmentsPage', () => {
       }
       return structuredClone(ACTIVE_RECORDS_RESPONSE)
     })
+    vi.mocked(fetchAcademicTerms).mockResolvedValue(structuredClone(MOCK_TERMS))
+    vi.mocked(listUniversitySetupEnrollmentStudentOptions).mockImplementation(async (params) => {
+      const query = params?.q?.trim().toLowerCase() ?? ''
+      return ACTIVE_RECORDS_RESPONSE.students.filter((student) =>
+        `${student.schoolId} ${student.fullName}`.toLowerCase().includes(query),
+      )
+    })
+    vi.mocked(listUniversitySetupEnrollmentSubjectOfferingOptions).mockImplementation(
+      async (params) => {
+        const query = params?.q?.trim().toLowerCase() ?? ''
+        return ACTIVE_RECORDS_RESPONSE.subjectOfferings.filter((offering) =>
+          `${offering.edpCode} ${offering.courseCode} ${offering.descriptiveTitle}`
+            .toLowerCase()
+            .includes(query),
+        )
+      },
+    )
 
     vi.mocked(listUniversitySetupImportSessions).mockResolvedValue({
       items: [
@@ -333,6 +378,38 @@ describe('EnrollmentsPage', () => {
     })
   })
 
+  it('splits records and option loading while defaulting records to current scope', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    renderWithQueryClient(<EnrollmentsPage />)
+
+    await waitFor(() => expect(listUniversitySetupEnrollments).toHaveBeenCalled())
+
+    expect(vi.mocked(listUniversitySetupEnrollments)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currentOnly: true,
+        includeOptions: false,
+        includeRecords: true,
+      }),
+    )
+
+    await user.click(await screen.findByRole('button', { name: /Add Enrollment/i }))
+
+    await waitFor(() =>
+      expect(listUniversitySetupEnrollmentStudentOptions).toHaveBeenCalledWith({
+        q: '',
+        limit: 25,
+      }),
+    )
+    await waitFor(() =>
+      expect(listUniversitySetupEnrollmentSubjectOfferingOptions).toHaveBeenCalledWith({
+        q: '',
+        schoolTermId: null,
+        currentOnly: true,
+        limit: 25,
+      }),
+    )
+  })
+
   it('shows records tab by default and exposes import history as a second tab', async () => {
     renderWithQueryClient(<EnrollmentsPage />)
 
@@ -396,6 +473,10 @@ describe('EnrollmentsPage', () => {
     await user.click(screen.getByRole('button', { name: /Add Enrollment/i }))
 
     const dialog = screen.getByRole('dialog', { name: /Add Enrollment/i })
+    await waitFor(() => expect(listUniversitySetupEnrollmentStudentOptions).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(listUniversitySetupEnrollmentSubjectOfferingOptions).toHaveBeenCalled(),
+    )
     await selectOptionByLabel(user, /Student/i, /23210814 • Lia Ramos/i, dialog)
     await selectOptionByLabel(
       user,

@@ -26,7 +26,7 @@ This file applies to work inside `apps/frontend`. Read the root `AGENTS.md` firs
 
 ## Working rules
 
-- Follow the root `AGENTS.md` caveman communication/compression policy for frontend-scoped status notes, findings, summaries, and governance-doc maintenance. Use `caveman:compress` for frontend natural-language standards files when it is available and safe for the target file.
+- Follow the root `AGENTS.md` caveman communication/compression policy for frontend-scoped status notes, findings, summaries, and governance-doc maintenance. When `Caveman` plugin capabilities are available, use `caveman:caveman` in `full` mode by default for frontend repo-facing natural-language output. Use `caveman:compress` for frontend natural-language standards files when it is available and safe for the target file.
 - For `intent-guard`, follow the root `AGENTS.md` rule and narrow scope to a concrete frontend artifact first: route, feature, component, auth/session flow, test, or mockup/planning artifact. Do not use it for broad visual critique, UI brainstorming, or design invention; use the existing UI/UX skill guidance instead when the task is generative rather than evaluative.
 - For any Codex task involving frontend UI/UX planning, visual refinement, mockup-following, or frontend UI code, use `uncodixfy` when it is available in the current Codex environment.
 - Caveman-style terseness applies to agent communication and safe governance-doc compression, not to end-user UI copy unless the task explicitly asks for that tone.

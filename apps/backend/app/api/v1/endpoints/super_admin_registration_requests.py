@@ -63,7 +63,15 @@ class ListRequestsQueryParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra='forbid')
 
     status: (
-        Literal['pending_review', 'pending_contract', 'approved', 'rejected', 'archived'] | None
+        Literal[
+            'pending_review',
+            'pending_contract',
+            'approved',
+            'rejected',
+            'archived',
+            'in_review',
+        ]
+        | None
     ) = None
     search: str | None = None
     page: int = Field(1, ge=1)

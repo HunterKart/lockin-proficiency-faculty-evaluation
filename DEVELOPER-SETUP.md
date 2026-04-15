@@ -628,7 +628,9 @@ Steps:
 2. Open `apps/backend/.env` in your editor and review values such as:
    - `DATABASE_URL`
    - `ALEMBIC_DATABASE_URL`
+   - `DB_POOL_*`
    - `REDIS_*`
+   - `RQ_WORKER_REDIS_URL` (optional; leave unset to reuse `REDIS_URL`)
    - `CORS_ORIGINS`
    - `FRONTEND_BASE_URL`
 
@@ -673,8 +675,10 @@ Steps:
    [ -f infra/.env ] || cp infra/.env.example infra/.env
    ```
 2. For Dokploy deployments, use:
-   - `infra/dokploy-env-strat/project.env.example` for Dokploy Project variables.
+   - `infra/dokploy-env-strat/project.env.example` for Dokploy Project variables,
+     including shared runtime defaults like `DB_POOL_*`.
    - `infra/dokploy-env-strat/environment.production.env.example` or `infra/dokploy-env-strat/environment.staging.env.example` for the matching Environment variables.
+     `RQ_WORKER_REDIS_URL` is optional there; leave it blank to reuse `REDIS_URL`.
    - `infra/dokploy-env-strat/service-vars.env.example` for the Dokploy service/app variable mappings that reference `${{project.KEY}}` and `${{environment.KEY}}`.
    - Fill in actual secrets only inside Dokploy or another private secret store.
 

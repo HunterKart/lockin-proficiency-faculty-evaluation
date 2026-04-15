@@ -112,6 +112,7 @@ class UniversitySetupImportSession(Base):
     valid_rows: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     warning_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     error_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+    staged_row_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     analyze_job_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     apply_job_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     cleanup_job_id: Mapped[str | None] = mapped_column(String(255), nullable=True)

@@ -235,6 +235,14 @@ class SubjectOfferingsResponse(CamelCaseModel):
     pagination: UniversitySetupImportPagination
 
 
+class SubjectOfferingSubjectOptionsResponse(CamelCaseModel):
+    subjects: list[SubjectOfferingSubjectOption] = Field(default_factory=list)
+
+
+class SubjectOfferingFacultyOptionsResponse(CamelCaseModel):
+    faculty: list[SubjectOfferingFacultyOption] = Field(default_factory=list)
+
+
 class EnrollmentImportRowInput(CamelCaseModel):
     row_number: int = Field(..., ge=2)
     student_school_id: str = Field(..., min_length=1, max_length=100)
@@ -341,6 +349,14 @@ class EnrollmentsResponse(CamelCaseModel):
     pagination: UniversitySetupImportPagination
 
 
+class EnrollmentStudentOptionsResponse(CamelCaseModel):
+    students: list[EnrollmentStudentOption] = Field(default_factory=list)
+
+
+class EnrollmentSubjectOfferingOptionsResponse(CamelCaseModel):
+    subject_offerings: list[EnrollmentSubjectOfferingOption] = Field(default_factory=list)
+
+
 class EnrollmentCreateRequest(CamelCaseModel):
     student_id: int = Field(..., ge=1)
     subject_offering_id: int = Field(..., ge=1)
@@ -403,13 +419,32 @@ class HistoricalEvaluationsImportRowInput(CamelCaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
 
-class HistoricalEvaluationsImportRowPreview(HistoricalEvaluationsImportRowInput):
+class HistoricalEvaluationsImportRowPreview(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    student_school_id: str | None = Field(default=None, max_length=100)
+    student_last_name: str = Field(..., max_length=255)
+    student_first_name: str = Field(..., max_length=255)
+    subject_offering_edp_code: str | None = Field(default=None, max_length=50)
+    subject_title: str = Field(..., max_length=255)
+    subject_sub_type: str | None = Field(default=None, max_length=64)
+    faculty_school_id: str | None = Field(default=None, max_length=100)
+    faculty_last_name: str = Field(..., max_length=255)
+    faculty_first_name: str = Field(..., max_length=255)
+    major_department_label: str = Field(..., max_length=255)
+    department_label: str | None = Field(default=None, max_length=255)
+    program_label: str | None = Field(default=None, max_length=255)
+    class_section_label: str | None = Field(default=None, max_length=120)
+    active_term_label: str | None = Field(default=None, max_length=64)
     registered_on: str = Field(..., max_length=64)
+    sections: list[HistoricalEvaluationSectionInput] = Field(default_factory=list)
+    open_responses: list[HistoricalEvaluationOpenResponseInput] = Field(default_factory=list)
     status: Literal['valid', 'warning', 'error']
     messages: list[str] = Field(default_factory=list)
     matched_student_id: int | None = Field(default=None, ge=1)
     matched_faculty_id: int | None = Field(default=None, ge=1)
     matched_subject_offering_id: int | None = Field(default=None, ge=1)
+
+    model_config = ConfigDict(str_strip_whitespace=True)
 
 
 class HistoricalEvaluationsImportDuplicateCandidate(CamelCaseModel):
@@ -435,6 +470,7 @@ class HistoricalEvaluationsImportAnalyzeResponse(CamelCaseModel):
 class HistoricalEvaluationsImportApplyRequest(CamelCaseModel):
     session_id: int = Field(..., ge=1)
     duplicate_warnings_acknowledged: bool = False
+    potential_duplicate_mode: Literal['keep', 'skip_later'] | None = None
     education_level_override: Literal['basic_ed', 'senior_high', 'college'] | None = None
     taxonomy_mappings: list[HistoricalTaxonomyMappingInput] = Field(default_factory=list)
 
@@ -483,6 +519,7 @@ class HistoricalEvaluationsImportSessionResponse(UniversitySetupImportSessionBas
     duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = Field(
         default_factory=list
     )
+    potential_duplicate_mode: Literal['keep', 'skip_later'] | None = None
     result: HistoricalEvaluationsImportApplyResponse | None = None
 
 

@@ -16,6 +16,7 @@ from typing import Any, Literal
 from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
 from openpyxl import load_workbook
+from redis.exceptions import RedisError
 from sqlalchemy import Select, String, and_, cast, distinct, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -157,6 +158,7 @@ from app.schemas.university_setup_imports import (
     UniversitySetupReadinessResponse,
     UniversitySetupReadinessStatus,
 )
+from app.services.auth.throttling import get_redis_client
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.analysis_timeframes import EvaluationAnalysisTimeframeService
 from app.services.university_setup_import_limits import get_university_setup_import_limit
@@ -178,6 +180,39 @@ PROGRAM_NAME_DUPLICATE_MESSAGE = 'This program name already exists for your univ
 MAJOR_DEPARTMENT_NAME_DUPLICATE_MESSAGE = (
     'This major department name already exists for your university.'
 )
+HISTORICAL_DUPLICATE_WARNING_MESSAGE = (
+    'This row looks like a duplicate of an earlier row in the same file.'
+)
+
+
+def _search_query_tokens(value: str | None) -> list[str]:
+    return [token for token in (value or '').strip().split() if token]
+
+
+def _build_tokenized_ilike_filter(
+    query: str | None,
+    *columns,
+):
+    tokens = _search_query_tokens(query)
+    if not tokens:
+        return None
+    return and_(
+        *[
+            or_(*[column.ilike(f'%{token}%') for column in columns])  # type: ignore[union-attr]
+            for token in tokens
+        ]
+    )
+
+
+def _import_session_has_staged_rows(import_session: UniversitySetupImportSession) -> bool:
+    return int(getattr(import_session, 'staged_row_count', 0) or 0) > 0
+
+
+def _active_school_year_filter(school_year_column) -> object:
+    current_year = now().year
+    return and_(school_year_column.is_active.is_(True), school_year_column.year_end >= current_year)
+
+
 MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
     'This major department code already exists for your university.'
 )
@@ -634,6 +669,41 @@ async def _read_import_file_bytes(*, file: UploadFile, import_kind: str) -> byte
 class UniversitySetupService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def _get_setup_readiness_cache(
+        self,
+        *,
+        university_id: int,
+    ) -> UniversitySetupReadinessResponse | None:
+        if settings.redis_url == 'memory://':
+            return None
+        try:
+            cached = await get_redis_client().get(f'university-setup:readiness:{university_id}')
+        except RedisError:
+            return None
+        if not cached:
+            return None
+        try:
+            return UniversitySetupReadinessResponse.model_validate_json(cached)
+        except Exception:
+            return None
+
+    async def _set_setup_readiness_cache(
+        self,
+        *,
+        university_id: int,
+        payload: UniversitySetupReadinessResponse,
+    ) -> None:
+        if settings.redis_url == 'memory://':
+            return
+        try:
+            await get_redis_client().set(
+                f'university-setup:readiness:{university_id}',
+                payload.model_dump_json(),
+                ex=settings.university_setup_readiness_cache_ttl_seconds,
+            )
+        except RedisError:
+            return
 
     async def list_departments_programs(
         self,
@@ -1233,6 +1303,10 @@ class UniversitySetupService:
         search_query: str = '',
         subject_id: int | None = None,
         faculty_id: int | None = None,
+        school_term_id: int | None = None,
+        current_only: bool = False,
+        include_options: bool = False,
+        include_records: bool = True,
         page: int = 1,
         page_size: int = 25,
     ) -> SubjectOfferingsResponse:
@@ -1258,127 +1332,136 @@ class UniversitySetupService:
             base_filters.append(SubjectOffering.subject_id == subject_id)
         if faculty_id is not None:
             base_filters.append(SubjectOffering.faculty_id == faculty_id)
-        normalized_query = search_query.strip()
-        if normalized_query:
-            pattern = f'%{normalized_query}%'
-            base_filters.append(
-                or_(
-                    SubjectOffering.edp_code.ilike(pattern),
-                    subject_alias.subject_name_abbreviated.ilike(pattern),
-                    subject_alias.subject_full_name.ilike(pattern),
-                    faculty_alias.first_name.ilike(pattern),
-                    faculty_alias.last_name.ilike(pattern),
-                    SubjectOffering.room.ilike(pattern),
-                )
-            )
+        if school_term_id is not None:
+            base_filters.append(SubjectOffering.school_term_id == school_term_id)
+        elif current_only:
+            base_filters.append(_active_school_year_filter(school_year_alias))
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            SubjectOffering.edp_code,
+            subject_alias.subject_name_abbreviated,
+            subject_alias.subject_full_name,
+            faculty_alias.first_name,
+            faculty_alias.last_name,
+            SubjectOffering.room,
+        )
+        if search_filter is not None:
+            base_filters.append(search_filter)
 
-        total_items = int(
-            await self._session.scalar(
-                select(func.count(distinct(SubjectOffering.id)))
-                .select_from(SubjectOffering)
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=0)
+        offerings: list[SubjectOfferingRead] = []
+        if include_records:
+            total_items = int(
+                await self._session.scalar(
+                    select(func.count(SubjectOffering.id))
+                    .select_from(SubjectOffering)
+                    .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
+                    .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
+                    .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+                    .join(
+                        school_year_alias,
+                        school_term_alias.school_year_id == school_year_alias.id,
+                    )
+                    .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
+                    .where(*base_filters)
+                )
+                or 0
+            )
+            pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
+            offerings_result = await self._session.execute(
+                select(
+                    SubjectOffering,
+                    subject_alias.subject_name_abbreviated,
+                    subject_alias.subject_full_name,
+                    faculty_alias.first_name,
+                    faculty_alias.last_name,
+                    school_term_alias.id,
+                    school_term_alias.semester,
+                    school_year_alias.year_start,
+                    school_year_alias.year_end,
+                    modality_alias.id,
+                    modality_alias.name,
+                )
                 .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
                 .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
                 .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
                 .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
                 .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
                 .where(*base_filters)
+                .order_by(
+                    school_year_alias.year_start.desc(),
+                    school_year_alias.year_end.desc(),
+                    school_term_alias.id.desc(),
+                    SubjectOffering.edp_code.asc(),
+                )
+                .offset((pagination.page - 1) * pagination.page_size)
+                .limit(pagination.page_size)
             )
-            or 0
-        )
-        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
-        offerings_result = await self._session.execute(
-            select(
-                SubjectOffering,
-                subject_alias.subject_name_abbreviated,
-                subject_alias.subject_full_name,
-                faculty_alias.first_name,
-                faculty_alias.last_name,
-                school_term_alias.id,
-                school_term_alias.semester,
-                school_year_alias.year_start,
-                school_year_alias.year_end,
-                modality_alias.id,
-                modality_alias.name,
-            )
-            .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
-            .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
-            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
-            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
-            .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
-            .where(*base_filters)
-            .order_by(
-                school_year_alias.year_start.desc(),
-                school_year_alias.year_end.desc(),
-                school_term_alias.id.desc(),
-                SubjectOffering.edp_code.asc(),
-            )
-            .offset((pagination.page - 1) * pagination.page_size)
-            .limit(pagination.page_size)
-        )
 
-        offerings = [
-            SubjectOfferingRead(
-                id=int(offering.id),
-                edp_code=offering.edp_code,
-                historical_edp_code=offering.historical_edp_code,
-                subject_id=int(offering.subject_id),
-                course_code=course_code,
-                descriptive_title=descriptive_title,
-                days=offering.days,
-                start_time=_format_time_value(offering.start_time),
-                end_time=_format_time_value(offering.end_time),
-                room=offering.room,
-                subject_type=offering.subject_type.value
-                if hasattr(offering.subject_type, 'value')
-                else str(offering.subject_type),
-                faculty_id=int(offering.faculty_id),
-                instructor_name=_full_name(first_name, last_name) or f'User {offering.faculty_id}',
-                school_term_id=int(term_id),
-                academic_term_label=(
-                    f'{year_start}-{year_end} · '
-                    f'{semester.value if hasattr(semester, "value") else semester}'
-                ),
-                modality_id=int(modality_id) if modality_id is not None else None,
-                modality_label=modality_name.value
-                if hasattr(modality_name, 'value')
-                else modality_name,
-                archived_at=None,
-            )
-            for (
-                offering,
-                course_code,
-                descriptive_title,
-                first_name,
-                last_name,
-                term_id,
-                semester,
-                year_start,
-                year_end,
-                modality_id,
-                modality_name,
-            ) in offerings_result.all()
-        ]
+            offerings = [
+                SubjectOfferingRead(
+                    id=int(offering.id),
+                    edp_code=offering.edp_code,
+                    historical_edp_code=offering.historical_edp_code,
+                    subject_id=int(offering.subject_id),
+                    course_code=course_code,
+                    descriptive_title=descriptive_title,
+                    days=offering.days,
+                    start_time=_format_time_value(offering.start_time),
+                    end_time=_format_time_value(offering.end_time),
+                    room=offering.room,
+                    subject_type=offering.subject_type.value
+                    if hasattr(offering.subject_type, 'value')
+                    else str(offering.subject_type),
+                    faculty_id=int(offering.faculty_id),
+                    instructor_name=_full_name(first_name, last_name)
+                    or f'User {offering.faculty_id}',
+                    school_term_id=int(term_id),
+                    academic_term_label=(
+                        f'{year_start}-{year_end} · '
+                        f'{semester.value if hasattr(semester, "value") else semester}'
+                    ),
+                    modality_id=int(modality_id) if modality_id is not None else None,
+                    modality_label=modality_name.value
+                    if hasattr(modality_name, 'value')
+                    else modality_name,
+                    archived_at=None,
+                )
+                for (
+                    offering,
+                    course_code,
+                    descriptive_title,
+                    first_name,
+                    last_name,
+                    term_id,
+                    semester,
+                    year_start,
+                    year_end,
+                    modality_id,
+                    modality_name,
+                ) in offerings_result.all()
+            ]
 
-        subjects_result = await self._session.execute(
-            select(Subject)
-            .where(Subject.university_id == university_id, Subject.archived_at.is_(None))
-            .order_by(Subject.subject_name_abbreviated.asc(), Subject.subject_full_name.asc())
-        )
-        faculty_result = await self._session.execute(
-            select(distinct(User.id), User.first_name, User.last_name)
-            .join(UserRole, UserRole.user_id == User.id)
-            .join(Role, Role.id == UserRole.role_id)
-            .where(
-                User.university_id == university_id,
-                User.is_active.is_(True),
-                Role.name.in_([RoleName.FACULTY.value, RoleName.DEPARTMENT_HEAD.value]),
+        subjects: list[SubjectOfferingSubjectOption] = []
+        faculty: list[SubjectOfferingFacultyOption] = []
+        if include_options:
+            subjects_result = await self._session.execute(
+                select(Subject)
+                .where(Subject.university_id == university_id, Subject.archived_at.is_(None))
+                .order_by(Subject.subject_name_abbreviated.asc(), Subject.subject_full_name.asc())
             )
-            .order_by(User.last_name.asc(), User.first_name.asc())
-        )
-
-        return SubjectOfferingsResponse(
-            offerings=offerings,
-            subjects=[
+            faculty_result = await self._session.execute(
+                select(distinct(User.id), User.first_name, User.last_name)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    User.university_id == university_id,
+                    User.is_active.is_(True),
+                    Role.name.in_([RoleName.FACULTY.value, RoleName.DEPARTMENT_HEAD.value]),
+                )
+                .order_by(User.last_name.asc(), User.first_name.asc())
+            )
+            subjects = [
                 SubjectOfferingSubjectOption(
                     id=int(subject.id),
                     course_code=subject.subject_name_abbreviated,
@@ -1386,14 +1469,19 @@ class UniversitySetupService:
                 )
                 for subject in subjects_result.scalars().all()
                 if subject.archived_at is None
-            ],
-            faculty=[
+            ]
+            faculty = [
                 SubjectOfferingFacultyOption(
                     id=int(user_id),
                     full_name=_full_name(first_name, last_name) or f'User {user_id}',
                 )
                 for user_id, first_name, last_name in faculty_result.all()
-            ],
+            ]
+
+        return SubjectOfferingsResponse(
+            offerings=offerings,
+            subjects=subjects,
+            faculty=faculty,
             pagination=pagination,
         )
 
@@ -1403,6 +1491,10 @@ class UniversitySetupService:
         university_id: int | None,
         search_query: str = '',
         status_filter: Literal['active', 'archived', 'all'] = 'active',
+        school_term_id: int | None = None,
+        current_only: bool = False,
+        include_options: bool = False,
+        include_records: bool = True,
         page: int = 1,
         page_size: int = 25,
     ) -> EnrollmentsResponse:
@@ -1427,81 +1519,85 @@ class UniversitySetupService:
             filters.append(Enrollment.archived_at.is_(None))
         elif status_filter == 'archived':
             filters.append(Enrollment.archived_at.is_not(None))
+        if school_term_id is not None:
+            filters.append(SubjectOffering.school_term_id == school_term_id)
+        elif current_only:
+            filters.append(_active_school_year_filter(school_year_alias))
 
-        normalized_query = search_query.strip()
-        if normalized_query:
-            pattern = f'%{normalized_query}%'
-            filters.append(
-                or_(
-                    student_alias.school_id.ilike(pattern),
-                    student_alias.first_name.ilike(pattern),
-                    student_alias.last_name.ilike(pattern),
-                    SubjectOffering.edp_code.ilike(pattern),
-                    subject_alias.subject_name_abbreviated.ilike(pattern),
-                    subject_alias.subject_full_name.ilike(pattern),
-                    faculty_alias.first_name.ilike(pattern),
-                    faculty_alias.last_name.ilike(pattern),
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            student_alias.school_id,
+            student_alias.first_name,
+            student_alias.last_name,
+            SubjectOffering.edp_code,
+            subject_alias.subject_name_abbreviated,
+            subject_alias.subject_full_name,
+            faculty_alias.first_name,
+            faculty_alias.last_name,
+        )
+        if search_filter is not None:
+            filters.append(search_filter)
+
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=0)
+        enrollments: list[EnrollmentRead] = []
+        if include_records:
+            total_items = int(
+                await self._session.scalar(
+                    select(func.count(Enrollment.id))
+                    .select_from(Enrollment)
+                    .join(student_alias, student_alias.id == Enrollment.student_id)
+                    .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
+                    .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
+                    .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
+                    .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
+                    .join(
+                        school_year_alias,
+                        school_term_alias.school_year_id == school_year_alias.id,
+                    )
+                    .outerjoin(department_alias, department_alias.id == student_alias.department_id)
+                    .outerjoin(program_alias, program_alias.id == student_alias.program_id)
+                    .where(*filters)
                 )
+                or 0
             )
+            pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
 
-        total_items = int(
-            await self._session.scalar(
-                select(func.count(Enrollment.id))
+            result = await self._session.execute(
+                select(
+                    Enrollment,
+                    student_alias,
+                    SubjectOffering,
+                    subject_alias,
+                    faculty_alias,
+                    school_term_alias,
+                    school_year_alias,
+                    department_alias.name,
+                    program_alias.name,
+                )
                 .select_from(Enrollment)
                 .join(student_alias, student_alias.id == Enrollment.student_id)
                 .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
                 .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
                 .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
+                .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
+                .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
                 .outerjoin(department_alias, department_alias.id == student_alias.department_id)
                 .outerjoin(program_alias, program_alias.id == student_alias.program_id)
                 .where(*filters)
+                .order_by(
+                    Enrollment.archived_at.is_not(None).asc(),
+                    school_year_alias.year_start.desc(),
+                    school_term_alias.id.desc(),
+                    SubjectOffering.edp_code.asc(),
+                    student_alias.last_name.asc(),
+                    student_alias.first_name.asc(),
+                    Enrollment.id.asc(),
+                )
+                .offset((pagination.page - 1) * pagination.page_size)
+                .limit(pagination.page_size)
             )
-            or 0
-        )
-        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
 
-        result = await self._session.execute(
-            select(
-                Enrollment,
-                student_alias,
-                SubjectOffering,
-                subject_alias,
-                faculty_alias,
-                school_term_alias,
-                school_year_alias,
-                department_alias.name,
-                program_alias.name,
-            )
-            .select_from(Enrollment)
-            .join(student_alias, student_alias.id == Enrollment.student_id)
-            .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
-            .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
-            .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
-            .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
-            .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
-            .outerjoin(department_alias, department_alias.id == student_alias.department_id)
-            .outerjoin(program_alias, program_alias.id == student_alias.program_id)
-            .where(*filters)
-            .order_by(
-                Enrollment.archived_at.is_not(None).asc(),
-                school_year_alias.year_start.desc(),
-                school_term_alias.id.desc(),
-                SubjectOffering.edp_code.asc(),
-                student_alias.last_name.asc(),
-                student_alias.first_name.asc(),
-                Enrollment.id.asc(),
-            )
-            .offset((pagination.page - 1) * pagination.page_size)
-            .limit(pagination.page_size)
-        )
-
-        student_options = await self._load_enrollment_student_options(university_id=university_id)
-        subject_offering_options = await self._load_enrollment_subject_offering_options(
-            university_id=university_id
-        )
-
-        return EnrollmentsResponse(
-            enrollments=[
+            enrollments = [
                 self._serialize_enrollment(
                     enrollment=enrollment,
                     student=student,
@@ -1524,20 +1620,71 @@ class UniversitySetupService:
                     department_name,
                     program_name,
                 ) in result.all()
-            ],
+            ]
+
+        student_options: list[EnrollmentStudentOption] = []
+        subject_offering_options: list[EnrollmentSubjectOfferingOption] = []
+        if include_options:
+            student_options = await self._load_enrollment_student_options(
+                university_id=university_id
+            )
+            subject_offering_options = await self._load_enrollment_subject_offering_options(
+                university_id=university_id,
+                school_term_id=school_term_id,
+                current_only=current_only and school_term_id is None,
+            )
+
+        return EnrollmentsResponse(
+            enrollments=enrollments,
             students=student_options,
             subject_offerings=subject_offering_options,
             pagination=pagination,
+        )
+
+    async def list_enrollment_student_options(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        limit: int = 25,
+    ) -> list[EnrollmentStudentOption]:
+        if university_id is None:
+            return []
+        return await self._load_enrollment_student_options(
+            university_id=university_id,
+            search_query=search_query,
+            limit=limit,
+        )
+
+    async def list_enrollment_subject_offering_options(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        school_term_id: int | None = None,
+        current_only: bool = False,
+        limit: int = 25,
+    ) -> list[EnrollmentSubjectOfferingOption]:
+        if university_id is None:
+            return []
+        return await self._load_enrollment_subject_offering_options(
+            university_id=university_id,
+            search_query=search_query,
+            school_term_id=school_term_id,
+            current_only=current_only,
+            limit=limit,
         )
 
     async def _load_enrollment_student_options(
         self,
         *,
         university_id: int,
+        search_query: str = '',
+        limit: int = 25,
     ) -> list[EnrollmentStudentOption]:
         department_alias = aliased(Department)
         program_alias = aliased(Program)
-        result = await self._session.execute(
+        statement = (
             select(
                 User.id,
                 User.school_id,
@@ -1567,6 +1714,17 @@ class UniversitySetupService:
             )
             .order_by(User.last_name.asc(), User.first_name.asc(), User.school_id.asc())
         )
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            User.school_id,
+            User.first_name,
+            User.last_name,
+            department_alias.name,
+            program_alias.name,
+        )
+        if search_filter is not None:
+            statement = statement.where(search_filter)
+        result = await self._session.execute(statement.limit(limit))
         return [
             EnrollmentStudentOption(
                 id=int(user_id),
@@ -1589,11 +1747,35 @@ class UniversitySetupService:
         self,
         *,
         university_id: int,
+        search_query: str = '',
+        school_term_id: int | None = None,
+        current_only: bool = False,
+        limit: int = 25,
     ) -> list[EnrollmentSubjectOfferingOption]:
         subject_alias = aliased(Subject)
         faculty_alias = aliased(User)
         school_term_alias = aliased(SchoolTerm)
         school_year_alias = aliased(SchoolYear)
+        filters = [
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.archived_at.is_(None),
+            subject_alias.archived_at.is_(None),
+        ]
+        if school_term_id is not None:
+            filters.append(SubjectOffering.school_term_id == school_term_id)
+        elif current_only:
+            filters.append(_active_school_year_filter(school_year_alias))
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            SubjectOffering.edp_code,
+            subject_alias.subject_name_abbreviated,
+            subject_alias.subject_full_name,
+            faculty_alias.first_name,
+            faculty_alias.last_name,
+            SubjectOffering.room,
+        )
+        if search_filter is not None:
+            filters.append(search_filter)
         result = await self._session.execute(
             select(
                 SubjectOffering.id,
@@ -1614,16 +1796,13 @@ class UniversitySetupService:
             .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
             .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
             .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
-            .where(
-                SubjectOffering.university_id == university_id,
-                SubjectOffering.archived_at.is_(None),
-                subject_alias.archived_at.is_(None),
-            )
+            .where(*filters)
             .order_by(
                 school_year_alias.year_start.desc(),
                 school_term_alias.id.desc(),
                 SubjectOffering.edp_code.asc(),
             )
+            .limit(limit)
         )
         return [
             EnrollmentSubjectOfferingOption(
@@ -1658,6 +1837,70 @@ class UniversitySetupService:
                 year_start,
                 year_end,
             ) in result.all()
+        ]
+
+    async def list_subject_offering_subject_options(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        limit: int = 25,
+    ) -> list[SubjectOfferingSubjectOption]:
+        if university_id is None:
+            return []
+        statement = (
+            select(Subject)
+            .where(Subject.university_id == university_id, Subject.archived_at.is_(None))
+            .order_by(Subject.subject_name_abbreviated.asc(), Subject.subject_full_name.asc())
+        )
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            Subject.subject_name_abbreviated,
+            Subject.subject_full_name,
+        )
+        if search_filter is not None:
+            statement = statement.where(search_filter)
+        subjects_result = await self._session.execute(statement.limit(limit))
+        return [
+            SubjectOfferingSubjectOption(
+                id=int(subject.id),
+                course_code=subject.subject_name_abbreviated,
+                descriptive_title=subject.subject_full_name,
+            )
+            for subject in subjects_result.scalars().all()
+            if subject.archived_at is None
+        ]
+
+    async def list_subject_offering_faculty_options(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        limit: int = 25,
+    ) -> list[SubjectOfferingFacultyOption]:
+        if university_id is None:
+            return []
+        statement = (
+            select(distinct(User.id), User.first_name, User.last_name)
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                User.university_id == university_id,
+                User.is_active.is_(True),
+                Role.name.in_([RoleName.FACULTY.value, RoleName.DEPARTMENT_HEAD.value]),
+            )
+            .order_by(User.last_name.asc(), User.first_name.asc())
+        )
+        search_filter = _build_tokenized_ilike_filter(search_query, User.first_name, User.last_name)
+        if search_filter is not None:
+            statement = statement.where(search_filter)
+        faculty_result = await self._session.execute(statement.limit(limit))
+        return [
+            SubjectOfferingFacultyOption(
+                id=int(user_id),
+                full_name=_full_name(first_name, last_name) or f'User {user_id}',
+            )
+            for user_id, first_name, last_name in faculty_result.all()
         ]
 
     def _serialize_enrollment(
@@ -2197,12 +2440,21 @@ class UniversitySetupService:
                 message='This import session is not ready to apply.',
             )
         metadata_json = dict(import_session.metadata_json or {})
-        if import_session.duplicate_summary_json and not payload.duplicate_warnings_acknowledged:
-            raise UniversitySetupServiceError(
-                status_code=400,
-                code='HISTORICAL_DUPLICATE_ACKNOWLEDGMENT_REQUIRED',
-                message='Acknowledge duplicate-row warnings before importing this file.',
-            )
+        potential_duplicate_mode = payload.potential_duplicate_mode
+        if import_session.duplicate_summary_json:
+            if potential_duplicate_mode is None and payload.duplicate_warnings_acknowledged:
+                potential_duplicate_mode = 'keep'
+            if potential_duplicate_mode is None:
+                raise UniversitySetupServiceError(
+                    status_code=400,
+                    code='HISTORICAL_DUPLICATE_ACKNOWLEDGMENT_REQUIRED',
+                    message=(
+                        'Choose how to handle potential duplicate rows before importing this file.'
+                    ),
+                )
+            metadata_json['potential_duplicate_mode'] = potential_duplicate_mode
+        else:
+            metadata_json.pop('potential_duplicate_mode', None)
         if payload.education_level_override is not None:
             metadata_json['education_level'] = payload.education_level_override
         if metadata_json.get('education_level') is None:
@@ -2358,6 +2610,9 @@ class UniversitySetupService:
                 code='UNIVERSITY_REQUIRED',
                 message='Your account is not linked to a university.',
             )
+        cached = await self._get_setup_readiness_cache(university_id=university_id)
+        if cached is not None:
+            return cached
 
         department_count = int(
             await self._session.scalar(
@@ -2547,7 +2802,9 @@ class UniversitySetupService:
                     ),
                 }
             )
-        return UniversitySetupReadinessResponse(items=items)
+        response = UniversitySetupReadinessResponse(items=items)
+        await self._set_setup_readiness_cache(university_id=university_id, payload=response)
+        return response
 
     async def _create_import_session(
         self,
@@ -3384,6 +3641,16 @@ class UniversitySetupService:
             import_session.duplicate_summary_json = [
                 item.model_dump(mode='json') for item in validation.duplicate_candidates
             ]
+            if validation.duplicate_candidates:
+                metadata_json = dict(import_session.metadata_json or {})
+                existing_duplicate_mode = metadata_json.get('potential_duplicate_mode')
+                if existing_duplicate_mode in {'keep', 'skip_later'}:
+                    metadata_json['potential_duplicate_mode'] = existing_duplicate_mode
+                import_session.metadata_json = metadata_json
+            else:
+                metadata_json = dict(import_session.metadata_json or {})
+                metadata_json.pop('potential_duplicate_mode', None)
+                import_session.metadata_json = metadata_json
             if validation.error_count > 0 or validation.global_errors:
                 import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
                 import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
@@ -3475,6 +3742,29 @@ class UniversitySetupService:
             import_session.duplicate_summary_json = [
                 item.model_dump(mode='json') for item in validation.duplicate_candidates
             ]
+            metadata_json = dict(import_session.metadata_json or {})
+            if validation.duplicate_candidates:
+                selected_duplicate_mode = metadata_json.get('potential_duplicate_mode')
+                if selected_duplicate_mode not in {'keep', 'skip_later'}:
+                    import_session.status = UniversitySetupImportStatus.APPLY_FAILED
+                    import_session.last_error_code = 'HISTORICAL_DUPLICATE_ACKNOWLEDGMENT_REQUIRED'
+                    import_session.last_error_message = (
+                        'Choose how to handle potential duplicate rows before importing the file.'
+                    )
+                    import_session.completed_at = ensure_timezone(now())
+                    await create_import_outcome_notification(
+                        self._session,
+                        import_session=import_session,
+                    )
+                    await self._session.commit()
+                    return {
+                        'session_id': session_id,
+                        'action': 'validation_failed',
+                        'status': import_session.status.value,
+                    }
+            else:
+                metadata_json.pop('potential_duplicate_mode', None)
+                import_session.metadata_json = metadata_json
             if validation.error_count > 0 or validation.global_errors:
                 import_session.status = UniversitySetupImportStatus.APPLY_FAILED
                 import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
@@ -3501,6 +3791,11 @@ class UniversitySetupService:
                 template_version=template_version,
                 rows=rows,
                 validation=validation,
+                potential_duplicate_mode=(
+                    metadata_json.get('potential_duplicate_mode')
+                    if metadata_json.get('potential_duplicate_mode') in {'keep', 'skip_later'}
+                    else 'keep'
+                ),
                 taxonomy_mappings=[
                     HistoricalTaxonomyMappingInput.model_validate(item)
                     for item in (
@@ -3596,8 +3891,15 @@ class UniversitySetupService:
         template_version: EvaluationTemplateVersion | None,
         rows: list[_HistoricalEvaluationImportRow],
         validation: _HistoricalEvaluationImportValidationResult,
+        potential_duplicate_mode: Literal['keep', 'skip_later'],
         taxonomy_mappings: list[HistoricalTaxonomyMappingInput],
     ) -> HistoricalEvaluationsImportApplyResponse:
+        skipped_duplicate_rows = (
+            {item.row_number for item in validation.duplicate_candidates}
+            if potential_duplicate_mode == 'skip_later'
+            else set()
+        )
+        rows_to_import = [row for row in rows if row.row_number not in skipped_duplicate_rows]
         archive_fingerprint = _historical_archive_fingerprint(metadata=metadata, rows=rows)
         duplicate_archive_id = await self._session.scalar(
             select(HistoricalEvaluationArchive.id).where(
@@ -3654,8 +3956,8 @@ class UniversitySetupService:
         sections_created = 0
         batch_size = settings.university_setup_import_batch_size
 
-        for start in range(0, len(rows), batch_size):
-            batch = rows[start : start + batch_size]
+        for start in range(0, len(rows_to_import), batch_size):
+            batch = rows_to_import[start : start + batch_size]
             record_models: list[HistoricalEvaluationRecord] = []
             for row in batch:
                 preview = preview_by_row[row.row_number]
@@ -3784,7 +4086,6 @@ class UniversitySetupService:
         self,
         import_session: UniversitySetupImportSession,
     ) -> HistoricalEvaluationsImportSessionResponse:
-        session_service = UniversitySetupImportSessionService(self._session)
         metadata_payload = import_session.metadata_json or {}
         metadata = HistoricalEvaluationsImportMetadata.model_validate(metadata_payload)
         duplicate_candidates = [
@@ -3814,7 +4115,7 @@ class UniversitySetupService:
             global_errors=list(import_session.global_errors_json or []),
             last_error_code=import_session.last_error_code,
             last_error_message=import_session.last_error_message,
-            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            has_staged_rows=_import_session_has_staged_rows(import_session),
             created_at=import_session.created_at.isoformat(),
             updated_at=import_session.updated_at.isoformat(),
             completed_at=(
@@ -3834,6 +4135,11 @@ class UniversitySetupService:
             template_version_number=metadata.template_version_number,
             taxonomy_mappings=taxonomy_mapping_summaries,
             duplicate_candidates=duplicate_candidates,
+            potential_duplicate_mode=(
+                metadata_payload.get('potential_duplicate_mode')
+                if metadata_payload.get('potential_duplicate_mode') in {'keep', 'skip_later'}
+                else None
+            ),
             result=result,
         )
 
@@ -4425,7 +4731,6 @@ class UniversitySetupService:
         self,
         import_session: UniversitySetupImportSession,
     ) -> DepartmentsProgramsImportSessionResponse:
-        session_service = UniversitySetupImportSessionService(self._session)
         duplicate_matches = [
             DepartmentsProgramsImportDuplicateMatch.model_validate(item)
             for item in (import_session.duplicate_summary_json or [])
@@ -4448,7 +4753,7 @@ class UniversitySetupService:
             global_errors=list(import_session.global_errors_json or []),
             last_error_code=import_session.last_error_code,
             last_error_message=import_session.last_error_message,
-            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            has_staged_rows=_import_session_has_staged_rows(import_session),
             created_at=import_session.created_at.isoformat(),
             updated_at=import_session.updated_at.isoformat(),
             completed_at=import_session.completed_at.isoformat()
@@ -4463,7 +4768,6 @@ class UniversitySetupService:
         self,
         import_session: UniversitySetupImportSession,
     ) -> SubjectsImportSessionResponse:
-        session_service = UniversitySetupImportSessionService(self._session)
         duplicate_matches = [
             SubjectsImportDuplicateMatch.model_validate(item)
             for item in (import_session.duplicate_summary_json or [])
@@ -4484,7 +4788,7 @@ class UniversitySetupService:
             global_errors=list(import_session.global_errors_json or []),
             last_error_code=import_session.last_error_code,
             last_error_message=import_session.last_error_message,
-            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            has_staged_rows=_import_session_has_staged_rows(import_session),
             created_at=import_session.created_at.isoformat(),
             updated_at=import_session.updated_at.isoformat(),
             completed_at=import_session.completed_at.isoformat()
@@ -4499,7 +4803,6 @@ class UniversitySetupService:
         self,
         import_session: UniversitySetupImportSession,
     ) -> SubjectOfferingsImportSessionResponse:
-        session_service = UniversitySetupImportSessionService(self._session)
         metadata_json = dict(import_session.metadata_json or {})
         duplicate_matches = [
             SubjectOfferingsImportDuplicateMatch.model_validate(item)
@@ -4525,7 +4828,7 @@ class UniversitySetupService:
             global_errors=list(import_session.global_errors_json or []),
             last_error_code=import_session.last_error_code,
             last_error_message=import_session.last_error_message,
-            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            has_staged_rows=_import_session_has_staged_rows(import_session),
             created_at=import_session.created_at.isoformat(),
             updated_at=import_session.updated_at.isoformat(),
             completed_at=import_session.completed_at.isoformat()
@@ -4541,7 +4844,6 @@ class UniversitySetupService:
         self,
         import_session: UniversitySetupImportSession,
     ) -> EnrollmentImportSessionResponse:
-        session_service = UniversitySetupImportSessionService(self._session)
         duplicate_matches = [
             EnrollmentImportDuplicateMatch.model_validate(item)
             for item in (import_session.duplicate_summary_json or [])
@@ -4562,7 +4864,7 @@ class UniversitySetupService:
             global_errors=list(import_session.global_errors_json or []),
             last_error_code=import_session.last_error_code,
             last_error_message=import_session.last_error_message,
-            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            has_staged_rows=_import_session_has_staged_rows(import_session),
             created_at=import_session.created_at.isoformat(),
             updated_at=import_session.updated_at.isoformat(),
             completed_at=import_session.completed_at.isoformat()
@@ -6950,9 +7252,7 @@ class UniversitySetupService:
                         )
                     )
                     if status != 'error':
-                        messages.append(
-                            'This row looks like a duplicate of an earlier row in the same file.'
-                        )
+                        messages.append(HISTORICAL_DUPLICATE_WARNING_MESSAGE)
                         status = 'warning'
                     existing_rows.append(row.row_number)
                 else:

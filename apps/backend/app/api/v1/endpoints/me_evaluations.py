@@ -167,6 +167,7 @@ async def list_pending_evaluations(
     service: EvaluationExecutionService = Depends(get_execution_service),  # noqa: B008
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: str | None = Query(default=None),
 ):
     evaluator_role = IntendedEvaluator(role)
     forbidden = await _require_requested_role(
@@ -183,6 +184,7 @@ async def list_pending_evaluations(
         evaluator_role=evaluator_role,
         page=page,
         page_size=page_size,
+        search=q,
     )
 
 
@@ -358,6 +360,10 @@ async def list_evaluation_history(
     service: EvaluationExecutionService = Depends(get_execution_service),  # noqa: B008
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: str | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: Literal['midterm', 'final'] | None = Query(default=None),
 ):
     evaluator_role = IntendedEvaluator(role)
     forbidden = await _require_requested_role(
@@ -374,6 +380,10 @@ async def list_evaluation_history(
         evaluator_role=evaluator_role,
         page=page,
         page_size=page_size,
+        search=q,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
     )
 
 

@@ -104,6 +104,11 @@ def test_settings_exposes_analysis_pipeline_foundation_defaults(monkeypatch) -> 
     monkeypatch.delenv('REDIS_URL', raising=False)
     settings = Settings(_env_file=None)
 
+    assert settings.db_pool_pre_ping is True
+    assert settings.db_pool_recycle_seconds == 3600
+    assert settings.db_pool_size == 10
+    assert settings.db_pool_max_overflow == 20
+    assert settings.db_pool_timeout_seconds == 30
     assert settings.rq_worker_redis_url is None
     assert settings.rq_worker_redis_dsn == 'redis://localhost:6379/0'
     assert settings.rq_worker_socket_timeout_seconds == 900
@@ -195,6 +200,26 @@ def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_indepen
         ),
         (
             'RQ_WORKER_HEALTH_CHECK_INTERVAL_SECONDS',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'DB_POOL_RECYCLE_SECONDS',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'DB_POOL_SIZE',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'DB_POOL_MAX_OVERFLOW',
+            '-1',
+            'greater than or equal to 0',
+        ),
+        (
+            'DB_POOL_TIMEOUT_SECONDS',
             '0',
             'greater than or equal to 1',
         ),

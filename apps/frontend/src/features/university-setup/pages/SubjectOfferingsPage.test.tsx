@@ -13,6 +13,8 @@ import {
   downloadSubjectOfferingsTemplate,
   getActiveUniversitySetupSubjectOfferingsImportSession,
   getUniversitySetupSubjectOfferingsImportSession,
+  listUniversitySetupSubjectOfferingFacultyOptions,
+  listUniversitySetupSubjectOfferingSubjectOptions,
   listUniversitySetupSubjectOfferings,
   listUniversitySetupSubjectOfferingsImportRows,
   updateUniversitySetupSubjectOffering,
@@ -64,6 +66,8 @@ vi.mock('@/api/university-admin/subject-offerings', () => ({
   getActiveUniversitySetupSubjectOfferingsImportSession: vi.fn(),
   getUniversitySetupSubjectOfferingsImportSession: vi.fn(),
   listUniversitySetupSubjectOfferingsImportRows: vi.fn(),
+  listUniversitySetupSubjectOfferingSubjectOptions: vi.fn(),
+  listUniversitySetupSubjectOfferingFacultyOptions: vi.fn(),
 }))
 
 vi.mock('@/api/academic', () => ({
@@ -233,6 +237,22 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
         },
       }
     })
+    vi.mocked(listUniversitySetupSubjectOfferingSubjectOptions).mockImplementation(
+      async (params) => {
+        const query = params?.q?.trim().toLowerCase() ?? ''
+        return MOCK_OFFERINGS_RESPONSE.subjects.filter((subject) =>
+          `${subject.courseCode} ${subject.descriptiveTitle}`.toLowerCase().includes(query),
+        )
+      },
+    )
+    vi.mocked(listUniversitySetupSubjectOfferingFacultyOptions).mockImplementation(
+      async (params) => {
+        const query = params?.q?.trim().toLowerCase() ?? ''
+        return MOCK_OFFERINGS_RESPONSE.faculty.filter((faculty) =>
+          faculty.fullName.toLowerCase().includes(query),
+        )
+      },
+    )
     vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
       items: [
         {
@@ -322,6 +342,32 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     vi.mocked(downloadSubjectOfferingsTemplate).mockImplementation(() => {})
   })
 
+  it('splits offering records and option loading while defaulting records to current scope', async () => {
+    renderWithQueryClient(<SubjectOfferingsPage />)
+
+    await waitFor(() => expect(listUniversitySetupSubjectOfferings).toHaveBeenCalled())
+
+    expect(vi.mocked(listUniversitySetupSubjectOfferings)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        currentOnly: true,
+        includeOptions: false,
+        includeRecords: true,
+      }),
+    )
+    await waitFor(() =>
+      expect(listUniversitySetupSubjectOfferingSubjectOptions).toHaveBeenCalledWith({
+        q: '',
+        limit: 25,
+      }),
+    )
+    await waitFor(() =>
+      expect(listUniversitySetupSubjectOfferingFacultyOptions).toHaveBeenCalledWith({
+        q: '',
+        limit: 25,
+      }),
+    )
+  })
+
   it('loads real offerings, preserves the current columns, and keeps import visible', async () => {
     renderWithQueryClient(<SubjectOfferingsPage />)
 
@@ -359,12 +405,37 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     })
 
     await user.clear(screen.getByRole('textbox', { name: /Search subject offerings/i }))
-    await user.click(screen.getByRole('button', { name: /Filter offerings by teacher/i }))
-    const teacherMenu = await screen.findByRole('menu')
-    await user.click(within(teacherMenu).getByRole('menuitem', { name: /Prof. Maria Santos/i }))
+    await user.click(screen.getByRole('combobox', { name: /Filter offerings by teacher/i }))
+    const teacherOptions = screen.getByTestId('filter-offerings-by-teacher-options')
+    await screen.findByRole('option', { name: /Prof\. Maria Santos/i })
+    await user.click(within(teacherOptions).getByText(/Prof\. Maria Santos/i))
     expect((await screen.findAllByText('Prof. Maria Santos')).length).toBeGreaterThan(0)
     await waitFor(() => {
       expect(screen.queryByText('Dr. Janette Tanquis')).not.toBeInTheDocument()
+    })
+  })
+
+  it('uses searchable subject filter copy and capped scroll container', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+    await screen.findByText('00049626')
+
+    const subjectFilter = screen.getByRole('combobox', { name: /Filter offerings by subject/i })
+    expect(subjectFilter).toHaveTextContent(/Filter by Subject/i)
+
+    await user.click(subjectFilter)
+    const optionsList = screen.getByTestId('filter-offerings-by-subject-options')
+    expect(optionsList).toHaveClass('max-h-56')
+
+    const searchInput = screen.getByPlaceholderText(/Search subjects/i)
+    await user.type(searchInput, 'Object-Oriented')
+    await screen.findByRole('option', { name: /IT-OOPROG21 — Object-Oriented Programming/i })
+    await user.click(await screen.findByText(/IT-OOPROG21 — Object-Oriented Programming/i))
+
+    expect(await screen.findByText('IT-OOPROG21')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByText('CC-ACCTG21')).not.toBeInTheDocument()
     })
   })
 
@@ -376,6 +447,8 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
 
     await user.click(screen.getByRole('button', { name: /Add offering/i }))
     const dialog = await screen.findByRole('dialog', { name: /Add Offering Details/i })
+    await waitFor(() => expect(listUniversitySetupSubjectOfferingSubjectOptions).toHaveBeenCalled())
+    await waitFor(() => expect(listUniversitySetupSubjectOfferingFacultyOptions).toHaveBeenCalled())
 
     expect(within(dialog).queryByLabelText(/^Program$/i)).not.toBeInTheDocument()
     expect(within(dialog).queryByRole('combobox', { name: /^Course Code$/i })).toBeInTheDocument()

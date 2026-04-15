@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, literal, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.core.timezone import now
-from app.models.academic import SchoolTerm, Subject, SubjectOffering
+from app.models.academic import SchoolTerm, SchoolYear, Subject, SubjectOffering
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
@@ -32,6 +33,7 @@ from app.schemas.evaluations.execution import (
     EvaluationExecutionOverviewResult,
     EvaluationFacultyContext,
     EvaluationHistoryDetail,
+    EvaluationHistoryFilterOptions,
     EvaluationHistoryListItem,
     EvaluationHistoryListResult,
     EvaluationOverviewPeriod,
@@ -146,6 +148,16 @@ def _coerce_execution_started_at(
     return None
 
 
+def _parse_school_year_label(value: str | None) -> tuple[int, int] | None:
+    normalized = (value or '').strip()
+    if not normalized:
+        return None
+    match = re.fullmatch(r'AY\s+(\d{4})\s*-\s*(\d{4})', normalized)
+    if match is None:
+        return None
+    return int(match.group(1)), int(match.group(2))
+
+
 class EvaluationExecutionService(BaseEvaluationService):
     """Evaluator-owned pending, draft, submit, and history workflow service."""
 
@@ -157,13 +169,18 @@ class EvaluationExecutionService(BaseEvaluationService):
         evaluator_role: IntendedEvaluator | str,
         page: int = 1,
         page_size: int = 20,
+        search: str | None = None,
     ) -> EvaluationPendingListResult:
         role = _normalize_role(evaluator_role)
-        tasks = await self._list_owned_tasks(
+        total_items, task_ids = await self._list_owned_task_ids(
             university_id=university_id,
             evaluator_id=evaluator_id,
             evaluator_role=role,
+            page=page,
+            page_size=page_size,
+            search=search,
         )
+        tasks = await self._load_tasks_by_ids(task_ids)
         faculty_map = await self._load_faculty_contexts({task.faculty_id for task in tasks})
         subject_map = await self._load_subject_contexts(
             {task.subject_id for task in tasks if task.subject_id is not None}
@@ -179,9 +196,9 @@ class EvaluationExecutionService(BaseEvaluationService):
             for task in tasks
         ]
         return EvaluationPendingListResult(
-            items=self._paginate_items(items, page=page, page_size=page_size),
+            items=items,
             pagination=self._build_pagination(
-                total_items=len(items),
+                total_items=total_items,
                 page=page,
                 page_size=page_size,
             ),
@@ -491,13 +508,29 @@ class EvaluationExecutionService(BaseEvaluationService):
         evaluator_role: IntendedEvaluator | str,
         page: int = 1,
         page_size: int = 20,
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
     ) -> EvaluationHistoryListResult:
         role = _normalize_role(evaluator_role)
-        submissions = await self._list_owned_submissions(
+        filter_options = await self._history_filter_options(
             university_id=university_id,
             evaluator_id=evaluator_id,
             evaluator_role=role,
         )
+        total_items, submission_ids = await self._list_owned_submission_ids(
+            university_id=university_id,
+            evaluator_id=evaluator_id,
+            evaluator_role=role,
+            page=page,
+            page_size=page_size,
+            search=search,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+        )
+        submissions = await self._load_submissions_by_ids(submission_ids)
         tasks = [self._submission_task(submission) for submission in submissions]
         faculty_map = await self._load_faculty_contexts({task.faculty_id for task in tasks})
         subject_map = await self._load_subject_contexts(
@@ -514,9 +547,10 @@ class EvaluationExecutionService(BaseEvaluationService):
             for row in submissions
         ]
         return EvaluationHistoryListResult(
-            items=self._paginate_items(items, page=page, page_size=page_size),
+            items=items,
+            filters=filter_options,
             pagination=self._build_pagination(
-                total_items=len(items),
+                total_items=total_items,
                 page=page,
                 page_size=page_size,
             ),
@@ -567,31 +601,95 @@ class EvaluationExecutionService(BaseEvaluationService):
             ],
         )
 
-    async def _list_owned_tasks(
+    async def _list_owned_task_ids(
         self,
         *,
         university_id: int,
         evaluator_id: int,
         evaluator_role: IntendedEvaluator,
-    ) -> list[EvaluationTask]:
+        page: int,
+        page_size: int,
+        search: str | None = None,
+    ) -> tuple[int, list[int]]:
         current_time = now()
-        stmt = (
-            select(EvaluationTask)
-            .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
-            .where(
-                EvaluationPeriod.university_id == university_id,
-                EvaluationPeriod.state == PeriodState.ACTIVE,
-                EvaluationTask.evaluator_id == evaluator_id,
-                EvaluationTask.evaluator_role == evaluator_role,
-                EvaluationTask.status.in_((TaskStatus.PENDING, TaskStatus.STARTED)),
-            )
-            .order_by(EvaluationTask.due_at, EvaluationTask.id)
-            .options(*self._task_load_options())
+        faculty_full_name = func.lower(
+            func.coalesce(User.first_name, '') + literal(' ') + func.coalesce(User.last_name, '')
         )
-        tasks = list((await self.session.execute(stmt)).scalars().all())
-        return [
-            task for task in tasks if self._is_task_actionable_now(task, current_time=current_time)
+        conditions = [
+            EvaluationPeriod.university_id == university_id,
+            EvaluationPeriod.state == PeriodState.ACTIVE,
+            EvaluationTask.evaluator_id == evaluator_id,
+            EvaluationTask.evaluator_role == evaluator_role,
+            EvaluationTask.status.in_((TaskStatus.PENDING, TaskStatus.STARTED)),
+            EvaluationPeriod.start_at <= current_time,
+            EvaluationPeriod.end_at >= current_time,
+            EvaluationTask.due_at >= current_time,
         ]
+        normalized_search = (search or '').strip().lower()
+        if normalized_search:
+            term = f'%{normalized_search}%'
+            conditions.append(
+                or_(
+                    faculty_full_name.like(term),
+                    func.lower(func.coalesce(User.first_name, '')).like(term),
+                    func.lower(func.coalesce(User.last_name, '')).like(term),
+                    func.lower(func.coalesce(Subject.subject_name_abbreviated, '')).like(term),
+                    func.lower(func.coalesce(Subject.subject_full_name, '')).like(term),
+                    func.lower(func.coalesce(SubjectOffering.edp_code, '')).like(term),
+                )
+            )
+        total_items = int(
+            await self.session.scalar(
+                select(func.count(EvaluationTask.id))
+                .select_from(EvaluationTask)
+                .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                .join(User, User.id == EvaluationTask.faculty_id)
+                .outerjoin(
+                    SubjectOffering, SubjectOffering.id == EvaluationTask.subject_offering_id
+                )
+                .outerjoin(Subject, Subject.id == SubjectOffering.subject_id)
+                .where(*conditions)
+            )
+            or 0
+        )
+        task_ids = list(
+            (
+                await self.session.execute(
+                    select(EvaluationTask.id)
+                    .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                    .join(User, User.id == EvaluationTask.faculty_id)
+                    .outerjoin(
+                        SubjectOffering,
+                        SubjectOffering.id == EvaluationTask.subject_offering_id,
+                    )
+                    .outerjoin(Subject, Subject.id == SubjectOffering.subject_id)
+                    .where(*conditions)
+                    .order_by(EvaluationTask.due_at, EvaluationTask.id)
+                    .offset(max(page - 1, 0) * page_size)
+                    .limit(page_size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return total_items, [int(task_id) for task_id in task_ids]
+
+    async def _load_tasks_by_ids(self, task_ids: list[int]) -> list[EvaluationTask]:
+        if not task_ids:
+            return []
+        tasks = list(
+            (
+                await self.session.execute(
+                    select(EvaluationTask)
+                    .where(EvaluationTask.id.in_(task_ids))
+                    .options(*self._task_load_options())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        tasks_by_id = {int(task.id): task for task in tasks}
+        return [tasks_by_id[task_id] for task_id in task_ids if task_id in tasks_by_id]
 
     async def _list_role_periods(
         self,
@@ -642,26 +740,181 @@ class EvaluationExecutionService(BaseEvaluationService):
             raise EvaluationNotFoundError('Evaluation task not found.')
         return task
 
-    async def _list_owned_submissions(
+    async def _history_filter_options(
         self,
         *,
         university_id: int,
         evaluator_id: int,
         evaluator_role: IntendedEvaluator,
-    ) -> list[EvaluationSubmission]:
-        stmt = (
-            select(EvaluationSubmission)
-            .join(EvaluationTask, EvaluationTask.id == EvaluationSubmission.task_id)
-            .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
-            .where(
-                EvaluationPeriod.university_id == university_id,
-                EvaluationTask.evaluator_id == evaluator_id,
-                EvaluationTask.evaluator_role == evaluator_role,
+    ) -> EvaluationHistoryFilterOptions:
+        rows = (
+            await self.session.execute(
+                select(
+                    SchoolTerm.semester,
+                    EvaluationPeriod.assessment_period,
+                    SchoolYear.year_start,
+                    SchoolYear.year_end,
+                )
+                .select_from(EvaluationSubmission)
+                .join(EvaluationTask, EvaluationTask.id == EvaluationSubmission.task_id)
+                .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                .join(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+                .where(
+                    EvaluationPeriod.university_id == university_id,
+                    EvaluationTask.evaluator_id == evaluator_id,
+                    EvaluationTask.evaluator_role == evaluator_role,
+                )
+                .order_by(
+                    SchoolYear.year_start.desc(),
+                    SchoolYear.year_end.desc(),
+                    SchoolTerm.id.desc(),
+                )
             )
-            .order_by(EvaluationSubmission.submitted_at.desc(), EvaluationSubmission.id.desc())
-            .options(*self._submission_load_options())
+        ).all()
+        school_year_labels: list[str] = []
+        semesters: list[str] = []
+        assessment_periods: list[str] = []
+        for semester_value, period_value, year_start, year_end in rows:
+            school_year_label = f'AY {year_start} - {year_end}'
+            if school_year_label not in school_year_labels:
+                school_year_labels.append(school_year_label)
+            semester_label = (
+                semester_value.value if hasattr(semester_value, 'value') else str(semester_value)
+            )
+            if semester_label not in semesters:
+                semesters.append(semester_label)
+            period_label = (
+                period_value.value if hasattr(period_value, 'value') else str(period_value)
+            )
+            if period_label not in assessment_periods:
+                assessment_periods.append(period_label)
+        return EvaluationHistoryFilterOptions(
+            school_year_labels=school_year_labels,
+            semesters=semesters,
+            assessment_periods=[
+                value for value in assessment_periods if value in {'midterm', 'final'}
+            ],
         )
-        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def _list_owned_submission_ids(
+        self,
+        *,
+        university_id: int,
+        evaluator_id: int,
+        evaluator_role: IntendedEvaluator,
+        page: int,
+        page_size: int,
+        search: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
+    ) -> tuple[int, list[int]]:
+        faculty_full_name = func.lower(
+            func.coalesce(User.first_name, '') + literal(' ') + func.coalesce(User.last_name, '')
+        )
+        conditions = [
+            EvaluationPeriod.university_id == university_id,
+            EvaluationTask.evaluator_id == evaluator_id,
+            EvaluationTask.evaluator_role == evaluator_role,
+        ]
+        normalized_search = (search or '').strip().lower()
+        if normalized_search:
+            term = f'%{normalized_search}%'
+            conditions.append(
+                or_(
+                    faculty_full_name.like(term),
+                    func.lower(func.coalesce(User.first_name, '')).like(term),
+                    func.lower(func.coalesce(User.last_name, '')).like(term),
+                    func.lower(func.coalesce(Subject.subject_name_abbreviated, '')).like(term),
+                    func.lower(func.coalesce(Subject.subject_full_name, '')).like(term),
+                    func.lower(func.coalesce(SubjectOffering.edp_code, '')).like(term),
+                )
+            )
+        parsed_school_year = _parse_school_year_label(school_year_label)
+        if parsed_school_year is not None:
+            year_start, year_end = parsed_school_year
+            conditions.extend(
+                [
+                    SchoolYear.year_start == year_start,
+                    SchoolYear.year_end == year_end,
+                ]
+            )
+        normalized_semester = (semester or '').strip()
+        if normalized_semester:
+            conditions.append(SchoolTerm.semester == normalized_semester)
+        normalized_assessment_period = (assessment_period or '').strip()
+        if normalized_assessment_period:
+            conditions.append(EvaluationPeriod.assessment_period == normalized_assessment_period)
+        total_items = int(
+            await self.session.scalar(
+                select(func.count(EvaluationSubmission.id))
+                .select_from(EvaluationSubmission)
+                .join(EvaluationTask, EvaluationTask.id == EvaluationSubmission.task_id)
+                .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                .join(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+                .join(User, User.id == EvaluationTask.faculty_id)
+                .outerjoin(
+                    SubjectOffering,
+                    SubjectOffering.id == EvaluationTask.subject_offering_id,
+                )
+                .outerjoin(Subject, Subject.id == SubjectOffering.subject_id)
+                .where(*conditions)
+            )
+            or 0
+        )
+        submission_ids = list(
+            (
+                await self.session.execute(
+                    select(EvaluationSubmission.id)
+                    .select_from(EvaluationSubmission)
+                    .join(EvaluationTask, EvaluationTask.id == EvaluationSubmission.task_id)
+                    .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                    .join(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
+                    .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+                    .join(User, User.id == EvaluationTask.faculty_id)
+                    .outerjoin(
+                        SubjectOffering,
+                        SubjectOffering.id == EvaluationTask.subject_offering_id,
+                    )
+                    .outerjoin(Subject, Subject.id == SubjectOffering.subject_id)
+                    .where(*conditions)
+                    .order_by(
+                        EvaluationSubmission.submitted_at.desc(), EvaluationSubmission.id.desc()
+                    )
+                    .offset(max(page - 1, 0) * page_size)
+                    .limit(page_size)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return total_items, [int(submission_id) for submission_id in submission_ids]
+
+    async def _load_submissions_by_ids(
+        self,
+        submission_ids: list[int],
+    ) -> list[EvaluationSubmission]:
+        if not submission_ids:
+            return []
+        submissions = list(
+            (
+                await self.session.execute(
+                    select(EvaluationSubmission)
+                    .where(EvaluationSubmission.id.in_(submission_ids))
+                    .options(*self._submission_load_options())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        submissions_by_id = {int(submission.id): submission for submission in submissions}
+        return [
+            submissions_by_id[submission_id]
+            for submission_id in submission_ids
+            if submission_id in submissions_by_id
+        ]
 
     async def _get_owned_submission(
         self,

@@ -96,8 +96,13 @@ export default function StudentDashboard() {
 
   const profileQuery = useQuery({ queryKey: ['auth', 'me'], queryFn: fetchCurrentUserProfile })
   const overviewQuery = useEvaluationOverview({ role: 'student' })
-  const pendingQuery = useEvaluationPendingList({ role: 'student', page: 1, page_size: 100 })
-  const historyQuery = useEvaluationHistoryList({ role: 'student', page: 1, page_size: 100 })
+  const pendingQuery = useEvaluationPendingList({
+    role: 'student',
+    page,
+    page_size: pageSize,
+    q: searchQuery.trim() || undefined,
+  })
+  const historyQuery = useEvaluationHistoryList({ role: 'student', page: 1, page_size: 1 })
   const selectedDetailQuery = useEvaluationPendingDetail(selectedEvaluationId)
   const executionMutations = useEvaluationExecutionMutations()
 
@@ -105,45 +110,18 @@ export default function StudentDashboard() {
     () => pendingQuery.data?.items.map(pendingRowFromItem) ?? [],
     [pendingQuery.data?.items],
   )
-  const completedCount = historyQuery.data?.items.length ?? 0
-  const totalRequired = pendingRows.length + completedCount
-
-  const filteredEvaluations = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase()
-
-    return pendingRows.filter((item) => {
-      return (
-        item.facultyName.toLowerCase().includes(normalizedQuery) ||
-        item.courseCode.toLowerCase().includes(normalizedQuery) ||
-        item.edpCode.toLowerCase().includes(normalizedQuery)
-      )
-    })
-  }, [pendingRows, searchQuery])
-
-  const totalPages =
-    filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
+  const completedCount = historyQuery.data?.pagination.total_items ?? 0
+  const totalRequired = (pendingQuery.data?.pagination.total_items ?? 0) + completedCount
 
   useEffect(() => {
     setPage(1)
   }, [pageSize, searchQuery])
 
-  useEffect(() => {
-    const maxPage = Math.max(totalPages, 1)
-    if (page > maxPage) {
-      setPage(maxPage)
-    }
-  }, [page, totalPages])
-
-  const paginatedEvaluations = useMemo(() => {
-    const startIndex = (Math.max(page, 1) - 1) * pageSize
-    return filteredEvaluations.slice(startIndex, startIndex + pageSize)
-  }, [filteredEvaluations, page, pageSize])
-
   const pagination: TablePaginationState = {
-    page,
-    pageSize,
-    totalItems: filteredEvaluations.length,
-    totalPages,
+    page: pendingQuery.data?.pagination.page ?? page,
+    pageSize: pendingQuery.data?.pagination.page_size ?? pageSize,
+    totalItems: pendingQuery.data?.pagination.total_items ?? 0,
+    totalPages: pendingQuery.data?.pagination.total_pages ?? 0,
   }
 
   const overview = overviewQuery.data
@@ -152,7 +130,7 @@ export default function StudentDashboard() {
   const queueMode = !overview
     ? 'queue'
     : hasActivePeriods
-      ? pendingRows.length > 0
+      ? (pendingQuery.data?.pagination.total_items ?? 0) > 0
         ? 'queue'
         : 'active-no-tasks'
       : overview.recently_ended_period
@@ -381,7 +359,7 @@ export default function StudentDashboard() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginatedEvaluations.map((item) => (
+                  {pendingRows.map((item) => (
                     <TableRow key={item.key}>
                       <TableCell className="font-medium text-muted-foreground">
                         {item.edpCode}
@@ -418,7 +396,7 @@ export default function StudentDashboard() {
                     </TableRow>
                   ))}
 
-                  {paginatedEvaluations.length === 0 ? (
+                  {pendingRows.length === 0 ? (
                     <PageTableMessageRow
                       colSpan={5}
                       pageSize={pageSize}
@@ -429,7 +407,7 @@ export default function StudentDashboard() {
                   ) : (
                     PageTableFillerRows({
                       colSpan: 5,
-                      rowCount: paginatedEvaluations.length,
+                      rowCount: pendingRows.length,
                       pageSize,
                     })
                   )}

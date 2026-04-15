@@ -26,6 +26,7 @@ import {
   getHistoricalEvaluationsImportSession,
   listHistoricalEvaluationsImportRows,
   listHistoricalEvaluationArchives,
+  type HistoricalPotentialDuplicateMode,
   type HistoricalTaxonomyMappingInput,
   type HistoricalEvaluationsImportSession,
 } from '@/api/university-admin/historical-evaluations'
@@ -45,7 +46,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -86,12 +86,17 @@ import {
 } from '@/features/university-setup/components/university-setup-import-status'
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
-import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
+import {
+  UNIVERSITY_SETUP_READINESS_QUERY_KEY,
+  UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+} from '@/features/university-setup/query-defaults'
 import { cn } from '@/lib/utils'
 
 const QUERY_KEY = ['university-setup', 'historical-evaluation-archives'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
 const IMPORT_PAGE_SIZE_OPTIONS = [5, 10, 25, 50]
+const HISTORICAL_DUPLICATE_WARNING_MESSAGE =
+  'This row looks like a duplicate of an earlier row in the same file.'
 const IMPORT_STEPS = [
   { key: 'meta', label: 'Fill Up' },
   { key: 'upload', label: 'Upload File' },
@@ -130,7 +135,7 @@ type ImportState = {
   rowPage: number
   rowPageSize: number
   taxonomyMappings: HistoricalTaxonomyMappingInput[]
-  duplicateWarningsAcknowledged: boolean
+  potentialDuplicateMode: HistoricalPotentialDuplicateMode | ''
   educationLevelOverride: HistoricalRowType | ''
   completedUploadSources: HistoricalEvaluatorSource[]
 }
@@ -211,7 +216,7 @@ function emptyImportState(): ImportState {
     rowPage: 1,
     rowPageSize: 5,
     taxonomyMappings: [],
-    duplicateWarningsAcknowledged: false,
+    potentialDuplicateMode: '',
     educationLevelOverride: '',
     completedUploadSources: [],
   }
@@ -594,7 +599,7 @@ export default function HistoricalDataPage(): JSX.Element {
   const schedulingTemplatesQuery = useAssignmentSchedulingTemplates()
   const academicTermsQuery = useAcademicTerms({ includeInactive: true })
   const readinessQuery = useQuery({
-    queryKey: [...QUERY_KEY, 'readiness'],
+    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
   })
@@ -657,6 +662,14 @@ export default function HistoricalDataPage(): JSX.Element {
     sourceQueryKey: QUERY_KEY,
     sessionQueryKeyPrefix: [...QUERY_KEY, 'import', 'session'],
     getSession: getHistoricalEvaluationsImportSession,
+    onTerminalStatus: (session) => {
+      if (session.status === 'analysis_failed' || session.status === 'apply_failed') {
+        toast.error(
+          session.lastErrorMessage ??
+            'Historical import failed. Review latest status and fix file errors.',
+        )
+      }
+    },
     onSettled: () => setBackgroundImportSessionId(null),
   })
 
@@ -922,6 +935,10 @@ export default function HistoricalDataPage(): JSX.Element {
               sourceLabel: mapping.sourceLabel,
               targetId: mapping.matchedId,
             })),
+      potentialDuplicateMode:
+        current.potentialDuplicateMode !== ''
+          ? current.potentialDuplicateMode
+          : (importSession.potentialDuplicateMode ?? ''),
       educationLevelOverride:
         current.educationLevelOverride !== ''
           ? current.educationLevelOverride
@@ -949,21 +966,28 @@ export default function HistoricalDataPage(): JSX.Element {
   const importCanApply =
     importSession?.status === 'ready_for_apply' &&
     !importHasBlockingErrors &&
-    (importSession.duplicateCandidates.length === 0 || importState.duplicateWarningsAcknowledged) &&
+    (importSession.duplicateCandidates.length === 0 || importState.potentialDuplicateMode !== '') &&
     (importSession.educationLevel != null || importState.educationLevelOverride !== '')
-  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
-    () =>
-      (importIssueSummaryQuery.data?.rows ?? [])
-        .filter(
-          (row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid',
+  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(() => {
+    const duplicateRowNumbers = new Set(
+      importSession?.duplicateCandidates.map((candidate) => candidate.rowNumber) ?? [],
+    )
+    return (importIssueSummaryQuery.data?.rows ?? [])
+      .filter((row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid')
+      .filter((row) => {
+        if (row.status !== 'warning' || !duplicateRowNumbers.has(row.rowNumber)) {
+          return true
+        }
+        return !(
+          row.messages.length === 1 && row.messages[0] === HISTORICAL_DUPLICATE_WARNING_MESSAGE
         )
-        .map((row) => ({
-          rowNumber: row.rowNumber,
-          status: row.status,
-          messages: row.messages,
-        })),
-    [importIssueSummaryQuery.data?.rows],
-  )
+      })
+      .map((row) => ({
+        rowNumber: row.rowNumber,
+        status: row.status,
+        messages: row.messages,
+      }))
+  }, [importIssueSummaryQuery.data?.rows, importSession?.duplicateCandidates])
   const importDialogDirty =
     importState.open &&
     (importState.file != null ||
@@ -1102,9 +1126,12 @@ export default function HistoricalDataPage(): JSX.Element {
         error: null,
         rowPage: 1,
         taxonomyMappings: [],
-        duplicateWarningsAcknowledged: false,
+        potentialDuplicateMode: session.potentialDuplicateMode ?? '',
         educationLevelOverride: session.educationLevel ?? '',
       }))
+      if (isUniversitySetupImportPending(session.status)) {
+        setBackgroundImportSessionId(session.sessionId)
+      }
       void refreshUniversitySetupImportViews({
         queryClient,
         sourceQueryKey: QUERY_KEY,
@@ -1128,7 +1155,11 @@ export default function HistoricalDataPage(): JSX.Element {
       }
       return applyHistoricalEvaluationsImport({
         sessionId: importState.sessionId,
-        duplicateWarningsAcknowledged: importState.duplicateWarningsAcknowledged,
+        duplicateWarningsAcknowledged: false,
+        potentialDuplicateMode:
+          importSession?.duplicateCandidates.length && importState.potentialDuplicateMode !== ''
+            ? importState.potentialDuplicateMode
+            : null,
         educationLevelOverride:
           importSession?.educationLevel == null && importState.educationLevelOverride !== ''
             ? importState.educationLevelOverride
@@ -1174,7 +1205,7 @@ export default function HistoricalDataPage(): JSX.Element {
         uploadSource: nextUploadSource,
         rowPage: 1,
         taxonomyMappings: [],
-        duplicateWarningsAcknowledged: false,
+        potentialDuplicateMode: '',
         educationLevelOverride: '',
         completedUploadSources: nextCompletedSources,
       }))
@@ -1251,6 +1282,7 @@ export default function HistoricalDataPage(): JSX.Element {
           open: true,
           step: 'analyze',
           sessionId: activeSession.sessionId,
+          potentialDuplicateMode: activeSession.potentialDuplicateMode ?? '',
         })
         setIsDragging(false)
         setTemplateRecoveryChoiceOpen(false)
@@ -1300,7 +1332,7 @@ export default function HistoricalDataPage(): JSX.Element {
       error: null,
       sessionId: null,
       taxonomyMappings: [],
-      duplicateWarningsAcknowledged: false,
+      potentialDuplicateMode: '',
       educationLevelOverride: '',
     }))
   }
@@ -1621,7 +1653,7 @@ export default function HistoricalDataPage(): JSX.Element {
                           error: null,
                           sessionId: null,
                           taxonomyMappings: [],
-                          duplicateWarningsAcknowledged: false,
+                          potentialDuplicateMode: '',
                           educationLevelOverride: '',
                           completedUploadSources: [],
                           studentTemplateId: value === 'shared' ? '' : current.studentTemplateId,
@@ -2290,10 +2322,13 @@ export default function HistoricalDataPage(): JSX.Element {
 
                       {importSession?.duplicateCandidates.length ? (
                         <div className="rounded-xl border border-border bg-background p-4">
-                          <p className="font-medium text-foreground">Potential duplicate rows</p>
+                          <p className="font-medium text-foreground">
+                            Potential duplicate handling
+                          </p>
                           <p className="mt-1 text-sm text-muted-foreground">
                             These rows match an earlier row in the same file by student, offering,
-                            and registration timestamp.
+                            and registration timestamp. Choose whether import should keep every
+                            flagged row or skip later matches from same file.
                           </p>
                           <div className="mt-4 space-y-2 text-sm">
                             {importSession.duplicateCandidates.map((candidate) => (
@@ -2311,27 +2346,50 @@ export default function HistoricalDataPage(): JSX.Element {
                             ))}
                           </div>
                           <div className="mt-4 rounded-lg border border-amber-400/40 bg-amber-50/70 p-4 dark:bg-amber-500/10">
-                            <label className="flex items-start gap-3">
-                              <Checkbox
-                                className="mt-0.5"
-                                checked={importState.duplicateWarningsAcknowledged}
-                                onChange={(event) =>
-                                  setImportState((current) => ({
-                                    ...current,
-                                    duplicateWarningsAcknowledged: event.target.checked,
-                                  }))
-                                }
-                                aria-label="Acknowledge duplicate warning review"
-                              />
-                              <span className="space-y-1">
-                                <span className="block text-sm font-medium text-foreground">
-                                  I reviewed duplicate warnings and want to continue.
+                            <RadioGroup
+                              value={importState.potentialDuplicateMode}
+                              onValueChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  potentialDuplicateMode: value as HistoricalPotentialDuplicateMode,
+                                }))
+                              }
+                              aria-label="Potential duplicate handling"
+                              className="grid gap-3 md:grid-cols-2"
+                            >
+                              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background px-4 py-3">
+                                <RadioGroupItem
+                                  value="keep"
+                                  id="historical-duplicate-mode-keep"
+                                  className="mt-0.5"
+                                />
+                                <span className="space-y-1">
+                                  <span className="block text-sm font-medium text-foreground">
+                                    Keep all flagged rows
+                                  </span>
+                                  <span className="block text-sm text-muted-foreground">
+                                    Import every potential duplicate. Use this when rows may be
+                                    distinct despite matching key fields.
+                                  </span>
                                 </span>
-                                <span className="block text-sm text-muted-foreground">
-                                  Warning rows stay in import. System will not auto-remove them.
+                              </label>
+                              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-background px-4 py-3">
+                                <RadioGroupItem
+                                  value="skip_later"
+                                  id="historical-duplicate-mode-skip"
+                                  className="mt-0.5"
+                                />
+                                <span className="space-y-1">
+                                  <span className="block text-sm font-medium text-foreground">
+                                    Skip later duplicate rows
+                                  </span>
+                                  <span className="block text-sm text-muted-foreground">
+                                    Keep first matching row. Later flagged matches in same file are
+                                    not imported.
+                                  </span>
                                 </span>
-                              </span>
-                            </label>
+                              </label>
+                            </RadioGroup>
                           </div>
                         </div>
                       ) : null}

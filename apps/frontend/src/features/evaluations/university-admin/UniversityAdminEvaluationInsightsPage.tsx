@@ -10,6 +10,7 @@ import type {
   AnalysisResultUniversityScope,
   UniversityRecordItem,
 } from '@/api/evaluations/analysis'
+import { getUniversityAnalysisOpenEndedResponses } from '@/api/evaluations/analysis'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
@@ -36,11 +37,6 @@ import {
   toAnalysisApiEvaluatorSource,
 } from '@/features/evaluations/shared/analysis-contract'
 import {
-  buildDashboardAcademicYearOptions,
-  buildDashboardAssessmentOptions,
-  buildDashboardSemesterOptions,
-} from '@/features/evaluations/shared/analysis-dashboard-periods'
-import {
   DepartmentFilterDropdown,
   type DepartmentFilterOption,
 } from '@/features/evaluations/shared/DepartmentFilterDropdown'
@@ -66,7 +62,6 @@ import {
   toReportCenterSemester,
 } from '@/features/evaluations/shared/report-center-prefill'
 import {
-  buildResultsSearchText,
   createDefaultResultsFeedbackPages,
   formatNormalizedResultsScore,
   formatResultsOverviewTerm,
@@ -198,57 +193,47 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
     screen1State.semester.length > 0 ||
     screen1State.assessmentPeriod.length > 0
 
-  const recordsQuery = useUniversityAnalysisRecords()
+  const recordsQuery = useUniversityAnalysisRecords({
+    page: screen1State.page,
+    pageSize: screen1State.pageSize,
+    search: deferredSearch || undefined,
+    schoolYearLabel: screen1State.academicYear || undefined,
+    semester: screen1State.semester || undefined,
+    assessmentPeriod:
+      screen1State.assessmentPeriod === 'midterm' || screen1State.assessmentPeriod === 'final'
+        ? screen1State.assessmentPeriod
+        : undefined,
+  })
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
   const selectedRecord = useMemo(
     () => records.find((record) => record.period.timeframe_id === selectedTimeframeId) ?? null,
     [records, selectedTimeframeId],
   )
 
-  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const academicYearOptions = useMemo(
+    () =>
+      (recordsQuery.data?.filters?.school_year_labels ?? []).map((label) => ({
+        value: label,
+        label,
+      })),
+    [recordsQuery.data?.filters?.school_year_labels],
+  )
   const semesterOptions = useMemo(
-    () => buildDashboardSemesterOptions(records, screen1State.academicYear),
-    [records, screen1State.academicYear],
+    () =>
+      (recordsQuery.data?.filters?.semesters ?? []).map((label) => ({
+        value: label,
+        label,
+      })),
+    [recordsQuery.data?.filters?.semesters],
   )
   const assessmentOptions = useMemo(
     () =>
-      buildDashboardAssessmentOptions(records, screen1State.academicYear, screen1State.semester),
-    [records, screen1State.academicYear, screen1State.semester],
+      (recordsQuery.data?.filters?.assessment_periods ?? []).map((value) => ({
+        value,
+        label: value === 'midterm' ? 'Midterm' : 'Final',
+      })),
+    [recordsQuery.data?.filters?.assessment_periods],
   )
-
-  const filteredRecords = useMemo(() => {
-    return records.filter((record) => {
-      const matchesSearch =
-        deferredSearch.length === 0 ||
-        buildResultsSearchText(record.period).includes(deferredSearch)
-
-      if (!matchesSearch) {
-        return false
-      }
-      if (
-        screen1State.academicYear &&
-        record.period.school_year_label !== screen1State.academicYear
-      ) {
-        return false
-      }
-      if (screen1State.semester && record.period.semester !== screen1State.semester) {
-        return false
-      }
-      if (
-        screen1State.assessmentPeriod &&
-        record.period.assessment_period !== screen1State.assessmentPeriod
-      ) {
-        return false
-      }
-      return true
-    })
-  }, [
-    records,
-    deferredSearch,
-    screen1State.academicYear,
-    screen1State.assessmentPeriod,
-    screen1State.semester,
-  ])
 
   useEffect(() => {
     setScreen1State((current) => ({
@@ -264,16 +249,12 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   ])
 
   const pagination: TablePaginationState = {
-    page: screen1State.page,
-    pageSize: screen1State.pageSize,
-    totalItems: filteredRecords.length,
-    totalPages:
-      filteredRecords.length === 0 ? 0 : Math.ceil(filteredRecords.length / screen1State.pageSize),
+    page: recordsQuery.data?.pagination?.page ?? screen1State.page,
+    pageSize: recordsQuery.data?.pagination?.page_size ?? screen1State.pageSize,
+    totalItems: recordsQuery.data?.pagination?.total_items ?? 0,
+    totalPages: recordsQuery.data?.pagination?.total_pages ?? 0,
   }
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (screen1State.page - 1) * screen1State.pageSize
-    return filteredRecords.slice(startIndex, startIndex + screen1State.pageSize)
-  }, [filteredRecords, screen1State.page, screen1State.pageSize])
+  const paginatedRecords = records
 
   const selectorQuery = useQuery({
     ...universityAnalysisOverviewQueryOptions({
@@ -614,7 +595,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                     pageSize,
                   }))
                 }
-                disabled={filteredRecords.length === 0}
+                disabled={pagination.totalItems === 0}
                 isUpdating={screen1State.search.trim().toLowerCase() !== deferredSearch}
                 updatingLabel="Refreshing results"
               />
@@ -1101,6 +1082,39 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                         }))
                       }
                       overallQualitativeScore={response.summary.qualitative_score}
+                      openEndedResponsesQueryKeyBase={[
+                        'evaluations',
+                        'analysis',
+                        'results',
+                        'university',
+                        'open-ended-responses',
+                        {
+                          timeframeId: selectedTimeframeId,
+                          scope: selectionState.scope,
+                          departmentId:
+                            selectionState.scope === 'department'
+                              ? Number(selectionState.departmentId)
+                              : undefined,
+                          evaluatorSource: reportState.evaluatorSource,
+                        },
+                      ]}
+                      loadOpenEndedResponses={({ templateQuestionId, sentiment, page, pageSize }) =>
+                        getUniversityAnalysisOpenEndedResponses({
+                          timeframe_id: selectedTimeframeId ?? 0,
+                          scope: selectionState.scope,
+                          department_id:
+                            selectionState.scope === 'department'
+                              ? Number(selectionState.departmentId)
+                              : undefined,
+                          evaluator_source: toAnalysisApiEvaluatorSource(
+                            reportState.evaluatorSource,
+                          ),
+                          template_question_id: templateQuestionId,
+                          sentiment,
+                          page,
+                          page_size: pageSize,
+                        })
+                      }
                     />
                   </div>
 

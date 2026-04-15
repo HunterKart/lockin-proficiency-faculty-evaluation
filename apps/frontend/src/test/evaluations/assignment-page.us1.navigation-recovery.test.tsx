@@ -293,7 +293,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
     ).toBeVisible()
   })
 
-  it('deep-links from Evaluation Form into Assignment with preserved filter/search state', async () => {
+  it('deep-links from Evaluation Form into Assignment with canonical assignment search state', async () => {
     mockUniversityAdminSession()
 
     const { router } = renderAssignmentRoute(
@@ -314,10 +314,7 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
     await waitFor(() => {
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_assignment',
-        assignmentStatus: 'scheduled',
-        assignmentSearch: 'AY 2025',
         assignmentTemplateId: '1',
-        assignmentPage: '1',
       })
     })
 
@@ -369,7 +366,6 @@ describe('AssignmentPage US1 - navigation and blocked recovery flows', { timeout
       expect(getSearchFromHref(router.state.location.href)).toMatchObject({
         view: 'evaluation_assignment',
         assignmentTemplateId: '1',
-        assignmentPage: '1',
       })
     })
     expect(screen.queryByRole('dialog', { name: /schedule one-off assignment/i })).toBeNull()

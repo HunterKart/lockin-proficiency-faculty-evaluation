@@ -138,6 +138,7 @@ async def _seed_run(
     school_year_label: str = 'AY 2025 - 2026',
     semester: str = '1st Semester',
     triggered_at: datetime | None = None,
+    source_record_count: int = 0,
 ) -> tuple[EvaluationPeriod, EvaluationAnalysisRun]:
     reference_time = triggered_at or datetime.now(tz=UTC)
     period = EvaluationPeriod(
@@ -169,6 +170,7 @@ async def _seed_run(
         status=status,
         batch_size=2,
         batch_count=batch_count,
+        source_record_count=source_record_count,
         batches_completed=batches_completed,
         batches_skipped=batches_skipped,
         no_responses=False,
@@ -319,6 +321,7 @@ async def _seed_run_volume_records(
                 qualitative_score=Decimal('0.9000'),
             )
         )
+    run.source_record_count = submission_count
 
 
 async def _load_run_with_alert_context(
@@ -556,6 +559,42 @@ async def test_admin_run_list_supports_search_filters_and_filtered_pagination(
     }
     assert [item['id'] for item in paged_body['data']] == [target_run.id]
     assert summer_run.id != target_run.id
+
+
+@pytest.mark.asyncio
+async def test_admin_run_list_and_detail_use_persisted_source_record_counts(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_admin_context: AdminContext,
+) -> None:
+    _, cached_run = await _seed_run(
+        db_session,
+        university=analysis_admin_context.university,
+        creator_id=analysis_admin_context.user.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_count=1,
+        batches_completed=1,
+        batches_skipped=0,
+        assessment_period='final',
+        semester='2nd Semester',
+        source_record_count=9,
+    )
+    await db_session.commit()
+
+    await login_admin(api_client, analysis_admin_context)
+
+    list_response = await api_client.get('/api/v1/evaluations/analysis/runs')
+    assert list_response.status_code == 200, list_response.text
+    list_body = list_response.json()
+    cached_list_item = next(item for item in list_body['data'] if item['id'] == cached_run.id)
+    assert cached_list_item['submission_count'] == 9
+    assert cached_list_item['qualitative_response_count'] == 0
+
+    detail_response = await api_client.get(f'/api/v1/evaluations/analysis/runs/{cached_run.id}')
+    assert detail_response.status_code == 200, detail_response.text
+    detail_body = detail_response.json()
+    assert detail_body['submission_count'] == 9
+    assert detail_body['qualitative_response_count'] == 0
 
 
 @pytest.mark.asyncio

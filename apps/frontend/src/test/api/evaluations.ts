@@ -409,44 +409,56 @@ function createDefaultFacultyAnalysisSummary(): FacultySummaryResponse {
 }
 
 function createDefaultFacultyAnalysisRecords(): FacultyRecordsResponse {
+  const records = [
+    {
+      period: {
+        period_id: 300,
+        run_id: 901,
+        period_label: 'AY 2025-2026 • 2nd Semester • Finals',
+        school_year_label: 'AY 2025-2026',
+        semester: '2nd Semester',
+        assessment_period: 'final',
+        assessment_period_label: 'Finals',
+        run_status: 'completed',
+      },
+      student_overall_score: 0.832,
+      department_head_overall_score: 0.864,
+      overall_score: 0.842,
+    },
+    {
+      period: {
+        period_id: 299,
+        run_id: 900,
+        period_label: 'AY 2025-2026 • 1st Semester • Midterm',
+        school_year_label: 'AY 2025-2026',
+        semester: '1st Semester',
+        assessment_period: 'midterm',
+        assessment_period_label: 'Midterm',
+        run_status: 'completed_partial',
+      },
+      student_overall_score: 0.796,
+      department_head_overall_score: 0.808,
+      overall_score: 0.801,
+    },
+  ]
   return {
     scope: createDefaultFacultyAnalysisSummary().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: [
-      {
-        period: {
-          period_id: 300,
-          run_id: 901,
-          period_label: 'AY 2025-2026 • 2nd Semester • Finals',
-          school_year_label: 'AY 2025-2026',
-          semester: '2nd Semester',
-          assessment_period: 'final',
-          assessment_period_label: 'Finals',
-          run_status: 'completed',
-        },
-        student_overall_score: 0.832,
-        department_head_overall_score: 0.864,
-        overall_score: 0.842,
-      },
-      {
-        period: {
-          period_id: 299,
-          run_id: 900,
-          period_label: 'AY 2025-2026 • 1st Semester • Midterm',
-          school_year_label: 'AY 2025-2026',
-          semester: '1st Semester',
-          assessment_period: 'midterm',
-          assessment_period_label: 'Midterm',
-          run_status: 'completed_partial',
-        },
-        student_overall_score: 0.796,
-        department_head_overall_score: 0.808,
-        overall_score: 0.801,
-      },
-    ],
+    filters: {
+      school_year_labels: ['AY 2025-2026'],
+      semesters: ['2nd Semester', '1st Semester'],
+      assessment_periods: ['final', 'midterm'],
+    },
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
   }
 }
 
@@ -497,16 +509,24 @@ function createDefaultDepartmentAnalysisSummary(): DepartmentSummaryResponse {
 }
 
 function createDefaultDepartmentAnalysisRecords(): DepartmentRecordsResponse {
+  const records = createDefaultFacultyAnalysisRecords().records.map((record) => ({
+    period: record.period,
+    overall_score: record.overall_score,
+  }))
   return {
     scope: createDefaultDepartmentAnalysisSummary().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: createDefaultFacultyAnalysisRecords().records.map((record) => ({
-      period: record.period,
-      overall_score: record.overall_score,
-    })),
+    filters: createDefaultFacultyAnalysisRecords().filters,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
   }
 }
 
@@ -564,16 +584,24 @@ function createDefaultUniversityAnalysisSummary(): UniversitySummaryResponse {
 }
 
 function createDefaultUniversityAnalysisRecords(): UniversityRecordsResponse {
+  const records = createDefaultFacultyAnalysisRecords().records.map((record) => ({
+    period: record.period,
+    overall_score: record.overall_score,
+  }))
   return {
     scope: createDefaultUniversityAnalysisSummary().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: createDefaultFacultyAnalysisRecords().records.map((record) => ({
-      period: record.period,
-      overall_score: record.overall_score,
-    })),
+    filters: createDefaultFacultyAnalysisRecords().filters,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
   }
 }
 
@@ -1857,6 +1885,135 @@ type NotificationItemStub = {
   actionLabel: string | null
   actionPath: string | null
   actionSearch: Record<string, string> | null
+}
+
+function parseStubTermLabel(termLabel: string): {
+  schoolYearLabel: string
+  semester: string
+} {
+  const [schoolYearLabel, semester] = termLabel.split('·').map((part) => part.trim())
+  return {
+    schoolYearLabel: schoolYearLabel || 'AY 2025 - 2026',
+    semester: semester || '1st Semester',
+  }
+}
+
+function serializeLegacyPendingTask(task: PendingTaskStub) {
+  const period = defaultEvaluationState.periods[0]
+  return {
+    evaluation_id: task.id,
+    role: 'student',
+    status: task.status,
+    faculty: {
+      id: 1000 + task.id,
+      display_name: task.faculty_name,
+      department_id: 1,
+      department_name: 'College of Computer Studies',
+    },
+    period: {
+      id: period.id,
+      term_id: period.term_id,
+      semester: period.semester,
+      school_year_label: period.school_year_label,
+      modality_id: period.modality_id,
+      modality_label: period.modality_label,
+      assessment_period: period.assessment_period,
+      start_at: period.start_at,
+      end_at: period.end_at,
+      due_at: task.due_at,
+    },
+    subject: task.subject_name
+      ? {
+          id: 2000 + task.id,
+          subject_name_abbreviated: task.subject_name,
+          subject_full_name: task.subject_name,
+        }
+      : null,
+    subject_offering: {
+      id: 3000 + task.id,
+      edp_code: `EDP-${task.id}`,
+      subject_type: 'lecture',
+      start_time: null,
+      end_time: null,
+      days: null,
+      room: null,
+    },
+    progress_pct: task.status === 'started' ? 50 : 0,
+    draft_saved_at: null,
+  }
+}
+
+function serializeLegacyHistoryItem(item: HistoryStub) {
+  const { schoolYearLabel, semester } = parseStubTermLabel(item.term_label)
+  return {
+    submission_id: item.id,
+    evaluation_id: 4000 + item.id,
+    role: 'student',
+    faculty: {
+      id: 5000 + item.id,
+      display_name: item.faculty_name,
+      department_id: 1,
+      department_name: 'College of Computer Studies',
+    },
+    period: {
+      id: 6000 + item.id,
+      term_id: 4,
+      semester,
+      school_year_label: schoolYearLabel,
+      modality_id: 2,
+      modality_label: 'Face-to-Face',
+      assessment_period: item.assessment_period === 'midterm' ? 'midterm' : 'final',
+      start_at: item.submitted_at,
+      end_at: item.submitted_at,
+      due_at: item.submitted_at,
+    },
+    subject: item.subject_name
+      ? {
+          id: 7000 + item.id,
+          subject_name_abbreviated: item.subject_name,
+          subject_full_name: item.subject_name,
+        }
+      : null,
+    subject_offering: {
+      id: 8000 + item.id,
+      edp_code: `EDP-${item.id}`,
+      subject_type: 'lecture',
+      start_time: null,
+      end_time: null,
+      days: null,
+      room: null,
+    },
+    submitted_at: item.submitted_at,
+  }
+}
+
+function buildLegacyPendingListResponse() {
+  const items = evaluationState.pendingTasks.map(serializeLegacyPendingTask)
+  const pagination = buildPagination(items)
+  return {
+    items: pagination.data,
+    pagination: pagination.pagination,
+    requestId: 'mock-evaluations-pending',
+  }
+}
+
+function buildLegacyHistoryListResponse() {
+  const items = evaluationState.history.map(serializeLegacyHistoryItem)
+  const pagination = buildPagination(items)
+  return {
+    items: pagination.data,
+    pagination: pagination.pagination,
+    filters: {
+      school_year_labels: Array.from(
+        new Set(items.map((entry) => entry.period.school_year_label).filter(Boolean)),
+      ),
+      semesters: Array.from(new Set(items.map((entry) => entry.period.semester).filter(Boolean))),
+      assessment_periods: Array.from(
+        new Set(items.map((entry) => entry.period.assessment_period).filter(Boolean)),
+      ),
+    },
+    requestId: 'mock-evaluations-history',
+  }
 }
 
 const defaultTemplateDetails: TemplateDetailStub[] = [
@@ -4682,23 +4839,10 @@ export function getEvaluationHandlers(): HttpHandler[] {
       })
     }),
     http.get(`${API_BASE_URL}/me/evaluations/pending`, () =>
-      HttpResponse.json({
-        groups: [
-          {
-            faculty_name: evaluationState.pendingTasks[0]?.faculty_name ?? 'Unknown',
-            subject_name: evaluationState.pendingTasks[0]?.subject_name ?? null,
-            tasks: evaluationState.pendingTasks,
-          },
-        ],
-        pending_count: evaluationState.pendingTasks.length,
-        requestId: 'mock-evaluations-pending',
-      }),
+      HttpResponse.json(buildLegacyPendingListResponse()),
     ),
     http.get(`${API_BASE_URL}/me/evaluations/history`, () =>
-      HttpResponse.json({
-        ...buildPagination(evaluationState.history),
-        requestId: 'mock-evaluations-history',
-      }),
+      HttpResponse.json(buildLegacyHistoryListResponse()),
     ),
     http.get(`${API_BASE_URL}/notifications`, () =>
       HttpResponse.json(buildNotificationListResponse(), { status: 200 }),

@@ -48,6 +48,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { UNIVERSITY_SETUP_READINESS_QUERY_KEY } from '@/features/university-setup/query-defaults'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 
 const QUERY_KEY = ['university-setup', 'imports', 'overview'] as const
@@ -198,7 +199,7 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
     refetchOnWindowFocus: true,
   })
   const readinessQuery = useQuery({
-    queryKey: [...QUERY_KEY, 'readiness'],
+    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
   })

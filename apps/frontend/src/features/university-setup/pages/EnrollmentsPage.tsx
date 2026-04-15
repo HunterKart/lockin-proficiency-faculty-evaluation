@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { fetchAcademicTerms } from '@/api/academic'
 import {
   getUniversitySetupReadiness,
   listUniversitySetupImportSessions,
@@ -31,6 +32,8 @@ import {
   downloadEnrollmentImportTemplate,
   getActiveUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentImportSession,
+  listUniversitySetupEnrollmentStudentOptions,
+  listUniversitySetupEnrollmentSubjectOfferingOptions,
   listUniversitySetupEnrollmentImportRows,
   listUniversitySetupEnrollments,
   restoreUniversitySetupEnrollment,
@@ -92,13 +95,29 @@ import {
 } from '@/features/university-setup/components/university-setup-import-status'
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
-import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
+import {
+  UNIVERSITY_SETUP_READINESS_QUERY_KEY,
+  UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+} from '@/features/university-setup/query-defaults'
+import {
+  LookupSelectField,
+  type LookupSelectOption,
+} from '@/features/university-setup/components/LookupSelectField'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
 const HISTORY_QUERY_KEY = ['university-setup', 'enrollment-import-batches'] as const
 const RECORDS_QUERY_KEY = ['university-setup', 'enrollments', 'records'] as const
+const STUDENT_OPTIONS_QUERY_KEY = ['university-setup', 'enrollments', 'student-options'] as const
+const OFFERING_OPTIONS_QUERY_KEY = [
+  'university-setup',
+  'enrollments',
+  'subject-offering-options',
+] as const
+const ACADEMIC_TERMS_QUERY_KEY = ['academic', 'terms', 'all'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
+const CURRENT_TERM_FILTER_VALUE = 'current'
+const ALL_TERM_FILTER_VALUE = 'all'
 const IMPORT_STEPS = [
   { key: 'upload', label: 'Upload File' },
   { key: 'analyze', label: 'Review & Import' },
@@ -109,6 +128,10 @@ type EnrollmentStatusFilter = 'active' | 'archived' | 'all'
 type EnrollmentDialogMode = 'add' | 'edit'
 type ImportStep = 'upload' | 'analyze'
 type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
+type EnrollmentTermFilter =
+  | typeof CURRENT_TERM_FILTER_VALUE
+  | typeof ALL_TERM_FILTER_VALUE
+  | `${number}`
 
 type EnrollmentFormState = {
   studentId: string
@@ -258,6 +281,24 @@ function formatOfferingOptionLabel(option: UniversitySetupEnrollmentSubjectOffer
   return `${option.edpCode} • ${option.courseCode}${titlePart}`
 }
 
+function buildEnrollmentTermFilterOptions(
+  terms: Awaited<ReturnType<typeof fetchAcademicTerms>>,
+): Array<{ value: EnrollmentTermFilter; label: string }> {
+  const options: Array<{ value: EnrollmentTermFilter; label: string }> = [
+    { value: CURRENT_TERM_FILTER_VALUE, label: 'Current / active terms' },
+    { value: ALL_TERM_FILTER_VALUE, label: 'All terms' },
+  ]
+  for (const schoolYear of terms) {
+    for (const term of schoolYear.terms) {
+      options.push({
+        value: String(term.id) as EnrollmentTermFilter,
+        label: `${schoolYear.year_start}-${schoolYear.year_end} · ${term.label}`,
+      })
+    }
+  }
+  return options
+}
+
 function buildStudentOptions(
   base: UniversitySetupEnrollmentStudentOption[],
   current: UniversitySetupEnrollment | null,
@@ -373,6 +414,8 @@ export default function EnrollmentsPage(): JSX.Element {
   const [recordsSearch, setRecordsSearch] = useState('')
   const debouncedRecordsSearch = useDebouncedValue(recordsSearch, 250)
   const [recordsStatusFilter, setRecordsStatusFilter] = useState<EnrollmentStatusFilter>('active')
+  const [recordsTermFilter, setRecordsTermFilter] =
+    useState<EnrollmentTermFilter>(CURRENT_TERM_FILTER_VALUE)
   const [recordsPage, setRecordsPage] = useState(1)
   const [recordsPageSize, setRecordsPageSize] = useState(5)
 
@@ -386,21 +429,31 @@ export default function EnrollmentsPage(): JSX.Element {
   const [editingEnrollment, setEditingEnrollment] = useState<UniversitySetupEnrollment | null>(null)
   const [enrollmentForm, setEnrollmentForm] = useState<EnrollmentFormState>(emptyEnrollmentForm)
   const [showFormValidation, setShowFormValidation] = useState(false)
+  const [studentLookupSearch, setStudentLookupSearch] = useState('')
+  const [subjectOfferingLookupSearch, setSubjectOfferingLookupSearch] = useState('')
+  const debouncedStudentLookupSearch = useDebouncedValue(studentLookupSearch, 250)
+  const debouncedSubjectOfferingLookupSearch = useDebouncedValue(subjectOfferingLookupSearch, 250)
 
   const [archiveTarget, setArchiveTarget] = useState<UniversitySetupEnrollment | null>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
+  const selectedRecordsTermId =
+    recordsTermFilter !== CURRENT_TERM_FILTER_VALUE && recordsTermFilter !== ALL_TERM_FILTER_VALUE
+      ? Number.parseInt(recordsTermFilter, 10)
+      : null
+  const recordsUseCurrentScope = recordsTermFilter === CURRENT_TERM_FILTER_VALUE
   const recordsListQueryKey = useMemo(
     () =>
       [
         ...RECORDS_QUERY_KEY,
         debouncedRecordsSearch,
         recordsStatusFilter,
+        recordsTermFilter,
         recordsPage,
         recordsPageSize,
       ] as const,
-    [debouncedRecordsSearch, recordsPage, recordsPageSize, recordsStatusFilter],
+    [debouncedRecordsSearch, recordsPage, recordsPageSize, recordsStatusFilter, recordsTermFilter],
   )
   const historyListQueryKey = useMemo(
     () => [...HISTORY_QUERY_KEY, debouncedHistorySearch, historyPage, historyPageSize] as const,
@@ -413,9 +466,41 @@ export default function EnrollmentsPage(): JSX.Element {
       listUniversitySetupEnrollments({
         q: debouncedRecordsSearch,
         status: recordsStatusFilter,
+        schoolTermId: Number.isInteger(selectedRecordsTermId) ? selectedRecordsTermId : null,
+        currentOnly: recordsUseCurrentScope,
+        includeOptions: false,
+        includeRecords: true,
         page: recordsPage,
         pageSize: recordsPageSize,
       }),
+    placeholderData: keepPreviousData,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+  const enrollmentStudentOptionsQuery = useQuery({
+    queryKey: [...STUDENT_OPTIONS_QUERY_KEY, debouncedStudentLookupSearch] as const,
+    queryFn: () =>
+      listUniversitySetupEnrollmentStudentOptions({
+        q: debouncedStudentLookupSearch,
+        limit: 25,
+      }),
+    enabled: enrollmentDialogOpen,
+    placeholderData: keepPreviousData,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+  const enrollmentSubjectOfferingOptionsQuery = useQuery({
+    queryKey: [
+      ...OFFERING_OPTIONS_QUERY_KEY,
+      debouncedSubjectOfferingLookupSearch,
+      recordsTermFilter,
+    ] as const,
+    queryFn: () =>
+      listUniversitySetupEnrollmentSubjectOfferingOptions({
+        q: debouncedSubjectOfferingLookupSearch,
+        schoolTermId: Number.isInteger(selectedRecordsTermId) ? selectedRecordsTermId : null,
+        currentOnly: recordsUseCurrentScope,
+        limit: 25,
+      }),
+    enabled: enrollmentDialogOpen,
     placeholderData: keepPreviousData,
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
@@ -434,8 +519,14 @@ export default function EnrollmentsPage(): JSX.Element {
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
+  const termsQuery = useQuery({
+    queryKey: ACADEMIC_TERMS_QUERY_KEY,
+    queryFn: () => fetchAcademicTerms({ includeInactive: true }),
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+
   const readinessQuery = useQuery({
-    queryKey: [...HISTORY_QUERY_KEY, 'readiness'],
+    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
   })
@@ -503,13 +594,18 @@ export default function EnrollmentsPage(): JSX.Element {
     () => recordsQuery.data?.enrollments ?? [],
     [recordsQuery.data?.enrollments],
   )
+  const academicTerms = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
   const studentOptions = useMemo(
-    () => buildStudentOptions(recordsQuery.data?.students ?? [], editingEnrollment),
-    [editingEnrollment, recordsQuery.data?.students],
+    () => buildStudentOptions(enrollmentStudentOptionsQuery.data ?? [], editingEnrollment),
+    [editingEnrollment, enrollmentStudentOptionsQuery.data],
   )
   const subjectOfferingOptions = useMemo(
-    () => buildOfferingOptions(recordsQuery.data?.subjectOfferings ?? [], editingEnrollment),
-    [editingEnrollment, recordsQuery.data?.subjectOfferings],
+    () => buildOfferingOptions(enrollmentSubjectOfferingOptionsQuery.data ?? [], editingEnrollment),
+    [editingEnrollment, enrollmentSubjectOfferingOptionsQuery.data],
+  )
+  const termFilterOptions = useMemo(
+    () => buildEnrollmentTermFilterOptions(academicTerms),
+    [academicTerms],
   )
   const selectedStudent = useMemo(
     () => studentOptions.find((option) => String(option.id) === enrollmentForm.studentId) ?? null,
@@ -522,12 +618,30 @@ export default function EnrollmentsPage(): JSX.Element {
       ) ?? null,
     [enrollmentForm.subjectOfferingId, subjectOfferingOptions],
   )
-  const canCreateEnrollment = studentOptions.length > 0 && subjectOfferingOptions.length > 0
+  const selectedStudentOption = useMemo<LookupSelectOption | null>(
+    () =>
+      selectedStudent
+        ? {
+            value: String(selectedStudent.id),
+            label: formatStudentOptionLabel(selectedStudent),
+          }
+        : null,
+    [selectedStudent],
+  )
+  const selectedOfferingOption = useMemo<LookupSelectOption | null>(
+    () =>
+      selectedOffering
+        ? {
+            value: String(selectedOffering.id),
+            label: formatOfferingOptionLabel(selectedOffering),
+          }
+        : null,
+    [selectedOffering],
+  )
   const isEnrollmentsBootstrapPending =
     readinessQuery.isLoading || (recordsQuery.isLoading && recordsQuery.data == null)
   const importActionDisabled = isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null
-  const createActionDisabled =
-    isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null || !canCreateEnrollment
+  const createActionDisabled = isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null
   const formReady = enrollmentForm.studentId !== '' && enrollmentForm.subjectOfferingId !== ''
 
   const historySessions = useMemo(() => batchesQuery.data?.items ?? [], [batchesQuery.data?.items])
@@ -643,7 +757,7 @@ export default function EnrollmentsPage(): JSX.Element {
 
   useEffect(() => {
     setRecordsPage(1)
-  }, [debouncedRecordsSearch, recordsStatusFilter])
+  }, [debouncedRecordsSearch, recordsStatusFilter, recordsTermFilter])
 
   useEffect(() => {
     setHistoryPage(1)
@@ -940,6 +1054,7 @@ export default function EnrollmentsPage(): JSX.Element {
   function clearRecordFilters(): void {
     setRecordsSearch('')
     setRecordsStatusFilter('active')
+    setRecordsTermFilter(CURRENT_TERM_FILTER_VALUE)
     setRecordsPage(1)
   }
 
@@ -1016,22 +1131,38 @@ export default function EnrollmentsPage(): JSX.Element {
               </div>
             }
             filters={
-              <div className="w-full sm:w-56">
-                <SharedSelectField
-                  id="enrollment-record-status-filter"
-                  label="Enrollment status filter"
-                  labelClassName="sr-only"
-                  value={recordsStatusFilter}
-                  onValueChange={(value) => setRecordsStatusFilter(value as EnrollmentStatusFilter)}
-                  options={[
-                    { value: 'active', label: 'Active only' },
-                    { value: 'archived', label: 'Archived only' },
-                    { value: 'all', label: 'All records' },
-                  ]}
-                  placeholder="Active only"
-                  triggerClassName="h-11 px-4"
-                />
-              </div>
+              <>
+                <div className="w-full sm:w-64">
+                  <SharedSelectField
+                    id="enrollment-record-term-filter"
+                    label="Enrollment academic term filter"
+                    labelClassName="sr-only"
+                    value={recordsTermFilter}
+                    onValueChange={(value) => setRecordsTermFilter(value as EnrollmentTermFilter)}
+                    options={termFilterOptions}
+                    placeholder="Current / active terms"
+                    triggerClassName="h-11 px-4"
+                  />
+                </div>
+                <div className="w-full sm:w-56">
+                  <SharedSelectField
+                    id="enrollment-record-status-filter"
+                    label="Enrollment status filter"
+                    labelClassName="sr-only"
+                    value={recordsStatusFilter}
+                    onValueChange={(value) =>
+                      setRecordsStatusFilter(value as EnrollmentStatusFilter)
+                    }
+                    options={[
+                      { value: 'active', label: 'Active only' },
+                      { value: 'archived', label: 'Archived only' },
+                      { value: 'all', label: 'All records' },
+                    ]}
+                    placeholder="Active only"
+                    triggerClassName="h-11 px-4"
+                  />
+                </div>
+              </>
             }
           />
 
@@ -1065,30 +1196,40 @@ export default function EnrollmentsPage(): JSX.Element {
                   <PageTableMessageRow colSpan={6} pageSize={recordsPageSize}>
                     <OperationalDataEmptyState
                       title={
-                        recordsSearch.trim().length > 0 || recordsStatusFilter !== 'active'
+                        recordsSearch.trim().length > 0 ||
+                        recordsStatusFilter !== 'active' ||
+                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
                           ? 'No enrollment records match current filters'
                           : 'No enrollment records yet'
                       }
                       description={
-                        recordsSearch.trim().length > 0 || recordsStatusFilter !== 'active'
+                        recordsSearch.trim().length > 0 ||
+                        recordsStatusFilter !== 'active' ||
+                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
                           ? 'Clear search or filters to review more enrollment records.'
                           : 'Add an enrollment manually or import a CSV to build this list.'
                       }
                       icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
                       actionLabel={
-                        recordsSearch.trim().length > 0 || recordsStatusFilter !== 'active'
+                        recordsSearch.trim().length > 0 ||
+                        recordsStatusFilter !== 'active' ||
+                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
                           ? 'Clear filters'
                           : !createActionDisabled
                             ? 'Add Enrollment'
                             : undefined
                       }
                       actionVariant={
-                        recordsSearch.trim().length > 0 || recordsStatusFilter !== 'active'
+                        recordsSearch.trim().length > 0 ||
+                        recordsStatusFilter !== 'active' ||
+                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
                           ? 'outline'
                           : 'default'
                       }
                       onAction={
-                        recordsSearch.trim().length > 0 || recordsStatusFilter !== 'active'
+                        recordsSearch.trim().length > 0 ||
+                        recordsStatusFilter !== 'active' ||
+                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
                           ? clearRecordFilters
                           : !createActionDisabled
                             ? openAddEnrollment
@@ -1875,6 +2016,8 @@ export default function EnrollmentsPage(): JSX.Element {
               setEditingEnrollment(null)
               setEnrollmentForm(emptyEnrollmentForm())
               setShowFormValidation(false)
+              setStudentLookupSearch('')
+              setSubjectOfferingLookupSearch('')
             }
           }
         }}
@@ -1891,11 +2034,21 @@ export default function EnrollmentsPage(): JSX.Element {
           </DialogHeader>
 
           <div className="space-y-4">
+            {enrollmentStudentOptionsQuery.isError ||
+            enrollmentSubjectOfferingOptionsQuery.isError ? (
+              <p className="text-sm text-destructive">
+                {resolveApiErrorMessage(
+                  enrollmentStudentOptionsQuery.error ??
+                    enrollmentSubjectOfferingOptionsQuery.error,
+                  'Unable to load enrollment options.',
+                )}
+              </p>
+            ) : null}
             <div className="space-y-2">
               <Label htmlFor="enrollment-student">
                 Student <span className="text-destructive">*</span>
               </Label>
-              <SharedSelectField
+              <LookupSelectField
                 id="enrollment-student"
                 value={enrollmentForm.studentId}
                 onValueChange={(value) =>
@@ -1905,9 +2058,15 @@ export default function EnrollmentsPage(): JSX.Element {
                   value: String(option.id),
                   label: formatStudentOptionLabel(option),
                 }))}
+                selectedOption={selectedStudentOption}
                 placeholder="Select a student"
-                triggerClassName="h-11 px-4"
+                searchPlaceholder="Search student"
+                emptyMessage="No students found."
+                disabled={saveEnrollmentMutation.isPending}
+                loading={enrollmentStudentOptionsQuery.isLoading}
                 ariaInvalid={showFormValidation && enrollmentForm.studentId === ''}
+                searchValue={studentLookupSearch}
+                onSearchValueChange={setStudentLookupSearch}
               />
               {selectedStudent ? (
                 <p className="text-xs text-muted-foreground">
@@ -1925,7 +2084,7 @@ export default function EnrollmentsPage(): JSX.Element {
               <Label htmlFor="enrollment-subject-offering">
                 Subject Offering <span className="text-destructive">*</span>
               </Label>
-              <SharedSelectField
+              <LookupSelectField
                 id="enrollment-subject-offering"
                 value={enrollmentForm.subjectOfferingId}
                 onValueChange={(value) =>
@@ -1935,9 +2094,15 @@ export default function EnrollmentsPage(): JSX.Element {
                   value: String(option.id),
                   label: formatOfferingOptionLabel(option),
                 }))}
+                selectedOption={selectedOfferingOption}
                 placeholder="Select a subject offering"
-                triggerClassName="h-11 px-4"
+                searchPlaceholder="Search subject offering"
+                emptyMessage="No subject offerings found."
+                disabled={saveEnrollmentMutation.isPending}
+                loading={enrollmentSubjectOfferingOptionsQuery.isLoading}
                 ariaInvalid={showFormValidation && enrollmentForm.subjectOfferingId === ''}
+                searchValue={subjectOfferingLookupSearch}
+                onSearchValueChange={setSubjectOfferingLookupSearch}
               />
               {selectedOffering ? (
                 <p className="text-xs text-muted-foreground">

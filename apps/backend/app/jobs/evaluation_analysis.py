@@ -9,7 +9,6 @@ from redis.exceptions import RedisError
 from rq import Retry
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
@@ -20,7 +19,6 @@ from app.models.evaluations_analysis import (
     AnalysisRunStatus,
     AnalysisTimeframeSourceKind,
 )
-from app.models.historical_evaluations import HistoricalEvaluationRecord
 from app.services.evaluations.analysis_aggregation import (
     EvaluationAnalysisAggregationService,
 )
@@ -863,24 +861,9 @@ async def _initialize_historical_analysis_run(
     await ingestion_service.reset_quantitative_intermediates(run_id=run.id)
     await run_service.clear_batches(run=run)
 
-    record_ids = tuple(
-        int(record_id)
-        for record_id in (
-            (
-                await session.execute(
-                    select(HistoricalEvaluationRecord.id)
-                    .where(
-                        HistoricalEvaluationRecord.archive_id == archive.id,
-                        HistoricalEvaluationRecord.faculty_user_id.is_not(None),
-                    )
-                    .order_by(HistoricalEvaluationRecord.id)
-                )
-            )
-            .scalars()
-            .all()
-        )
-    )
-    if not record_ids:
+    run.source_record_count = await run_service.count_historical_records(archive_id=archive.id)
+    record_ranges = await run_service.list_historical_record_ranges(archive_id=archive.id)
+    if not record_ranges:
         run.faculty_with_no_results = []
         run_service.mark_no_response_success(run)
         await _dispatch_terminal_run_alerts_if_needed(
@@ -896,7 +879,7 @@ async def _initialize_historical_analysis_run(
             status_before=status_before,
         )
 
-    batches = await run_service.ensure_historical_stub_batches(run=run, record_ids=record_ids)
+    batches = await run_service.ensure_historical_stub_batches(run=run, record_ranges=record_ranges)
     await session.flush()
     dispatch_batch = min(batches, key=lambda batch: batch.batch_index, default=None)
     if dispatch_batch is None:

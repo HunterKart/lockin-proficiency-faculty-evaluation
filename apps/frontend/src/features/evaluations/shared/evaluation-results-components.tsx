@@ -13,9 +13,11 @@ import {
 
 import type {
   AnalysisDashboardComparison,
+  AnalysisOpenEndedResponsesPage,
   AnalysisOverviewCriteriaBreakdown,
   AnalysisResultContextLabel,
   AnalysisResultUiEvaluatorSource,
+  AnalysisSentimentCountSummary,
   AnalysisSentimentLabel,
   AnalysisTemplateDetailSection,
   AnalysisTemplateDetailSummary,
@@ -258,6 +260,16 @@ function buildSentimentCounts(
     positive: responses.filter((response) => response.sentiment_label === 'positive').length,
     neutral: responses.filter((response) => response.sentiment_label === 'neutral').length,
     negative: responses.filter((response) => response.sentiment_label === 'negative').length,
+  }
+}
+
+function toSentimentCountSummary(
+  counts: AnalysisSentimentCountSummary | null | undefined,
+): AnalysisSentimentCountSummary {
+  return {
+    positive: counts?.positive ?? 0,
+    neutral: counts?.neutral ?? 0,
+    negative: counts?.negative ?? 0,
   }
 }
 
@@ -1013,6 +1025,8 @@ export function ResultsTemplateSections({
   showTemplateName = true,
   showDetailedCommentsAction = true,
   showOpenEndedTemplateLabels = true,
+  openEndedResponsesQueryKeyBase,
+  loadOpenEndedResponses,
 }: {
   sections: AnalysisTemplateDetailSection[]
   templateMode: 'shared' | 'separate' | null
@@ -1024,6 +1038,13 @@ export function ResultsTemplateSections({
   showTemplateName?: boolean
   showDetailedCommentsAction?: boolean
   showOpenEndedTemplateLabels?: boolean
+  openEndedResponsesQueryKeyBase?: readonly unknown[]
+  loadOpenEndedResponses?: (params: {
+    templateQuestionId?: number
+    sentiment?: AnalysisSentimentLabel
+    page: number
+    pageSize: number
+  }) => Promise<AnalysisOpenEndedResponsesPage>
 }): JSX.Element {
   const [openDetailedComments, setOpenDetailedComments] = useState(false)
   const usesSectionPager =
@@ -1037,8 +1058,11 @@ export function ResultsTemplateSections({
     : sections
   const openEndedQuestions: ResultsOpenEndedQuestionSummary[] = visibleSections.flatMap((section) =>
     section.open_ended_questions.map((question) => ({
+      templateQuestionId: question.template_question_id,
       sectionLabel: section.label,
       questionPrompt: question.prompt,
+      responseCount: question.response_count ?? question.responses?.length ?? 0,
+      sentimentCounts: question.sentiment_counts ?? toSentimentCountSummary(undefined),
       responses: question.responses,
       averageQualitativeScore: question.average_qualitative_score,
     })),
@@ -1048,12 +1072,12 @@ export function ResultsTemplateSections({
   const overallQualitativeVerdict =
     getResultsVerdictLabelForNormalizedScore(overallQualitativeScore)
   const totalOpenEndedResponses = openEndedQuestions.reduce(
-    (total, question) => total + question.responses.length,
+    (total, question) => total + question.responseCount,
     0,
   )
   const totalSentimentCounts = openEndedQuestions.reduce(
     (totals, question) => {
-      const counts = buildSentimentCounts(question.responses)
+      const counts = question.sentimentCounts ?? buildSentimentCounts(question.responses ?? [])
 
       return {
         positive: totals.positive + counts.positive,
@@ -1298,7 +1322,8 @@ export function ResultsTemplateSections({
                     const qualitativeVerdict = getResultsVerdictLabelForNormalizedScore(
                       question.averageQualitativeScore,
                     )
-                    const counts = buildSentimentCounts(question.responses)
+                    const counts =
+                      question.sentimentCounts ?? buildSentimentCounts(question.responses ?? [])
 
                     return (
                       <tr
@@ -1375,6 +1400,8 @@ export function ResultsTemplateSections({
           open={openDetailedComments}
           onOpenChange={setOpenDetailedComments}
           questions={openEndedQuestions}
+          queryKeyBase={openEndedResponsesQueryKeyBase}
+          loadResponses={loadOpenEndedResponses}
         />
       ) : null}
     </>

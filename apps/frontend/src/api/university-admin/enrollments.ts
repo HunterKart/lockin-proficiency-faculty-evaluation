@@ -47,6 +47,14 @@ export type UniversitySetupEnrollmentsResponse = {
   pagination: UniversitySetupPagination
 }
 
+export type UniversitySetupEnrollmentStudentOptionsResponse = {
+  students: UniversitySetupEnrollmentStudentOption[]
+}
+
+export type UniversitySetupEnrollmentSubjectOfferingOptionsResponse = {
+  subjectOfferings: UniversitySetupEnrollmentSubjectOfferingOption[]
+}
+
 export type UniversitySetupEnrollmentPayload = {
   studentId: number
   subjectOfferingId: number
@@ -122,6 +130,10 @@ export type UniversitySetupEnrollmentImportRowsResponse = {
 export async function listUniversitySetupEnrollments(params?: {
   q?: string
   status?: 'active' | 'archived' | 'all'
+  schoolTermId?: number | null
+  currentOnly?: boolean
+  includeOptions?: boolean
+  includeRecords?: boolean
   page?: number
   pageSize?: number
 }): Promise<UniversitySetupEnrollmentsResponse> {
@@ -131,12 +143,52 @@ export async function listUniversitySetupEnrollments(params?: {
       params: {
         q: params?.q ?? '',
         status: params?.status ?? 'active',
+        schoolTermId: params?.schoolTermId ?? undefined,
+        currentOnly: params?.currentOnly ?? undefined,
+        includeOptions: params?.includeOptions ?? false,
+        includeRecords: params?.includeRecords ?? undefined,
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 25,
       },
     },
   )
   return response.data
+}
+
+export async function listUniversitySetupEnrollmentStudentOptions(params?: {
+  q?: string
+  limit?: number
+}): Promise<UniversitySetupEnrollmentStudentOption[]> {
+  const response = await apiClient.get<UniversitySetupEnrollmentStudentOptionsResponse>(
+    '/api/v1/university-admin/university-setup/enrollments/student-options',
+    {
+      params: {
+        q: params?.q ?? '',
+        limit: params?.limit ?? 25,
+      },
+    },
+  )
+  return response.data.students
+}
+
+export async function listUniversitySetupEnrollmentSubjectOfferingOptions(params?: {
+  q?: string
+  schoolTermId?: number | null
+  currentOnly?: boolean
+  limit?: number
+}): Promise<UniversitySetupEnrollmentSubjectOfferingOption[]> {
+  const response = await apiClient.get<UniversitySetupEnrollmentSubjectOfferingOptionsResponse>(
+    '/api/v1/university-admin/university-setup/enrollments/subject-offering-options',
+    {
+      params: {
+        q: params?.q ?? '',
+        schoolTermId: params?.schoolTermId ?? undefined,
+        currentOnly: params?.currentOnly ?? undefined,
+        limit: params?.limit ?? 25,
+      },
+    },
+  )
+  return response.data.subjectOfferings
 }
 
 export async function createUniversitySetupEnrollment(
