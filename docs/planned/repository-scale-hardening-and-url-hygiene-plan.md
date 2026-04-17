@@ -19,8 +19,8 @@
 | Wave 1 | URL foundation + truthful pagination | Complete and gate-validated | focused/backend integration proof green, merge gate green | monitor only |
 | Wave 1b | Open-ended payload split | Complete and gate-validated | backend/frontend contract migrated, lazy modal path green, merge gate green | monitor only |
 | Wave 2 | University Setup lookup/cache + analysis-admin slimming | Complete and gate-validated | lookup endpoints, readiness cache, source-record counts, merge gate green | start Wave 3 |
-| Wave 3 | Read models | Not started | no implementation yet | design + implement `enrollment_listing` |
-| Wave 4 | Lifecycle / cold-path separation | Not started | no implementation yet | start only after Wave 3 proof |
+| Wave 3 | Read models | Complete and gate-validated | `enrollment_listing` migration + sync hooks landed, enrollment hot path moved off heavy joins, before/after proof captured, merge gate green | monitor projection; Wave 4 unlocked |
+| Wave 4 | Lifecycle / cold-path separation | Not started | waiting on a fresh start point after Wave 3 | start only when explicitly approved |
 
 ## Locked scope and decisions
 
@@ -264,6 +264,16 @@ Work:
   - analysis-runs now persist `source_record_count` and use it in admin list/detail instead of recounting submissions or archive records on every page read
 - ready-to-merge routine completed after stale integration expectations were corrected to match Wave 1 canonical URL behavior
 
+### 2026-04-17
+
+- Wave 3 completed in working tree:
+  - added `enrollment_listing` projection table and Alembic backfill migration
+  - switched enrollment admin list/search/count to the projection without changing response payload shape
+  - kept transactional tables as source of truth and added projection refresh hooks for enrollment CRUD/import plus related display-field mutations across users, subjects, subject offerings, departments, programs, school years, and manual-signup detail updates
+  - added regression coverage for projection rebuilds and cross-entity sync behavior
+- performance proof captured on MySQL dev data with a dedicated Wave 3 tenant seeded to `4000` enrollments
+- ready-to-merge routine re-run clean after Wave 3 changes
+
 ## Validation Ledger
 
 ### Focused proof already completed
@@ -289,6 +299,19 @@ Work:
     - `21 passed`
   - `npm --prefix apps/frontend run test:unit -- --run src/features/university-setup/pages/EnrollmentsPage.test.tsx src/features/university-setup/pages/SubjectOfferingsPage.test.tsx`
     - `21 passed`
+- Wave 3 enrollment read model:
+  - `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests/api/test_university_setup_enrollments.py`
+    - `10 passed in 5.98s`
+  - `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests/api/test_university_setup_users.py apps/backend/tests/api/test_academic_references.py apps/backend/tests/api/test_university_setup_subject_offerings.py apps/backend/tests/integration/public/test_manual_signup.py`
+    - `95 passed in 45.23s`
+  - `make alembic-check`
+    - passed
+  - before/after proof on MySQL dev tenant `Wave3 Proof University` (`university_id=3`, `4000` enrollments):
+    - old join count path: `actual time=10.8ms`
+    - new projection count path: `actual time=1.11ms`
+    - old join first-page list path: `actual time=17.3ms`
+    - new projection first-page list path: `actual time=6.23ms`
+    - serialized first-page payload bytes: old `10567`, new `10567`
 
 ### Broad gate history
 
@@ -315,6 +338,14 @@ Work:
     - frontend unit suite: `227 passed`
     - frontend integration suite: full 88 batches passed
   - `npm --prefix apps/frontend run build` passed
+- Wave 3 final ready-to-merge rerun:
+  - `make fmt` passed
+  - `make ci` passed
+    - backend full suite: `810 passed in 373.41s`
+    - frontend unit suite: `227 passed`
+    - frontend integration suite: full `88/88` batches passed
+  - `npm --prefix apps/frontend run build` passed
+    - Vite production build finished in `6.02s`
 
 ### Tooling note
 
@@ -340,14 +371,15 @@ Current state:
 - Wave 1 complete and gate-validated
 - Wave 1b complete and gate-validated
 - Wave 2 complete and gate-validated
-- Wave 3 not started
+- Wave 3 complete and gate-validated
 - Wave 4 not started
 - authority docs synced on strict caveman-full default
 - ready-to-merge routine green after latest fixes
+- continuation point moved to Wave 4 only
 
 Immediate next step:
 
-- start Wave 3 design and implementation from clean checkpoint
+- hold Wave 4 until a new user-approved continuation starts
 
 ## Resume Here
 
@@ -355,23 +387,21 @@ If session interrupts:
 
 1. Re-open this file first.
 2. Confirm no newer user decision changed scope.
-3. Re-run focused validation for most recent edits if worktree changed after last checkpoint.
-4. Re-run merge gate if last completed run predates current edits.
-5. Start Wave 3 only after Wave 0/1/1b/2 remain green.
+3. Treat Wave 3 as closed unless new edits change the `enrollment_listing` path.
+4. Re-run focused validation for any new edits that touch projection sync, migrations, or enrollment list behavior.
+5. Re-run merge gate if the next code change predates the last green checkpoint.
+6. Start Wave 4 only after explicit approval and after this Wave 3 checkpoint still matches the worktree.
 
 ## Remaining work
 
 ### Before Wave 3
 
-- no remaining pre-Wave-3 gate blockers
-- preserve current checkpoint before new schema/read-model work starts
+- complete
 
 ### Wave 3
 
-- design `enrollment_listing` projection table
-- decide sync/update strategy for enrollment CRUD, imports, archive/restore, and related display-field dependencies
-- move enrollment admin list/search/count to read model
-- add migration, service wiring, tests, and before/after query proof
+- complete
+- keep transactional tables as source of truth and monitor projection sync only if later Wave 4 work touches enrollment lifecycle
 
 ### Wave 4
 

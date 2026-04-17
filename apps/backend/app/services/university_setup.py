@@ -43,6 +43,7 @@ from app.models.academic import (
     SubjectType,
 )
 from app.models.department import Department
+from app.models.enrollment_listing import EnrollmentListing
 from app.models.evaluations import (
     EvaluationSubmission,
     EvaluationTask,
@@ -159,6 +160,7 @@ from app.schemas.university_setup_imports import (
     UniversitySetupReadinessStatus,
 )
 from app.services.auth.throttling import get_redis_client
+from app.services.enrollment_listing import EnrollmentListingSyncService
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.analysis_timeframes import EvaluationAnalysisTimeframeService
 from app.services.university_setup_import_limits import get_university_setup_import_limit
@@ -996,6 +998,9 @@ class UniversitySetupService:
         head_users_created = 0
         head_users_updated = 0
         head_users_skipped = 0
+        updated_department_ids: set[int] = set()
+        updated_program_ids: set[int] = set()
+        updated_user_ids: set[int] = set()
 
         for row in major_department_rows:
             alias = _normalized_key(row.entity_code)
@@ -1049,6 +1054,7 @@ class UniversitySetupService:
                 existing_department.name = row.entity_name
                 existing_department.short_name = row.entity_code
                 existing_department.major_department_id = major_department.id
+                updated_department_ids.add(int(existing_department.id))
                 departments_updated += 1
                 department_context_by_alias[alias] = _DepartmentImportContext(
                     department=existing_department,
@@ -1162,6 +1168,7 @@ class UniversitySetupService:
             )
             if username_key is not None:
                 existing_users_by_username[username_key] = existing_head_user
+            updated_user_ids.add(int(existing_head_user.id))
             head_users_updated += 1
 
         for row in program_rows:
@@ -1199,10 +1206,24 @@ class UniversitySetupService:
                 existing_program.name = row.entity_name
                 existing_program.program_code = row.entity_code
                 existing_program.department_id = department_context.department.id
+                updated_program_ids.add(int(existing_program.id))
                 programs_updated += 1
             else:
                 programs_skipped += 1
 
+        sync_service = EnrollmentListingSyncService(self._session)
+        await sync_service.refresh_for_department_ids(
+            university_id=university_id,
+            department_ids=updated_department_ids,
+        )
+        await sync_service.refresh_for_program_ids(
+            university_id=university_id,
+            program_ids=updated_program_ids,
+        )
+        await sync_service.refresh_for_user_ids(
+            university_id=university_id,
+            user_ids=updated_user_ids,
+        )
         try:
             await self._session.commit()
         except IntegrityError as exc:
@@ -1506,34 +1527,31 @@ class UniversitySetupService:
                 pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
             )
 
-        student_alias = aliased(User)
-        faculty_alias = aliased(User)
-        subject_alias = aliased(Subject)
-        school_term_alias = aliased(SchoolTerm)
-        school_year_alias = aliased(SchoolYear)
-        department_alias = aliased(Department)
-        program_alias = aliased(Program)
-
-        filters = [Enrollment.university_id == university_id]
+        filters = [EnrollmentListing.university_id == university_id]
         if status_filter == 'active':
-            filters.append(Enrollment.archived_at.is_(None))
+            filters.append(EnrollmentListing.archived_at.is_(None))
         elif status_filter == 'archived':
-            filters.append(Enrollment.archived_at.is_not(None))
+            filters.append(EnrollmentListing.archived_at.is_not(None))
         if school_term_id is not None:
-            filters.append(SubjectOffering.school_term_id == school_term_id)
+            filters.append(EnrollmentListing.school_term_id == school_term_id)
         elif current_only:
-            filters.append(_active_school_year_filter(school_year_alias))
+            filters.append(
+                and_(
+                    EnrollmentListing.school_year_is_active.is_(True),
+                    EnrollmentListing.school_year_end >= now().year,
+                )
+            )
 
         search_filter = _build_tokenized_ilike_filter(
             search_query,
-            student_alias.school_id,
-            student_alias.first_name,
-            student_alias.last_name,
-            SubjectOffering.edp_code,
-            subject_alias.subject_name_abbreviated,
-            subject_alias.subject_full_name,
-            faculty_alias.first_name,
-            faculty_alias.last_name,
+            EnrollmentListing.student_school_id,
+            EnrollmentListing.student_first_name,
+            EnrollmentListing.student_last_name,
+            EnrollmentListing.edp_code,
+            EnrollmentListing.course_code,
+            EnrollmentListing.descriptive_title,
+            EnrollmentListing.instructor_first_name,
+            EnrollmentListing.instructor_last_name,
         )
         if search_filter is not None:
             filters.append(search_filter)
@@ -1543,83 +1561,31 @@ class UniversitySetupService:
         if include_records:
             total_items = int(
                 await self._session.scalar(
-                    select(func.count(Enrollment.id))
-                    .select_from(Enrollment)
-                    .join(student_alias, student_alias.id == Enrollment.student_id)
-                    .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
-                    .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
-                    .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
-                    .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
-                    .join(
-                        school_year_alias,
-                        school_term_alias.school_year_id == school_year_alias.id,
-                    )
-                    .outerjoin(department_alias, department_alias.id == student_alias.department_id)
-                    .outerjoin(program_alias, program_alias.id == student_alias.program_id)
-                    .where(*filters)
+                    select(func.count(EnrollmentListing.enrollment_id)).where(*filters)
                 )
                 or 0
             )
             pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
 
             result = await self._session.execute(
-                select(
-                    Enrollment,
-                    student_alias,
-                    SubjectOffering,
-                    subject_alias,
-                    faculty_alias,
-                    school_term_alias,
-                    school_year_alias,
-                    department_alias.name,
-                    program_alias.name,
-                )
-                .select_from(Enrollment)
-                .join(student_alias, student_alias.id == Enrollment.student_id)
-                .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
-                .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
-                .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
-                .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
-                .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
-                .outerjoin(department_alias, department_alias.id == student_alias.department_id)
-                .outerjoin(program_alias, program_alias.id == student_alias.program_id)
+                select(EnrollmentListing)
                 .where(*filters)
                 .order_by(
-                    Enrollment.archived_at.is_not(None).asc(),
-                    school_year_alias.year_start.desc(),
-                    school_term_alias.id.desc(),
-                    SubjectOffering.edp_code.asc(),
-                    student_alias.last_name.asc(),
-                    student_alias.first_name.asc(),
-                    Enrollment.id.asc(),
+                    EnrollmentListing.archived_at.is_not(None).asc(),
+                    EnrollmentListing.school_year_start.desc(),
+                    EnrollmentListing.school_term_id.desc(),
+                    EnrollmentListing.edp_code.asc(),
+                    EnrollmentListing.student_last_name.asc(),
+                    EnrollmentListing.student_first_name.asc(),
+                    EnrollmentListing.enrollment_id.asc(),
                 )
                 .offset((pagination.page - 1) * pagination.page_size)
                 .limit(pagination.page_size)
             )
 
             enrollments = [
-                self._serialize_enrollment(
-                    enrollment=enrollment,
-                    student=student,
-                    offering=offering,
-                    subject=subject,
-                    faculty=faculty,
-                    school_term=school_term,
-                    school_year=school_year,
-                    department_name=department_name,
-                    program_name=program_name,
-                )
-                for (
-                    enrollment,
-                    student,
-                    offering,
-                    subject,
-                    faculty,
-                    school_term,
-                    school_year,
-                    department_name,
-                    program_name,
-                ) in result.all()
+                self._serialize_enrollment_listing(listing=listing)
+                for listing in result.scalars().all()
             ]
 
         student_options: list[EnrollmentStudentOption] = []
@@ -1948,6 +1914,26 @@ class UniversitySetupService:
             ),
         )
 
+    def _serialize_enrollment_listing(self, *, listing: EnrollmentListing) -> EnrollmentRead:
+        return EnrollmentRead(
+            id=int(listing.enrollment_id),
+            student_id=int(listing.student_id),
+            student_school_id=listing.student_school_id,
+            student_name=listing.student_name,
+            department_name=listing.department_name,
+            program_name=listing.program_name,
+            subject_offering_id=int(listing.subject_offering_id),
+            edp_code=listing.edp_code,
+            course_code=listing.course_code,
+            descriptive_title=listing.descriptive_title,
+            instructor_name=listing.instructor_name,
+            academic_term_label=listing.academic_term_label,
+            schedule_label=listing.schedule_label,
+            archived_at=listing.archived_at.isoformat()
+            if listing.archived_at is not None
+            else None,
+        )
+
     async def _ensure_enrollment_student(
         self,
         *,
@@ -2044,48 +2030,24 @@ class UniversitySetupService:
         return enrollment
 
     async def _serialize_enrollment_from_model(self, *, enrollment: Enrollment) -> EnrollmentRead:
-        student_alias = aliased(User)
-        faculty_alias = aliased(User)
-        subject_alias = aliased(Subject)
-        school_term_alias = aliased(SchoolTerm)
-        school_year_alias = aliased(SchoolYear)
-        department_alias = aliased(Department)
-        program_alias = aliased(Program)
-        result = await self._session.execute(
-            select(
-                Enrollment,
-                student_alias,
-                SubjectOffering,
-                subject_alias,
-                faculty_alias,
-                school_term_alias,
-                school_year_alias,
-                department_alias.name,
-                program_alias.name,
+        listing = await self._session.scalar(
+            select(EnrollmentListing).where(EnrollmentListing.enrollment_id == enrollment.id)
+        )
+        if listing is None:
+            await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+                enrollment_ids=[int(enrollment.id)]
             )
-            .select_from(Enrollment)
-            .join(student_alias, student_alias.id == Enrollment.student_id)
-            .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
-            .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
-            .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
-            .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
-            .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
-            .outerjoin(department_alias, department_alias.id == student_alias.department_id)
-            .outerjoin(program_alias, program_alias.id == student_alias.program_id)
-            .where(Enrollment.id == enrollment.id)
-        )
-        row = result.one()
-        return self._serialize_enrollment(
-            enrollment=row[0],
-            student=row[1],
-            offering=row[2],
-            subject=row[3],
-            faculty=row[4],
-            school_term=row[5],
-            school_year=row[6],
-            department_name=row[7],
-            program_name=row[8],
-        )
+            await self._session.flush()
+            listing = await self._session.scalar(
+                select(EnrollmentListing).where(EnrollmentListing.enrollment_id == enrollment.id)
+            )
+        if listing is None:
+            raise UniversitySetupServiceError(
+                status_code=500,
+                code='ENROLLMENT_LISTING_SYNC_FAILED',
+                message='Enrollment listing is unavailable. Try again.',
+            )
+        return self._serialize_enrollment_listing(listing=listing)
 
     async def create_enrollment(
         self,
@@ -2110,6 +2072,9 @@ class UniversitySetupService:
             if existing.archived_at is not None:
                 existing.archived_at = None
                 existing.archived_by_user_id = None
+                await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+                    enrollment_ids=[int(existing.id)]
+                )
                 await self._session.commit()
                 return await self.get_enrollment(
                     university_id=university_id, enrollment_id=existing.id
@@ -2126,6 +2091,10 @@ class UniversitySetupService:
             subject_offering_id=offering.id,
         )
         self._session.add(enrollment)
+        await self._session.flush()
+        await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+            enrollment_ids=[int(enrollment.id)]
+        )
         await self._commit_with_conflict_handling(entity='enrollment')
         return await self.get_enrollment(university_id=university_id, enrollment_id=enrollment.id)
 
@@ -2168,6 +2137,9 @@ class UniversitySetupService:
 
         enrollment.student_id = student.id
         enrollment.subject_offering_id = offering.id
+        await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+            enrollment_ids=[int(enrollment.id)]
+        )
         await self._commit_with_conflict_handling(entity='enrollment')
         return await self.get_enrollment(university_id=university_id, enrollment_id=enrollment.id)
 
@@ -2184,6 +2156,9 @@ class UniversitySetupService:
         if enrollment.archived_at is None:
             enrollment.archived_at = ensure_timezone(now())
             enrollment.archived_by_user_id = actor_user_id
+            await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+                enrollment_ids=[int(enrollment.id)]
+            )
             await self._session.commit()
 
     async def restore_enrollment(self, *, university_id: int, enrollment_id: int) -> EnrollmentRead:
@@ -2207,6 +2182,9 @@ class UniversitySetupService:
             )
         enrollment.archived_at = None
         enrollment.archived_by_user_id = None
+        await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+            enrollment_ids=[int(enrollment.id)]
+        )
         await self._session.commit()
         return await self.get_enrollment(university_id=university_id, enrollment_id=enrollment.id)
 
@@ -5136,6 +5114,7 @@ class UniversitySetupService:
 
         enrollments_created = 0
         enrollments_skipped = 0
+        touched_enrollment_ids: set[int] = set()
         for row in rows:
             student = students_by_school_id[_normalized_key(row.student_school_id)]
             offering_summary = offerings_by_edp_code[_normalized_key(row.edp_code)]
@@ -5146,6 +5125,7 @@ class UniversitySetupService:
                 if existing_enrollment.archived_at is not None:
                     existing_enrollment.archived_at = None
                     existing_enrollment.archived_by_user_id = None
+                    touched_enrollment_ids.add(int(existing_enrollment.id))
                     enrollments_created += 1
                     continue
                 enrollments_skipped += 1
@@ -5159,8 +5139,12 @@ class UniversitySetupService:
             self._session.add(enrollment)
             await self._session.flush()
             existing_enrollments[enrollment_key] = enrollment
+            touched_enrollment_ids.add(int(enrollment.id))
             enrollments_created += 1
 
+        await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+            enrollment_ids=touched_enrollment_ids
+        )
         await self._commit_with_conflict_handling(entity='enrollment')
 
         return EnrollmentImportApplyResponse(
@@ -5262,6 +5246,7 @@ class UniversitySetupService:
         offerings_created = 0
         offerings_updated = 0
         offerings_skipped = 0
+        updated_offering_ids: set[int] = set()
 
         for row in rows:
             edp_key = _normalized_key(row.edp_code)
@@ -5327,10 +5312,15 @@ class UniversitySetupService:
                 offering.start_time = start_time
                 offering.end_time = end_time
                 offering.room = _normalize_optional(row.room)
+                updated_offering_ids.add(int(offering.id))
                 offerings_updated += 1
             else:
                 offerings_skipped += 1
 
+        await EnrollmentListingSyncService(self._session).refresh_for_subject_offering_ids(
+            university_id=university_id,
+            subject_offering_ids=updated_offering_ids,
+        )
         await self._commit_with_conflict_handling(entity='subject_offering')
         return SubjectOfferingsImportApplyResponse(
             rows_detected=validation.rows_detected,
@@ -5439,6 +5429,10 @@ class UniversitySetupService:
         offering.start_time = start_time
         offering.end_time = end_time
         offering.room = _normalize_optional(payload.room)
+        await EnrollmentListingSyncService(self._session).refresh_for_subject_offering_ids(
+            university_id=university_id,
+            subject_offering_ids=[int(offering.id)],
+        )
         await self._commit_with_conflict_handling(entity='subject_offering')
         return await self._serialize_subject_offering(offering=offering, school_term=school_term)
 
@@ -5574,6 +5568,10 @@ class UniversitySetupService:
         )
         subject.subject_name_abbreviated = payload.course_code
         subject.subject_full_name = _normalize_optional(payload.descriptive_title)
+        await EnrollmentListingSyncService(self._session).refresh_for_subject_ids(
+            university_id=university_id,
+            subject_ids=[int(subject.id)],
+        )
         await self._commit_with_conflict_handling(entity='subject')
         return SubjectRead(
             id=int(subject.id),
@@ -5680,6 +5678,7 @@ class UniversitySetupService:
         subjects_created = 0
         subjects_updated = 0
         subjects_skipped = 0
+        updated_subject_ids: set[int] = set()
 
         for row in rows:
             key = _normalized_key(row.subject_code)
@@ -5701,10 +5700,15 @@ class UniversitySetupService:
             if payload.duplicate_mode == 'replace':
                 existing_subject.subject_name_abbreviated = row.subject_code
                 existing_subject.subject_full_name = _normalize_optional(row.subject_title)
+                updated_subject_ids.add(int(existing_subject.id))
                 subjects_updated += 1
             else:
                 subjects_skipped += 1
 
+        await EnrollmentListingSyncService(self._session).refresh_for_subject_ids(
+            university_id=university_id,
+            subject_ids=updated_subject_ids,
+        )
         await self._commit_with_conflict_handling(entity='subject')
         return SubjectsImportApplyResponse(
             rows_detected=validation.rows_detected,
@@ -5877,6 +5881,10 @@ class UniversitySetupService:
             next_head_user=head_user,
         )
         self._sync_head_user_assignment(department=department, head_user=head_user)
+        await EnrollmentListingSyncService(self._session).refresh_for_department_ids(
+            university_id=university_id,
+            department_ids=[int(department.id)],
+        )
         await self._commit_with_conflict_handling(entity='department')
         return await self.get_department(university_id=university_id, department_id=department.id)
 
@@ -5950,6 +5958,10 @@ class UniversitySetupService:
         program = await self._load_program(university_id=university_id, program_id=program_id)
         program.name = payload.name
         program.program_code = payload.program_code
+        await EnrollmentListingSyncService(self._session).refresh_for_program_ids(
+            university_id=university_id,
+            program_ids=[int(program.id)],
+        )
         await self._commit_with_conflict_handling(entity='program')
         return ProgramRead(
             id=program.id,

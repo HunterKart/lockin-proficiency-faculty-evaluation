@@ -33,6 +33,7 @@ from app.schemas.academic import (
 from app.services.academic_school_years import ensure_current_school_year_exists
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
+from app.services.enrollment_listing import EnrollmentListingSyncService
 
 router = APIRouter(prefix='/academic', tags=['Academic References'])
 
@@ -753,6 +754,10 @@ async def update_school_year(
 
     school_year.is_active = payload.is_active
     school_year.version += 1
+    await EnrollmentListingSyncService(session).refresh_for_school_year_ids(
+        university_id=int(user.university_id),
+        school_year_ids=[int(school_year.id)],
+    )
     await session.commit()
 
     updated = await _load_school_year(

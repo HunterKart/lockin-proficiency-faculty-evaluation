@@ -11,10 +11,23 @@ from app.models.academic import (
     SubjectOffering,
     SubjectType,
 )
+from app.models.department import Department
+from app.models.enrollment_listing import EnrollmentListing
+from app.models.major_department import MajorDepartment
+from app.models.program import Program
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.schemas.university_setup import (
+    DepartmentUpdateRequest,
+    ProgramUpdateRequest,
+    SubjectOfferingUpdateRequest,
+    SubjectUpdateRequest,
+)
+from app.schemas.university_setup_users import UniversitySetupUserUpdateRequest
+from app.services.enrollment_listing import EnrollmentListingSyncService
 from app.services.university_setup import UniversitySetupService
+from app.services.university_setup_users import UniversitySetupUsersService
 from fastapi import status
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -42,6 +55,12 @@ async def _run_enrollment_import_apply(
     await UniversitySetupService(db_session).run_enrollment_import_apply_session(
         session_id=session_id
     )
+    db_session.expire_all()
+
+
+async def _refresh_enrollment_listing(db_session: AsyncSession, *, university_id: int) -> None:
+    await EnrollmentListingSyncService(db_session).refresh_university(university_id=university_id)
+    await db_session.commit()
     db_session.expire_all()
 
 
@@ -375,6 +394,7 @@ async def test_list_enrollments_supports_current_scope_and_option_omission(
         ]
     )
     await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
 
     response = await api_client.get(
         '/api/v1/university-admin/university-setup/enrollments',
@@ -447,6 +467,7 @@ async def test_list_enrollments_supports_multi_token_search_across_names_and_sub
         )
     )
     await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
 
     name_response = await api_client.get(
         '/api/v1/university-admin/university-setup/enrollments',
@@ -461,6 +482,242 @@ async def test_list_enrollments_supports_multi_token_search_across_names_and_sub
     )
     assert mixed_response.status_code == status.HTTP_200_OK, mixed_response.text
     assert [item['edpCode'] for item in mixed_response.json()['enrollments']] == ['616']
+
+
+@pytest.mark.asyncio
+async def test_enrollment_listing_projection_stays_in_sync_with_related_updates(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    major_department_id = await db_session.scalar(
+        select(MajorDepartment.id).where(MajorDepartment.university_id == university_id).limit(1)
+    )
+    if major_department_id is None:
+        major_department = MajorDepartment(
+            university_id=university_id,
+            name='Science and Technology',
+            code='SCI-TECH',
+        )
+        db_session.add(major_department)
+        await db_session.flush()
+        major_department_id = major_department.id
+
+    department = Department(
+        university_id=university_id,
+        major_department_id=int(major_department_id),
+        name='College of Science',
+        short_name='SCI',
+        head_user_id=None,
+    )
+    target_department = Department(
+        university_id=university_id,
+        major_department_id=int(major_department_id),
+        name='College of Natural Sciences',
+        short_name='CNS',
+        head_user_id=None,
+    )
+    db_session.add_all([department, target_department])
+    await db_session.flush()
+
+    program = Program(
+        university_id=university_id,
+        department_id=department.id,
+        name='BS Chemistry',
+        program_code='BSCHEM',
+    )
+    target_program = Program(
+        university_id=university_id,
+        department_id=target_department.id,
+        name='BS Biological Science',
+        program_code='BSBIO',
+    )
+    db_session.add_all([program, target_program])
+    await db_session.flush()
+    department_id = int(department.id)
+    target_department_id = int(target_department.id)
+    program_id = int(program.id)
+    target_program_id = int(target_program.id)
+
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.projection',
+        school_id='23211001',
+        first_name='Maria',
+        last_name='Santos',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.projection',
+        school_id='20241001',
+        first_name='Nina',
+        last_name='Garcia',
+    )
+    student_id = int(student.id)
+    faculty_id = int(faculty.id)
+    student.department_id = department_id
+    student.program_id = program_id
+    faculty.department_id = department_id
+
+    subject = await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='CHEM101',
+        descriptive_title='General Chemistry',
+    )
+    subject_id = int(subject.id)
+    term_id = await _first_school_term_id(db_session, university_id=university_id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    offering = SubjectOffering(
+        university_id=university_id,
+        subject_id=subject_id,
+        faculty_id=faculty_id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='CHEM-16',
+        subject_type=SubjectType.STANDARD,
+        days='MWF',
+        start_time=None,
+        end_time=None,
+        room='RM-101',
+    )
+    db_session.add(offering)
+    await db_session.flush()
+    offering_id = int(offering.id)
+    db_session.add(
+        Enrollment(
+            university_id=university_id,
+            student_id=student_id,
+            subject_offering_id=offering_id,
+        )
+    )
+    await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=university_id)
+
+    users_service = UniversitySetupUsersService(db_session)
+    setup_service = UniversitySetupService(db_session)
+
+    await users_service.update_user(
+        university_id=university_id,
+        user_id=student_id,
+        payload=UniversitySetupUserUpdateRequest(
+            school_id='23211999',
+            role=RoleName.STUDENT.value,
+            department_id=target_department_id,
+            program_id=target_program_id,
+            first_name='Mia',
+            last_name='Rivera',
+            middle_name=None,
+        ),
+    )
+    await users_service.update_user(
+        university_id=university_id,
+        user_id=faculty_id,
+        payload=UniversitySetupUserUpdateRequest(
+            school_id='20241999',
+            role=RoleName.FACULTY.value,
+            department_id=target_department_id,
+            program_id=None,
+            first_name='Lina',
+            last_name='Cruz',
+            middle_name=None,
+        ),
+    )
+    await setup_service.update_subject(
+        university_id=university_id,
+        subject_id=subject_id,
+        payload=SubjectUpdateRequest(
+            course_code='BIO105',
+            descriptive_title='Cell Biology',
+        ),
+    )
+    await setup_service.update_subject_offering(
+        university_id=university_id,
+        offering_id=offering_id,
+        payload=SubjectOfferingUpdateRequest(
+            edp_code='BIO-777',
+            subject_id=subject_id,
+            faculty_id=faculty_id,
+            school_term_id=term_id,
+            modality_id=int(modality_id),
+            subject_type=SubjectType.STANDARD.value,
+            days='TTH',
+            start_time='13:00',
+            end_time='14:30',
+            room='LAB-7',
+        ),
+    )
+    await setup_service.update_department(
+        university_id=university_id,
+        department_id=target_department_id,
+        payload=DepartmentUpdateRequest(
+            name='College of Life Sciences',
+            short_name='CNS',
+            major_department_id=int(major_department_id),
+            head_user_id=None,
+        ),
+    )
+    await setup_service.update_program(
+        university_id=university_id,
+        program_id=target_program_id,
+        payload=ProgramUpdateRequest(
+            name='BS Biology',
+            program_code='BSBIO',
+        ),
+    )
+
+    updated = await setup_service.list_enrollments(
+        university_id=university_id,
+        search_query='Mia Biology Cruz',
+        status_filter='active',
+        page=1,
+        page_size=5,
+    )
+
+    assert updated.pagination.total_items == 1
+    assert len(updated.enrollments) == 1
+    assert updated.enrollments[0].student_school_id == '23211999'
+    assert updated.enrollments[0].student_name == 'Mia Rivera'
+    assert updated.enrollments[0].department_name == 'College of Life Sciences'
+    assert updated.enrollments[0].program_name == 'BS Biology'
+    assert updated.enrollments[0].edp_code == 'BIO-777'
+    assert updated.enrollments[0].course_code == 'BIO105'
+    assert updated.enrollments[0].descriptive_title == 'Cell Biology'
+    assert updated.enrollments[0].instructor_name == 'Lina Cruz'
+    assert updated.enrollments[0].schedule_label == 'TTH • 13:00-14:30 • LAB-7'
+
+    stale = await setup_service.list_enrollments(
+        university_id=university_id,
+        search_query='Maria Chemistry Garcia',
+        status_filter='active',
+        page=1,
+        page_size=5,
+    )
+    assert stale.pagination.total_items == 0
+    assert stale.enrollments == []
+
+    listing = await db_session.scalar(
+        select(EnrollmentListing).where(EnrollmentListing.student_id == student_id).limit(1)
+    )
+    assert listing is not None
+    assert listing.student_name == 'Mia Rivera'
+    assert listing.department_name == 'College of Life Sciences'
+    assert listing.program_name == 'BS Biology'
+    assert listing.edp_code == 'BIO-777'
+    assert listing.course_code == 'BIO105'
+    assert listing.instructor_name == 'Lina Cruz'
 
 
 @pytest.mark.asyncio

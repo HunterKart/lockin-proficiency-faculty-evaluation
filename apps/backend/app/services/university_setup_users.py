@@ -54,6 +54,7 @@ from app.schemas.university_setup_users import (
     UniversitySetupUsersResponse,
     UniversitySetupUserUpdateRequest,
 )
+from app.services.enrollment_listing import EnrollmentListingSyncService
 from app.services.university_setup_import_limits import get_university_setup_import_limit
 from app.services.university_setup_import_notifications import create_import_outcome_notification
 from app.services.university_setup_imports import (
@@ -755,6 +756,7 @@ class UniversitySetupUsersService:
         leading_zero_conflicts_skipped = 0
         new_user_role_links: list[tuple[User, int]] = []
         operations: list[tuple[_UsersImportRow, User, int, Department, bool]] = []
+        updated_user_ids: set[int] = set()
         departments = list(departments_by_alias.values())
         departments_by_head_user_id = {
             department.head_user_id: department
@@ -842,6 +844,7 @@ class UniversitySetupUsersService:
                 users_updated += 1
                 if leading_zero_conflict is not None:
                     leading_zero_conflicts_replaced += 1
+                updated_user_ids.add(int(user.id))
 
             operations.append((row, user, role_id, department, is_new))
             users_by_school_id[_normalized_key(normalized_school_id)] = user
@@ -884,6 +887,10 @@ class UniversitySetupUsersService:
                     current_head.head_user_id = None
                     departments_by_head_user_id.pop(user.id, None)
 
+        await EnrollmentListingSyncService(self._session).refresh_for_user_ids(
+            university_id=university_id,
+            user_ids=updated_user_ids,
+        )
         await self._commit_with_conflict_handling()
         return UniversitySetupUsersImportApplyResponse(
             rows_detected=validation.rows_detected,
@@ -1067,6 +1074,10 @@ class UniversitySetupUsersService:
                 university_id=university_id,
                 user_id=user.id,
             )
+        await EnrollmentListingSyncService(self._session).refresh_for_user_ids(
+            university_id=university_id,
+            user_ids=[int(user.id)],
+        )
         await self._commit_with_conflict_handling()
         return await self.get_user(university_id=university_id, user_id=user.id)
 

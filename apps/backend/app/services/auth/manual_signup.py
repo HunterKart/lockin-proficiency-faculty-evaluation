@@ -48,6 +48,7 @@ from app.services.auth.otp import (
     verify_otp_code,
 )
 from app.services.auth.user_manager import UserManager
+from app.services.enrollment_listing import EnrollmentListingSyncService
 from app.services.queue import (
     EmailEnqueueError,
     enqueue_manual_signup_otp_email,
@@ -977,6 +978,10 @@ class ManualSignupService:
                         otp_record.email_change_locked_until = None
 
                         self._session.add_all([user, otp_record])
+                        await EnrollmentListingSyncService(self._session).refresh_for_user_ids(
+                            university_id=details.university_id,
+                            user_ids=[int(user.id)],
+                        )
                     else:
                         if int(code_record.current_uses) >= int(code_record.max_uses):
                             raise ManualSignupError(
@@ -1308,6 +1313,10 @@ class ManualSignupService:
         user.department_id = payload.department_id
         user.program_id = payload.program_id if role_name == RoleName.STUDENT.value else None
         self._session.add(user)
+        await EnrollmentListingSyncService(self._session).refresh_for_user_ids(
+            university_id=int(user.university_id),
+            user_ids=[int(user.id)],
+        )
         await self._session.commit()
 
         return await self.get_pending_details(token)
