@@ -487,31 +487,33 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         if run.timeframe.source_kind is AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE:
             archive_id = run.timeframe.source_archive_id
             record_rows = (
-                (
-                    await self.session.execute(
-                        select(HistoricalEvaluationRecord.faculty_user_id).where(
-                            HistoricalEvaluationRecord.archive_id == archive_id,
-                            HistoricalEvaluationRecord.faculty_user_id.is_not(None),
-                        )
+                await self.session.execute(
+                    select(
+                        HistoricalEvaluationRecord.faculty_user_id,
+                        HistoricalEvaluationRecord.department_id,
+                    ).where(
+                        HistoricalEvaluationRecord.archive_id == archive_id,
+                        HistoricalEvaluationRecord.faculty_user_id.is_not(None),
                     )
                 )
-                .scalars()
-                .all()
+            ).all()
+            submitted_counts = dict(
+                Counter(
+                    int(faculty_id)
+                    for faculty_id, _department_id in record_rows
+                    if faculty_id is not None
+                )
             )
-            submitted_counts = dict(Counter(int(faculty_id) for faculty_id in record_rows))
             expected_counts = dict(submitted_counts)
-            faculty_ids = sorted(submitted_counts)
-            department_by_faculty: dict[int, int | None] = {}
-            if faculty_ids:
-                rows = (
-                    await self.session.execute(
-                        select(User.id, User.department_id).where(User.id.in_(faculty_ids))
-                    )
-                ).all()
-                department_by_faculty = {
-                    int(user_id): int(department_id) if department_id is not None else None
-                    for user_id, department_id in rows
-                }
+            historical_departments_by_faculty: dict[int, set[int]] = defaultdict(set)
+            for faculty_id, department_id in record_rows:
+                if faculty_id is None or department_id is None:
+                    continue
+                historical_departments_by_faculty[int(faculty_id)].add(int(department_id))
+            department_by_faculty: dict[int, int | None] = {
+                faculty_id: (next(iter(department_ids)) if len(department_ids) == 1 else None)
+                for faculty_id, department_ids in historical_departments_by_faculty.items()
+            }
             return _FacultyScope(
                 expected_counts=expected_counts,
                 submitted_counts=submitted_counts,

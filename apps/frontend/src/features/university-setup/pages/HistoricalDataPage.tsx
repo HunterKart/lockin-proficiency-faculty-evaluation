@@ -26,6 +26,7 @@ import {
   getHistoricalEvaluationsImportSession,
   listHistoricalEvaluationsImportRows,
   listHistoricalEvaluationArchives,
+  type HistoricalImportRowResolutionInput,
   type HistoricalPotentialDuplicateMode,
   type HistoricalTaxonomyMappingInput,
   type HistoricalEvaluationsImportSession,
@@ -135,20 +136,10 @@ type ImportState = {
   rowPage: number
   rowPageSize: number
   taxonomyMappings: HistoricalTaxonomyMappingInput[]
+  rowResolutions: HistoricalImportRowResolutionInput[]
   potentialDuplicateMode: HistoricalPotentialDuplicateMode | ''
-  educationLevelOverride: HistoricalRowType | ''
   completedUploadSources: HistoricalEvaluatorSource[]
 }
-
-const TYPE_OPTIONS: Array<{ value: HistoricalRowType; label: string; description: string }> = [
-  { value: 'basic_ed', label: 'Basic Ed', description: 'Basic education archive records' },
-  {
-    value: 'senior_high',
-    label: 'Senior High',
-    description: 'Senior high archive records',
-  },
-  { value: 'college', label: 'College', description: 'College archive records' },
-]
 
 const SEMESTER_OPTIONS: SelectFieldOption[] = [
   { value: '', label: 'Select semester' },
@@ -216,8 +207,8 @@ function emptyImportState(): ImportState {
     rowPage: 1,
     rowPageSize: 5,
     taxonomyMappings: [],
+    rowResolutions: [],
     potentialDuplicateMode: '',
-    educationLevelOverride: '',
     completedUploadSources: [],
   }
 }
@@ -935,21 +926,17 @@ export default function HistoricalDataPage(): JSX.Element {
               sourceLabel: mapping.sourceLabel,
               targetId: mapping.matchedId,
             })),
+      rowResolutions:
+        current.rowResolutions.length > 0 ? current.rowResolutions : importSession.rowResolutions,
       potentialDuplicateMode:
         current.potentialDuplicateMode !== ''
           ? current.potentialDuplicateMode
           : (importSession.potentialDuplicateMode ?? ''),
-      educationLevelOverride:
-        current.educationLevelOverride !== ''
-          ? current.educationLevelOverride
-          : (importSession.educationLevel ?? ''),
     }))
   }, [importSession])
 
   const pageRows = archives
 
-  const importHasBlockingErrors =
-    importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
   const importStatusErrorMessage = importSessionQuery.isError
     ? resolveApiErrorMessage(importSessionQuery.error, 'Unable to refresh import status.')
     : null
@@ -964,10 +951,10 @@ export default function HistoricalDataPage(): JSX.Element {
     importSession.status === 'expired' ||
     (importSession.status === 'analysis_failed' && !importShowsReviewSurface)
   const importCanApply =
-    importSession?.status === 'ready_for_apply' &&
-    !importHasBlockingErrors &&
-    (importSession.duplicateCandidates.length === 0 || importState.potentialDuplicateMode !== '') &&
-    (importSession.educationLevel != null || importState.educationLevelOverride !== '')
+    importShowsReviewSurface &&
+    importSession != null &&
+    importSession.globalErrors.length === 0 &&
+    (importSession.duplicateCandidates.length === 0 || importState.potentialDuplicateMode !== '')
   const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(() => {
     const duplicateRowNumbers = new Set(
       importSession?.duplicateCandidates.map((candidate) => candidate.rowNumber) ?? [],
@@ -1126,8 +1113,8 @@ export default function HistoricalDataPage(): JSX.Element {
         error: null,
         rowPage: 1,
         taxonomyMappings: [],
+        rowResolutions: [],
         potentialDuplicateMode: session.potentialDuplicateMode ?? '',
-        educationLevelOverride: session.educationLevel ?? '',
       }))
       if (isUniversitySetupImportPending(session.status)) {
         setBackgroundImportSessionId(session.sessionId)
@@ -1160,11 +1147,10 @@ export default function HistoricalDataPage(): JSX.Element {
           importSession?.duplicateCandidates.length && importState.potentialDuplicateMode !== ''
             ? importState.potentialDuplicateMode
             : null,
-        educationLevelOverride:
-          importSession?.educationLevel == null && importState.educationLevelOverride !== ''
-            ? importState.educationLevelOverride
-            : null,
         taxonomyMappings: importState.taxonomyMappings,
+        rowResolutions: importState.rowResolutions.filter(
+          (item) => item.departmentTargetId != null || item.majorDepartmentTargetId != null,
+        ),
       })
     },
     onSuccess: async (session) => {
@@ -1205,8 +1191,8 @@ export default function HistoricalDataPage(): JSX.Element {
         uploadSource: nextUploadSource,
         rowPage: 1,
         taxonomyMappings: [],
+        rowResolutions: [],
         potentialDuplicateMode: '',
-        educationLevelOverride: '',
         completedUploadSources: nextCompletedSources,
       }))
       setIsDragging(false)
@@ -1332,8 +1318,8 @@ export default function HistoricalDataPage(): JSX.Element {
       error: null,
       sessionId: null,
       taxonomyMappings: [],
+      rowResolutions: [],
       potentialDuplicateMode: '',
-      educationLevelOverride: '',
     }))
   }
 
@@ -1653,8 +1639,8 @@ export default function HistoricalDataPage(): JSX.Element {
                           error: null,
                           sessionId: null,
                           taxonomyMappings: [],
+                          rowResolutions: [],
                           potentialDuplicateMode: '',
-                          educationLevelOverride: '',
                           completedUploadSources: [],
                           studentTemplateId: value === 'shared' ? '' : current.studentTemplateId,
                           departmentHeadTemplateId:
@@ -2394,38 +2380,6 @@ export default function HistoricalDataPage(): JSX.Element {
                         </div>
                       ) : null}
 
-                      {importSession?.educationLevel == null ? (
-                        <div className="rounded-xl border border-border bg-background p-4">
-                          <div className="space-y-1">
-                            <p className="font-medium text-foreground">
-                              Education level confirmation
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                              File did not expose one clean historical education level. Choose
-                              archival level before import continues.
-                            </p>
-                          </div>
-                          <div className="mt-4 max-w-72">
-                            <SelectField
-                              id="historical-education-level-override"
-                              label="Education level"
-                              value={importState.educationLevelOverride}
-                              onChange={(value) =>
-                                setImportState((current) => ({
-                                  ...current,
-                                  educationLevelOverride: value as HistoricalRowType,
-                                }))
-                              }
-                              options={TYPE_OPTIONS.map((option) => ({
-                                value: option.value,
-                                label: option.label,
-                              }))}
-                              placeholder="Select education level"
-                            />
-                          </div>
-                        </div>
-                      ) : null}
-
                       {importSession?.taxonomyMappings.length ? (
                         <div className="rounded-xl border border-border bg-background p-4">
                           <div className="space-y-1">
@@ -2554,48 +2508,188 @@ export default function HistoricalDataPage(): JSX.Element {
                         ) : (
                           <>
                             <div className="mt-4 space-y-3">
-                              {importRowsQuery.data?.rows.map((row) => (
-                                <div
-                                  key={row.rowNumber}
-                                  className="rounded-lg border border-border bg-muted/10 px-4 py-3"
-                                >
-                                  <div className="flex items-center justify-between gap-3">
-                                    <p className="font-medium text-foreground">
-                                      Row {row.rowNumber}
-                                    </p>
-                                    <span
-                                      className={cn(
-                                        'rounded-md px-2 py-1 text-xs font-semibold',
-                                        row.status === 'error'
-                                          ? 'bg-destructive/10 text-destructive'
-                                          : row.status === 'warning'
-                                            ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                                            : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-                                      )}
+                              {importRowsQuery.data?.rows.map((row) =>
+                                (() => {
+                                  const rowResolution = importState.rowResolutions.find(
+                                    (item) => item.rowNumber === row.rowNumber,
+                                  ) ?? {
+                                    rowNumber: row.rowNumber,
+                                    departmentTargetId: null,
+                                    majorDepartmentTargetId: null,
+                                  }
+                                  const needsDepartmentResolution =
+                                    row.departmentResolutionStatus === 'unresolved'
+                                  const needsMajorResolution =
+                                    row.majorDepartmentResolutionStatus === 'unresolved'
+
+                                  return (
+                                    <div
+                                      key={row.rowNumber}
+                                      className="rounded-lg border border-border bg-muted/10 px-4 py-3"
                                     >
-                                      {row.status === 'error'
-                                        ? 'Error'
-                                        : row.status === 'warning'
-                                          ? 'Warning'
-                                          : 'Valid'}
-                                    </span>
-                                  </div>
-                                  <div className="mt-3 space-y-2 text-sm text-muted-foreground">
-                                    <p className="font-medium text-foreground">
-                                      {row.studentLastName}, {row.studentFirstName}
-                                      {' · '}
-                                      {row.subjectOfferingEdpCode ?? 'No EDP code'}
-                                    </p>
-                                    {row.messages.length ? (
-                                      row.messages.map((message) => (
-                                        <p key={`${row.rowNumber}-${message}`}>{message}</p>
-                                      ))
-                                    ) : (
-                                      <p>Ready to import.</p>
-                                    )}
-                                  </div>
-                                </div>
-                              ))}
+                                      <div className="flex items-center justify-between gap-3">
+                                        <p className="font-medium text-foreground">
+                                          Row {row.rowNumber}
+                                        </p>
+                                        <span
+                                          className={cn(
+                                            'rounded-md px-2 py-1 text-xs font-semibold',
+                                            row.status === 'error'
+                                              ? 'bg-destructive/10 text-destructive'
+                                              : row.status === 'warning'
+                                                ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                          )}
+                                        >
+                                          {row.status === 'error'
+                                            ? 'Error'
+                                            : row.status === 'warning'
+                                              ? 'Warning'
+                                              : 'Valid'}
+                                        </span>
+                                      </div>
+                                      <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                                        <p className="font-medium text-foreground">
+                                          {row.studentLastName}, {row.studentFirstName}
+                                          {' · '}
+                                          {row.subjectOfferingEdpCode ?? 'No EDP code'}
+                                        </p>
+                                        {row.messages.length ? (
+                                          row.messages.map((message) => (
+                                            <p key={`${row.rowNumber}-${message}`}>{message}</p>
+                                          ))
+                                        ) : (
+                                          <p>Ready to import.</p>
+                                        )}
+                                        {row.resolvedDepartmentLabel ||
+                                        row.resolvedMajorDepartmentLabel ? (
+                                          <p className="text-xs text-muted-foreground">
+                                            Snapshot rollup:{' '}
+                                            {row.resolvedDepartmentLabel ?? 'No department'}
+                                            {' · '}
+                                            {row.resolvedMajorDepartmentLabel ??
+                                              'No major department'}
+                                          </p>
+                                        ) : null}
+                                      </div>
+                                      {needsDepartmentResolution || needsMajorResolution ? (
+                                        <div className="mt-4 grid gap-3 border-t border-border/70 pt-4 md:grid-cols-2">
+                                          {needsDepartmentResolution ? (
+                                            <div className="space-y-2">
+                                              <p className="text-sm font-medium text-foreground">
+                                                Resolve department
+                                              </p>
+                                              {row.suggestedDepartmentLabel ? (
+                                                <p className="text-xs text-muted-foreground">
+                                                  Suggested: {row.suggestedDepartmentLabel}
+                                                </p>
+                                              ) : null}
+                                              <SharedSelectField
+                                                id={`historical-row-department-${row.rowNumber}`}
+                                                label="Department"
+                                                value={
+                                                  rowResolution.departmentTargetId != null
+                                                    ? String(rowResolution.departmentTargetId)
+                                                    : '__none__'
+                                                }
+                                                onValueChange={(value) =>
+                                                  setImportState((current) => {
+                                                    const nextEntry = {
+                                                      ...rowResolution,
+                                                      departmentTargetId:
+                                                        value !== '__none__' ? Number(value) : null,
+                                                    }
+                                                    const remaining = current.rowResolutions.filter(
+                                                      (item) => item.rowNumber !== row.rowNumber,
+                                                    )
+                                                    return {
+                                                      ...current,
+                                                      rowResolutions:
+                                                        nextEntry.departmentTargetId != null ||
+                                                        nextEntry.majorDepartmentTargetId != null
+                                                          ? [...remaining, nextEntry]
+                                                          : remaining,
+                                                    }
+                                                  })
+                                                }
+                                                options={[
+                                                  {
+                                                    value: '__none__',
+                                                    label: 'Leave unresolved',
+                                                  },
+                                                  ...importSession.departmentResolutionOptions.map(
+                                                    (option) => ({
+                                                      value: String(option.id),
+                                                      label: option.label,
+                                                    }),
+                                                  ),
+                                                ]}
+                                                placeholder="Leave unresolved"
+                                                triggerClassName="h-11 px-4"
+                                              />
+                                            </div>
+                                          ) : null}
+                                          {needsMajorResolution ? (
+                                            <div className="space-y-2">
+                                              <p className="text-sm font-medium text-foreground">
+                                                Resolve major department
+                                              </p>
+                                              {row.suggestedMajorDepartmentLabel ? (
+                                                <p className="text-xs text-muted-foreground">
+                                                  Suggested: {row.suggestedMajorDepartmentLabel}
+                                                </p>
+                                              ) : null}
+                                              <SharedSelectField
+                                                id={`historical-row-major-${row.rowNumber}`}
+                                                label="Major department"
+                                                value={
+                                                  rowResolution.majorDepartmentTargetId != null
+                                                    ? String(rowResolution.majorDepartmentTargetId)
+                                                    : '__none__'
+                                                }
+                                                onValueChange={(value) =>
+                                                  setImportState((current) => {
+                                                    const nextEntry = {
+                                                      ...rowResolution,
+                                                      majorDepartmentTargetId:
+                                                        value !== '__none__' ? Number(value) : null,
+                                                    }
+                                                    const remaining = current.rowResolutions.filter(
+                                                      (item) => item.rowNumber !== row.rowNumber,
+                                                    )
+                                                    return {
+                                                      ...current,
+                                                      rowResolutions:
+                                                        nextEntry.departmentTargetId != null ||
+                                                        nextEntry.majorDepartmentTargetId != null
+                                                          ? [...remaining, nextEntry]
+                                                          : remaining,
+                                                    }
+                                                  })
+                                                }
+                                                options={[
+                                                  {
+                                                    value: '__none__',
+                                                    label: 'Leave unresolved',
+                                                  },
+                                                  ...importSession.majorDepartmentResolutionOptions.map(
+                                                    (option) => ({
+                                                      value: String(option.id),
+                                                      label: option.label,
+                                                    }),
+                                                  ),
+                                                ]}
+                                                placeholder="Leave unresolved"
+                                                triggerClassName="h-11 px-4"
+                                              />
+                                            </div>
+                                          ) : null}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  )
+                                })(),
+                              )}
                             </div>
                             {shouldRenderTablePagination(
                               importRowsQuery.data?.pagination ?? {

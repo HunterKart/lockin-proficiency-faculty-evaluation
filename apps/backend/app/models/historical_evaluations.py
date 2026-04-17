@@ -58,6 +58,12 @@ class HistoricalEvaluationEvaluatorSource(str, Enum):
     DEPARTMENT_HEAD = 'department_head'
 
 
+class HistoricalTaxonomyResolutionStatus(str, Enum):
+    PROVIDED = 'provided'
+    CONFIRMED = 'confirmed'
+    UNRESOLVED = 'unresolved'
+
+
 class HistoricalEvaluationArchive(Base):
     __tablename__ = 'historical_evaluation_archives'
     __table_args__ = (
@@ -194,6 +200,28 @@ class HistoricalEvaluationRecord(Base):
     major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     program_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    resolved_major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    resolved_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    major_department_resolution_status: Mapped[HistoricalTaxonomyResolutionStatus] = mapped_column(
+        SAEnum(
+            HistoricalTaxonomyResolutionStatus,
+            name='historical_taxonomy_resolution_status',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=HistoricalTaxonomyResolutionStatus.UNRESOLVED,
+        server_default=HistoricalTaxonomyResolutionStatus.UNRESOLVED.value,
+    )
+    department_resolution_status: Mapped[HistoricalTaxonomyResolutionStatus] = mapped_column(
+        SAEnum(
+            HistoricalTaxonomyResolutionStatus,
+            name='historical_taxonomy_resolution_status',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=HistoricalTaxonomyResolutionStatus.UNRESOLVED,
+        server_default=HistoricalTaxonomyResolutionStatus.UNRESOLVED.value,
+    )
     class_section_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     active_term_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     registered_on: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -318,8 +346,11 @@ class HistoricalEvaluationOpenResponse(Base):
 __all__ = [
     'HistoricalEvaluationArchive',
     'HistoricalEvaluationEducationLevel',
+    'HistoricalEvaluationEvaluatorSource',
+    'HistoricalEvaluationImportMode',
     'HistoricalEvaluationOpenResponse',
     'HistoricalEvaluationRecord',
     'HistoricalEvaluationSection',
     'HistoricalEvaluationSourceKind',
+    'HistoricalTaxonomyResolutionStatus',
 ]

@@ -163,7 +163,6 @@ const READY_IMPORT_SESSION = {
   completedAt: null,
   expiresAt: '2026-04-12T08:00:00.000Z',
   sourceLabel: 'BasicEd.xlsx',
-  educationLevel: 'basic_ed' as const,
   academicYearLabel: '2026-2027',
   semesterLabel: '1st Semester',
   groupId: null,
@@ -172,6 +171,9 @@ const READY_IMPORT_SESSION = {
   templateId: 101,
   templateVersionNumber: 3,
   taxonomyMappings: [],
+  rowResolutions: [],
+  departmentResolutionOptions: [],
+  majorDepartmentResolutionOptions: [],
   duplicateCandidates: [],
   potentialDuplicateMode: null,
   result: null,
@@ -218,6 +220,14 @@ const IMPORT_ROWS_RESPONSE = {
       matchedStudentId: 11,
       matchedFacultyId: 12,
       matchedSubjectOfferingId: 13,
+      resolvedMajorDepartmentLabel: 'College',
+      resolvedDepartmentLabel: 'College of Nursing',
+      majorDepartmentResolutionStatus: 'provided' as const,
+      departmentResolutionStatus: 'provided' as const,
+      suggestedMajorDepartmentId: null,
+      suggestedMajorDepartmentLabel: null,
+      suggestedDepartmentId: null,
+      suggestedDepartmentLabel: null,
     },
   ],
   pagination: {
@@ -484,12 +494,64 @@ describe('HistoricalDataPage', () => {
       sessionId: 41,
       duplicateWarningsAcknowledged: false,
       potentialDuplicateMode: null,
-      educationLevelOverride: null,
       taxonomyMappings: [
         {
           labelType: 'department',
           sourceLabel: 'College of Nursing',
           targetId: 501,
+        },
+      ],
+      rowResolutions: [],
+    })
+  })
+
+  it('submits confirmed row-level resolutions when historical taxonomy is unresolved', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    routerStateMock.location.search = {
+      view: 'university_setup_historical_data',
+      importSessionId: '41',
+    }
+    getImportSessionMock.mockResolvedValueOnce({
+      ...READY_IMPORT_SESSION,
+      status: 'analysis_failed',
+      warningCount: 0,
+      errorCount: 1,
+      majorDepartmentResolutionOptions: [{ id: 301, label: 'College' }],
+    })
+    listImportRowsMock.mockResolvedValueOnce({
+      rows: [
+        {
+          ...IMPORT_ROWS_RESPONSE.rows[0],
+          status: 'error',
+          majorDepartmentLabel: '',
+          resolvedMajorDepartmentLabel: null,
+          majorDepartmentResolutionStatus: 'unresolved',
+          suggestedMajorDepartmentId: 301,
+          suggestedMajorDepartmentLabel: 'College',
+          messages: [
+            'Resolve major department before importing. Archive tier derives from major departments.',
+          ],
+        },
+      ],
+      pagination: IMPORT_ROWS_RESPONSE.pagination,
+    })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    expect(await screen.findByLabelText(/Major department/i)).toBeVisible()
+    await selectOptionByLabel(user, /Major department/i, /^College$/i)
+    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+
+    expect(applyImportMock).toHaveBeenCalledWith({
+      sessionId: 41,
+      duplicateWarningsAcknowledged: false,
+      potentialDuplicateMode: null,
+      taxonomyMappings: [],
+      rowResolutions: [
+        {
+          rowNumber: 2,
+          departmentTargetId: null,
+          majorDepartmentTargetId: 301,
         },
       ],
     })
@@ -538,8 +600,8 @@ describe('HistoricalDataPage', () => {
       sessionId: 41,
       duplicateWarningsAcknowledged: false,
       potentialDuplicateMode: 'skip_later',
-      educationLevelOverride: null,
       taxonomyMappings: [],
+      rowResolutions: [],
     })
   })
 
@@ -717,8 +779,8 @@ describe('HistoricalDataPage', () => {
       sessionId: 41,
       duplicateWarningsAcknowledged: false,
       potentialDuplicateMode: null,
-      educationLevelOverride: null,
       taxonomyMappings: [],
+      rowResolutions: [],
     })
     expect(
       screen.queryByRole('dialog', { name: /Import Historical Evaluations/i }),

@@ -749,10 +749,10 @@ export function createUniversityOverviewResponse(
     },
     collections: {
       comparison_chart: {
-        title: 'Department Scores',
+        title: 'Major Department Scores',
         items: [
-          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
-          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+          { label: 'Health Sciences', overall_score: 0.802, highlighted: false },
+          { label: 'Professional Studies', overall_score: 0.776, highlighted: false },
         ],
         is_single_member_scope: false,
       },
@@ -1500,10 +1500,10 @@ export function createUniversityDashboardResponse(
         { normalized_keyphrase: 'late feedback', frequency: 16, sentiment_label: 'negative' },
       ],
       comparison_chart: {
-        title: 'Department Scores',
+        title: 'Major Department Scores',
         items: [
-          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
-          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+          { label: 'Health Sciences', overall_score: 0.802, highlighted: false },
+          { label: 'Professional Studies', overall_score: 0.776, highlighted: false },
         ],
         is_single_member_scope: false,
       },

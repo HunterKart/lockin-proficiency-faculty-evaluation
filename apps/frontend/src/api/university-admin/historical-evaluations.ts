@@ -72,6 +72,14 @@ export type HistoricalEvaluationsImportRowPreview = HistoricalEvaluationsImportR
   matchedStudentId: number | null
   matchedFacultyId: number | null
   matchedSubjectOfferingId: number | null
+  resolvedMajorDepartmentLabel: string | null
+  resolvedDepartmentLabel: string | null
+  majorDepartmentResolutionStatus: 'provided' | 'confirmed' | 'unresolved'
+  departmentResolutionStatus: 'provided' | 'confirmed' | 'unresolved'
+  suggestedMajorDepartmentId: number | null
+  suggestedMajorDepartmentLabel: string | null
+  suggestedDepartmentId: number | null
+  suggestedDepartmentLabel: string | null
 }
 
 export type HistoricalEvaluationsImportDuplicateCandidate = {
@@ -123,14 +131,20 @@ export type HistoricalTaxonomyMappingSummary = {
   matchedAutomatically: boolean
 }
 
+export type HistoricalImportRowResolutionInput = {
+  rowNumber: number
+  departmentTargetId: number | null
+  majorDepartmentTargetId: number | null
+}
+
 export type HistoricalPotentialDuplicateMode = 'keep' | 'skip_later'
 
 export type HistoricalEvaluationsImportApplyPayload = {
   sessionId: number
   duplicateWarningsAcknowledged: boolean
   potentialDuplicateMode?: HistoricalPotentialDuplicateMode | null
-  educationLevelOverride?: 'basic_ed' | 'senior_high' | 'college' | null
   taxonomyMappings?: HistoricalTaxonomyMappingInput[]
+  rowResolutions?: HistoricalImportRowResolutionInput[]
 }
 
 export type HistoricalEvaluationsImportApplyResponse = {
@@ -171,7 +185,6 @@ export type HistoricalEvaluationsImportSession = {
   completedAt: string | null
   expiresAt: string
   sourceLabel: string
-  educationLevel: 'basic_ed' | 'senior_high' | 'college' | null
   academicYearLabel: string
   semesterLabel: string
   groupId: string | null
@@ -180,6 +193,9 @@ export type HistoricalEvaluationsImportSession = {
   templateId: number
   templateVersionNumber: number
   taxonomyMappings: HistoricalTaxonomyMappingSummary[]
+  rowResolutions: HistoricalImportRowResolutionInput[]
+  departmentResolutionOptions: HistoricalTaxonomyMappingOption[]
+  majorDepartmentResolutionOptions: HistoricalTaxonomyMappingOption[]
   duplicateCandidates: HistoricalEvaluationsImportDuplicateCandidate[]
   potentialDuplicateMode: HistoricalPotentialDuplicateMode | null
   result: HistoricalEvaluationsImportApplyResponse | null
@@ -253,8 +269,8 @@ export async function applyHistoricalEvaluationsImport(
       sessionId: payload.sessionId,
       duplicateWarningsAcknowledged: payload.duplicateWarningsAcknowledged,
       potentialDuplicateMode: payload.potentialDuplicateMode ?? null,
-      educationLevelOverride: payload.educationLevelOverride ?? null,
       taxonomyMappings: payload.taxonomyMappings ?? [],
+      rowResolutions: payload.rowResolutions ?? [],
     },
   )
   return response.data

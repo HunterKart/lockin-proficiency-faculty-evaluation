@@ -2077,7 +2077,10 @@ class EvaluationReportsService(FacultyDirectoryService):
                 faculty_meta.get('faculty_name')
                 or self._historical_faculty_name(record)
                 or f'Faculty {record.faculty_user_id}',
-                faculty_meta.get('department_name') or record.department_label or '—',
+                record.resolved_department_label
+                or record.department_label
+                or faculty_meta.get('department_name')
+                or '—',
                 subject_meta.get('code') or '—',
                 subject_meta.get('name') or record.subject_title or '—',
                 self._format_timestamp(record.registered_on),

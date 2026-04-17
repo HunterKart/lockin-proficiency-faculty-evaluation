@@ -4,8 +4,10 @@ from copy import deepcopy
 from decimal import Decimal
 from io import BytesIO
 
+import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
 import app.jobs.evaluation_analysis as analysis_jobs
 import pytest
+from app.core.config import settings
 from app.models.academic import (
     Modality,
     ModalityName,
@@ -15,6 +17,7 @@ from app.models.academic import (
     SubjectOffering,
     SubjectType,
 )
+from app.models.department import Department
 from app.models.evaluations import (
     EvaluationTemplate,
     EvaluationTemplateVersion,
@@ -35,7 +38,9 @@ from app.models.historical_evaluations import (
     HistoricalEvaluationOpenResponse,
     HistoricalEvaluationRecord,
     HistoricalEvaluationSection,
+    HistoricalTaxonomyResolutionStatus,
 )
+from app.models.major_department import MajorDepartment, MajorDepartmentEducationLevel
 from app.models.role import RoleName
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
@@ -186,7 +191,6 @@ async def _seed_student_template(
 def _historical_import_metadata(*, template: EvaluationTemplate) -> dict[str, str]:
     return {
         'source_label': 'College.xlsx',
-        'education_level': 'college',
         'academic_year_label': '2024-2025',
         'semester_label': '1st Semester',
         'template_id': str(template.id),
@@ -203,6 +207,9 @@ def _canonical_csv_payload(
     registered_on: str = '8/12/2024 16:40',
     active_term: str = '2024-2025 1st sem',
     major_department: str = 'College',
+    department: str = 'College of Nursing',
+    program: str = 'BSN',
+    class_section: str = 'BSN-1A',
     subject_title: str = 'BRN CHEM 101',
     open_responses: tuple[str, ...] = ('Respectful teacher',),
     section_counts: tuple[int, ...] = PARTNER_SECTION_COUNTS,
@@ -235,9 +242,9 @@ def _canonical_csv_payload(
         'OCAÑA',
         'MARY JOYCE',
         major_department,
-        'College of Nursing',
-        'BSN',
-        'BSN-1A',
+        department,
+        program,
+        class_section,
         '39016',
         subject_title,
         '',
@@ -444,6 +451,35 @@ async def _seed_historical_matching_context(
     return template, offering
 
 
+async def _seed_historical_taxonomy(
+    db_session: AsyncSession,
+    *,
+    university_id: int,
+    major_name: str,
+    major_code: str,
+    education_level: MajorDepartmentEducationLevel,
+    department_name: str,
+    department_code: str,
+) -> tuple[MajorDepartment, Department]:
+    major_department = MajorDepartment(
+        university_id=university_id,
+        name=major_name,
+        code=major_code,
+        education_level=education_level,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    department = Department(
+        university_id=university_id,
+        major_department_id=major_department.id,
+        name=department_name,
+        short_name=department_code,
+    )
+    db_session.add(department)
+    await db_session.flush()
+    return major_department, department
+
+
 @pytest.mark.asyncio
 async def test_download_historical_import_template_uses_selected_template_structure(
     api_client: AsyncClient,
@@ -527,6 +563,22 @@ async def test_analyze_historical_import_csv_matches_current_records(
             subject_type=SubjectType.STANDARD,
         )
     )
+    major_department = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    db_session.add(
+        Department(
+            university_id=admin_context.university.id,
+            major_department_id=major_department.id,
+            name='College of Nursing',
+            short_name='CON',
+        )
+    )
     template, _ = await _seed_student_template(db_session, admin_context=admin_context)
     await db_session.commit()
 
@@ -576,6 +628,16 @@ async def test_analyze_historical_import_xlsx_accepts_partner_aliases_and_real_t
 ) -> None:
     await login_admin(api_client, admin_context)
     template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='Basic Education',
+        major_code='BED',
+        education_level=MajorDepartmentEducationLevel.BASIC_ED,
+        department_name='Junior High School',
+        department_code='JHS',
+    )
+    await db_session.commit()
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
@@ -809,13 +871,30 @@ async def test_analyze_historical_import_returns_row_error_for_blank_registered_
 
 
 @pytest.mark.asyncio
-async def test_analyze_historical_import_returns_row_error_for_blank_major_department(
+async def test_analyze_historical_import_blocks_blank_major_department_and_suggests_resolution(
     api_client: AsyncClient,
     admin_context: AdminContext,
     db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
     template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    major_department = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    db_session.add(
+        Department(
+            university_id=admin_context.university.id,
+            major_department_id=major_department.id,
+            name='College of Nursing',
+            short_name='CON',
+        )
+    )
+    await db_session.commit()
 
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
@@ -840,6 +919,7 @@ async def test_analyze_historical_import_returns_row_error_for_blank_major_depar
     assert session_response.status_code == status.HTTP_200_OK, session_response.text
     session_body = session_response.json()
     assert session_body['status'] == 'analysis_failed'
+    assert session_body['warningCount'] == 0
     assert session_body['errorCount'] == 1
 
     rows_response = await api_client.get(
@@ -848,9 +928,143 @@ async def test_analyze_historical_import_returns_row_error_for_blank_major_depar
     )
     rows_body = rows_response.json()
     assert rows_body['rows'][0]['majorDepartmentLabel'] == ''
-    assert 'major department is required.' in [
-        message.lower() for message in rows_body['rows'][0]['messages']
-    ]
+    assert rows_body['rows'][0]['status'] == 'error'
+    assert rows_body['rows'][0]['majorDepartmentResolutionStatus'] == 'unresolved'
+    assert rows_body['rows'][0]['suggestedMajorDepartmentLabel'] == 'College'
+    assert any(
+        message.lower().startswith('resolve major department before importing.')
+        for message in rows_body['rows'][0]['messages']
+    )
+
+
+@pytest.mark.asyncio
+async def test_analyze_historical_import_blocks_when_referenced_major_department_has_no_tier(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    major_department = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+        education_level=None,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    db_session.add(
+        Department(
+            university_id=admin_context.university.id,
+            major_department_id=major_department.id,
+            name='College of Nursing',
+            short_name='CON',
+        )
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['status'] == 'error'
+    assert any(
+        message.lower().startswith('assigned major department has no education level.')
+        for message in rows_body['rows'][0]['messages']
+    )
+
+
+@pytest.mark.asyncio
+async def test_apply_historical_import_derives_archive_level_from_resolved_major(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    template = await db_session.get(EvaluationTemplate, 1)
+    assert template is not None
+    major_department = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    db_session.add(
+        Department(
+            university_id=admin_context.university.id,
+            major_department_id=major_department.id,
+            name='Computing and Data Studies',
+            short_name='CDS',
+        )
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(
+                    major_department='',
+                    department='Computing and Data Studies',
+                    program='',
+                    class_section='SEC-A',
+                ),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['warningCount'] == 0
+    assert session_body['errorCount'] == 1
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['majorDepartmentLabel'] == ''
+    assert rows_body['rows'][0]['status'] == 'error'
+    assert rows_body['rows'][0]['suggestedMajorDepartmentLabel'] == 'College'
 
 
 @pytest.mark.asyncio
@@ -1015,6 +1229,15 @@ async def test_apply_list_and_download_historical_archive(
     )
     db_session.add(offering)
     template, version = await _seed_student_template(db_session, admin_context=admin_context)
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
     offering_id = offering.id
     version_id = version.id
     template_name = template.name
@@ -1113,6 +1336,259 @@ async def test_apply_list_and_download_historical_archive(
 
 
 @pytest.mark.asyncio
+async def test_apply_historical_import_preserves_raw_major_snapshot_on_resolution(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    offering_id = int(offering.id)
+    major_department = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+    )
+    db_session.add(major_department)
+    await db_session.flush()
+    department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=major_department.id,
+        name='College of Nursing',
+        short_name='CON',
+    )
+    db_session.add(department)
+    await db_session.flush()
+    major_department_id = int(major_department.id)
+    department_id = int(department.id)
+    await db_session.commit()
+    await db_session.refresh(offering)
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(major_department=''),
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    apply_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={
+            'sessionId': session_id,
+            'taxonomyMappings': [
+                {
+                    'labelType': 'department',
+                    'sourceLabel': 'College of Nursing',
+                    'targetId': department_id,
+                }
+            ],
+            'rowResolutions': [
+                {
+                    'rowNumber': 2,
+                    'majorDepartmentTargetId': major_department_id,
+                }
+            ],
+        },
+    )
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    archive = await db_session.get(HistoricalEvaluationArchive, session_body['result']['archiveId'])
+    assert archive is not None
+    assert archive.education_level.value == 'college'
+
+    record = await db_session.scalar(
+        select(HistoricalEvaluationRecord).where(
+            HistoricalEvaluationRecord.archive_id == archive.id
+        )
+    )
+    assert record is not None
+    assert record.subject_offering_id == offering_id
+    assert record.major_department_label == ''
+    assert record.resolved_major_department_label == 'College'
+    assert record.major_department_resolution_status is HistoricalTaxonomyResolutionStatus.CONFIRMED
+    assert record.major_department_id == major_department_id
+    assert record.department_label == 'College of Nursing'
+    assert record.resolved_department_label == 'College of Nursing'
+    assert record.department_resolution_status is HistoricalTaxonomyResolutionStatus.PROVIDED
+    assert record.department_id == department_id
+
+
+@pytest.mark.asyncio
+async def test_historical_results_keep_snapshot_rollups_after_assignment_changes(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        analysis_results_endpoint_module,
+        'get_settings',
+        lambda: settings.model_copy(update={'analysis_pipeline_enabled': True}),
+    )
+    await login_admin(api_client, admin_context)
+    template, offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    faculty_id = int(offering.faculty_id)
+    historical_major = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+    )
+    current_major = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='Allied Health',
+        code='AH',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+    )
+    db_session.add_all([historical_major, current_major])
+    await db_session.flush()
+    historical_department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=historical_major.id,
+        name='College of Nursing',
+        short_name='CON',
+    )
+    current_department = Department(
+        university_id=admin_context.university.id,
+        major_department_id=current_major.id,
+        name='School of Allied Health',
+        short_name='SAH',
+    )
+    db_session.add_all([historical_department, current_department])
+    await db_session.flush()
+    historical_major_id = int(historical_major.id)
+    historical_department_id = int(historical_department.id)
+    current_department_id = int(current_department.id)
+    await db_session.commit()
+    await db_session.refresh(offering)
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    apply_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={
+            'sessionId': session_id,
+            'taxonomyMappings': [
+                {
+                    'labelType': 'major_department',
+                    'sourceLabel': 'College',
+                    'targetId': historical_major_id,
+                },
+                {
+                    'labelType': 'department',
+                    'sourceLabel': 'College of Nursing',
+                    'targetId': historical_department_id,
+                },
+            ],
+        },
+    )
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    archive_id = session_response.json()['result']['archiveId']
+    archive = await db_session.get(HistoricalEvaluationArchive, archive_id)
+    assert archive is not None
+
+    faculty = await db_session.get(User, faculty_id)
+    assert faculty is not None
+    faculty.department_id = current_department_id
+    db_session.add(faculty)
+    await db_session.commit()
+
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun)
+        .join(
+            EvaluationAnalysisTimeframe,
+            EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+        )
+        .where(EvaluationAnalysisTimeframe.source_archive_id == archive.id)
+    )
+    assert run is not None
+    result = await _run_historical_analysis_run(db_session, run_id=int(run.id))
+    assert result.action == 'completed'
+
+    department_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/overview',
+        params={
+            'timeframe_id': run.timeframe_id,
+            'scope': 'department',
+            'department_id': historical_department_id,
+        },
+    )
+    assert department_response.status_code == status.HTTP_200_OK, department_response.text
+    department_body = department_response.json()
+    assert department_body['empty_state'] == {'is_empty': False, 'reason': None}
+    assert department_body['summary']['overall_score'] is not None
+
+    moved_department_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/overview',
+        params={
+            'timeframe_id': run.timeframe_id,
+            'scope': 'department',
+            'department_id': current_department_id,
+        },
+    )
+    assert moved_department_response.status_code == status.HTTP_200_OK, (
+        moved_department_response.text
+    )
+    moved_department_body = moved_department_response.json()
+    assert moved_department_body['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_scope_results',
+    }
+
+    university_response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/overview',
+        params={
+            'timeframe_id': run.timeframe_id,
+            'scope': 'university',
+        },
+    )
+    assert university_response.status_code == status.HTTP_200_OK, university_response.text
+    university_body = university_response.json()
+    assert university_body['collections']['comparison_chart']['title'] == 'Major Department Scores'
+    assert university_body['collections']['comparison_chart']['items'][0]['label'] == 'College'
+
+
+@pytest.mark.asyncio
 async def test_apply_historical_import_revalidates_template_mismatch(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -1120,7 +1596,17 @@ async def test_apply_historical_import_revalidates_template_mismatch(
 ) -> None:
     await login_admin(api_client, admin_context)
     template, version = await _seed_student_template(db_session, admin_context=admin_context)
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
     version_payload = deepcopy(version.payload)
+    await db_session.commit()
 
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
@@ -1194,6 +1680,16 @@ async def test_apply_historical_import_keeps_potential_duplicates_when_requested
         admin_context=admin_context,
         roles=roles,
     )
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    await db_session.commit()
     canonical_csv = _canonical_csv_payload()
     duplicate_csv = canonical_csv + canonical_csv.splitlines()[1] + '\n'
 
@@ -1247,6 +1743,16 @@ async def test_apply_historical_import_skips_later_potential_duplicates_when_req
         admin_context=admin_context,
         roles=roles,
     )
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    await db_session.commit()
     canonical_csv = _canonical_csv_payload()
     duplicate_csv = canonical_csv + canonical_csv.splitlines()[1] + '\n'
 
@@ -1351,6 +1857,15 @@ async def test_historical_import_matches_term_aware_alias_and_analysis_run_compl
     )
     db_session.add(offering)
     template, _version = await _seed_student_template(db_session, admin_context=admin_context)
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=university_id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
     offering_id = offering.id
     await db_session.commit()
 

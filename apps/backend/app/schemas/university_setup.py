@@ -384,7 +384,6 @@ class HistoricalEvaluationOpenResponseInput(CamelCaseModel):
 
 class HistoricalEvaluationsImportMetadata(CamelCaseModel):
     source_label: str = Field(..., min_length=1, max_length=255)
-    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     academic_year_label: str = Field(..., min_length=1, max_length=32)
     semester_label: str = Field(..., min_length=1, max_length=32)
     group_id: str | None = Field(default=None, min_length=1, max_length=36)
@@ -407,7 +406,7 @@ class HistoricalEvaluationsImportRowInput(CamelCaseModel):
     faculty_school_id: str | None = Field(default=None, max_length=100)
     faculty_last_name: str = Field(..., min_length=1, max_length=255)
     faculty_first_name: str = Field(..., min_length=1, max_length=255)
-    major_department_label: str = Field(..., min_length=1, max_length=255)
+    major_department_label: str = Field(default='', max_length=255)
     department_label: str | None = Field(default=None, max_length=255)
     program_label: str | None = Field(default=None, max_length=255)
     class_section_label: str | None = Field(default=None, max_length=120)
@@ -430,9 +429,17 @@ class HistoricalEvaluationsImportRowPreview(CamelCaseModel):
     faculty_school_id: str | None = Field(default=None, max_length=100)
     faculty_last_name: str = Field(..., max_length=255)
     faculty_first_name: str = Field(..., max_length=255)
-    major_department_label: str = Field(..., max_length=255)
+    major_department_label: str = Field(default='', max_length=255)
     department_label: str | None = Field(default=None, max_length=255)
     program_label: str | None = Field(default=None, max_length=255)
+    resolved_major_department_label: str | None = Field(default=None, max_length=255)
+    resolved_department_label: str | None = Field(default=None, max_length=255)
+    major_department_resolution_status: Literal['provided', 'confirmed', 'unresolved']
+    department_resolution_status: Literal['provided', 'confirmed', 'unresolved']
+    suggested_major_department_id: int | None = Field(default=None, ge=1)
+    suggested_major_department_label: str | None = None
+    suggested_department_id: int | None = Field(default=None, ge=1)
+    suggested_department_label: str | None = None
     class_section_label: str | None = Field(default=None, max_length=120)
     active_term_label: str | None = Field(default=None, max_length=64)
     registered_on: str = Field(..., max_length=64)
@@ -471,8 +478,8 @@ class HistoricalEvaluationsImportApplyRequest(CamelCaseModel):
     session_id: int = Field(..., ge=1)
     duplicate_warnings_acknowledged: bool = False
     potential_duplicate_mode: Literal['keep', 'skip_later'] | None = None
-    education_level_override: Literal['basic_ed', 'senior_high', 'college'] | None = None
     taxonomy_mappings: list[HistoricalTaxonomyMappingInput] = Field(default_factory=list)
+    row_resolutions: list[HistoricalImportRowResolutionInput] = Field(default_factory=list)
 
 
 class HistoricalTaxonomyMappingInput(CamelCaseModel):
@@ -495,6 +502,12 @@ class HistoricalTaxonomyMappingSummary(CamelCaseModel):
     matched_automatically: bool = False
 
 
+class HistoricalImportRowResolutionInput(CamelCaseModel):
+    row_number: int = Field(..., ge=2)
+    department_target_id: int | None = Field(default=None, ge=1)
+    major_department_target_id: int | None = Field(default=None, ge=1)
+
+
 class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
     archive_id: int = Field(..., ge=1)
     rows_detected: int = Field(..., ge=0)
@@ -507,7 +520,6 @@ class HistoricalEvaluationsImportApplyResponse(CamelCaseModel):
 
 class HistoricalEvaluationsImportSessionResponse(UniversitySetupImportSessionBase):
     source_label: str
-    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     academic_year_label: str
     semester_label: str
     group_id: str | None = None
@@ -516,6 +528,13 @@ class HistoricalEvaluationsImportSessionResponse(UniversitySetupImportSessionBas
     template_id: int = Field(..., ge=1)
     template_version_number: int = Field(..., ge=1)
     taxonomy_mappings: list[HistoricalTaxonomyMappingSummary] = Field(default_factory=list)
+    row_resolutions: list[HistoricalImportRowResolutionInput] = Field(default_factory=list)
+    department_resolution_options: list[HistoricalTaxonomyMappingOption] = Field(
+        default_factory=list
+    )
+    major_department_resolution_options: list[HistoricalTaxonomyMappingOption] = Field(
+        default_factory=list
+    )
     duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = Field(
         default_factory=list
     )
@@ -577,12 +596,14 @@ class MajorDepartmentOption(CamelCaseModel):
     id: int
     name: str
     short_name: str | None = None
+    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     archived_at: str | None = None
 
 
 class MajorDepartmentCreateRequest(CamelCaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     short_name: str = Field(..., min_length=1, max_length=50)
+    education_level: Literal['basic_ed', 'senior_high', 'college']
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -590,6 +611,7 @@ class MajorDepartmentCreateRequest(CamelCaseModel):
 class MajorDepartmentUpdateRequest(CamelCaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     short_name: str = Field(..., min_length=1, max_length=50)
+    education_level: Literal['basic_ed', 'senior_high', 'college']
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -613,6 +635,7 @@ class DepartmentsProgramsImportRowInput(CamelCaseModel):
     row_type: Literal['major_department', 'department', 'program']
     entity_code: str = Field(..., min_length=1, max_length=50)
     entity_name: str = Field(..., min_length=1, max_length=255)
+    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     major_department_alias: str | None = Field(default=None, max_length=50)
     department_alias: str | None = Field(default=None, max_length=50)
     head_school_id: str | None = Field(default=None, max_length=100)

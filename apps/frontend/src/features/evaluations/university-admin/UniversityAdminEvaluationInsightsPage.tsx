@@ -787,7 +787,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
             {selectionState.scope === 'university' ? (
               <>
                 <ResultsComparisonCard
-                  title={response.collections.comparison_chart.title || 'Department Scores'}
+                  title={response.collections.comparison_chart.title || 'Major Department Scores'}
                   comparison={response.collections.comparison_chart}
                   fullWidth
                   chartScrollable

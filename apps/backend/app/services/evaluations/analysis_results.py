@@ -38,6 +38,7 @@ from app.models.evaluations_analysis import (
     EvaluationUniversityResult,
 )
 from app.models.historical_evaluations import HistoricalEvaluationRecord
+from app.models.major_department import MajorDepartment
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
     AnalysisDashboardCollections,
@@ -549,6 +550,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             aggregation=aggregation,
             department_id=int(user.department_id),
             preview_limit=5,
+            run=resolved.run,
         )
         criterion_titles = self._criterion_title_map_for_resolved(resolved)
         return DepartmentSummaryResponse(
@@ -626,6 +628,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             aggregation=aggregation,
             department_id=int(user.department_id),
             preview_limit=None,
+            run=resolved.run,
         )
         return DepartmentDetailResponse(
             scope=scope,
@@ -1039,6 +1042,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             aggregation=aggregation,
             faculty_id=user.id,
             department_id=user.department_id,
+            run=resolved.run,
         )
         previous_score = trend_points[-2].overall_score if len(trend_points) >= 2 else None
         return FacultyDashboardResponse(
@@ -1189,18 +1193,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 ),
                 keyword_summary=self._build_scope_keyword_summary(qualitative_rows),
                 comparison_chart=AnalysisDashboardComparison(
-                    title='Department Scores',
-                    items=[
-                        AnalysisDashboardComparisonItem(
-                            label=item.department_name,
-                            overall_score=item.overall_score,
-                            highlighted=False,
-                        )
-                        for item in await self._university_department_items(
-                            aggregation=aggregation,
-                            preview_limit=None,
-                        )
-                    ],
+                    title='Major Department Scores',
+                    items=await self._major_department_comparison_items(
+                        run=resolved.run,
+                        aggregation=aggregation,
+                    ),
                     is_single_member_scope=False,
                 ),
             ),
@@ -2029,7 +2026,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         if resolved.run is None:
             return self._open_ended_responses_page(items=[], page=page, page_size=page_size)
 
-        faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
+        faculty_ids = await self._faculty_ids_for_department(
+            department_id=department_id,
+            run=resolved.run,
+        )
         if not faculty_ids:
             return self._open_ended_responses_page(items=[], page=page, page_size=page_size)
 
@@ -2210,10 +2210,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             if faculty_ids is not None:
                 stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id.in_(faculty_ids))
             if department_id is not None:
-                faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
-                if not faculty_ids:
-                    return 0
-                stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id.in_(faculty_ids))
+                stmt = stmt.where(HistoricalEvaluationRecord.department_id == department_id)
             if subject_id is not None:
                 stmt = stmt.where(HistoricalEvaluationRecord.subject_id == subject_id)
             rows = (await self.session.execute(stmt)).scalars().all()
@@ -2243,13 +2240,58 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         rows = (await self.session.execute(stmt)).scalars().all()
         return len(rows)
 
-    async def _faculty_ids_for_department(self, *, department_id: int) -> list[int]:
+    async def _faculty_ids_for_department(
+        self,
+        *,
+        department_id: int,
+        run: EvaluationAnalysisRun | None = None,
+    ) -> list[int]:
+        if run is not None and run.timeframe.source_archive_id is not None:
+            faculty_ids = (
+                await self.session.execute(
+                    select(HistoricalEvaluationRecord.faculty_user_id)
+                    .where(
+                        HistoricalEvaluationRecord.archive_id == run.timeframe.source_archive_id,
+                        HistoricalEvaluationRecord.department_id == department_id,
+                        HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+                    )
+                    .distinct()
+                )
+            ).scalars()
+            return [int(faculty_id) for faculty_id in faculty_ids.all() if faculty_id is not None]
         faculty_ids = (
             (await self.session.execute(select(User.id).where(User.department_id == department_id)))
             .scalars()
             .all()
         )
         return [int(faculty_id) for faculty_id in faculty_ids]
+
+    async def _historical_department_id_for_faculty(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        faculty_id: int,
+    ) -> int | None:
+        if run.timeframe.source_archive_id is None:
+            return None
+        department_ids = {
+            int(department_id)
+            for department_id in (
+                await self.session.execute(
+                    select(HistoricalEvaluationRecord.department_id).where(
+                        HistoricalEvaluationRecord.archive_id == run.timeframe.source_archive_id,
+                        HistoricalEvaluationRecord.faculty_user_id == faculty_id,
+                        HistoricalEvaluationRecord.department_id.is_not(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+            if department_id is not None
+        }
+        if len(department_ids) != 1:
+            return None
+        return next(iter(department_ids))
 
     async def _load_scope_qualitative_rows(
         self,
@@ -2634,16 +2676,23 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         desired_assessment: str | None,
     ) -> _ResolvedResultRun:
         for resolved in resolved_runs:
-            if int(resolved.period.id) == anchor_period_id:
+            if resolved.period is not None and int(resolved.period.id) == anchor_period_id:
                 return resolved
         if desired_assessment is not None:
             for resolved in resolved_runs:
-                if resolved.period.assessment_period == desired_assessment:
+                if (
+                    resolved.period is not None
+                    and resolved.period.assessment_period == desired_assessment
+                ):
                     return resolved
         return sorted(
             resolved_runs,
             key=lambda item: (
-                self._assessment_period_sort_value(item.period.assessment_period),
+                (
+                    self._assessment_period_sort_value(item.period.assessment_period)
+                    if item.period is not None
+                    else 0
+                ),
                 item.run.triggered_at,
                 int(item.run.id),
             ),
@@ -2656,7 +2705,13 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         aggregation: AnalysisAggregationResult,
         faculty_id: int,
         department_id: int | None,
+        run: EvaluationAnalysisRun,
     ) -> AnalysisDashboardComparison:
+        if run.timeframe.source_archive_id is not None:
+            department_id = await self._historical_department_id_for_faculty(
+                run=run,
+                faculty_id=faculty_id,
+            )
         faculty_bundle = self._find_faculty_bundle(aggregation=aggregation, faculty_id=faculty_id)
         department_result = (
             None
@@ -2670,6 +2725,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 aggregation=aggregation,
                 department_id=int(department_id),
                 preview_limit=None,
+                run=run,
             )
         )
         return AnalysisDashboardComparison(
@@ -2806,6 +2862,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     aggregation=aggregation,
                     faculty_id=faculty_id,
                     department_id=department_id,
+                    run=resolved.run,
                 ),
             ),
             self_available=self_available,
@@ -2873,7 +2930,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 self_available=self_available,
             )
 
-        faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
+        faculty_ids = await self._faculty_ids_for_department(
+            department_id=department_id,
+            run=resolved.run,
+        )
         qualitative_rows = await self._load_scope_qualitative_rows(
             run_id=resolved.run.id,
             faculty_ids=faculty_ids,
@@ -3103,6 +3163,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     aggregation=combined,
                     faculty_id=faculty_id,
                     department_id=department_id,
+                    run=resolved.run,
                 ),
                 criteria_breakdown=self._build_overview_criteria_breakdown(
                     resolved=resolved,
@@ -3204,7 +3265,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             run=resolved.run,
             evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
         )
-        faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
+        faculty_ids = await self._faculty_ids_for_department(
+            department_id=department_id,
+            run=resolved.run,
+        )
         student_rows = await self._load_scope_qualitative_rows(
             run_id=resolved.run.id,
             faculty_ids=faculty_ids,
@@ -3353,17 +3417,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             ),
             collections=AnalysisOverviewCollections(
                 comparison_chart=AnalysisDashboardComparison(
-                    title='Department Scores',
-                    items=[
-                        AnalysisDashboardComparisonItem(
-                            label=item.department_name,
-                            overall_score=item.overall_score,
-                        )
-                        for item in await self._university_department_items(
-                            aggregation=combined,
-                            preview_limit=None,
-                        )
-                    ],
+                    title='Major Department Scores',
+                    items=await self._major_department_comparison_items(
+                        run=resolved.run,
+                        aggregation=combined,
+                    ),
                 ),
                 criteria_breakdown=self._build_overview_criteria_breakdown(
                     resolved=resolved,
@@ -4132,7 +4190,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 self_available=self_available,
             )
 
-        faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
+        faculty_ids = await self._faculty_ids_for_department(
+            department_id=department_id,
+            run=resolved.run,
+        )
         bindings = self._template_bindings(resolved)
         sections: list[AnalysisTemplateDetailSection] = []
         roles = (
@@ -4460,9 +4521,14 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         aggregation: AnalysisAggregationResult,
         department_id: int,
         preview_limit: int | None,
+        run: EvaluationAnalysisRun | None = None,
     ) -> list[DepartmentFacultyResultItem]:
-        faculty_ids = [int(row.faculty_id) for row in aggregation.faculty_composite_results]
-        faculty_map = await self._faculty_user_map(faculty_ids)
+        scoped_faculty_ids = set(
+            await self._faculty_ids_for_department(department_id=department_id, run=run)
+        )
+        if not scoped_faculty_ids:
+            return []
+        faculty_map = await self._faculty_user_map(sorted(scoped_faculty_ids))
         quantitative_map = {
             int(row.faculty_id): row for row in aggregation.faculty_quantitative_results
         }
@@ -4471,15 +4537,20 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         }
         items: list[DepartmentFacultyResultItem] = []
         for composite in aggregation.faculty_composite_results:
-            faculty_meta = faculty_map.get(int(composite.faculty_id))
-            if faculty_meta is None or faculty_meta.get('department_id') != department_id:
+            faculty_id = int(composite.faculty_id)
+            if faculty_id not in scoped_faculty_ids:
                 continue
-            quantitative = quantitative_map[int(composite.faculty_id)]
-            qualitative = qualitative_map[int(composite.faculty_id)]
+            faculty_meta = faculty_map.get(faculty_id)
+            quantitative = quantitative_map[faculty_id]
+            qualitative = qualitative_map[faculty_id]
             items.append(
                 DepartmentFacultyResultItem(
-                    faculty_id=int(composite.faculty_id),
-                    faculty_name=str(faculty_meta['faculty_name']),
+                    faculty_id=faculty_id,
+                    faculty_name=(
+                        str(faculty_meta['faculty_name'])
+                        if faculty_meta is not None
+                        else f'Faculty {faculty_id}'
+                    ),
                     overall_score=self._as_float(composite.overall_score),
                     quantitative_score_normalized=self._as_float(
                         quantitative.quantitative_score_normalized
@@ -4500,6 +4571,86 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         )
         if preview_limit is not None:
             return items[:preview_limit]
+        return items
+
+    async def _major_department_comparison_items(
+        self,
+        *,
+        run: EvaluationAnalysisRun,
+        aggregation: AnalysisAggregationResult,
+    ) -> list[AnalysisDashboardComparisonItem]:
+        score_by_faculty = {
+            int(row.faculty_id): self._as_float(row.overall_score)
+            for row in aggregation.faculty_composite_results
+            if row.overall_score is not None
+        }
+        score_by_faculty = {
+            faculty_id: score for faculty_id, score in score_by_faculty.items() if score is not None
+        }
+        if not score_by_faculty:
+            return []
+
+        grouped_scores: dict[str, list[float]] = defaultdict(list)
+        if run.timeframe.source_archive_id is not None:
+            historical_rows = (
+                await self.session.execute(
+                    select(
+                        HistoricalEvaluationRecord.faculty_user_id,
+                        HistoricalEvaluationRecord.resolved_major_department_label,
+                    )
+                    .where(
+                        HistoricalEvaluationRecord.archive_id == run.timeframe.source_archive_id,
+                        HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+                        HistoricalEvaluationRecord.resolved_major_department_label.is_not(None),
+                    )
+                    .distinct()
+                )
+            ).all()
+            labels_by_faculty: dict[int, set[str]] = defaultdict(set)
+            for faculty_id, major_label in historical_rows:
+                if faculty_id is None:
+                    continue
+                normalized_label = str(major_label or '').strip()
+                if not normalized_label:
+                    continue
+                labels_by_faculty[int(faculty_id)].add(normalized_label)
+            for faculty_id, labels in labels_by_faculty.items():
+                score = score_by_faculty.get(faculty_id)
+                if score is None or len(labels) != 1:
+                    continue
+                grouped_scores[next(iter(labels))].append(score)
+        else:
+            faculty_rows = (
+                await self.session.execute(
+                    select(User.id, MajorDepartment.name)
+                    .join(Department, Department.id == User.department_id)
+                    .join(MajorDepartment, MajorDepartment.id == Department.major_department_id)
+                    .where(User.id.in_(sorted(score_by_faculty)))
+                )
+            ).all()
+            for faculty_id, major_name in faculty_rows:
+                score = score_by_faculty.get(int(faculty_id))
+                normalized_label = str(major_name or '').strip()
+                if score is None or not normalized_label:
+                    continue
+                grouped_scores[normalized_label].append(score)
+
+        items = [
+            AnalysisDashboardComparisonItem(
+                label=label,
+                overall_score=mean(scores),
+                highlighted=False,
+            )
+            for label, scores in grouped_scores.items()
+            if scores
+        ]
+        items.sort(
+            key=lambda item: (
+                item.overall_score is None,
+                -(item.overall_score or 0.0),
+                item.label.lower(),
+            )
+        )
         return items
 
     async def _university_department_items(
