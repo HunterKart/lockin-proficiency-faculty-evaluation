@@ -40,6 +40,27 @@ export type UniversitySetupEnrollment = {
   archivedAt: string | null
 }
 
+export type UniversitySetupEnrollmentClosedTermArchiveOption = {
+  schoolTermId: number
+  academicTermLabel: string
+  activeEnrollmentCount: number
+}
+
+export type UniversitySetupEnrollmentClosedTermArchivePreviewResponse = {
+  terms: UniversitySetupEnrollmentClosedTermArchiveOption[]
+  totalEligibleEnrollments: number
+}
+
+export type UniversitySetupEnrollmentClosedTermArchivePayload = {
+  schoolTermId: number
+}
+
+export type UniversitySetupEnrollmentClosedTermArchiveResponse = {
+  schoolTermId: number
+  academicTermLabel: string
+  archivedEnrollmentCount: number
+}
+
 export type UniversitySetupEnrollmentsResponse = {
   enrollments: UniversitySetupEnrollment[]
   students: UniversitySetupEnrollmentStudentOption[]
@@ -196,6 +217,23 @@ export async function createUniversitySetupEnrollment(
 ): Promise<UniversitySetupEnrollment> {
   const response = await apiClient.post<UniversitySetupEnrollment>(
     '/api/v1/university-admin/university-setup/enrollments',
+    payload,
+  )
+  return response.data
+}
+
+export async function getUniversitySetupEnrollmentClosedTermArchivePreview(): Promise<UniversitySetupEnrollmentClosedTermArchivePreviewResponse> {
+  const response = await apiClient.get<UniversitySetupEnrollmentClosedTermArchivePreviewResponse>(
+    '/api/v1/university-admin/university-setup/enrollments/closed-term-archive-preview',
+  )
+  return response.data
+}
+
+export async function archiveUniversitySetupClosedTermEnrollments(
+  payload: UniversitySetupEnrollmentClosedTermArchivePayload,
+): Promise<UniversitySetupEnrollmentClosedTermArchiveResponse> {
+  const response = await apiClient.post<UniversitySetupEnrollmentClosedTermArchiveResponse>(
+    '/api/v1/university-admin/university-setup/enrollments/closed-term-archive',
     payload,
   )
   return response.data

@@ -11,9 +11,11 @@ import {
   analyzeUniversitySetupEnrollmentImport,
   applyUniversitySetupEnrollmentImport,
   archiveUniversitySetupEnrollment,
+  archiveUniversitySetupClosedTermEnrollments,
   createUniversitySetupEnrollment,
   discardUniversitySetupEnrollmentImportSession,
   downloadEnrollmentImportTemplate,
+  getUniversitySetupEnrollmentClosedTermArchivePreview,
   getActiveUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentImportSession,
   listUniversitySetupEnrollmentStudentOptions,
@@ -54,11 +56,13 @@ vi.mock('@/api/university-admin/enrollments', () => ({
   createUniversitySetupEnrollment: vi.fn(),
   updateUniversitySetupEnrollment: vi.fn(),
   archiveUniversitySetupEnrollment: vi.fn(),
+  archiveUniversitySetupClosedTermEnrollments: vi.fn(),
   restoreUniversitySetupEnrollment: vi.fn(),
   analyzeUniversitySetupEnrollmentImport: vi.fn(),
   applyUniversitySetupEnrollmentImport: vi.fn(),
   discardUniversitySetupEnrollmentImportSession: vi.fn(),
   downloadEnrollmentImportTemplate: vi.fn(),
+  getUniversitySetupEnrollmentClosedTermArchivePreview: vi.fn(),
   getActiveUniversitySetupEnrollmentImportSession: vi.fn(),
   getUniversitySetupEnrollmentImportSession: vi.fn(),
   listUniversitySetupEnrollmentImportRows: vi.fn(),
@@ -327,6 +331,21 @@ describe('EnrollmentsPage', () => {
       structuredClone(ACTIVE_RECORDS_RESPONSE.enrollments[0]),
     )
     vi.mocked(archiveUniversitySetupEnrollment).mockResolvedValue()
+    vi.mocked(getUniversitySetupEnrollmentClosedTermArchivePreview).mockResolvedValue({
+      terms: [
+        {
+          schoolTermId: 201,
+          academicTermLabel: '2024-2025 · 2nd Semester',
+          activeEnrollmentCount: 18,
+        },
+      ],
+      totalEligibleEnrollments: 18,
+    })
+    vi.mocked(archiveUniversitySetupClosedTermEnrollments).mockResolvedValue({
+      schoolTermId: 201,
+      academicTermLabel: '2024-2025 · 2nd Semester',
+      archivedEnrollmentCount: 18,
+    })
     vi.mocked(restoreUniversitySetupEnrollment).mockResolvedValue(
       structuredClone(ACTIVE_RECORDS_RESPONSE.enrollments[0]),
     )
@@ -507,6 +526,24 @@ describe('EnrollmentsPage', () => {
     await screen.findByRole('button', { name: /Restore enrollment for 23210792/i })
     await user.click(screen.getByRole('button', { name: /Restore enrollment for 23210792/i }))
     await waitFor(() => expect(restoreUniversitySetupEnrollment).toHaveBeenCalledWith(2))
+  })
+
+  it('archives one closed academic term through the batch archive dialog', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    renderWithQueryClient(<EnrollmentsPage />)
+
+    await screen.findByText(/Maria Delos Santos/i)
+    await user.click(screen.getByRole('button', { name: /Archive Closed Terms/i }))
+    const dialog = screen.getByRole('dialog', { name: /Archive closed-term enrollments\?/i })
+
+    expect(within(dialog).getByText(/18 active enrollments/i)).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: /Archive Closed Term/i }))
+
+    await waitFor(() =>
+      expect(archiveUniversitySetupClosedTermEnrollments).toHaveBeenCalledWith({
+        schoolTermId: 201,
+      }),
+    )
   })
 
   it('opens a factual import session from import history', async () => {

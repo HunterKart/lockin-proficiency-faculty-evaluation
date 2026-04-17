@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from app.core.timezone import now
 from app.models.academic import (
     Enrollment,
     Modality,
@@ -482,6 +483,311 @@ async def test_list_enrollments_supports_multi_token_search_across_names_and_sub
     )
     assert mixed_response.status_code == status.HTTP_200_OK, mixed_response.text
     assert [item['edpCode'] for item in mixed_response.json()['enrollments']] == ['616']
+
+
+@pytest.mark.asyncio
+async def test_closed_term_enrollment_archive_preview_lists_only_closed_terms(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    current_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.archive.preview.current',
+        school_id='24001001',
+        first_name='Current',
+        last_name='Student',
+    )
+    closed_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.archive.preview.closed',
+        school_id='24001002',
+        first_name='Closed',
+        last_name='Student',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.archive.preview',
+        school_id='24001003',
+        first_name='Faye',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='ARCH101',
+        descriptive_title='Archive Preview Subject',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    closed_term = await db_session.scalar(
+        select(SchoolTerm)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == admin_context.university.id,
+            SchoolYear.year_end < now().year,
+        )
+        .order_by(SchoolYear.year_end.desc(), SchoolTerm.id.desc())
+        .limit(1)
+    )
+    current_term = await db_session.scalar(
+        select(SchoolTerm)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == admin_context.university.id,
+            SchoolYear.year_end >= now().year,
+        )
+        .order_by(SchoolYear.year_end.desc(), SchoolTerm.id.desc())
+        .limit(1)
+    )
+    assert closed_term is not None
+    assert current_term is not None
+    closed_year = await db_session.get(SchoolYear, closed_term.school_year_id)
+    assert closed_year is not None
+    closed_term_id = int(closed_term.id)
+    closed_term_label = (
+        f'{closed_year.year_start}-{closed_year.year_end} · {closed_term.semester.value}'
+    )
+    closed_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=closed_term_id,
+        modality_id=modality_id,
+        edp_code='ARCH-CLOSED',
+        subject_type=SubjectType.STANDARD,
+    )
+    current_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=current_term.id,
+        modality_id=modality_id,
+        edp_code='ARCH-CURRENT',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add_all([closed_offering, current_offering])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=closed_student.id,
+                subject_offering_id=closed_offering.id,
+            ),
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=current_student.id,
+                subject_offering_id=current_offering.id,
+            ),
+        ]
+    )
+    await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
+
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments/closed-term-archive-preview'
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert body['totalEligibleEnrollments'] == 1
+    assert body['terms'] == [
+        {
+            'schoolTermId': closed_term_id,
+            'academicTermLabel': closed_term_label,
+            'activeEnrollmentCount': 1,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_closed_term_enrollment_archive_moves_only_selected_term_to_cold_path(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    current_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.archive.batch.current',
+        school_id='24002001',
+        first_name='Current',
+        last_name='Student',
+    )
+    closed_student_a = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.archive.batch.closed.a',
+        school_id='24002002',
+        first_name='Closed',
+        last_name='Alpha',
+    )
+    closed_student_b = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.archive.batch.closed.b',
+        school_id='24002003',
+        first_name='Closed',
+        last_name='Beta',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.archive.batch',
+        school_id='24002004',
+        first_name='Faye',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='ARCH201',
+        descriptive_title='Archive Batch Subject',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    closed_term = await db_session.scalar(
+        select(SchoolTerm)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == admin_context.university.id,
+            SchoolYear.year_end < now().year,
+        )
+        .order_by(SchoolYear.year_end.desc(), SchoolTerm.id.desc())
+        .limit(1)
+    )
+    current_term = await db_session.scalar(
+        select(SchoolTerm)
+        .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+        .where(
+            SchoolTerm.university_id == admin_context.university.id,
+            SchoolYear.year_end >= now().year,
+        )
+        .order_by(SchoolYear.year_end.desc(), SchoolTerm.id.desc())
+        .limit(1)
+    )
+    assert closed_term is not None
+    assert current_term is not None
+    closed_year = await db_session.get(SchoolYear, closed_term.school_year_id)
+    assert closed_year is not None
+    closed_term_id = int(closed_term.id)
+    closed_term_label = (
+        f'{closed_year.year_start}-{closed_year.year_end} · {closed_term.semester.value}'
+    )
+    closed_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=closed_term_id,
+        modality_id=modality_id,
+        edp_code='ARCH-BATCH-CLOSED',
+        subject_type=SubjectType.STANDARD,
+    )
+    current_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=current_term.id,
+        modality_id=modality_id,
+        edp_code='ARCH-BATCH-CURRENT',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add_all([closed_offering, current_offering])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=closed_student_a.id,
+                subject_offering_id=closed_offering.id,
+            ),
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=closed_student_b.id,
+                subject_offering_id=closed_offering.id,
+            ),
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=current_student.id,
+                subject_offering_id=current_offering.id,
+            ),
+        ]
+    )
+    await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
+
+    active_before = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments',
+        params={'status': 'active'},
+    )
+    assert active_before.status_code == status.HTTP_200_OK, active_before.text
+    assert active_before.json()['pagination']['totalItems'] == 3
+
+    archive_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/closed-term-archive',
+        json={'schoolTermId': closed_term_id},
+    )
+
+    assert archive_response.status_code == status.HTTP_200_OK, archive_response.text
+    assert archive_response.json() == {
+        'schoolTermId': closed_term_id,
+        'academicTermLabel': closed_term_label,
+        'archivedEnrollmentCount': 2,
+    }
+
+    active_after = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments',
+        params={'status': 'active'},
+    )
+    assert active_after.status_code == status.HTTP_200_OK, active_after.text
+    assert active_after.json()['pagination']['totalItems'] == 1
+    assert [item['edpCode'] for item in active_after.json()['enrollments']] == [
+        'ARCH-BATCH-CURRENT'
+    ]
+
+    archived_after = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments',
+        params={'status': 'archived', 'schoolTermId': closed_term_id},
+    )
+    assert archived_after.status_code == status.HTTP_200_OK, archived_after.text
+    assert archived_after.json()['pagination']['totalItems'] == 2
+    assert {item['studentSchoolId'] for item in archived_after.json()['enrollments']} == {
+        '24002002',
+        '24002003',
+    }
+
+    preview_after = await api_client.get(
+        '/api/v1/university-admin/university-setup/enrollments/closed-term-archive-preview'
+    )
+    assert preview_after.status_code == status.HTTP_200_OK, preview_after.text
+    assert preview_after.json()['terms'] == []
+    assert preview_after.json()['totalEligibleEnrollments'] == 0
 
 
 @pytest.mark.asyncio

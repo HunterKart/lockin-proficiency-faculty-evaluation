@@ -136,3 +136,16 @@ Before shipping a performance wave, confirm:
 - Keep queue snapshot commands non-destructive.
 - Prefer direct `LLEN` / `rqinfo` inspection over deleting or mutating queue keys.
 - If endpoint auth/setup is expensive, seed with existing manual-QA docs under `docs/manual-qa/` first, then capture proof.
+- For final University Setup closeout proof, use `docs/manual-qa/university-setup-scale-closeout-seed-and-checklist.md`.
+
+## Final Closeout Reference
+
+Final repository-scale closeout on `2026-04-17` used this runbook together with temporary `USCQ` tenant seed.
+
+Recorded sample:
+
+- queue depth: `imports=0`, `analysis=0`, `analysis-ml=0`, `email=0`
+- worker snapshot: `3 workers`, `3 queues`, `0 failed jobs`
+- backend env: MySQL + Redis reachable with `DB_POOL_SIZE=10`, `DB_POOL_MAX_OVERFLOW=20`, `DB_POOL_TIMEOUT_SECONDS=30`, `DB_POOL_RECYCLE_SECONDS=3600`
+- DB reachability: `SHOW DATABASES;` returned `proficiency_database`
+- live browser proof then continued with `docs/manual-qa/university-setup-scale-closeout-seed-and-checklist.md`

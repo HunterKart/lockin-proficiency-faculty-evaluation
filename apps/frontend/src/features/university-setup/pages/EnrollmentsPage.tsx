@@ -27,9 +27,11 @@ import {
   analyzeUniversitySetupEnrollmentImport,
   applyUniversitySetupEnrollmentImport,
   archiveUniversitySetupEnrollment,
+  archiveUniversitySetupClosedTermEnrollments,
   createUniversitySetupEnrollment,
   discardUniversitySetupEnrollmentImportSession,
   downloadEnrollmentImportTemplate,
+  getUniversitySetupEnrollmentClosedTermArchivePreview,
   getActiveUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentImportSession,
   listUniversitySetupEnrollmentStudentOptions,
@@ -39,6 +41,7 @@ import {
   restoreUniversitySetupEnrollment,
   updateUniversitySetupEnrollment,
   type UniversitySetupEnrollment,
+  type UniversitySetupEnrollmentClosedTermArchiveOption,
   type UniversitySetupEnrollmentImportSession,
   type UniversitySetupEnrollmentStudentOption,
   type UniversitySetupEnrollmentSubjectOfferingOption,
@@ -108,6 +111,11 @@ import { cn } from '@/lib/utils'
 
 const HISTORY_QUERY_KEY = ['university-setup', 'enrollment-import-batches'] as const
 const RECORDS_QUERY_KEY = ['university-setup', 'enrollments', 'records'] as const
+const CLOSED_TERM_ARCHIVE_PREVIEW_QUERY_KEY = [
+  'university-setup',
+  'enrollments',
+  'closed-term-archive-preview',
+] as const
 const STUDENT_OPTIONS_QUERY_KEY = ['university-setup', 'enrollments', 'student-options'] as const
 const OFFERING_OPTIONS_QUERY_KEY = [
   'university-setup',
@@ -435,6 +443,8 @@ export default function EnrollmentsPage(): JSX.Element {
   const debouncedSubjectOfferingLookupSearch = useDebouncedValue(subjectOfferingLookupSearch, 250)
 
   const [archiveTarget, setArchiveTarget] = useState<UniversitySetupEnrollment | null>(null)
+  const [closedTermArchiveDialogOpen, setClosedTermArchiveDialogOpen] = useState(false)
+  const [closedTermArchiveTermId, setClosedTermArchiveTermId] = useState('')
   const [isDragging, setIsDragging] = useState(false)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
@@ -529,6 +539,11 @@ export default function EnrollmentsPage(): JSX.Element {
     queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
+  })
+  const closedTermArchivePreviewQuery = useQuery({
+    queryKey: CLOSED_TERM_ARCHIVE_PREVIEW_QUERY_KEY,
+    queryFn: getUniversitySetupEnrollmentClosedTermArchivePreview,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
   const importSessionQuery = useQuery({
@@ -645,6 +660,18 @@ export default function EnrollmentsPage(): JSX.Element {
   const formReady = enrollmentForm.studentId !== '' && enrollmentForm.subjectOfferingId !== ''
 
   const historySessions = useMemo(() => batchesQuery.data?.items ?? [], [batchesQuery.data?.items])
+  const closedTermArchiveOptions = useMemo(
+    () => closedTermArchivePreviewQuery.data?.terms ?? [],
+    [closedTermArchivePreviewQuery.data?.terms],
+  )
+  const selectedClosedTermArchive =
+    useMemo<UniversitySetupEnrollmentClosedTermArchiveOption | null>(
+      () =>
+        closedTermArchiveOptions.find(
+          (option) => String(option.schoolTermId) === closedTermArchiveTermId,
+        ) ?? null,
+      [closedTermArchiveOptions, closedTermArchiveTermId],
+    )
 
   const importSession = importSessionQuery.data
   const importRows = useMemo(() => importRowsQuery.data?.rows ?? [], [importRowsQuery.data?.rows])
@@ -778,6 +805,21 @@ export default function EnrollmentsPage(): JSX.Element {
     void navigate({ to: location.pathname, search: searchObject, replace: true })
   }, [location.pathname, location.search, navigate, searchImportSessionId])
 
+  useEffect(() => {
+    if (!closedTermArchiveDialogOpen) return
+    if (
+      closedTermArchiveTermId &&
+      closedTermArchiveOptions.some(
+        (option) => String(option.schoolTermId) === closedTermArchiveTermId,
+      )
+    ) {
+      return
+    }
+    setClosedTermArchiveTermId(
+      closedTermArchiveOptions[0] ? String(closedTermArchiveOptions[0].schoolTermId) : '',
+    )
+  }, [closedTermArchiveDialogOpen, closedTermArchiveOptions, closedTermArchiveTermId])
+
   const refreshRecords = async (): Promise<void> => {
     await queryClient.refetchQueries({
       queryKey: recordsListQueryKey,
@@ -837,6 +879,33 @@ export default function EnrollmentsPage(): JSX.Element {
     },
     onError: (error) => {
       toast.error(resolveApiErrorMessage(error, 'Unable to archive enrollment.'))
+    },
+  })
+  const archiveClosedTermMutation = useMutation({
+    mutationFn: async () => {
+      const schoolTermId = Number.parseInt(closedTermArchiveTermId, 10)
+      if (!Number.isInteger(schoolTermId) || schoolTermId <= 0) {
+        throw new Error('Select a closed academic term to archive.')
+      }
+      return archiveUniversitySetupClosedTermEnrollments({ schoolTermId })
+    },
+    onSuccess: async (result) => {
+      await Promise.all([
+        refreshRecords(),
+        queryClient.invalidateQueries({
+          queryKey: CLOSED_TERM_ARCHIVE_PREVIEW_QUERY_KEY,
+          exact: true,
+        }),
+        refreshUniversitySetupReadiness(queryClient),
+      ])
+      setClosedTermArchiveDialogOpen(false)
+      setClosedTermArchiveTermId('')
+      toast.success(
+        `${result.archivedEnrollmentCount} enrollment${result.archivedEnrollmentCount === 1 ? '' : 's'} archived for ${result.academicTermLabel}.`,
+      )
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to archive the selected closed term.'))
     },
   })
 
@@ -1098,6 +1167,18 @@ export default function EnrollmentsPage(): JSX.Element {
                 <TooltipContent sideOffset={6}>{enrollmentsBlockedReason}</TooltipContent>
               ) : null}
             </Tooltip>
+            {closedTermArchiveOptions.length > 0 ? (
+              <Button
+                variant="outline"
+                onClick={() => setClosedTermArchiveDialogOpen(true)}
+                disabled={
+                  closedTermArchivePreviewQuery.isLoading || archiveClosedTermMutation.isPending
+                }
+              >
+                <Archive className="mr-2 size-4" />
+                Archive Closed Terms
+              </Button>
+            ) : null}
             <Button onClick={openAddEnrollment} disabled={createActionDisabled}>
               <Plus className="mr-2 size-4" />
               Add Enrollment
@@ -2199,6 +2280,92 @@ export default function EnrollmentsPage(): JSX.Element {
                 <Loader2 className="mr-2 size-4 animate-spin" />
               ) : null}
               Archive
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={closedTermArchiveDialogOpen}
+        onOpenChange={(open) => {
+          if (!archiveClosedTermMutation.isPending) {
+            setClosedTermArchiveDialogOpen(open)
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
+            <DialogTitle>Archive closed-term enrollments?</DialogTitle>
+            <DialogDescription>
+              Move one closed academic term off the active hot path while keeping archived records
+              available from the existing records filter.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {closedTermArchivePreviewQuery.isLoading ? (
+              <p className="text-sm text-muted-foreground">Loading eligible academic terms...</p>
+            ) : closedTermArchivePreviewQuery.isError ? (
+              <p className="text-sm text-destructive">
+                {resolveApiErrorMessage(
+                  closedTermArchivePreviewQuery.error,
+                  'Unable to load closed academic terms.',
+                )}
+              </p>
+            ) : closedTermArchiveOptions.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No closed academic terms currently have active enrollments to archive.
+              </p>
+            ) : (
+              <>
+                <SharedSelectField
+                  id="closed-term-enrollment-archive"
+                  label="Closed academic term"
+                  value={closedTermArchiveTermId}
+                  onValueChange={setClosedTermArchiveTermId}
+                  options={closedTermArchiveOptions.map((option) => ({
+                    value: String(option.schoolTermId),
+                    label: `${option.academicTermLabel} (${option.activeEnrollmentCount})`,
+                  }))}
+                  placeholder="Select a closed academic term"
+                  triggerClassName="h-11 px-4"
+                />
+
+                <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm">
+                  <p className="font-medium text-foreground">
+                    {selectedClosedTermArchive?.academicTermLabel ?? 'Select a closed term'}
+                  </p>
+                  <p className="mt-1 text-muted-foreground">
+                    {selectedClosedTermArchive
+                      ? `${selectedClosedTermArchive.activeEnrollmentCount} active enrollment${selectedClosedTermArchive.activeEnrollmentCount === 1 ? '' : 's'} will move to archived records.`
+                      : 'Choose a closed term to preview the archive count.'}
+                  </p>
+                </div>
+              </>
+            )}
+          </div>
+
+          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
+            <Button
+              variant="outline"
+              onClick={() => setClosedTermArchiveDialogOpen(false)}
+              disabled={archiveClosedTermMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => archiveClosedTermMutation.mutate()}
+              disabled={
+                archiveClosedTermMutation.isPending ||
+                closedTermArchiveOptions.length === 0 ||
+                selectedClosedTermArchive == null
+              }
+            >
+              {archiveClosedTermMutation.isPending ? (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              ) : null}
+              Archive Closed Term
             </Button>
           </DialogFooter>
         </DialogContent>

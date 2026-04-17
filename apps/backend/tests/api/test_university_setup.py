@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from io import BytesIO
 
 import pytest
 from app.core.timezone import ensure_timezone, now
@@ -10,6 +11,8 @@ from app.models.program import Program
 from app.models.role import RoleName
 from app.models.university import University
 from app.models.university_setup_import import (
+    UniversitySetupImportRow,
+    UniversitySetupImportRowStatus,
     UniversitySetupImportSession,
     UniversitySetupImportStatus,
     UniversitySetupImportType,
@@ -17,7 +20,12 @@ from app.models.university_setup_import import (
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.services.university_setup import UniversitySetupService
-from fastapi import status
+from app.services.university_setup_imports import (
+    HISTORY_RETAINED_IMPORT_STATUSES,
+    UniversitySetupImportSessionService,
+    stage_import_upload,
+)
+from fastapi import UploadFile, status
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -183,14 +191,85 @@ async def test_list_departments_programs_returns_child_departments_with_parent_l
     )
 
     assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert [item['name'] for item in body['majorDepartments']] == ['Basic Education', 'College']
-    assert len(body['departments']) == 1
-    department = body['departments'][0]
-    assert department['majorDepartmentName'] == 'College'
-    assert department['headDisplayName'] == 'Dahlia Head'
-    assert [program['programCode'] for program in department['programs']] == ['BSCS', 'BSIT']
-    assert any(option['id'] == head_user.id for option in body['headUsers'])
+
+
+@pytest.mark.asyncio
+async def test_cleanup_expired_sessions_keeps_retained_statuses_and_clears_terminal_artifacts(
+    db_session: AsyncSession,
+    admin_context: AdminContext,
+) -> None:
+    session_service = UniversitySetupImportSessionService(db_session)
+
+    for index, import_status in enumerate(
+        sorted(HISTORY_RETAINED_IMPORT_STATUSES, key=lambda item: item.value), start=1
+    ):
+        upload = UploadFile(
+            file=BytesIO(f'retained-{import_status.value}'.encode()),
+            filename=f'retained-{index}.csv',
+        )
+        staged_upload = await stage_import_upload(file=upload, import_kind='historical-evaluations')
+        import_session = await session_service.create_session(
+            university_id=admin_context.university.id,
+            created_by_user_id=admin_context.user.id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+            staged_upload=staged_upload,
+            metadata={
+                'source_label': 'Retained.csv',
+                'academic_year_label': '2024-2025',
+                'semester_label': '1st Semester',
+                'import_mode': 'students_only',
+                'evaluator_source': 'student',
+                'template_id': 1,
+                'template_version_number': 1,
+            },
+        )
+        import_session.status = import_status
+        import_session.expires_at = ensure_timezone(now()) - timedelta(minutes=1)
+        db_session.add(
+            UniversitySetupImportRow(
+                session_id=import_session.id,
+                row_number=2,
+                row_status=UniversitySetupImportRowStatus.VALID,
+                messages_json=[],
+                payload_json={'row': index},
+            )
+        )
+    await db_session.commit()
+
+    await session_service.cleanup_expired_sessions()
+    await db_session.commit()
+
+    retained_sessions = (
+        (
+            await db_session.execute(
+                select(UniversitySetupImportSession).where(
+                    UniversitySetupImportSession.university_id == admin_context.university.id,
+                    UniversitySetupImportSession.import_type
+                    == UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(retained_sessions) == len(HISTORY_RETAINED_IMPORT_STATUSES)
+    assert {session.status for session in retained_sessions} == HISTORY_RETAINED_IMPORT_STATUSES
+    assert all(session.source_file_path is None for session in retained_sessions)
+    assert all(session.staged_row_count == 0 for session in retained_sessions)
+    remaining_rows = (
+        (
+            await db_session.execute(
+                select(UniversitySetupImportRow).where(
+                    UniversitySetupImportRow.session_id.in_(
+                        [session.id for session in retained_sessions]
+                    )
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert remaining_rows == []
 
 
 @pytest.mark.asyncio

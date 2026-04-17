@@ -342,6 +342,27 @@ class EnrollmentRead(CamelCaseModel):
     archived_at: str | None = None
 
 
+class EnrollmentClosedTermArchiveOption(CamelCaseModel):
+    school_term_id: int
+    academic_term_label: str
+    active_enrollment_count: int
+
+
+class EnrollmentClosedTermArchivePreviewResponse(CamelCaseModel):
+    terms: list[EnrollmentClosedTermArchiveOption] = Field(default_factory=list)
+    total_eligible_enrollments: int = Field(default=0, ge=0)
+
+
+class EnrollmentClosedTermArchiveRequest(CamelCaseModel):
+    school_term_id: int = Field(..., ge=1)
+
+
+class EnrollmentClosedTermArchiveResponse(CamelCaseModel):
+    school_term_id: int
+    academic_term_label: str
+    archived_enrollment_count: int = Field(..., ge=0)
+
+
 class EnrollmentsResponse(CamelCaseModel):
     enrollments: list[EnrollmentRead]
     students: list[EnrollmentStudentOption] = Field(default_factory=list)

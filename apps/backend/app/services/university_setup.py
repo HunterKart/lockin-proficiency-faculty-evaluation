@@ -17,7 +17,7 @@ from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
 from openpyxl import load_workbook
 from redis.exceptions import RedisError
-from sqlalchemy import Select, String, and_, cast, distinct, func, or_, select
+from sqlalchemy import Select, String, and_, cast, distinct, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -90,6 +90,9 @@ from app.schemas.university_setup import (
     DepartmentsProgramsImportSessionRowsResponse,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
+    EnrollmentClosedTermArchiveOption,
+    EnrollmentClosedTermArchivePreviewResponse,
+    EnrollmentClosedTermArchiveResponse,
     EnrollmentCreateRequest,
     EnrollmentImportAnalyzeResponse,
     EnrollmentImportApplyRequest,
@@ -1692,6 +1695,58 @@ class UniversitySetupService:
             pagination=pagination,
         )
 
+    async def preview_closed_term_enrollment_archive(
+        self,
+        *,
+        university_id: int | None,
+    ) -> EnrollmentClosedTermArchivePreviewResponse:
+        if university_id is None:
+            return EnrollmentClosedTermArchivePreviewResponse()
+
+        current_year = now().year
+        result = await self._session.execute(
+            select(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.semester_label,
+                func.count(EnrollmentListing.enrollment_id),
+            )
+            .where(
+                EnrollmentListing.university_id == university_id,
+                EnrollmentListing.archived_at.is_(None),
+                EnrollmentListing.school_year_end < current_year,
+            )
+            .group_by(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.semester_label,
+            )
+            .order_by(
+                EnrollmentListing.school_year_start.desc(),
+                EnrollmentListing.school_term_id.desc(),
+            )
+        )
+        terms = [
+            EnrollmentClosedTermArchiveOption(
+                school_term_id=int(school_term_id),
+                academic_term_label=f'{year_start}-{year_end} · {semester_label}',
+                active_enrollment_count=int(active_enrollment_count),
+            )
+            for (
+                school_term_id,
+                year_start,
+                year_end,
+                semester_label,
+                active_enrollment_count,
+            ) in result.all()
+        ]
+        return EnrollmentClosedTermArchivePreviewResponse(
+            terms=terms,
+            total_eligible_enrollments=sum(item.active_enrollment_count for item in terms),
+        )
+
     async def list_enrollment_student_options(
         self,
         *,
@@ -2245,6 +2300,86 @@ class UniversitySetupService:
                 enrollment_ids=[int(enrollment.id)]
             )
             await self._session.commit()
+
+    async def archive_closed_term_enrollments(
+        self,
+        *,
+        university_id: int,
+        school_term_id: int,
+        actor_user_id: int | None,
+    ) -> EnrollmentClosedTermArchiveResponse:
+        current_year = now().year
+        term_row = (
+            await self._session.execute(
+                select(
+                    SchoolTerm.id,
+                    SchoolYear.year_start,
+                    SchoolYear.year_end,
+                    SchoolTerm.semester,
+                )
+                .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
+                .where(
+                    SchoolTerm.id == school_term_id,
+                    SchoolTerm.university_id == university_id,
+                )
+                .limit(1)
+            )
+        ).one_or_none()
+        if term_row is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='ENROLLMENT_ARCHIVE_TERM_NOT_FOUND',
+                message='Academic term not found.',
+            )
+
+        year_start = int(term_row[1])
+        year_end = int(term_row[2])
+        semester = term_row[3]
+        semester_label = semester.value if hasattr(semester, 'value') else str(semester)
+        academic_term_label = f'{year_start}-{year_end} · {semester_label}'
+        if year_end >= current_year:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='ENROLLMENT_ARCHIVE_TERM_NOT_CLOSED',
+                message='Only closed academic terms can be archived.',
+            )
+
+        enrollment_ids = [
+            int(enrollment_id)
+            for enrollment_id in (
+                await self._session.scalars(
+                    select(EnrollmentListing.enrollment_id).where(
+                        EnrollmentListing.university_id == university_id,
+                        EnrollmentListing.school_term_id == school_term_id,
+                        EnrollmentListing.archived_at.is_(None),
+                        EnrollmentListing.school_year_end < current_year,
+                    )
+                )
+            ).all()
+        ]
+        if enrollment_ids:
+            archived_at = ensure_timezone(now())
+            await self._session.execute(
+                update(Enrollment)
+                .where(
+                    Enrollment.university_id == university_id,
+                    Enrollment.id.in_(enrollment_ids),
+                    Enrollment.archived_at.is_(None),
+                )
+                .values(
+                    archived_at=archived_at,
+                    archived_by_user_id=actor_user_id,
+                )
+            )
+            await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
+                enrollment_ids=enrollment_ids
+            )
+        await self._session.commit()
+        return EnrollmentClosedTermArchiveResponse(
+            school_term_id=school_term_id,
+            academic_term_label=academic_term_label,
+            archived_enrollment_count=len(enrollment_ids),
+        )
 
     async def restore_enrollment(self, *, university_id: int, enrollment_id: int) -> EnrollmentRead:
         enrollment = await self._load_enrollment(

@@ -53,10 +53,11 @@ Guide ownership rule:
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
 - **Database schema notes:** `docs/database-schema.md`
-- **Repository scale hardening + URL hygiene plan (Planned):** `docs/planned/repository-scale-hardening-and-url-hygiene-plan.md`
+- **Repository scale hardening + URL hygiene archive (Completed):** `docs/planned/repository-scale-hardening-and-url-hygiene-plan.md`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
 - **Dashboard end-to-end seed + checklist:** `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
+- **University Setup scale closeout seed + checklist:** `docs/manual-qa/university-setup-scale-closeout-seed-and-checklist.md`
 - **Analysis-pipeline manual QA checklists:** `docs/manual-qa/analysis-pipeline/`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
 - **Repository scale baseline + observability runbook:** `docs/runbooks/repository-scale-baseline-and-observability.md`

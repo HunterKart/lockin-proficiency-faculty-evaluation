@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 
@@ -8,6 +9,7 @@ import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_end
 import app.jobs.evaluation_analysis as analysis_jobs
 import pytest
 from app.core.config import settings
+from app.core.timezone import ensure_timezone, now
 from app.models.academic import (
     Modality,
     ModalityName,
@@ -42,10 +44,15 @@ from app.models.historical_evaluations import (
 )
 from app.models.major_department import MajorDepartment, MajorDepartmentEducationLevel
 from app.models.role import RoleName
+from app.models.university_setup_import import (
+    UniversitySetupImportStatus,
+    UniversitySetupImportType,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.services.evaluations.assignments import _build_template_version_payload
 from app.services.university_setup import UniversitySetupService
+from app.services.university_setup_imports import UniversitySetupImportSessionService
 from fastapi import status
 from httpx import AsyncClient
 from openpyxl import Workbook
@@ -1333,6 +1340,222 @@ async def test_apply_list_and_download_historical_archive(
     assert _section_values(PARTNER_SECTION_COUNTS[0]) in text
     assert 'Respectful teacher' in text
     assert 'College of Nursing' in text
+
+
+@pytest.mark.asyncio
+async def test_completed_historical_import_stays_in_overview_history_after_ttl_cleanup(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        school_id='8399206',
+        first_name='MARY JOYCE',
+        last_name='OCAÑA',
+        username='cleanup.student',
+    )
+    faculty = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        school_id='200324',
+        first_name='MARIA LEE',
+        last_name='ARANZADO',
+        username='cleanup.faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='BRN CHEM 101',
+        descriptive_title='BRN CHEM 101',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='39016',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add(offering)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={'file': ('historical.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+    await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': session_id},
+    )
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    import_session = await UniversitySetupImportSessionService(db_session).get_session(
+        university_id=university_id,
+        import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+        session_id=session_id,
+    )
+    assert import_session is not None
+    import_session.expires_at = ensure_timezone(now()) - timedelta(minutes=1)
+    await db_session.commit()
+    await UniversitySetupImportSessionService(db_session).cleanup_expired_sessions()
+    await db_session.commit()
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'completed'
+    assert session_body['hasStagedRows'] is False
+
+    overview_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/import-sessions',
+        params={'type': 'historical_evaluations', 'status': 'completed'},
+    )
+    assert overview_response.status_code == status.HTTP_200_OK, overview_response.text
+    overview_body = overview_response.json()
+    assert overview_body['summary']['completedCount'] >= 1
+    assert any(item['sessionId'] == session_id for item in overview_body['items'])
+
+
+@pytest.mark.asyncio
+async def test_failed_historical_import_stays_in_overview_history_after_ttl_cleanup(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        school_id='8399206',
+        first_name='MARY JOYCE',
+        last_name='OCAÑA',
+        username='duplicates.student',
+    )
+    faculty = await _seed_user(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        school_id='200324',
+        first_name='MARIA LEE',
+        last_name='ARANZADO',
+        username='duplicates.faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='BRN CHEM 101',
+        descriptive_title='BRN CHEM 101',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='39016',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add(offering)
+    template, _ = await _seed_student_template(db_session, admin_context=admin_context)
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    await db_session.commit()
+
+    duplicate_payload = _canonical_csv_payload()
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(template=template),
+        files={
+            'file': (
+                'historical.csv',
+                duplicate_payload + duplicate_payload.split('\n', 1)[1],
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+    await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': session_id},
+    )
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    import_session = await UniversitySetupImportSessionService(db_session).get_session(
+        university_id=university_id,
+        import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+        session_id=session_id,
+    )
+    assert import_session is not None
+    assert import_session.status == UniversitySetupImportStatus.APPLY_FAILED
+    import_session.expires_at = ensure_timezone(now()) - timedelta(minutes=1)
+    await db_session.commit()
+    await UniversitySetupImportSessionService(db_session).cleanup_expired_sessions()
+    await db_session.commit()
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'apply_failed'
+    assert session_body['hasStagedRows'] is False
+
+    overview_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/import-sessions',
+        params={'type': 'historical_evaluations', 'status': 'failed'},
+    )
+    assert overview_response.status_code == status.HTTP_200_OK, overview_response.text
+    overview_body = overview_response.json()
+    assert overview_body['summary']['failedCount'] >= 1
+    assert any(item['sessionId'] == session_id for item in overview_body['items'])
 
 
 @pytest.mark.asyncio

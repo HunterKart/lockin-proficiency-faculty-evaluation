@@ -20,6 +20,9 @@ from app.schemas.university_setup import (
     DepartmentsProgramsImportSessionRowsResponse,
     DepartmentsProgramsResponse,
     DepartmentUpdateRequest,
+    EnrollmentClosedTermArchivePreviewResponse,
+    EnrollmentClosedTermArchiveRequest,
+    EnrollmentClosedTermArchiveResponse,
     EnrollmentCreateRequest,
     EnrollmentImportApplyRequest,
     EnrollmentImportSessionLookupResponse,
@@ -232,6 +235,51 @@ async def create_enrollment(
     service = UniversitySetupService(session)
     try:
         return await service.create_enrollment(university_id=user.university_id, payload=payload)
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get(
+    '/enrollments/closed-term-archive-preview',
+    response_model=EnrollmentClosedTermArchivePreviewResponse,
+)
+async def preview_closed_term_enrollment_archive(
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentClosedTermArchivePreviewResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.preview_closed_term_enrollment_archive(
+            university_id=user.university_id
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post(
+    '/enrollments/closed-term-archive',
+    response_model=EnrollmentClosedTermArchiveResponse,
+)
+async def archive_closed_term_enrollments(
+    request: Request,
+    user: SessionUser,
+    payload: EnrollmentClosedTermArchiveRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentClosedTermArchiveResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.archive_closed_term_enrollments(
+            university_id=user.university_id,
+            school_term_id=payload.school_term_id,
+            actor_user_id=user.id,
+        )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)
 
