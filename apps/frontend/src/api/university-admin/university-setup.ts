@@ -27,7 +27,6 @@ export type MajorDepartmentOption = {
   id: number
   name: string
   shortName: string | null
-  educationLevel: 'basic_ed' | 'senior_high' | 'college' | null
 }
 
 export type HeadUserOption = {
@@ -49,7 +48,6 @@ export type DepartmentsProgramsImportRow = {
   rowType: 'major_department' | 'department' | 'program'
   entityCode: string
   entityName: string
-  educationLevel: 'basic_ed' | 'senior_high' | 'college' | null
   majorDepartmentAlias: string | null
   departmentAlias: string | null
   headSchoolId: string | null
@@ -135,7 +133,6 @@ export type DepartmentPayload = {
 export type MajorDepartmentPayload = {
   name: string
   shortName: string
-  educationLevel: 'basic_ed' | 'senior_high' | 'college'
 }
 
 export type ProgramPayload = {

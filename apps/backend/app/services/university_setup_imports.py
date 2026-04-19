@@ -8,7 +8,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import UploadFile
-from sqlalchemy import String, and_, cast, delete, func, or_, select, update
+from sqlalchemy import String, and_, cast, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -46,6 +46,10 @@ def _build_tokenized_ilike_filter(
             for token in tokens
         ]
     )
+
+
+def _chunk_rows[T](rows: list[T], *, chunk_size: int) -> list[list[T]]:
+    return [rows[start : start + chunk_size] for start in range(0, len(rows), chunk_size)]
 
 
 ImportReviewFilter = Literal['all', 'valid', 'warning', 'error', 'issue']
@@ -281,18 +285,21 @@ class UniversitySetupImportSessionService:
         )
         if not rows:
             return
-        self._session.add_all(
-            [
-                UniversitySetupImportRow(
-                    session_id=session_id,
-                    row_number=row.row_number,
-                    row_status=row.row_status,
-                    messages_json=list(row.messages),
-                    payload_json=dict(row.payload),
-                )
-                for row in rows
-            ]
-        )
+        chunk_size = settings.university_setup_import_batch_size
+        for chunk in _chunk_rows(rows, chunk_size=chunk_size):
+            await self._session.execute(
+                insert(UniversitySetupImportRow),
+                [
+                    {
+                        'session_id': session_id,
+                        'row_number': row.row_number,
+                        'row_status': row.row_status,
+                        'messages_json': list(row.messages),
+                        'payload_json': dict(row.payload),
+                    }
+                    for row in chunk
+                ],
+            )
 
     async def clear_rows(self, *, session_id: int) -> None:
         await self._session.execute(

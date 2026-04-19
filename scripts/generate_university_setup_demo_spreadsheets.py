@@ -11,8 +11,10 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from io import StringIO
 from itertools import chain
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 from zipfile import ZipFile
 
@@ -37,6 +39,16 @@ _parse_historical_registered_on = _UNIVERSITY_SETUP._parse_historical_registered
 _parse_historical_evaluation_tabular_rows = (
     _UNIVERSITY_SETUP._parse_historical_evaluation_tabular_rows
 )
+_parse_departments_programs_import_staged_file = (
+    _UNIVERSITY_SETUP._parse_departments_programs_import_staged_file
+)
+_parse_subjects_import_staged_file = _UNIVERSITY_SETUP._parse_subjects_import_staged_file
+_parse_subject_offerings_import_staged_file = (
+    _UNIVERSITY_SETUP._parse_subject_offerings_import_staged_file
+)
+_parse_enrollment_import_staged_file = _UNIVERSITY_SETUP._parse_enrollment_import_staged_file
+_UNIVERSITY_SETUP_USERS = importlib.import_module('app.services.university_setup_users')
+_parse_users_import_text = _UNIVERSITY_SETUP_USERS._parse_users_import_text
 
 SOURCE_ROOT = REPO_ROOT / 'docs' / 'temp'
 SOURCE_DATA_ROOT = SOURCE_ROOT / 'Evaluation Data'
@@ -400,6 +412,173 @@ def _write_csv(path: Path, headers: list[str], rows: list[dict[str, Any]]) -> No
         writer = csv.DictWriter(handle, fieldnames=headers)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def _csv_text(headers: list[str], rows: list[dict[str, Any]]) -> str:
+    buffer = StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=headers)
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue()
+
+
+def _export_departments_programs_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        {
+            'row_type': row['row_type'],
+            'code': row['entity_code'],
+            'name': row['entity_name'],
+            'major_department_code': row['major_department_alias'],
+            'department_code': row['department_alias'],
+        }
+        for row in rows
+    ]
+
+
+def _export_users_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            'role': row['role'],
+            'school_id': row['school_id'],
+            'last_name': row['last_name'],
+            'first_name': row['first_name'],
+            'middle_name': row['middle_name'],
+            'department_code': row['department_alias'],
+            'program_code': row['program_code'],
+            'mark_as_department_head': row['assign_as_department_head'],
+        }
+        for row in rows
+    ]
+
+
+def _export_subject_offerings_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        {
+            'academic_year': row['academic_year_label'],
+            'term': row['semester'],
+            'delivery_mode': row['modality'],
+            'offering_code': row['edp_code'],
+            'previous_offering_code': row['historical_edp_code'],
+            'subject_code': row['subject_code'],
+            'faculty_school_id': row['faculty_school_id'],
+            'subject_type': row['subject_type'],
+            'days': row['days'],
+            'start_time': row['start_time'],
+            'end_time': row['end_time'],
+            'room': row['room'],
+        }
+        for row in rows
+    ]
+
+
+def _export_enrollments_rows(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [
+        {
+            'student_school_id': row['student_school_id'],
+            'offering_code': row['edp_code'],
+        }
+        for row in rows
+    ]
+
+
+def _validate_generated_import_contracts(derived: DerivedFiles) -> None:
+    departments_headers = ['row_type', 'code', 'name', 'major_department_code', 'department_code']
+    departments_text = _csv_text(
+        departments_headers,
+        _export_departments_programs_rows(derived.departments_programs_rows),
+    )
+    with NamedTemporaryFile('w', encoding='utf-8', suffix='.csv', delete=False) as handle:
+        handle.write(departments_text)
+        temp_path = Path(handle.name)
+    try:
+        rows, errors = _parse_departments_programs_import_staged_file(
+            file_path=temp_path,
+            filename='departments_programs_generated.csv',
+        )
+        assert not errors
+        assert len(rows) == len(derived.departments_programs_rows)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    users_headers = [
+        'role',
+        'school_id',
+        'last_name',
+        'first_name',
+        'middle_name',
+        'department_code',
+        'program_code',
+        'mark_as_department_head',
+    ]
+    users_rows, users_errors = _parse_users_import_text(
+        _csv_text(users_headers, _export_users_rows(derived.users_rows))
+    )
+    assert not users_errors
+    assert len(users_rows) == len(derived.users_rows)
+
+    subjects_headers = ['subject_code', 'subject_title']
+    subjects_text = _csv_text(subjects_headers, derived.subjects_rows)
+    with NamedTemporaryFile('w', encoding='utf-8', suffix='.csv', delete=False) as handle:
+        handle.write(subjects_text)
+        temp_path = Path(handle.name)
+    try:
+        rows, errors = _parse_subjects_import_staged_file(
+            file_path=temp_path,
+            filename='subjects_generated.csv',
+        )
+        assert not errors
+        assert len(rows) == len(derived.subjects_rows)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    subject_offerings_headers = [
+        'academic_year',
+        'term',
+        'delivery_mode',
+        'offering_code',
+        'previous_offering_code',
+        'subject_code',
+        'faculty_school_id',
+        'subject_type',
+        'days',
+        'start_time',
+        'end_time',
+        'room',
+    ]
+    subject_offerings_text = _csv_text(
+        subject_offerings_headers,
+        _export_subject_offerings_rows(derived.subject_offerings_rows),
+    )
+    with NamedTemporaryFile('w', encoding='utf-8', suffix='.csv', delete=False) as handle:
+        handle.write(subject_offerings_text)
+        temp_path = Path(handle.name)
+    try:
+        rows, errors = _parse_subject_offerings_import_staged_file(
+            file_path=temp_path,
+            filename='subject_offerings_generated.csv',
+        )
+        assert not errors
+        assert len(rows) == len(derived.subject_offerings_rows)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    enrollments_headers = ['student_school_id', 'offering_code']
+    enrollments_text = _csv_text(
+        enrollments_headers,
+        _export_enrollments_rows(derived.enrollments_rows),
+    )
+    with NamedTemporaryFile('w', encoding='utf-8', suffix='.csv', delete=False) as handle:
+        handle.write(enrollments_text)
+        temp_path = Path(handle.name)
+    try:
+        rows, errors = _parse_enrollment_import_staged_file(
+            file_path=temp_path,
+            filename='enrollments_generated.csv',
+        )
+        assert not errors
+        assert len(rows) == len(derived.enrollments_rows)
+    finally:
+        temp_path.unlink(missing_ok=True)
 
 
 def _slugify(value: str) -> str:
@@ -1159,6 +1338,18 @@ def _build_derived_files(collected: dict[str, Any]) -> DerivedFiles:
             )
 
     departments_programs_rows: list[dict[str, str]] = []
+    for major_department_code in sorted(
+        {code for code in canonical_department_major.values() if code}
+    ):
+        departments_programs_rows.append(
+            {
+                'row_type': 'major_department',
+                'entity_code': major_department_code,
+                'entity_name': major_department_code,
+                'major_department_alias': '',
+                'department_alias': '',
+            }
+        )
     for department_alias in sorted(canonical_department_major):
         major_department_alias = canonical_department_major[department_alias]
         if not major_department_alias:
@@ -1505,6 +1696,8 @@ def _validate_generated_files(derived: DerivedFiles) -> None:
         assert pair not in seen_enrollment_pairs
         seen_enrollment_pairs.add(pair)
 
+    _validate_generated_import_contracts(derived)
+
 
 def _write_historical_canonical_chunks(
     historical_sources: list[HistoricalCanonicalSource],
@@ -1650,8 +1843,8 @@ def main() -> None:
     )
     _write_csv(
         generated_paths['departments_programs_csv'],
-        ['row_type', 'entity_code', 'entity_name', 'major_department_alias', 'department_alias'],
-        derived.departments_programs_rows,
+        ['row_type', 'code', 'name', 'major_department_code', 'department_code'],
+        _export_departments_programs_rows(derived.departments_programs_rows),
     )
     _write_csv(
         generated_paths['users_csv'],
@@ -1661,11 +1854,11 @@ def main() -> None:
             'last_name',
             'first_name',
             'middle_name',
-            'department_alias',
+            'department_code',
             'program_code',
-            'assign_as_department_head',
+            'mark_as_department_head',
         ],
-        derived.users_rows,
+        _export_users_rows(derived.users_rows),
     )
     _write_csv(
         generated_paths['subjects_csv'],
@@ -1675,11 +1868,11 @@ def main() -> None:
     _write_csv(
         generated_paths['subject_offerings_csv'],
         [
-            'academic_year_label',
-            'semester',
-            'modality',
-            'edp_code',
-            'historical_edp_code',
+            'academic_year',
+            'term',
+            'delivery_mode',
+            'offering_code',
+            'previous_offering_code',
             'subject_code',
             'faculty_school_id',
             'subject_type',
@@ -1688,12 +1881,12 @@ def main() -> None:
             'end_time',
             'room',
         ],
-        derived.subject_offerings_rows,
+        _export_subject_offerings_rows(derived.subject_offerings_rows),
     )
     _write_csv(
         generated_paths['enrollments_csv'],
-        ['student_school_id', 'edp_code'],
-        derived.enrollments_rows,
+        ['student_school_id', 'offering_code'],
+        _export_enrollments_rows(derived.enrollments_rows),
     )
 
     _build_audit_workbook(source_audits, derived, generated_paths, collected)

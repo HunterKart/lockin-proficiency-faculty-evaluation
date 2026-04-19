@@ -15,7 +15,9 @@ import {
   getHistoricalEvaluationsImportSession,
   listHistoricalEvaluationsImportRows,
   listHistoricalEvaluationArchives,
+  revalidateHistoricalEvaluationsImport,
 } from '@/api/university-admin/historical-evaluations'
+import { listDepartmentsPrograms } from '@/api/university-admin/university-setup'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
 import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
@@ -97,6 +99,11 @@ vi.mock('@/api/university-admin/historical-evaluations', () => ({
   listHistoricalEvaluationsImportRows: vi.fn(),
   downloadHistoricalEvaluationArchive: vi.fn(),
   downloadHistoricalEvaluationsImportTemplate: vi.fn(),
+  revalidateHistoricalEvaluationsImport: vi.fn(),
+}))
+
+vi.mock('@/api/university-admin/university-setup', () => ({
+  listDepartmentsPrograms: vi.fn(),
 }))
 
 vi.mock('@/api/university-admin/university-setup-imports', () => ({
@@ -119,7 +126,9 @@ const getImportSessionMock = vi.mocked(getHistoricalEvaluationsImportSession)
 const listImportRowsMock = vi.mocked(listHistoricalEvaluationsImportRows)
 const downloadArchiveMock = vi.mocked(downloadHistoricalEvaluationArchive)
 const downloadTemplateMock = vi.mocked(downloadHistoricalEvaluationsImportTemplate)
+const revalidateImportMock = vi.mocked(revalidateHistoricalEvaluationsImport)
 const getReadinessMock = vi.mocked(getUniversitySetupReadiness)
+const listDepartmentsProgramsMock = vi.mocked(listDepartmentsPrograms)
 
 function buildTemplateSummary(
   id: number,
@@ -165,6 +174,8 @@ const READY_IMPORT_SESSION = {
   sourceLabel: 'BasicEd.xlsx',
   academicYearLabel: '2026-2027',
   semesterLabel: '1st Semester',
+  majorDepartmentId: 301,
+  majorDepartmentLabel: 'College',
   groupId: null,
   importMode: 'students_only' as const,
   evaluatorSource: 'student' as const,
@@ -243,6 +254,7 @@ async function advanceToUploadStep(user: ReturnType<typeof userEvent.setup>): Pr
   const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
   await user.click(within(dialog).getByRole('radio', { name: /^Students only$/i }))
   await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i)
+  await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i)
   await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
   await selectOptionByLabel(user, /Student template/i, /Student Faculty Evaluation · Active · v3/i)
   await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
@@ -296,6 +308,12 @@ describe('HistoricalDataPage', () => {
         terms: [{ id: 21, semester: '1st Semester', label: '1st Semester' }],
       },
     ]
+    listDepartmentsProgramsMock.mockResolvedValue({
+      departments: [],
+      headUsers: [],
+      majorDepartments: [{ id: 301, name: 'College', shortName: 'COL' }],
+      pagination: { page: 1, pageSize: 1, totalItems: 0, totalPages: 1 },
+    })
 
     listArchivesMock.mockResolvedValue({
       archives: [
@@ -303,7 +321,8 @@ describe('HistoricalDataPage', () => {
           id: 88,
           sourceKind: 'imported_file',
           sourceLabel: 'College.xlsx',
-          educationLevel: 'college',
+          majorDepartmentId: 301,
+          majorDepartmentLabel: 'College',
           academicYearLabel: '2024-2025',
           semesterLabel: '1st Semester',
           groupId: 'group-101',
@@ -348,6 +367,7 @@ describe('HistoricalDataPage', () => {
     listImportRowsMock.mockResolvedValue(IMPORT_ROWS_RESPONSE)
     analyzeImportMock.mockResolvedValue(READY_IMPORT_SESSION)
     applyImportMock.mockResolvedValue(COMPLETED_IMPORT_SESSION)
+    revalidateImportMock.mockResolvedValue(READY_IMPORT_SESSION)
     discardImportMock.mockResolvedValue({
       sessionId: READY_IMPORT_SESSION.sessionId,
       discarded: true,
@@ -419,10 +439,11 @@ describe('HistoricalDataPage', () => {
     await user.click(screen.getByRole('button', { name: /^Import$/i }))
 
     const dialog = screen.getByRole('dialog', { name: /Import Historical Evaluations/i })
-    expect(within(dialog).getByText(/^Fill Up$/i)).toBeVisible()
+    expect(within(dialog).getByText(/^Details$/i)).toBeVisible()
 
     await user.click(within(dialog).getByRole('radio', { name: /^Students only$/i }))
     await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i)
+    await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i)
     await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
     await selectOptionByLabel(
       user,
@@ -455,13 +476,14 @@ describe('HistoricalDataPage', () => {
 
     await user.click(within(dialog).getByRole('radio', { name: /^Students only$/i }))
     await selectOptionByLabel(user, /Academic Year/i, /^2026-2027$/i)
+    await selectOptionByLabel(user, /Major Department/i, /^College \(COL\)$/i)
     await selectOptionByLabel(user, /Semester/i, /^1st Semester$/i)
     await user.click(within(dialog).getByRole('button', { name: /^Continue$/i }))
 
     expect(within(dialog).getByText(/Student template is required\./i)).toBeVisible()
   })
 
-  it('submits selected taxonomy mappings when applying an analyzed session', async () => {
+  it('submits selected historical label links when revalidating a review session', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     routerStateMock.location.search = {
       view: 'university_setup_historical_data',
@@ -486,13 +508,14 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    expect(await screen.findByText(/Taxonomy mapping/i)).toBeVisible()
-    await selectOptionByLabel(user, /Mapped value/i, /^College of Nursing$/i)
-    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    expect(await screen.findByText(/Validation and import/i)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Back$/i }))
+    expect(await screen.findByRole('button', { name: /Validate links/i })).toBeVisible()
+    await selectOptionByLabel(user, /Linked value/i, /^College of Nursing$/i)
+    await user.click(screen.getByRole('button', { name: /Validate links/i }))
 
-    expect(applyImportMock).toHaveBeenCalledWith({
+    expect(revalidateImportMock).toHaveBeenCalledWith({
       sessionId: 41,
-      duplicateWarningsAcknowledged: false,
       potentialDuplicateMode: null,
       taxonomyMappings: [
         {
@@ -505,7 +528,7 @@ describe('HistoricalDataPage', () => {
     })
   })
 
-  it('submits confirmed row-level resolutions when historical taxonomy is unresolved', async () => {
+  it('shows major department historical links on the dedicated linking step', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
     routerStateMock.location.search = {
       view: 'university_setup_historical_data',
@@ -513,48 +536,51 @@ describe('HistoricalDataPage', () => {
     }
     getImportSessionMock.mockResolvedValueOnce({
       ...READY_IMPORT_SESSION,
-      status: 'analysis_failed',
-      warningCount: 0,
-      errorCount: 1,
-      majorDepartmentResolutionOptions: [{ id: 301, label: 'College' }],
-    })
-    listImportRowsMock.mockResolvedValueOnce({
-      rows: [
+      taxonomyMappings: [
         {
-          ...IMPORT_ROWS_RESPONSE.rows[0],
-          status: 'error',
-          majorDepartmentLabel: '',
-          resolvedMajorDepartmentLabel: null,
-          majorDepartmentResolutionStatus: 'unresolved',
-          suggestedMajorDepartmentId: 301,
-          suggestedMajorDepartmentLabel: 'College',
-          messages: [
-            'Resolve major department before importing. Archive tier derives from major departments.',
-          ],
+          labelType: 'major_department',
+          sourceLabel: 'JH',
+          matchedId: 301,
+          matchedLabel: 'College',
+          matchedAutomatically: false,
+          options: [{ id: 301, label: 'College (COL)' }],
         },
       ],
-      pagination: IMPORT_ROWS_RESPONSE.pagination,
     })
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    expect(await screen.findByLabelText(/Major department/i)).toBeVisible()
-    await selectOptionByLabel(user, /Major department/i, /^College$/i)
-    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    expect(await screen.findByText(/Validation and import/i)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Back$/i }))
 
-    expect(applyImportMock).toHaveBeenCalledWith({
-      sessionId: 41,
-      duplicateWarningsAcknowledged: false,
-      potentialDuplicateMode: null,
-      taxonomyMappings: [],
-      rowResolutions: [
-        {
-          rowNumber: 2,
-          departmentTargetId: null,
-          majorDepartmentTargetId: 301,
-        },
-      ],
+    expect(await screen.findByRole('button', { name: /Validate links/i })).toBeVisible()
+    expect(screen.getByText(/^JH$/i)).toBeVisible()
+    expect(screen.getAllByText(/^Major department$/i).length).toBeGreaterThan(0)
+  })
+
+  it('shows file-level errors when analysis fails before staging rows', async () => {
+    routerStateMock.location.search = {
+      view: 'university_setup_historical_data',
+      importSessionId: '41',
+    }
+    getImportSessionMock.mockResolvedValueOnce({
+      ...READY_IMPORT_SESSION,
+      status: 'analysis_failed',
+      hasStagedRows: false,
+      warningCount: 0,
+      errorCount: 1,
+      globalErrors: ['Row major department must match the selected major department "College".'],
     })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    expect(
+      await screen.findByText(/Row major department must match the selected major department/i),
+    ).toBeVisible()
+    expect(
+      screen.getByText(/Row preview is unavailable because the file failed before rows could/i),
+    ).toBeVisible()
+    expect(listImportRowsMock).not.toHaveBeenCalled()
   })
 
   it('shows one potential duplicate handling surface and sends selected duplicate mode', async () => {
@@ -590,15 +616,15 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
+    expect(await screen.findByText(/Validation and import/i)).toBeVisible()
+    await user.click(screen.getByRole('button', { name: /^Back$/i }))
     expect(await screen.findByText(/Potential duplicate handling/i)).toBeVisible()
-    expect(screen.queryByText(/Issue summary/i)).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('radio', { name: /Skip later duplicate rows/i }))
-    await user.click(screen.getByRole('button', { name: /Import Historical Evaluations/i }))
+    await user.click(screen.getByRole('button', { name: /Validate links/i }))
 
-    expect(applyImportMock).toHaveBeenCalledWith({
+    expect(revalidateImportMock).toHaveBeenCalledWith({
       sessionId: 41,
-      duplicateWarningsAcknowledged: false,
       potentialDuplicateMode: 'skip_later',
       taxonomyMappings: [],
       rowResolutions: [],
@@ -740,6 +766,7 @@ describe('HistoricalDataPage', () => {
         sourceLabel: 'BasicEd.xlsx',
         academicYearLabel: '2026-2027',
         semesterLabel: '1st Semester',
+        majorDepartmentId: 301,
         groupId: null,
         importMode: 'students_only',
         evaluatorSource: 'student',
@@ -751,7 +778,7 @@ describe('HistoricalDataPage', () => {
     expect(
       await screen.findByRole('dialog', { name: /Import Historical Evaluations/i }),
     ).toBeInTheDocument()
-    expect(await screen.findByText(/Review template-driven section checks/i)).toBeVisible()
+    expect(await screen.findByRole('button', { name: /Validate links/i })).toBeVisible()
   })
 
   it('resumes a historical review session from the overview deep link and defaults row review to all rows', async () => {
@@ -763,7 +790,7 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    expect(await screen.findByText(/Validation summary/i)).toBeVisible()
+    expect(await screen.findByText(/Validation and import/i)).toBeVisible()
     await waitFor(() => {
       expect(listImportRowsMock).toHaveBeenCalledWith({
         sessionId: 41,

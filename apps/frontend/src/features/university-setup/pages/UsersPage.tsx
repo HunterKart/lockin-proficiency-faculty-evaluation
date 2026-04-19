@@ -441,10 +441,12 @@ export default function UsersPage(): JSX.Element {
       importState.open &&
       importState.step === 'review' &&
       importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
       shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
   })
 
   const importSession = importSessionQuery.data
+  const canLoadImportIssueRows = importSession?.hasStagedRows === true
   const importHasBlockingErrors =
     importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
   const importStatusErrorMessage = importSessionQuery.isError
@@ -1045,7 +1047,7 @@ export default function UsersPage(): JSX.Element {
                       },
                       { label: 'school_id', content: <>the School ID for the user.</> },
                       {
-                        label: 'department_alias',
+                        label: 'department_code',
                         content: (
                           <>
                             the existing department code from Departments &amp; Programs, such as
@@ -1067,8 +1069,8 @@ export default function UsersPage(): JSX.Element {
                       {
                         content: (
                           <>
-                            Use `assign_as_department_head=true` only when that department head
-                            should become the official assigned head of the listed department.
+                            Use `mark_as_department_head=true` only when that department head should
+                            become the official assigned head of the listed department.
                           </>
                         ),
                       },
@@ -1275,6 +1277,12 @@ export default function UsersPage(): JSX.Element {
                           {importSession.globalErrors.map((message) => (
                             <p key={message}>{message}</p>
                           ))}
+                          {!canLoadImportIssueRows ? (
+                            <p className="mt-3">
+                              Row preview is unavailable because the file failed before rows could
+                              be staged. Fix the file and analyze again.
+                            </p>
+                          ) : null}
                         </div>
                       ) : null}
 

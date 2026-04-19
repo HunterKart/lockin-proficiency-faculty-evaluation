@@ -70,8 +70,9 @@ describe('useUserNotificationToasts', () => {
 
   it('targets import refreshes using import metadata', () => {
     vi.mocked(resolveUniversitySetupImportSourceQueryKeys).mockReturnValue([
-      ['university-setup', 'enrollment-import-batches'],
-      ['university-setup', 'enrollments', 'records'],
+      ['university-setup', 'enrollment-terms'],
+      ['university-setup', 'enrollment-term-detail'],
+      ['university-setup', 'enrollment-term-records'],
     ])
 
     renderWithQueryClient(<HookHarness response={buildImportNotificationResponse()} />)
@@ -80,8 +81,11 @@ describe('useUserNotificationToasts', () => {
       expect(resolveUniversitySetupImportSourceQueryKeys).toHaveBeenCalledWith('enrollments')
       expect(refreshUniversitySetupImportViews).toHaveBeenCalledWith({
         queryClient: expect.any(Object),
-        sourceQueryKey: ['university-setup', 'enrollment-import-batches'],
-        additionalSourceQueryKeys: [['university-setup', 'enrollments', 'records']],
+        sourceQueryKey: ['university-setup', 'enrollment-terms'],
+        additionalSourceQueryKeys: [
+          ['university-setup', 'enrollment-term-detail'],
+          ['university-setup', 'enrollment-term-records'],
+        ],
         includeReadiness: true,
       })
       expect(acknowledgeNotification).toHaveBeenCalledWith(101)

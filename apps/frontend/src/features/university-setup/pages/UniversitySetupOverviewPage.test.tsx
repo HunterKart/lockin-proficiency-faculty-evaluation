@@ -6,6 +6,7 @@ import {
   getUniversitySetupReadiness,
   listUniversitySetupImportSessions,
 } from '@/api/university-admin/university-setup-imports'
+import { listHistoricalEvaluationsImportRows } from '@/api/university-admin/historical-evaluations'
 import UniversitySetupOverviewPage from '@/features/university-setup/pages/UniversitySetupOverviewPage'
 import { renderWithQueryClient } from '@/test/utils'
 
@@ -31,6 +32,10 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/api/university-admin/university-setup-imports', () => ({
   getUniversitySetupReadiness: vi.fn(),
   listUniversitySetupImportSessions: vi.fn(),
+}))
+
+vi.mock('@/api/university-admin/historical-evaluations', () => ({
+  listHistoricalEvaluationsImportRows: vi.fn(),
 }))
 
 describe('UniversitySetupOverviewPage', () => {
@@ -99,6 +104,49 @@ describe('UniversitySetupOverviewPage', () => {
         },
       ],
     })
+    vi.mocked(listHistoricalEvaluationsImportRows).mockResolvedValue({
+      rows: [
+        {
+          rowNumber: 9,
+          studentSchoolId: '15719776',
+          studentLastName: 'DOE',
+          studentFirstName: 'JANE',
+          subjectOfferingEdpCode: 'EDP-404',
+          subjectTitle: 'Algorithms',
+          subjectSubType: null,
+          facultySchoolId: '0019463',
+          facultyLastName: 'CODERA',
+          facultyFirstName: 'RHANY',
+          majorDepartmentLabel: 'JH',
+          departmentLabel: 'JHS',
+          programLabel: 'Junior High',
+          classSectionLabel: '9-SAPPHIRE',
+          activeTermLabel: '2024-2025 1st sem',
+          registeredOn: '2024-06-23 23:56:42.000',
+          sections: [],
+          openResponses: [],
+          status: 'error',
+          messages: ['Row major department must match the selected major department "Basic Education".'],
+          matchedStudentId: null,
+          matchedFacultyId: null,
+          matchedSubjectOfferingId: null,
+          resolvedMajorDepartmentLabel: null,
+          resolvedDepartmentLabel: null,
+          majorDepartmentResolutionStatus: 'provided',
+          departmentResolutionStatus: 'provided',
+          suggestedMajorDepartmentId: null,
+          suggestedMajorDepartmentLabel: null,
+          suggestedDepartmentId: null,
+          suggestedDepartmentLabel: null,
+        },
+      ],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+      },
+    })
   })
 
   it('renders recent imports and resumes review from the overview action', async () => {
@@ -144,5 +192,57 @@ describe('UniversitySetupOverviewPage', () => {
         view: 'university_setup_users',
       },
     })
+  })
+
+  it('keeps failed historical imports inside overview and does not offer resume review', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(listUniversitySetupImportSessions).mockResolvedValueOnce({
+      items: [
+        {
+          sessionId: 22,
+          importType: 'historical_evaluations',
+          status: 'analysis_failed',
+          sourceFilename: 'basic-ed.csv',
+          rowsDetected: 90,
+          validRows: 0,
+          warningCount: 0,
+          errorCount: 12,
+          globalErrors: ['Resolve all import errors before applying.'],
+          lastErrorCode: 'IMPORT_VALIDATION_FAILED',
+          lastErrorMessage: 'Resolve all import errors before applying.',
+          hasStagedRows: true,
+          createdAt: '2026-04-12T10:00:00.000Z',
+          updatedAt: '2026-04-12T10:01:00.000Z',
+          completedAt: '2026-04-12T10:02:00.000Z',
+          expiresAt: '2026-04-13T10:00:00.000Z',
+          createdByUserId: 2,
+          createdByDisplayName: 'Alice Admin',
+          resultSummary: null,
+        },
+      ],
+      pagination: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+      },
+      summary: {
+        totalCount: 1,
+        inProgressCount: 0,
+        readyForReviewCount: 0,
+        failedCount: 1,
+        completedCount: 0,
+      },
+    })
+
+    renderWithQueryClient(<UniversitySetupOverviewPage />)
+
+    await screen.findByText(/basic-ed\.csv/i)
+    await user.click(screen.getByRole('button', { name: /View details for basic-ed\.csv/i }))
+
+    expect(await screen.findByText(/Failed row preview/i)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Resume review/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/Row 9/i)).toBeVisible()
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 })

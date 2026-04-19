@@ -349,7 +349,7 @@ describe('UsersPage', () => {
       within(dialog).getByLabelText(/Users import file/i),
       new File(
         [
-          'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n' +
+          'role,school_id,last_name,first_name,middle_name,department_code,program_code,mark_as_department_head\n' +
             'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n' +
             'department_head,2024999,Navarro,Elena,Lopez,CCS,,true\n',
         ],
@@ -380,7 +380,7 @@ describe('UsersPage', () => {
       within(dialog).getByLabelText(/Users import file/i),
       new File(
         [
-          'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n' +
+          'role,school_id,last_name,first_name,middle_name,department_code,program_code,mark_as_department_head\n' +
             'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n',
         ],
         'users.csv',

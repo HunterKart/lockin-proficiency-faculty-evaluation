@@ -9,7 +9,8 @@ export type HistoricalEvaluationArchive = {
   id: number
   sourceKind: 'imported_file' | 'auto_archived_submission'
   sourceLabel: string
-  educationLevel: 'basic_ed' | 'senior_high' | 'college'
+  majorDepartmentId: number | null
+  majorDepartmentLabel: string | null
   academicYearLabel: string
   semesterLabel: string
   groupId: string | null
@@ -104,6 +105,7 @@ export type HistoricalEvaluationsImportAnalyzeMetadata = {
   sourceLabel: string
   academicYearLabel: string
   semesterLabel: string
+  majorDepartmentId: number
   groupId?: string | null
   importMode: 'students_only' | 'separate' | 'shared'
   evaluatorSource: 'student' | 'department_head'
@@ -142,6 +144,13 @@ export type HistoricalPotentialDuplicateMode = 'keep' | 'skip_later'
 export type HistoricalEvaluationsImportApplyPayload = {
   sessionId: number
   duplicateWarningsAcknowledged: boolean
+  potentialDuplicateMode?: HistoricalPotentialDuplicateMode | null
+  taxonomyMappings?: HistoricalTaxonomyMappingInput[]
+  rowResolutions?: HistoricalImportRowResolutionInput[]
+}
+
+export type HistoricalEvaluationsImportRevalidatePayload = {
+  sessionId: number
   potentialDuplicateMode?: HistoricalPotentialDuplicateMode | null
   taxonomyMappings?: HistoricalTaxonomyMappingInput[]
   rowResolutions?: HistoricalImportRowResolutionInput[]
@@ -187,6 +196,8 @@ export type HistoricalEvaluationsImportSession = {
   sourceLabel: string
   academicYearLabel: string
   semesterLabel: string
+  majorDepartmentId: number
+  majorDepartmentLabel: string
   groupId: string | null
   importMode: 'students_only' | 'separate' | 'shared'
   evaluatorSource: 'student' | 'department_head'
@@ -243,6 +254,7 @@ export async function analyzeHistoricalEvaluationsImport(
   formData.append('source_label', metadata.sourceLabel)
   formData.append('academic_year_label', metadata.academicYearLabel)
   formData.append('semester_label', metadata.semesterLabel)
+  formData.append('major_department_id', String(metadata.majorDepartmentId))
   if (metadata.groupId && metadata.groupId.trim().length > 0) {
     formData.append('group_id', metadata.groupId)
   }
@@ -268,6 +280,21 @@ export async function applyHistoricalEvaluationsImport(
     {
       sessionId: payload.sessionId,
       duplicateWarningsAcknowledged: payload.duplicateWarningsAcknowledged,
+      potentialDuplicateMode: payload.potentialDuplicateMode ?? null,
+      taxonomyMappings: payload.taxonomyMappings ?? [],
+      rowResolutions: payload.rowResolutions ?? [],
+    },
+  )
+  return response.data
+}
+
+export async function revalidateHistoricalEvaluationsImport(
+  payload: HistoricalEvaluationsImportRevalidatePayload,
+): Promise<HistoricalEvaluationsImportSession> {
+  const response = await apiClient.post<HistoricalEvaluationsImportSession>(
+    '/api/v1/university-admin/university-setup/historical-evaluations/import/revalidate',
+    {
+      sessionId: payload.sessionId,
       potentialDuplicateMode: payload.potentialDuplicateMode ?? null,
       taxonomyMappings: payload.taxonomyMappings ?? [],
       rowResolutions: payload.rowResolutions ?? [],

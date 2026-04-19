@@ -41,7 +41,7 @@ export function useUniversitySetupImportCompletionRefresh<
     refetchOnReconnect: true,
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return isUniversitySetupImportPending(status) ? 1000 : false
+      return isUniversitySetupImportPending(status) ? 5000 : false
     },
   })
 

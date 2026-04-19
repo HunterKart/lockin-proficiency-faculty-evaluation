@@ -17,7 +17,7 @@ from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
 from openpyxl import load_workbook
 from redis.exceptions import RedisError
-from sqlalchemy import Select, String, and_, cast, distinct, func, or_, select, update
+from sqlalchemy import Select, String, and_, case, cast, distinct, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -41,6 +41,7 @@ from app.models.academic import (
     Subject,
     SubjectOffering,
     SubjectType,
+    TermSemester,
 )
 from app.models.department import Department
 from app.models.enrollment_listing import EnrollmentListing
@@ -55,7 +56,6 @@ from app.models.evaluations import (
 )
 from app.models.historical_evaluations import (
     HistoricalEvaluationArchive,
-    HistoricalEvaluationEducationLevel,
     HistoricalEvaluationEvaluatorSource,
     HistoricalEvaluationImportMode,
     HistoricalEvaluationOpenResponse,
@@ -64,7 +64,7 @@ from app.models.historical_evaluations import (
     HistoricalEvaluationSourceKind,
     HistoricalTaxonomyResolutionStatus,
 )
-from app.models.major_department import MajorDepartment, MajorDepartmentEducationLevel
+from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import Role, RoleName
 from app.models.university import University
@@ -106,6 +106,10 @@ from app.schemas.university_setup import (
     EnrollmentsResponse,
     EnrollmentStudentOption,
     EnrollmentSubjectOfferingOption,
+    EnrollmentTermDetailResponse,
+    EnrollmentTermRecordsResponse,
+    EnrollmentTermsResponse,
+    EnrollmentTermSummary,
     EnrollmentUpdateRequest,
     HeadUserOption,
     HistoricalEvaluationArchiveRead,
@@ -116,6 +120,7 @@ from app.schemas.university_setup import (
     HistoricalEvaluationsImportApplyResponse,
     HistoricalEvaluationsImportDuplicateCandidate,
     HistoricalEvaluationsImportMetadata,
+    HistoricalEvaluationsImportRevalidateRequest,
     HistoricalEvaluationsImportRowPreview,
     HistoricalEvaluationsImportSessionLookupResponse,
     HistoricalEvaluationsImportSessionResponse,
@@ -157,6 +162,8 @@ from app.schemas.university_setup import (
     SubjectsImportSessionRowsResponse,
     SubjectsResponse,
     SubjectUpdateRequest,
+    UniversitySetupScopeTermOption,
+    UniversitySetupTermScopeMeta,
 )
 from app.schemas.university_setup_imports import (
     UniversitySetupImportOverviewResponse,
@@ -220,18 +227,26 @@ def _active_school_year_filter(school_year_column) -> object:
     return and_(school_year_column.is_active.is_(True), school_year_column.year_end >= current_year)
 
 
+def _term_recency_order_expression(term_column):
+    return case(
+        (term_column == TermSemester.FIRST.value, 0),
+        (term_column == TermSemester.SECOND.value, 1),
+        (term_column == TermSemester.SUMMER.value, 2),
+        else_=-1,
+    )
+
+
 MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
     'This major department code already exists for your university.'
 )
-SUBJECT_DUPLICATE_MESSAGE = 'This course code already exists for your university.'
-SUBJECT_OFFERING_DUPLICATE_MESSAGE = 'This EDP code already exists for your university.'
+SUBJECT_DUPLICATE_MESSAGE = 'This subject code already exists for your university.'
+SUBJECT_OFFERING_DUPLICATE_MESSAGE = 'This offering code already exists for your university.'
 DEPARTMENT_IMPORT_REQUIRED_HEADERS = [
     'row_type',
-    'entity_code',
-    'entity_name',
-    'education_level',
-    'major_department_alias',
-    'department_alias',
+    'code',
+    'name',
+    'major_department_code',
+    'department_code',
 ]
 DEPARTMENT_IMPORT_OPTIONAL_HEADERS = [
     'head_school_id',
@@ -242,13 +257,33 @@ DEPARTMENT_IMPORT_HEADERS = [
     *DEPARTMENT_IMPORT_REQUIRED_HEADERS,
     *DEPARTMENT_IMPORT_OPTIONAL_HEADERS,
 ]
+DEPARTMENT_IMPORT_HEADER_ALIASES = {
+    'row_type': 'row_type',
+    'code': 'code',
+    'entity_code': 'code',
+    'name': 'name',
+    'entity_name': 'name',
+    'major_department_code': 'major_department_code',
+    'major_department_alias': 'major_department_code',
+    'department_code': 'department_code',
+    'department_alias': 'department_code',
+    'head_school_id': 'head_school_id',
+    'head_first_name': 'head_first_name',
+    'head_last_name': 'head_last_name',
+}
 SUBJECT_IMPORT_HEADERS = ['subject_code', 'subject_title']
+SUBJECT_IMPORT_HEADER_ALIASES = {
+    'subject_code': 'subject_code',
+    'course_code': 'subject_code',
+    'subject_title': 'subject_title',
+    'descriptive_title': 'subject_title',
+}
 SUBJECT_OFFERING_IMPORT_HEADERS = [
-    'academic_year_label',
-    'semester',
-    'modality',
-    'edp_code',
-    'historical_edp_code',
+    'academic_year',
+    'term',
+    'delivery_mode',
+    'offering_code',
+    'previous_offering_code',
     'subject_code',
     'faculty_school_id',
     'subject_type',
@@ -257,10 +292,26 @@ SUBJECT_OFFERING_IMPORT_HEADERS = [
     'end_time',
     'room',
 ]
-LEGACY_SUBJECT_OFFERING_IMPORT_HEADERS = [
-    header for header in SUBJECT_OFFERING_IMPORT_HEADERS if header != 'historical_edp_code'
-]
-ENROLLMENT_IMPORT_HEADERS = ['student_school_id', 'edp_code']
+SUBJECT_OFFERING_IMPORT_HEADER_ALIASES = {
+    'academic_year': 'academic_year',
+    'academic_year_label': 'academic_year',
+    'semester': 'term',
+    'term': 'term',
+    'delivery_mode': 'delivery_mode',
+    'modality': 'delivery_mode',
+    'offering_code': 'offering_code',
+    'edp_code': 'offering_code',
+    'previous_offering_code': 'previous_offering_code',
+    'historical_edp_code': 'previous_offering_code',
+    'subject_code': 'subject_code',
+    'faculty_school_id': 'faculty_school_id',
+    'subject_type': 'subject_type',
+    'days': 'days',
+    'start_time': 'start_time',
+    'end_time': 'end_time',
+    'room': 'room',
+}
+ENROLLMENT_IMPORT_HEADERS = ['student_school_id', 'offering_code']
 ENROLLMENT_IMPORT_OPTIONAL_HEADER_ALIASES = {
     'student_first_name': 'student_first_name',
     'student_last_name': 'student_last_name',
@@ -284,16 +335,6 @@ ENROLLMENT_IMPORT_OPTIONAL_HEADER_ALIASES = {
     'semester': 'semester_label',
     'semester_label': 'semester_label',
 }
-HISTORICAL_EDUCATION_LEVEL_LABELS = {
-    HistoricalEvaluationEducationLevel.BASIC_ED: 'Basic Ed',
-    HistoricalEvaluationEducationLevel.SENIOR_HIGH: 'Senior High',
-    HistoricalEvaluationEducationLevel.COLLEGE: 'College',
-}
-MAJOR_DEPARTMENT_EDUCATION_LEVEL_LABELS = {
-    MajorDepartmentEducationLevel.BASIC_ED: 'Basic Ed',
-    MajorDepartmentEducationLevel.SENIOR_HIGH: 'Senior High',
-    MajorDepartmentEducationLevel.COLLEGE: 'College',
-}
 HISTORICAL_IMPORT_BASE_TEMPLATE_HEADERS = [
     'student_school_id',
     'student_last_name',
@@ -302,19 +343,18 @@ HISTORICAL_IMPORT_BASE_TEMPLATE_HEADERS = [
     'department',
     'program',
     'class_section',
-    'subject_offering_edp_code',
+    'offering_code',
     'subject_title',
-    'subject_sub_type',
+    'subject_type',
     'faculty_school_id',
     'faculty_last_name',
     'faculty_first_name',
-    'active_term',
+    'term',
     'registered_on',
 ]
 HISTORICAL_EXPORT_BASE_HEADERS = [
     'academic_year',
     'semester',
-    'education_level',
     'import_mode',
     'evaluator_source',
     'major_department',
@@ -326,13 +366,13 @@ HISTORICAL_EXPORT_BASE_HEADERS = [
     'student_school_id',
     'student_last_name',
     'student_first_name',
-    'subject_offering_edp_code',
+    'offering_code',
     'subject_title',
-    'subject_sub_type',
+    'subject_type',
     'faculty_school_id',
     'faculty_last_name',
     'faculty_first_name',
-    'active_term',
+    'term',
     'registered_on',
 ]
 PASSWORD_HELPER = PasswordHelper()
@@ -357,9 +397,11 @@ HISTORICAL_IMPORT_HEADER_ALIASES = {
     'class_section': 'class_section_label',
     'class_section_label': 'class_section_label',
     'subject_offering_edp_code': 'subject_offering_edp_code',
+    'offering_code': 'subject_offering_edp_code',
     'edp_code': 'subject_offering_edp_code',
     'subject_title': 'subject_title',
     'description': 'subject_title',
+    'subject_type': 'subject_sub_type',
     'subject_sub_type': 'subject_sub_type',
     'sub_type': 'subject_sub_type',
     'faculty_school_id': 'faculty_school_id',
@@ -368,6 +410,7 @@ HISTORICAL_IMPORT_HEADER_ALIASES = {
     'faculty_lname': 'faculty_last_name',
     'faculty_first_name': 'faculty_first_name',
     'faculty_fname': 'faculty_first_name',
+    'term': 'active_term_label',
     'active_term': 'active_term_label',
     'active_term_label': 'active_term_label',
     'registered_on': 'registered_on',
@@ -378,7 +421,6 @@ HISTORICAL_IMPORT_REQUIRED_HEADERS = (
     'student_school_id',
     'student_last_name',
     'student_first_name',
-    'major_department_label',
     'subject_offering_edp_code',
     'subject_title',
     'faculty_last_name',
@@ -426,30 +468,6 @@ HISTORICAL_COLLEGE_TOKENS = frozenset(
 )
 
 
-def _major_department_education_level_from_historical(
-    value: HistoricalEvaluationEducationLevel,
-) -> MajorDepartmentEducationLevel:
-    return MajorDepartmentEducationLevel(value.value)
-
-
-def _historical_education_level_from_major_department(
-    value: MajorDepartmentEducationLevel,
-) -> HistoricalEvaluationEducationLevel:
-    return HistoricalEvaluationEducationLevel(value.value)
-
-
-def _parse_major_department_education_level(
-    value: str | None,
-) -> MajorDepartmentEducationLevel | None:
-    normalized = _normalized_key(value)
-    if normalized is None:
-        return None
-    try:
-        return MajorDepartmentEducationLevel(normalized)
-    except ValueError:
-        return None
-
-
 HISTORICAL_LIKERT_SCALE_LIMITS = {
     '4_point': (1, 4),
     '5_point': (1, 5),
@@ -463,8 +481,6 @@ class _DepartmentsProgramsImportRow:
     row_type: Literal['major_department', 'department', 'program']
     entity_code: str
     entity_name: str
-    education_level_raw: str | None
-    education_level: MajorDepartmentEducationLevel | None
     major_department_alias: str | None
     department_alias: str | None
     head_school_id: str | None
@@ -579,6 +595,8 @@ class _HistoricalEvaluationImportMetadata:
     source_label: str
     academic_year_label: str
     semester_label: str
+    major_department_id: int
+    major_department_label: str
     group_id: str | None
     import_mode: HistoricalEvaluationImportMode
     evaluator_source: HistoricalEvaluationEvaluatorSource
@@ -599,7 +617,7 @@ class _HistoricalTaxonomyMappingEntry:
 
 @dataclass(slots=True)
 class _HistoricalTaxonomyOptionContext:
-    major_departments: list[tuple[int, str, str | None, MajorDepartmentEducationLevel | None]]
+    major_departments: list[tuple[int, str, str | None]]
     departments: list[tuple[int, str, str | None, int | None]]
     programs: list[tuple[int, str, str | None, int | None]]
 
@@ -738,6 +756,186 @@ class UniversitySetupService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def _resolve_subject_offerings_scope_meta(
+        self,
+        *,
+        university_id: int,
+        subject_id: int | None = None,
+        faculty_id: int | None = None,
+        search_filter: object | None = None,
+    ) -> UniversitySetupTermScopeMeta:
+        subject_alias = aliased(Subject)
+        faculty_alias = aliased(User)
+        school_term_alias = aliased(SchoolTerm)
+        school_year_alias = aliased(SchoolYear)
+        filters = [
+            SubjectOffering.university_id == university_id,
+            SubjectOffering.archived_at.is_(None),
+        ]
+        if subject_id is not None:
+            filters.append(SubjectOffering.subject_id == subject_id)
+        if faculty_id is not None:
+            filters.append(SubjectOffering.faculty_id == faculty_id)
+        if search_filter is not None:
+            filters.append(search_filter)
+
+        matching_records = (
+            select(SubjectOffering.id)
+            .select_from(SubjectOffering)
+            .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
+            .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
+            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .where(*filters)
+        )
+        has_any_records = bool(
+            await self._session.scalar(
+                select(func.count()).select_from(matching_records.subquery())
+            )
+        )
+        if not has_any_records:
+            return UniversitySetupTermScopeMeta()
+
+        current_scope_has_records = bool(
+            await self._session.scalar(
+                select(func.count()).select_from(
+                    matching_records.where(_active_school_year_filter(school_year_alias)).subquery()
+                )
+            )
+        )
+        latest_term_result = await self._session.execute(
+            select(
+                school_term_alias.id,
+                school_term_alias.semester,
+                school_year_alias.year_start,
+                school_year_alias.year_end,
+            )
+            .select_from(SubjectOffering)
+            .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
+            .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
+            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .where(*filters)
+            .group_by(
+                school_term_alias.id,
+                school_term_alias.semester,
+                school_year_alias.year_start,
+                school_year_alias.year_end,
+            )
+            .order_by(
+                school_year_alias.year_start.desc(),
+                school_year_alias.year_end.desc(),
+                _term_recency_order_expression(cast(school_term_alias.semester, String)).desc(),
+            )
+            .limit(1)
+        )
+        latest_term_row = latest_term_result.first()
+        latest_term_semester = (
+            latest_term_row.semester.value
+            if latest_term_row is not None and hasattr(latest_term_row.semester, 'value')
+            else latest_term_row.semester
+            if latest_term_row is not None
+            else None
+        )
+        latest_term_with_data = (
+            UniversitySetupScopeTermOption(
+                school_term_id=int(latest_term_row.id),
+                academic_term_label=(
+                    f'{latest_term_row.year_start}-{latest_term_row.year_end} · '
+                    f'{latest_term_semester}'
+                ),
+            )
+            if latest_term_row is not None
+            else None
+        )
+        return UniversitySetupTermScopeMeta(
+            has_any_records=True,
+            current_scope_has_records=current_scope_has_records,
+            latest_term_with_data=latest_term_with_data,
+            recommended_default_term_filter=(
+                'current'
+                if current_scope_has_records or latest_term_with_data is None
+                else str(latest_term_with_data.school_term_id)
+            ),
+        )
+
+    async def _resolve_enrollments_scope_meta(
+        self,
+        *,
+        university_id: int,
+        status_filter: Literal['active', 'archived', 'all'] = 'active',
+        search_filter: object | None = None,
+    ) -> UniversitySetupTermScopeMeta:
+        filters = [EnrollmentListing.university_id == university_id]
+        if status_filter == 'active':
+            filters.append(EnrollmentListing.archived_at.is_(None))
+        elif status_filter == 'archived':
+            filters.append(EnrollmentListing.archived_at.is_not(None))
+        if search_filter is not None:
+            filters.append(search_filter)
+
+        has_any_records = bool(
+            await self._session.scalar(
+                select(func.count(EnrollmentListing.enrollment_id)).where(*filters)
+            )
+        )
+        if not has_any_records:
+            return UniversitySetupTermScopeMeta()
+
+        current_scope_has_records = bool(
+            await self._session.scalar(
+                select(func.count(EnrollmentListing.enrollment_id)).where(
+                    *filters,
+                    and_(
+                        EnrollmentListing.school_year_is_active.is_(True),
+                        EnrollmentListing.school_year_end >= now().year,
+                    ),
+                )
+            )
+        )
+        latest_term_result = await self._session.execute(
+            select(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.academic_term_label,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.semester_label,
+            )
+            .where(*filters)
+            .group_by(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.academic_term_label,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.semester_label,
+            )
+            .order_by(
+                EnrollmentListing.school_year_start.desc(),
+                EnrollmentListing.school_year_end.desc(),
+                _term_recency_order_expression(EnrollmentListing.semester_label).desc(),
+            )
+            .limit(1)
+        )
+        latest_term_row = latest_term_result.first()
+        latest_term_with_data = (
+            UniversitySetupScopeTermOption(
+                school_term_id=int(latest_term_row.school_term_id),
+                academic_term_label=latest_term_row.academic_term_label,
+            )
+            if latest_term_row is not None
+            else None
+        )
+        return UniversitySetupTermScopeMeta(
+            has_any_records=True,
+            current_scope_has_records=current_scope_has_records,
+            latest_term_with_data=latest_term_with_data,
+            recommended_default_term_filter=(
+                'current'
+                if current_scope_has_records or latest_term_with_data is None
+                else str(latest_term_with_data.school_term_id)
+            ),
+        )
+
     async def _get_setup_readiness_cache(
         self,
         *,
@@ -862,9 +1060,6 @@ class UniversitySetupService:
                         id=item.id,
                         name=item.name,
                         short_name=item.code,
-                        education_level=(
-                            item.education_level.value if item.education_level is not None else None
-                        ),
                     )
                     for item in major_departments
                 ],
@@ -959,9 +1154,6 @@ class UniversitySetupService:
                     id=item.id,
                     name=item.name,
                     short_name=item.code,
-                    education_level=(
-                        item.education_level.value if item.education_level is not None else None
-                    ),
                 )
                 for item in major_departments
             ],
@@ -1019,12 +1211,6 @@ class UniversitySetupService:
                 row_type=item.row_type,
                 entity_code=item.entity_code,
                 entity_name=item.entity_name,
-                education_level_raw=item.education_level,
-                education_level=(
-                    MajorDepartmentEducationLevel(item.education_level)
-                    if item.education_level is not None
-                    else None
-                ),
                 major_department_alias=_normalize_optional(item.major_department_alias),
                 department_alias=_normalize_optional(item.department_alias),
                 head_school_id=_normalize_optional(item.head_school_id),
@@ -1064,7 +1250,7 @@ class UniversitySetupService:
             raise UniversitySetupServiceError(
                 status_code=400,
                 code='IMPORT_VALIDATION_FAILED',
-                message='Resolve duplicate existing department aliases before importing.',
+                message='Resolve duplicate existing department codes before importing.',
             )
 
         major_department_rows = [row for row in rows if row.row_type == 'major_department']
@@ -1098,7 +1284,6 @@ class UniversitySetupService:
                     university_id=university_id,
                     name=row.entity_name,
                     code=row.entity_code,
-                    education_level=row.education_level,
                 )
                 self._session.add(major_department)
                 await self._session.flush()
@@ -1109,7 +1294,6 @@ class UniversitySetupService:
             if payload.duplicate_mode == 'replace':
                 existing_major_department.name = row.entity_name
                 existing_major_department.code = row.entity_code
-                existing_major_department.education_level = row.education_level
                 major_departments_updated += 1
             else:
                 major_departments_skipped += 1
@@ -1425,6 +1609,7 @@ class UniversitySetupService:
                 subjects=[],
                 faculty=[],
                 pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+                scope_meta=UniversitySetupTermScopeMeta(),
             )
 
         subject_alias = aliased(Subject)
@@ -1456,6 +1641,12 @@ class UniversitySetupService:
         )
         if search_filter is not None:
             base_filters.append(search_filter)
+        scope_meta = await self._resolve_subject_offerings_scope_meta(
+            university_id=university_id,
+            subject_id=subject_id,
+            faculty_id=faculty_id,
+            search_filter=search_filter,
+        )
 
         pagination = _build_pagination(page=page, page_size=page_size, total_items=0)
         offerings: list[SubjectOfferingRead] = []
@@ -1592,6 +1783,188 @@ class UniversitySetupService:
             subjects=subjects,
             faculty=faculty,
             pagination=pagination,
+            scope_meta=scope_meta,
+        )
+
+    async def list_enrollment_terms(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        term_state: Literal['all', 'current', 'historical'] = 'all',
+        page: int = 1,
+        page_size: int = 25,
+    ) -> EnrollmentTermsResponse:
+        if university_id is None:
+            return EnrollmentTermsResponse(
+                terms=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
+
+        filters = [EnrollmentListing.university_id == university_id]
+        if term_state == 'current':
+            filters.append(
+                and_(
+                    EnrollmentListing.school_year_is_active.is_(True),
+                    EnrollmentListing.school_year_end >= now().year,
+                )
+            )
+        elif term_state == 'historical':
+            filters.append(
+                or_(
+                    EnrollmentListing.school_year_is_active.is_(False),
+                    EnrollmentListing.school_year_end < now().year,
+                )
+            )
+
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            EnrollmentListing.academic_term_label,
+            EnrollmentListing.semester_label,
+            cast(EnrollmentListing.school_year_start, String),
+            cast(EnrollmentListing.school_year_end, String),
+        )
+        if search_filter is not None:
+            filters.append(search_filter)
+
+        total_items = int(
+            await self._session.scalar(
+                select(func.count(distinct(EnrollmentListing.school_term_id))).where(*filters)
+            )
+            or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
+        result = await self._session.execute(
+            select(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.academic_term_label,
+                EnrollmentListing.school_year_is_active,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.semester_label,
+                func.count(EnrollmentListing.enrollment_id).label('record_count'),
+                func.count(distinct(EnrollmentListing.student_id)).label('student_count'),
+                func.count(distinct(EnrollmentListing.subject_offering_id)).label(
+                    'subject_offering_count'
+                ),
+                func.sum(case((EnrollmentListing.archived_at.is_(None), 1), else_=0)).label(
+                    'active_record_count'
+                ),
+                func.sum(case((EnrollmentListing.archived_at.is_not(None), 1), else_=0)).label(
+                    'archived_record_count'
+                ),
+                func.max(Enrollment.created_at).label('last_record_added_at'),
+                func.max(Enrollment.updated_at).label('last_record_updated_at'),
+            )
+            .select_from(EnrollmentListing)
+            .join(Enrollment, Enrollment.id == EnrollmentListing.enrollment_id)
+            .where(*filters)
+            .group_by(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.academic_term_label,
+                EnrollmentListing.school_year_is_active,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.semester_label,
+            )
+            .order_by(
+                EnrollmentListing.school_year_start.desc(),
+                EnrollmentListing.school_year_end.desc(),
+                _term_recency_order_expression(EnrollmentListing.semester_label).desc(),
+            )
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
+        )
+
+        return EnrollmentTermsResponse(
+            terms=[self._serialize_enrollment_term_summary(row=row) for row in result.all()],
+            pagination=pagination,
+        )
+
+    async def get_enrollment_term_detail(
+        self,
+        *,
+        university_id: int | None,
+        school_term_id: int,
+    ) -> EnrollmentTermDetailResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='ENROLLMENT_TERM_NOT_FOUND',
+                message='Enrollment term not found.',
+            )
+
+        term = await self._load_enrollment_term_summary(
+            university_id=university_id,
+            school_term_id=school_term_id,
+        )
+        return EnrollmentTermDetailResponse(term=term)
+
+    async def list_enrollment_term_records(
+        self,
+        *,
+        university_id: int | None,
+        school_term_id: int,
+        search_query: str = '',
+        page: int = 1,
+        page_size: int = 25,
+    ) -> EnrollmentTermRecordsResponse:
+        if university_id is None:
+            return EnrollmentTermRecordsResponse(
+                records=[],
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+            )
+
+        await self._load_enrollment_term_summary(
+            university_id=university_id,
+            school_term_id=school_term_id,
+        )
+
+        filters = [
+            EnrollmentListing.university_id == university_id,
+            EnrollmentListing.school_term_id == school_term_id,
+        ]
+        search_filter = _build_tokenized_ilike_filter(
+            search_query,
+            EnrollmentListing.student_school_id,
+            EnrollmentListing.student_first_name,
+            EnrollmentListing.student_last_name,
+            EnrollmentListing.edp_code,
+            EnrollmentListing.course_code,
+            EnrollmentListing.descriptive_title,
+            EnrollmentListing.instructor_first_name,
+            EnrollmentListing.instructor_last_name,
+        )
+        if search_filter is not None:
+            filters.append(search_filter)
+
+        total_items = int(
+            await self._session.scalar(
+                select(func.count(EnrollmentListing.enrollment_id)).where(*filters)
+            )
+            or 0
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
+        result = await self._session.execute(
+            select(EnrollmentListing)
+            .where(*filters)
+            .order_by(
+                EnrollmentListing.archived_at.is_not(None).asc(),
+                EnrollmentListing.edp_code.asc(),
+                EnrollmentListing.student_last_name.asc(),
+                EnrollmentListing.student_first_name.asc(),
+                EnrollmentListing.enrollment_id.asc(),
+            )
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
+        )
+
+        return EnrollmentTermRecordsResponse(
+            records=[
+                self._serialize_enrollment_listing(listing=listing)
+                for listing in result.scalars().all()
+            ],
+            pagination=pagination,
         )
 
     async def list_enrollments(
@@ -1613,6 +1986,7 @@ class UniversitySetupService:
                 students=[],
                 subject_offerings=[],
                 pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
+                scope_meta=UniversitySetupTermScopeMeta(),
             )
 
         filters = [EnrollmentListing.university_id == university_id]
@@ -1643,6 +2017,11 @@ class UniversitySetupService:
         )
         if search_filter is not None:
             filters.append(search_filter)
+        scope_meta = await self._resolve_enrollments_scope_meta(
+            university_id=university_id,
+            status_filter=status_filter,
+            search_filter=search_filter,
+        )
 
         pagination = _build_pagination(page=page, page_size=page_size, total_items=0)
         enrollments: list[EnrollmentRead] = []
@@ -1693,6 +2072,7 @@ class UniversitySetupService:
             students=student_options,
             subject_offerings=subject_offering_options,
             pagination=pagination,
+            scope_meta=scope_meta,
         )
 
     async def preview_closed_term_enrollment_archive(
@@ -2074,6 +2454,78 @@ class UniversitySetupService:
             else None,
         )
 
+    async def _load_enrollment_term_summary(
+        self,
+        *,
+        university_id: int,
+        school_term_id: int,
+    ) -> EnrollmentTermSummary:
+        result = await self._session.execute(
+            select(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.academic_term_label,
+                EnrollmentListing.school_year_is_active,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.semester_label,
+                func.count(EnrollmentListing.enrollment_id).label('record_count'),
+                func.count(distinct(EnrollmentListing.student_id)).label('student_count'),
+                func.count(distinct(EnrollmentListing.subject_offering_id)).label(
+                    'subject_offering_count'
+                ),
+                func.sum(case((EnrollmentListing.archived_at.is_(None), 1), else_=0)).label(
+                    'active_record_count'
+                ),
+                func.sum(case((EnrollmentListing.archived_at.is_not(None), 1), else_=0)).label(
+                    'archived_record_count'
+                ),
+                func.max(Enrollment.created_at).label('last_record_added_at'),
+                func.max(Enrollment.updated_at).label('last_record_updated_at'),
+            )
+            .select_from(EnrollmentListing)
+            .join(Enrollment, Enrollment.id == EnrollmentListing.enrollment_id)
+            .where(
+                EnrollmentListing.university_id == university_id,
+                EnrollmentListing.school_term_id == school_term_id,
+            )
+            .group_by(
+                EnrollmentListing.school_term_id,
+                EnrollmentListing.academic_term_label,
+                EnrollmentListing.school_year_is_active,
+                EnrollmentListing.school_year_end,
+                EnrollmentListing.school_year_start,
+                EnrollmentListing.semester_label,
+            )
+            .limit(1)
+        )
+        row = result.first()
+        if row is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='ENROLLMENT_TERM_NOT_FOUND',
+                message='Enrollment term not found.',
+            )
+        return self._serialize_enrollment_term_summary(row=row)
+
+    def _serialize_enrollment_term_summary(self, *, row) -> EnrollmentTermSummary:
+        is_current_term = bool(row.school_year_is_active) and int(row.school_year_end) >= now().year
+        return EnrollmentTermSummary(
+            school_term_id=int(row.school_term_id),
+            academic_term_label=row.academic_term_label,
+            term_state='current' if is_current_term else 'historical',
+            record_count=int(row.record_count or 0),
+            student_count=int(row.student_count or 0),
+            subject_offering_count=int(row.subject_offering_count or 0),
+            active_record_count=int(row.active_record_count or 0),
+            archived_record_count=int(row.archived_record_count or 0),
+            last_record_added_at=row.last_record_added_at.isoformat()
+            if row.last_record_added_at is not None
+            else None,
+            last_record_updated_at=row.last_record_updated_at.isoformat()
+            if row.last_record_updated_at is not None
+            else None,
+        )
+
     async def _ensure_enrollment_student(
         self,
         *,
@@ -2436,7 +2888,7 @@ class UniversitySetupService:
                     HistoricalEvaluationArchive.semester_label.ilike(pattern),
                     HistoricalEvaluationArchive.source_label.ilike(pattern),
                     HistoricalEvaluationArchive.template_name_snapshot.ilike(pattern),
-                    cast(HistoricalEvaluationArchive.education_level, String).ilike(pattern),
+                    HistoricalEvaluationArchive.major_department_label.ilike(pattern),
                 )
             )
         total_items = int(
@@ -2473,7 +2925,12 @@ class UniversitySetupService:
                     id=int(archive.id),
                     source_kind=archive.source_kind.value,
                     source_label=archive.source_label,
-                    education_level=archive.education_level.value,
+                    major_department_id=(
+                        int(archive.major_department_id)
+                        if archive.major_department_id is not None
+                        else None
+                    ),
+                    major_department_label=archive.major_department_label,
                     academic_year_label=archive.academic_year_label,
                     semester_label=archive.semester_label,
                     group_id=archive.group_id,
@@ -2631,10 +3088,7 @@ class UniversitySetupService:
                 code='IMPORT_SESSION_EXPIRED',
                 message='Import session has expired. Upload the file again.',
             )
-        if import_session.status not in {
-            *RETRYABLE_APPLY_STATUSES,
-            UniversitySetupImportStatus.ANALYSIS_FAILED,
-        }:
+        if import_session.status not in RETRYABLE_APPLY_STATUSES:
             raise UniversitySetupServiceError(
                 status_code=409,
                 code='IMPORT_SESSION_NOT_READY',
@@ -2659,6 +3113,12 @@ class UniversitySetupService:
         metadata_json['taxonomy_mappings'] = [
             item.model_dump(mode='json') for item in payload.taxonomy_mappings
         ]
+        metadata_json['taxonomy_mapping_summaries'] = (
+            _apply_historical_taxonomy_mapping_selection_summaries(
+                summaries=metadata_json.get('taxonomy_mapping_summaries') or [],
+                mappings=payload.taxonomy_mappings,
+            )
+        )
         metadata_json['row_resolutions'] = [
             item.model_dump(mode='json') for item in payload.row_resolutions
         ]
@@ -2673,6 +3133,129 @@ class UniversitySetupService:
             session_id=import_session.id,
             request_id=request_id,
         )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return await self._serialize_historical_import_session(import_session)
+
+    async def revalidate_historical_evaluations_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: HistoricalEvaluationsImportRevalidateRequest,
+    ) -> HistoricalEvaluationsImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.HISTORICAL_EVALUATIONS,
+            session_id=payload.session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            raise UniversitySetupServiceError(
+                status_code=410,
+                code='IMPORT_SESSION_EXPIRED',
+                message='Import session has expired. Upload the file again.',
+            )
+        if import_session.status in {
+            UniversitySetupImportStatus.ANALYSIS_QUEUED,
+            UniversitySetupImportStatus.ANALYZING,
+            UniversitySetupImportStatus.APPLY_QUEUED,
+            UniversitySetupImportStatus.APPLYING,
+            UniversitySetupImportStatus.COMPLETED,
+        }:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_NOT_REVALIDATABLE',
+                message='This import session cannot be revalidated right now.',
+            )
+
+        rows = await self._load_historical_import_rows(session_id=import_session.id)
+        if not rows:
+            raise UniversitySetupServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_ROWS_UNAVAILABLE',
+                message='This historical import no longer has staged rows to review.',
+            )
+
+        metadata_payload = HistoricalEvaluationsImportMetadata.model_validate(
+            import_session.metadata_json or {}
+        )
+        metadata, _, _ = await self._resolve_historical_import_context(
+            university_id=import_session.university_id,
+            metadata=metadata_payload,
+        )
+        taxonomy_context = await self._load_historical_taxonomy_option_context(
+            university_id=import_session.university_id
+        )
+        validation = await self._validate_historical_evaluation_import_rows(
+            university_id=import_session.university_id,
+            metadata=metadata,
+            rows=rows,
+            global_errors=[],
+            taxonomy_context=taxonomy_context,
+            taxonomy_mappings=payload.taxonomy_mappings,
+            row_resolutions=payload.row_resolutions,
+        )
+
+        await session_service.replace_rows(
+            session_id=import_session.id,
+            rows=[_historical_preview_to_import_row_record(row) for row in validation.rows],
+        )
+        import_session.rows_detected = validation.rows_detected
+        import_session.valid_rows = validation.valid_rows
+        import_session.warning_count = validation.warning_count
+        import_session.error_count = validation.error_count
+        import_session.global_errors_json = list(validation.global_errors)
+        import_session.duplicate_summary_json = [
+            item.model_dump(mode='json') for item in validation.duplicate_candidates
+        ]
+
+        metadata_json = dict(import_session.metadata_json or {})
+        metadata_json['taxonomy_mappings'] = [
+            item.model_dump(mode='json') for item in payload.taxonomy_mappings
+        ]
+        metadata_json['taxonomy_mapping_summaries'] = (
+            _apply_historical_taxonomy_mapping_selection_summaries(
+                summaries=metadata_json.get('taxonomy_mapping_summaries') or [],
+                mappings=payload.taxonomy_mappings,
+            )
+        )
+        metadata_json['row_resolutions'] = [
+            item.model_dump(mode='json') for item in payload.row_resolutions
+        ]
+        if validation.duplicate_candidates:
+            if payload.potential_duplicate_mode in {'keep', 'skip_later'}:
+                metadata_json['potential_duplicate_mode'] = payload.potential_duplicate_mode
+            else:
+                metadata_json.pop('potential_duplicate_mode', None)
+        else:
+            metadata_json.pop('potential_duplicate_mode', None)
+        import_session.metadata_json = metadata_json
+
+        if validation.error_count > 0 or validation.global_errors:
+            import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+            import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+            import_session.last_error_message = 'Resolve all import errors before applying.'
+            import_session.completed_at = ensure_timezone(now())
+        else:
+            import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.completed_at = None
+
         await self._session.commit()
         await self._session.refresh(import_session)
         return await self._serialize_historical_import_session(import_session)
@@ -3825,7 +4408,6 @@ class UniversitySetupService:
                     candidate_id,
                     candidate_label,
                     candidate_code,
-                    _education_level,
                 ) in taxonomy_context.major_departments
             ]
             import_session.metadata_json = metadata_json
@@ -4157,15 +4739,8 @@ class UniversitySetupService:
             mappings=taxonomy_mappings,
         )
         row_resolution_lookup = _build_historical_row_resolution_lookup(row_resolutions)
-        archive_education_level = _derive_historical_archive_education_level(
-            rows=rows,
-            row_resolution_lookup=row_resolution_lookup,
-            taxonomy_mapping_lookup=taxonomy_mapping_lookup,
-            taxonomy_context=taxonomy_context,
-        )
         archive_fingerprint = _historical_archive_fingerprint(
             metadata=metadata,
-            education_level=archive_education_level,
             rows=rows,
         )
         duplicate_archive_id = await self._session.scalar(
@@ -4185,7 +4760,8 @@ class UniversitySetupService:
             university_id=university_id,
             source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
             source_label=metadata.source_label,
-            education_level=archive_education_level,
+            major_department_id=metadata.major_department_id,
+            major_department_label=metadata.major_department_label,
             academic_year_label=metadata.academic_year_label,
             semester_label=metadata.semester_label,
             group_id=metadata.group_id,
@@ -4245,6 +4821,11 @@ class UniversitySetupService:
                     row_resolution_lookup=row_resolution_lookup,
                     taxonomy_mapping_lookup=taxonomy_mapping_lookup,
                     taxonomy_context=taxonomy_context,
+                )
+                resolved_taxonomy.resolved_major_department_id = metadata.major_department_id
+                resolved_taxonomy.resolved_major_department_label = metadata.major_department_label
+                resolved_taxonomy.major_department_resolution_status = (
+                    HistoricalTaxonomyResolutionStatus.CONFIRMED
                 )
                 record_models.append(
                     HistoricalEvaluationRecord(
@@ -4397,6 +4978,17 @@ class UniversitySetupService:
             if import_session.result_summary_json
             else None
         )
+        major_department_label = getattr(metadata, 'major_department_label', None)
+        if (
+            major_department_label is None
+            and getattr(metadata, 'major_department_id', None) is not None
+        ):
+            major_department = await self._session.get(
+                MajorDepartment, metadata.major_department_id
+            )
+            if major_department is not None:
+                major_department_label = major_department.name
+
         return HistoricalEvaluationsImportSessionResponse(
             session_id=import_session.id,
             status=import_session.status.value,
@@ -4420,6 +5012,8 @@ class UniversitySetupService:
             source_label=metadata.source_label,
             academic_year_label=metadata.academic_year_label,
             semester_label=metadata.semester_label,
+            major_department_id=metadata.major_department_id,
+            major_department_label=major_department_label or '',
             group_id=metadata.group_id,
             import_mode=metadata.import_mode,
             evaluator_source=metadata.evaluator_source,
@@ -5310,7 +5904,6 @@ class UniversitySetupService:
                 [
                     archive.academic_year_label,
                     archive.semester_label,
-                    HISTORICAL_EDUCATION_LEVEL_LABELS[archive.education_level],
                     archive.import_mode.value if archive.import_mode is not None else '',
                     archive.evaluator_source.value if archive.evaluator_source is not None else '',
                     record.major_department_label or '',
@@ -5432,32 +6025,42 @@ class UniversitySetupService:
         enrollments_created = 0
         enrollments_skipped = 0
         touched_enrollment_ids: set[int] = set()
-        for row in rows:
-            student = students_by_school_id[_normalized_key(row.student_school_id)]
-            offering_summary = offerings_by_edp_code[_normalized_key(row.edp_code)]
-            enrollment_key = (int(student.id), int(offering_summary.offering.id))
+        batch_size = settings.university_setup_import_batch_size
+        for start in range(0, len(rows), batch_size):
+            batch = rows[start : start + batch_size]
+            new_enrollments: list[tuple[tuple[int, int], Enrollment]] = []
+            for row in batch:
+                student = students_by_school_id[_normalized_key(row.student_school_id)]
+                offering_summary = offerings_by_edp_code[_normalized_key(row.edp_code)]
+                enrollment_key = (int(student.id), int(offering_summary.offering.id))
 
-            existing_enrollment = existing_enrollments.get(enrollment_key)
-            if existing_enrollment is not None:
-                if existing_enrollment.archived_at is not None:
-                    existing_enrollment.archived_at = None
-                    existing_enrollment.archived_by_user_id = None
-                    touched_enrollment_ids.add(int(existing_enrollment.id))
-                    enrollments_created += 1
+                existing_enrollment = existing_enrollments.get(enrollment_key)
+                if existing_enrollment is not None:
+                    if existing_enrollment.archived_at is not None:
+                        existing_enrollment.archived_at = None
+                        existing_enrollment.archived_by_user_id = None
+                        touched_enrollment_ids.add(int(existing_enrollment.id))
+                        enrollments_created += 1
+                        continue
+                    enrollments_skipped += 1
                     continue
-                enrollments_skipped += 1
+
+                enrollment = Enrollment(
+                    university_id=university_id,
+                    student_id=student.id,
+                    subject_offering_id=offering_summary.offering.id,
+                )
+                new_enrollments.append((enrollment_key, enrollment))
+
+            if not new_enrollments:
                 continue
 
-            enrollment = Enrollment(
-                university_id=university_id,
-                student_id=student.id,
-                subject_offering_id=offering_summary.offering.id,
-            )
-            self._session.add(enrollment)
+            self._session.add_all([enrollment for _, enrollment in new_enrollments])
             await self._session.flush()
-            existing_enrollments[enrollment_key] = enrollment
-            touched_enrollment_ids.add(int(enrollment.id))
-            enrollments_created += 1
+            for enrollment_key, enrollment in new_enrollments:
+                existing_enrollments[enrollment_key] = enrollment
+                touched_enrollment_ids.add(int(enrollment.id))
+            enrollments_created += len(new_enrollments)
 
         await EnrollmentListingSyncService(self._session).refresh_enrollment_ids(
             enrollment_ids=touched_enrollment_ids
@@ -5839,8 +6442,8 @@ class UniversitySetupService:
                 code='SUBJECT_OFFERING_DUPLICATE_DETAILS',
                 message=(
                     'Another subject offering already uses the same course, instructor, '
-                    'academic term, modality, schedule, room, and subject type. '
-                    'Change at least one value other than the EDP code.'
+                    'academic term, delivery mode, schedule, room, and subject type. '
+                    'Change at least one value other than the offering code.'
                 ),
             )
 
@@ -6054,7 +6657,6 @@ class UniversitySetupService:
             university_id=university_id,
             name=payload.name,
             code=payload.short_name,
-            education_level=MajorDepartmentEducationLevel(payload.education_level),
         )
         self._session.add(major_department)
         await self._commit_with_conflict_handling(entity='major_department')
@@ -6062,11 +6664,6 @@ class UniversitySetupService:
             id=major_department.id,
             name=major_department.name,
             short_name=major_department.code,
-            education_level=(
-                major_department.education_level.value
-                if major_department.education_level is not None
-                else None
-            ),
             archived_at=(
                 major_department.archived_at.isoformat()
                 if major_department.archived_at is not None
@@ -6087,17 +6684,11 @@ class UniversitySetupService:
         )
         major_department.name = payload.name
         major_department.code = payload.short_name
-        major_department.education_level = MajorDepartmentEducationLevel(payload.education_level)
         await self._commit_with_conflict_handling(entity='major_department')
         return MajorDepartmentOption(
             id=major_department.id,
             name=major_department.name,
             short_name=major_department.code,
-            education_level=(
-                major_department.education_level.value
-                if major_department.education_level is not None
-                else None
-            ),
             archived_at=(
                 major_department.archived_at.isoformat()
                 if major_department.archived_at is not None
@@ -6363,27 +6954,18 @@ class UniversitySetupService:
 
             if row.row_type == 'major_department':
                 if normalized_code is None:
-                    messages.append('Major department rows require an entity code.')
+                    messages.append('Major department rows require a code.')
                 elif normalized_code in seen_major_department_codes:
                     messages.append('Duplicate major department code found in this file.')
                 else:
                     seen_major_department_codes.add(normalized_code)
 
                 if not row.entity_name.strip():
-                    messages.append('Major department rows require an entity name.')
-                if row.education_level_raw is None:
-                    messages.append('Major department rows require an education_level.')
-                elif row.education_level is None:
-                    messages.append(
-                        'Major department rows must use education_level '
-                        '"basic_ed", "senior_high", or "college".'
-                    )
+                    messages.append('Major department rows require a name.')
                 if _normalized_key(row.major_department_alias) is not None:
-                    messages.append(
-                        'Major department rows must leave major_department_alias blank.'
-                    )
+                    messages.append('Major department rows must leave major_department_code blank.')
                 if _normalized_key(row.department_alias) is not None:
-                    messages.append('Major department rows must leave department_alias blank.')
+                    messages.append('Major department rows must leave department_code blank.')
                 if any(
                     _normalized_key(value) is not None
                     for value in (row.head_school_id, row.head_first_name, row.head_last_name)
@@ -6396,14 +6978,6 @@ class UniversitySetupService:
                     existing_major_department = major_departments_by_code.get(normalized_code)
                     if existing_major_department is not None:
                         status = 'warning'
-                        if (
-                            row.education_level is not None
-                            and existing_major_department.education_level is not None
-                            and existing_major_department.education_level != row.education_level
-                        ):
-                            messages.append(
-                                'Replace mode will update this major department education level.'
-                            )
                         duplicate_matches.append(
                             DepartmentsProgramsImportDuplicateMatch(
                                 row_number=row.row_number,
@@ -6417,33 +6991,31 @@ class UniversitySetupService:
                         )
             elif row.row_type == 'department':
                 if normalized_code is None:
-                    messages.append('Department rows require an entity code.')
+                    messages.append('Department rows require a code.')
                 elif normalized_code in seen_department_codes:
                     messages.append('Duplicate department code found in this file.')
                 else:
                     seen_department_codes.add(normalized_code)
 
                 if not row.entity_name.strip():
-                    messages.append('Department rows require an entity name.')
+                    messages.append('Department rows require a name.')
 
                 major_alias = _normalized_key(row.major_department_alias)
                 if major_alias is None:
-                    messages.append('Department rows require a major department alias.')
+                    messages.append('Department rows require a major_department_code.')
                 elif (
                     major_alias not in major_departments_by_code
                     and major_alias not in file_major_department_aliases
                 ):
                     messages.append(
-                        f'Unknown major department alias "{row.major_department_alias}".'
+                        f'Unknown major department code "{row.major_department_alias}".'
                     )
                 if normalized_code is not None and normalized_code in ambiguous_department_aliases:
                     messages.append(
-                        f'Multiple existing departments already use the alias "{row.entity_code}".'
+                        f'Multiple existing departments already use the code "{row.entity_code}".'
                     )
-                if row.education_level_raw is not None:
-                    messages.append('Department rows must leave education_level blank.')
                 if _normalized_key(row.department_alias) is not None:
-                    messages.append('Department rows must leave department_alias blank.')
+                    messages.append('Department rows must leave department_code blank.')
 
                 warn_missing_head_columns = row.missing_optional_headers and not any(
                     _normalized_key(value) is not None
@@ -6585,21 +7157,21 @@ class UniversitySetupService:
                     )
             else:
                 if normalized_code is None:
-                    messages.append('Program rows require an entity code.')
+                    messages.append('Program rows require a code.')
                 elif normalized_code in seen_program_codes:
                     messages.append('Duplicate program code found in this file.')
                 else:
                     seen_program_codes.add(normalized_code)
 
                 if not row.entity_name.strip():
-                    messages.append('Program rows require an entity name.')
+                    messages.append('Program rows require a name.')
 
                 department_alias = _normalized_key(row.department_alias)
                 if department_alias is None:
-                    messages.append('Program rows require a department alias.')
+                    messages.append('Program rows require a department_code.')
                 elif department_alias in ambiguous_department_aliases:
                     messages.append(
-                        'Multiple existing departments already use the alias '
+                        'Multiple existing departments already use the code '
                         f'"{row.department_alias}".'
                     )
                 else:
@@ -6608,11 +7180,9 @@ class UniversitySetupService:
                         department_alias not in file_department_aliases
                         and existing_department is None
                     ):
-                        messages.append(f'Unknown department alias "{row.department_alias}".')
-                if row.education_level_raw is not None:
-                    messages.append('Program rows must leave education_level blank.')
+                        messages.append(f'Unknown department code "{row.department_alias}".')
                 if _normalized_key(row.major_department_alias) is not None:
-                    messages.append('Program rows must leave major_department_alias blank.')
+                    messages.append('Program rows must leave major_department_code blank.')
                 if any(
                     _normalized_key(value) is not None
                     for value in (row.head_school_id, row.head_first_name, row.head_last_name)
@@ -6651,9 +7221,6 @@ class UniversitySetupService:
                     row_type=row.row_type,
                     entity_code=row.entity_code,
                     entity_name=row.entity_name,
-                    education_level=(
-                        row.education_level.value if row.education_level is not None else None
-                    ),
                     major_department_alias=row.major_department_alias,
                     department_alias=row.department_alias,
                     head_school_id=row.head_school_id,
@@ -7234,6 +7801,10 @@ class UniversitySetupService:
     ]:
         import_mode = HistoricalEvaluationImportMode(metadata.import_mode)
         evaluator_source = HistoricalEvaluationEvaluatorSource(metadata.evaluator_source)
+        major_department = await self._ensure_major_department(
+            university_id=university_id,
+            major_department_id=metadata.major_department_id,
+        )
         template, template_version, template_context = await self._load_historical_template_context(
             university_id=university_id,
             template_id=metadata.template_id,
@@ -7246,6 +7817,8 @@ class UniversitySetupService:
                 source_label=metadata.source_label,
                 academic_year_label=metadata.academic_year_label,
                 semester_label=metadata.semester_label,
+                major_department_id=int(major_department.id),
+                major_department_label=major_department.name,
                 group_id=metadata.group_id,
                 import_mode=import_mode,
                 evaluator_source=evaluator_source,
@@ -7431,12 +8004,7 @@ class UniversitySetupService:
         )
         return _HistoricalTaxonomyOptionContext(
             major_departments=[
-                (
-                    int(item.id),
-                    item.name,
-                    item.code,
-                    item.education_level,
-                )
+                (int(item.id), item.name, item.code)
                 for item in major_department_result.scalars().all()
             ],
             departments=[
@@ -7494,21 +8062,40 @@ class UniversitySetupService:
             mappings=taxonomy_mappings or [],
         )
         row_resolution_lookup = _build_historical_row_resolution_lookup(row_resolutions or [])
-        major_department_level_by_id = {
-            candidate_id: education_level
+        major_department_meta_by_id = {
+            candidate_id: (candidate_label, candidate_code)
+            for candidate_id, candidate_label, candidate_code in taxonomy_context.major_departments
+        }
+        department_major_by_id = {
+            candidate_id: major_department_id
             for (
                 candidate_id,
                 _candidate_label,
                 _candidate_code,
-                education_level,
-            ) in taxonomy_context.major_departments
+                major_department_id,
+            ) in taxonomy_context.departments
+        }
+        selected_major_label, selected_major_code = major_department_meta_by_id.get(
+            metadata.major_department_id,
+            (metadata.major_department_label, None),
+        )
+        selected_major_family = _historical_major_department_family_from_candidate(
+            label=selected_major_label,
+            code=selected_major_code,
+        )
+        selected_major_keys = {
+            key
+            for key in (
+                _normalized_key(selected_major_label),
+                _normalized_key(selected_major_code),
+            )
+            if key is not None
         }
 
         seen_keys: dict[tuple[str, str, str], list[int]] = {}
         preview_rows: list[HistoricalEvaluationsImportRowPreview] = []
         duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = []
         historical_departments_by_faculty: dict[int, set[int]] = defaultdict(set)
-        historical_major_levels_by_row_number: dict[int, MajorDepartmentEducationLevel] = {}
         valid_rows = 0
         warning_count = 0
         error_count = len(global_errors)
@@ -7522,6 +8109,46 @@ class UniversitySetupService:
                 taxonomy_mapping_lookup=taxonomy_mapping_lookup,
                 taxonomy_context=taxonomy_context,
             )
+            row_major_key = _normalized_key(row.major_department_label)
+            row_major_matches_selected = False
+            if row_major_key is None:
+                row_major_matches_selected = True
+            elif resolved_taxonomy.resolved_major_department_id is not None:
+                resolved_major_label, resolved_major_code = major_department_meta_by_id.get(
+                    int(resolved_taxonomy.resolved_major_department_id),
+                    (resolved_taxonomy.resolved_major_department_label, None),
+                )
+                row_major_matches_selected = (
+                    int(resolved_taxonomy.resolved_major_department_id)
+                    == metadata.major_department_id
+                    or (
+                        selected_major_family is not None
+                        and _historical_major_department_family_from_candidate(
+                            label=resolved_major_label,
+                            code=resolved_major_code,
+                        )
+                        == selected_major_family
+                    )
+                )
+            else:
+                row_major_matches_selected = row_major_key in selected_major_keys or (
+                    selected_major_family is not None
+                    and _historical_major_department_family_from_value(row.major_department_label)
+                    == selected_major_family
+                )
+            if not row_major_matches_selected:
+                messages.append(
+                    'Row major department must match the selected major department '
+                    f'"{metadata.major_department_label}".'
+                )
+                status = 'error'
+            resolved_taxonomy.resolved_major_department_id = metadata.major_department_id
+            resolved_taxonomy.resolved_major_department_label = metadata.major_department_label
+            resolved_taxonomy.major_department_resolution_status = (
+                HistoricalTaxonomyResolutionStatus.CONFIRMED
+            )
+            resolved_taxonomy.suggested_major_department_id = None
+            resolved_taxonomy.suggested_major_department_label = None
 
             if _normalized_key(row.student_school_id) is None:
                 messages.append('Student school ID is required.')
@@ -7533,7 +8160,7 @@ class UniversitySetupService:
                 messages.append('Student first name is required.')
                 status = 'error'
             if _normalized_key(row.subject_offering_edp_code) is None:
-                messages.append('Subject offering EDP code is required.')
+                messages.append('Offering code is required.')
                 status = 'error'
             if _normalized_key(row.subject_title) is None:
                 messages.append('Subject title is required.')
@@ -7752,38 +8379,33 @@ class UniversitySetupService:
                 )
                 if status == 'valid':
                     status = 'warning'
-            if (
-                resolved_taxonomy.major_department_resolution_status
-                is HistoricalTaxonomyResolutionStatus.UNRESOLVED
-            ):
-                messages.append(
-                    'Resolve major department before importing. Archive tier derives '
-                    'from major departments.'
+            if resolved_taxonomy.resolved_department_id is not None:
+                resolved_department_major_id = department_major_by_id.get(
+                    int(resolved_taxonomy.resolved_department_id)
                 )
-                status = 'error'
-            elif (
-                resolved_taxonomy.resolved_major_department_label is not None
-                and resolved_taxonomy.resolved_major_department_id is None
-            ):
-                messages.append(
-                    'Map major department to current major department before importing. '
-                    'Archive tier derives from current major departments.'
-                )
-                status = 'error'
-            elif resolved_taxonomy.resolved_major_department_id is not None:
-                major_department_level = major_department_level_by_id.get(
-                    int(resolved_taxonomy.resolved_major_department_id)
-                )
-                if major_department_level is None:
+                if (
+                    resolved_department_major_id is not None
+                    and int(resolved_department_major_id) != metadata.major_department_id
+                    and (
+                        selected_major_family is None
+                        or _historical_major_department_family_from_candidate(
+                            label=major_department_meta_by_id.get(
+                                int(resolved_department_major_id),
+                                (None, None),
+                            )[0],
+                            code=major_department_meta_by_id.get(
+                                int(resolved_department_major_id),
+                                (None, None),
+                            )[1],
+                        )
+                        != selected_major_family
+                    )
+                ):
                     messages.append(
-                        'Assigned major department has no education level. Set it in '
-                        'Major Departments before importing.'
+                        'Resolved department belongs to a different major department. '
+                        f'Select a department under "{metadata.major_department_label}".'
                     )
                     status = 'error'
-                else:
-                    historical_major_levels_by_row_number[int(row.row_number)] = (
-                        major_department_level
-                    )
 
             if matched_faculty is not None and resolved_taxonomy.resolved_department_id is not None:
                 historical_departments_by_faculty[int(matched_faculty.id)].add(
@@ -7886,20 +8508,6 @@ class UniversitySetupService:
                         )
                     preview.status = 'error'
 
-        if len(set(historical_major_levels_by_row_number.values())) > 1:
-            for preview in preview_rows:
-                if preview.row_number not in historical_major_levels_by_row_number:
-                    continue
-                if (
-                    'Historical file mixes multiple major-department education levels. '
-                    'Split file by school tier before importing.' not in preview.messages
-                ):
-                    preview.messages.append(
-                        'Historical file mixes multiple major-department education '
-                        'levels. Split file by school tier before importing.'
-                    )
-                preview.status = 'error'
-
         valid_rows = sum(1 for preview in preview_rows if preview.status != 'error')
         warning_count = sum(1 for preview in preview_rows if preview.status == 'warning')
         error_count = len(global_errors) + sum(
@@ -7947,12 +8555,12 @@ class UniversitySetupService:
                 messages.append('Student school ID is required.')
                 status = 'error'
             if edp_key is None:
-                messages.append('EDP code is required.')
+                messages.append('Offering code is required.')
                 status = 'error'
             if student_key is not None and edp_key is not None:
                 if pair_key in seen_pairs:
                     messages.append(
-                        'This student and EDP code pair is duplicated in this file '
+                        'This student and offering code pair is duplicated in this file '
                         f'(first seen on row {seen_pairs[pair_key]}).'
                     )
                     status = 'error'
@@ -7972,7 +8580,7 @@ class UniversitySetupService:
 
             offering_summary = offerings_by_edp_code.get(edp_key) if edp_key is not None else None
             if offering_summary is None:
-                messages.append(f'Unknown EDP code "{row.edp_code}".')
+                messages.append(f'Unknown offering code "{row.edp_code}".')
                 status = 'error'
             elif status != 'error':
                 _append_enrollment_offering_context_warnings(
@@ -8173,11 +8781,11 @@ class UniversitySetupService:
             historical_edp_key = _normalized_key(row.historical_edp_code)
 
             if edp_key is None:
-                messages.append('EDP code is required.')
+                messages.append('Offering code is required.')
                 status = 'error'
             elif edp_key in seen_edp_codes:
                 messages.append(
-                    f'EDP code "{row.edp_code}" is duplicated in this file '
+                    f'Offering code "{row.edp_code}" is duplicated in this file '
                     f'(first seen on row {seen_edp_codes[edp_key]}).'
                 )
                 status = 'error'
@@ -8193,7 +8801,7 @@ class UniversitySetupService:
                 historical_alias_composite = (term_key[0], term_key[1], historical_edp_key)
                 if historical_alias_composite in seen_historical_edp_codes:
                     messages.append(
-                        'Historical EDP code '
+                        'Previous offering code '
                         f'"{row.historical_edp_code}" is duplicated for '
                         f'{row.academic_year_label} · {row.semester} '
                         '(first seen on row '
@@ -8210,7 +8818,7 @@ class UniversitySetupService:
                 messages.append('Semester is required.')
                 status = 'error'
             if _normalized_key(row.modality) is None:
-                messages.append('Modality is required.')
+                messages.append('Delivery mode is required.')
                 status = 'error'
             if subject_key is None:
                 messages.append('Subject code is required.')
@@ -8279,7 +8887,7 @@ class UniversitySetupService:
 
             modality = modality_by_name.get(modality_key) if modality_key is not None else None
             if modality is None:
-                messages.append(f'Unknown modality "{row.modality}".')
+                messages.append(f'Unknown delivery mode "{row.modality}".')
                 status = 'error'
 
             try:
@@ -8306,7 +8914,9 @@ class UniversitySetupService:
                     )
                 )
                 if status != 'error':
-                    messages.append(f'EDP code "{row.edp_code}" already exists in your university.')
+                    messages.append(
+                        f'Offering code "{row.edp_code}" already exists in your university.'
+                    )
                     status = 'warning'
             elif historical_alias_composite is not None:
                 existing_historical_offering = existing_offerings_by_historical_edp.get(
@@ -8314,7 +8924,7 @@ class UniversitySetupService:
                 )
                 if existing_historical_offering is not None:
                     messages.append(
-                        'Historical EDP code '
+                        'Previous offering code '
                         f'"{row.historical_edp_code}" already exists for '
                         f'{row.academic_year_label} · {row.semester}.'
                     )
@@ -8708,7 +9318,7 @@ class UniversitySetupService:
                 raise UniversitySetupServiceError(
                     status_code=409,
                     code='SUBJECT_OFFERING_CONFLICT',
-                    message='This historical EDP code already exists for the selected term.',
+                    message='This previous offering code already exists for the selected term.',
                 ) from exc
             if entity == 'enrollment' and 'uq_enrollments_student_offering' in message:
                 raise UniversitySetupServiceError(
@@ -9094,27 +9704,19 @@ async def _parse_departments_programs_import_file(
 
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    headers_valid, missing_optional_headers = _resolve_departments_programs_headers(fieldnames)
-    if not headers_valid:
-        return [
-            [],
-            [
-                'The CSV headers must start with: '
-                + ', '.join(DEPARTMENT_IMPORT_REQUIRED_HEADERS)
-                + '. Optional columns, in order, are: '
-                + ', '.join(DEPARTMENT_IMPORT_OPTIONAL_HEADERS)
-                + '.'
-            ],
-        ]
+    raw_to_canonical, missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=DEPARTMENT_IMPORT_REQUIRED_HEADERS,
+        optional_headers=DEPARTMENT_IMPORT_OPTIONAL_HEADERS,
+        header_aliases=DEPARTMENT_IMPORT_HEADER_ALIASES,
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_DepartmentsProgramsImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
 
@@ -9131,16 +9733,12 @@ async def _parse_departments_programs_import_file(
             _DepartmentsProgramsImportRow(
                 row_number=row_number,
                 row_type=row_type,
-                entity_code=normalized_row.get('entity_code', '').strip(),
-                entity_name=normalized_row.get('entity_name', '').strip(),
-                education_level_raw=_normalize_optional(normalized_row.get('education_level', '')),
-                education_level=_parse_major_department_education_level(
-                    normalized_row.get('education_level', '')
-                ),
+                entity_code=normalized_row.get('code', '').strip(),
+                entity_name=normalized_row.get('name', '').strip(),
                 major_department_alias=_normalize_optional(
-                    normalized_row.get('major_department_alias', '')
+                    normalized_row.get('major_department_code', '')
                 ),
-                department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
+                department_alias=_normalize_optional(normalized_row.get('department_code', '')),
                 head_school_id=_normalize_optional(normalized_row.get('head_school_id', '')),
                 head_first_name=_normalize_optional(normalized_row.get('head_first_name', '')),
                 head_last_name=_normalize_optional(normalized_row.get('head_last_name', '')),
@@ -9168,20 +9766,18 @@ async def _parse_subjects_import_file(
 
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    if fieldnames != SUBJECT_IMPORT_HEADERS:
-        return [
-            [],
-            ['The CSV headers must exactly match: ' + ', '.join(SUBJECT_IMPORT_HEADERS) + '.'],
-        ]
+    raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=SUBJECT_IMPORT_HEADERS,
+        header_aliases=SUBJECT_IMPORT_HEADER_ALIASES,
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_SubjectsImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
 
@@ -9215,27 +9811,19 @@ def _parse_departments_programs_import_staged_file(
 
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    headers_valid, missing_optional_headers = _resolve_departments_programs_headers(fieldnames)
-    if not headers_valid:
-        return [
-            [],
-            [
-                'The CSV headers must start with: '
-                + ', '.join(DEPARTMENT_IMPORT_REQUIRED_HEADERS)
-                + '. Optional columns, in order, are: '
-                + ', '.join(DEPARTMENT_IMPORT_OPTIONAL_HEADERS)
-                + '.'
-            ],
-        ]
+    raw_to_canonical, missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=DEPARTMENT_IMPORT_REQUIRED_HEADERS,
+        optional_headers=DEPARTMENT_IMPORT_OPTIONAL_HEADERS,
+        header_aliases=DEPARTMENT_IMPORT_HEADER_ALIASES,
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_DepartmentsProgramsImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
 
@@ -9252,16 +9840,12 @@ def _parse_departments_programs_import_staged_file(
             _DepartmentsProgramsImportRow(
                 row_number=row_number,
                 row_type=row_type,
-                entity_code=normalized_row.get('entity_code', '').strip(),
-                entity_name=normalized_row.get('entity_name', '').strip(),
-                education_level_raw=_normalize_optional(normalized_row.get('education_level', '')),
-                education_level=_parse_major_department_education_level(
-                    normalized_row.get('education_level', '')
-                ),
+                entity_code=normalized_row.get('code', '').strip(),
+                entity_name=normalized_row.get('name', '').strip(),
                 major_department_alias=_normalize_optional(
-                    normalized_row.get('major_department_alias', '')
+                    normalized_row.get('major_department_code', '')
                 ),
-                department_alias=_normalize_optional(normalized_row.get('department_alias', '')),
+                department_alias=_normalize_optional(normalized_row.get('department_code', '')),
                 head_school_id=_normalize_optional(normalized_row.get('head_school_id', '')),
                 head_first_name=_normalize_optional(normalized_row.get('head_first_name', '')),
                 head_last_name=_normalize_optional(normalized_row.get('head_last_name', '')),
@@ -9269,26 +9853,6 @@ def _parse_departments_programs_import_staged_file(
             )
         )
     return rows, global_errors
-
-
-def _resolve_departments_programs_headers(
-    fieldnames: list[str],
-) -> tuple[bool, tuple[str, ...]]:
-    required_count = len(DEPARTMENT_IMPORT_REQUIRED_HEADERS)
-    if fieldnames[:required_count] != DEPARTMENT_IMPORT_REQUIRED_HEADERS:
-        return False, ()
-
-    optional_headers = fieldnames[required_count:]
-    if optional_headers != DEPARTMENT_IMPORT_OPTIONAL_HEADERS[: len(optional_headers)]:
-        return False, ()
-
-    if len(optional_headers) > len(DEPARTMENT_IMPORT_OPTIONAL_HEADERS):
-        return False, ()
-
-    missing_optional_headers = tuple(
-        header for header in DEPARTMENT_IMPORT_OPTIONAL_HEADERS if header not in optional_headers
-    )
-    return True, missing_optional_headers
 
 
 def _parse_subjects_import_staged_file(
@@ -9310,20 +9874,18 @@ def _parse_subjects_import_staged_file(
 
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    if fieldnames != SUBJECT_IMPORT_HEADERS:
-        return [
-            [],
-            ['The CSV headers must exactly match: ' + ', '.join(SUBJECT_IMPORT_HEADERS) + '.'],
-        ]
+    raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=SUBJECT_IMPORT_HEADERS,
+        header_aliases=SUBJECT_IMPORT_HEADER_ALIASES,
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_SubjectsImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
 
@@ -9357,39 +9919,30 @@ def _parse_subject_offerings_import_staged_file(
 
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    if tuple(fieldnames) not in {
-        tuple(SUBJECT_OFFERING_IMPORT_HEADERS),
-        tuple(LEGACY_SUBJECT_OFFERING_IMPORT_HEADERS),
-    }:
-        return [
-            [],
-            [
-                'The CSV headers must exactly match: '
-                + ', '.join(SUBJECT_OFFERING_IMPORT_HEADERS)
-                + '. Legacy files without historical_edp_code are still accepted.'
-            ],
-        ]
+    raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=SUBJECT_OFFERING_IMPORT_HEADERS,
+        header_aliases=SUBJECT_OFFERING_IMPORT_HEADER_ALIASES,
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_SubjectOfferingsImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
 
         rows.append(
             _SubjectOfferingsImportRow(
                 row_number=row_number,
-                academic_year_label=normalized_row.get('academic_year_label', '').strip(),
-                semester=normalized_row.get('semester', '').strip(),
-                modality=normalized_row.get('modality', '').strip(),
-                edp_code=normalized_row.get('edp_code', '').strip(),
+                academic_year_label=normalized_row.get('academic_year', '').strip(),
+                semester=normalized_row.get('term', '').strip(),
+                modality=normalized_row.get('delivery_mode', '').strip(),
+                edp_code=normalized_row.get('offering_code', '').strip(),
                 historical_edp_code=_normalize_optional(
-                    normalized_row.get('historical_edp_code', '').strip()
+                    normalized_row.get('previous_offering_code', '').strip()
                 ),
                 subject_code=normalized_row.get('subject_code', '').strip(),
                 faculty_school_id=normalized_row.get('faculty_school_id', '').strip(),
@@ -9443,39 +9996,30 @@ async def _parse_subject_offerings_import_file(
 
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    if tuple(fieldnames) not in {
-        tuple(SUBJECT_OFFERING_IMPORT_HEADERS),
-        tuple(LEGACY_SUBJECT_OFFERING_IMPORT_HEADERS),
-    }:
-        return [
-            [],
-            [
-                'The CSV headers must exactly match: '
-                + ', '.join(SUBJECT_OFFERING_IMPORT_HEADERS)
-                + '. Legacy files without historical_edp_code are still accepted.'
-            ],
-        ]
+    raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=SUBJECT_OFFERING_IMPORT_HEADERS,
+        header_aliases=SUBJECT_OFFERING_IMPORT_HEADER_ALIASES,
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_SubjectOfferingsImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
 
         rows.append(
             _SubjectOfferingsImportRow(
                 row_number=row_number,
-                academic_year_label=normalized_row.get('academic_year_label', '').strip(),
-                semester=normalized_row.get('semester', '').strip(),
-                modality=normalized_row.get('modality', '').strip(),
-                edp_code=normalized_row.get('edp_code', '').strip(),
+                academic_year_label=normalized_row.get('academic_year', '').strip(),
+                semester=normalized_row.get('term', '').strip(),
+                modality=normalized_row.get('delivery_mode', '').strip(),
+                edp_code=normalized_row.get('offering_code', '').strip(),
                 historical_edp_code=_normalize_optional(
-                    normalized_row.get('historical_edp_code', '').strip()
+                    normalized_row.get('previous_offering_code', '').strip()
                 ),
                 subject_code=normalized_row.get('subject_code', '').strip(),
                 faculty_school_id=normalized_row.get('faculty_school_id', '').strip(),
@@ -9719,68 +10263,115 @@ def _format_schedule_label(
     return ' • '.join(base_parts) if base_parts else None
 
 
+def _resolve_import_headers(
+    *,
+    fieldnames: list[str],
+    required_headers: list[str] | tuple[str, ...],
+    optional_headers: list[str] | tuple[str, ...] = (),
+    header_aliases: dict[str, str],
+) -> tuple[dict[str, str], tuple[str, ...], list[str]]:
+    raw_to_canonical: dict[str, str] = {}
+    seen_canonical: set[str] = set()
+    unknown_headers: list[str] = []
+    duplicate_headers: list[str] = []
+
+    for raw_header in fieldnames:
+        normalized_header = _normalized_key(raw_header)
+        canonical_header = (
+            header_aliases.get(normalized_header) if normalized_header is not None else None
+        )
+        if canonical_header is None:
+            unknown_headers.append(raw_header)
+            continue
+        if canonical_header in seen_canonical:
+            duplicate_headers.append(raw_header)
+            continue
+        seen_canonical.add(canonical_header)
+        raw_to_canonical[raw_header] = canonical_header
+
+    missing_required = [header for header in required_headers if header not in seen_canonical]
+    missing_optional = tuple(header for header in optional_headers if header not in seen_canonical)
+
+    errors: list[str] = []
+    if missing_required:
+        errors.append('The CSV must include required columns: ' + ', '.join(missing_required) + '.')
+    if unknown_headers:
+        errors.append('Unknown import columns: ' + ', '.join(sorted(unknown_headers)) + '.')
+    if duplicate_headers:
+        errors.append(
+            'Duplicate columns resolve to the same field: '
+            + ', '.join(sorted(duplicate_headers))
+            + '.'
+        )
+    return raw_to_canonical, missing_optional, errors
+
+
+def _canonicalize_import_row(
+    raw_row: dict[str, object],
+    *,
+    raw_to_canonical: dict[str, str],
+) -> dict[str, str]:
+    return {
+        canonical_key: (value.strip() if isinstance(value, str) else '')
+        for key, value in raw_row.items()
+        if key is not None
+        if (canonical_key := raw_to_canonical.get(key.strip())) is not None
+    }
+
+
 def _parse_enrollment_import_reader(
     *,
     reader: csv.DictReader[str],
 ) -> tuple[list[_EnrollmentImportRow], list[str]]:
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    missing_required = [header for header in ENROLLMENT_IMPORT_HEADERS if header not in fieldnames]
-    unknown_headers = [
-        header
-        for header in fieldnames
-        if header not in ENROLLMENT_IMPORT_HEADERS
-        and _normalize_enrollment_optional_header(header) is None
-    ]
-    if missing_required or unknown_headers:
-        errors: list[str] = []
-        if missing_required:
-            errors.append(
-                'The CSV must include required headers: '
-                + ', '.join(ENROLLMENT_IMPORT_HEADERS)
-                + '.'
-            )
-        if unknown_headers:
-            errors.append(
-                'Unknown enrollment import columns: ' + ', '.join(sorted(unknown_headers)) + '.'
-            )
-        return [], errors
+    required_header_aliases = {
+        'student_school_id': 'student_school_id',
+        'offering_code': 'offering_code',
+        'edp_code': 'offering_code',
+    }
+    raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
+        fieldnames=fieldnames,
+        required_headers=ENROLLMENT_IMPORT_HEADERS,
+        header_aliases={
+            **required_header_aliases,
+            **{
+                normalized: normalized_optional
+                for normalized, normalized_optional in (
+                    ENROLLMENT_IMPORT_OPTIONAL_HEADER_ALIASES.items()
+                )
+            },
+        },
+    )
+    if header_errors:
+        return [], header_errors
 
     rows: list[_EnrollmentImportRow] = []
     for row_number, raw_row in enumerate(reader, start=2):
-        normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
-            for key, value in raw_row.items()
-            if key is not None
-        }
+        normalized_row = _canonicalize_import_row(raw_row, raw_to_canonical=raw_to_canonical)
         if not any(normalized_row.values()):
             continue
-
-        optional_values: dict[str, str | None] = {}
-        for key, value in normalized_row.items():
-            optional_key = _normalize_enrollment_optional_header(key)
-            if optional_key is None:
-                continue
-            optional_values[optional_key] = _normalize_optional(value)
 
         rows.append(
             _EnrollmentImportRow(
                 row_number=row_number,
                 student_school_id=normalized_row.get('student_school_id', '').strip(),
-                edp_code=normalized_row.get('edp_code', '').strip(),
-                student_name=optional_values.get('student_name'),
-                student_first_name=optional_values.get('student_first_name'),
-                student_last_name=optional_values.get('student_last_name'),
-                major_department_label=optional_values.get('major_department_label'),
-                department_label=optional_values.get('department_label'),
-                program_label=optional_values.get('program_label'),
-                subject_code=optional_values.get('subject_code'),
-                subject_title=optional_values.get('subject_title'),
-                days=optional_values.get('days'),
-                start_time=optional_values.get('start_time'),
-                end_time=optional_values.get('end_time'),
-                room=optional_values.get('room'),
-                academic_year_label=optional_values.get('academic_year_label'),
-                semester_label=optional_values.get('semester_label'),
+                edp_code=normalized_row.get('offering_code', '').strip(),
+                student_name=_normalize_optional(normalized_row.get('student_name')),
+                student_first_name=_normalize_optional(normalized_row.get('student_first_name')),
+                student_last_name=_normalize_optional(normalized_row.get('student_last_name')),
+                major_department_label=_normalize_optional(
+                    normalized_row.get('major_department_label')
+                ),
+                department_label=_normalize_optional(normalized_row.get('department_label')),
+                program_label=_normalize_optional(normalized_row.get('program_label')),
+                subject_code=_normalize_optional(normalized_row.get('subject_code')),
+                subject_title=_normalize_optional(normalized_row.get('subject_title')),
+                days=_normalize_optional(normalized_row.get('days')),
+                start_time=_normalize_optional(normalized_row.get('start_time')),
+                end_time=_normalize_optional(normalized_row.get('end_time')),
+                room=_normalize_optional(normalized_row.get('room')),
+                academic_year_label=_normalize_optional(normalized_row.get('academic_year_label')),
+                semester_label=_normalize_optional(normalized_row.get('semester_label')),
             )
         )
 
@@ -9817,19 +10408,19 @@ def _append_enrollment_offering_context_warnings(
     if _normalized_key(row.subject_code) is not None and _normalized_key(
         row.subject_code
     ) != _normalized_key(offering_summary.course_code):
-        messages.append('Subject code does not match the selected EDP code.')
+        messages.append('Subject code does not match the selected offering code.')
     if _normalized_key(row.subject_title) is not None and _normalized_key(
         row.subject_title
     ) != _normalized_key(offering_summary.descriptive_title):
-        messages.append('Subject title does not match the selected EDP code.')
+        messages.append('Subject title does not match the selected offering code.')
     if _normalized_key(row.academic_year_label) is not None and _normalized_key(
         row.academic_year_label
     ) != _normalized_key(offering_summary.academic_year_label):
-        messages.append('Academic year does not match the selected EDP code.')
+        messages.append('Academic year does not match the selected offering code.')
     if _normalized_key(row.semester_label) is not None and _normalized_key(
         row.semester_label
     ) != _normalized_key(offering_summary.semester_label):
-        messages.append('Semester does not match the selected EDP code.')
+        messages.append('Term does not match the selected offering code.')
 
 
 def _normalize_historical_import_header(value: str) -> str | None:
@@ -9997,10 +10588,6 @@ def _departments_programs_import_row_from_payload(
         row_type=str(payload.get('row_type', '') or ''),  # type: ignore[arg-type]
         entity_code=str(payload.get('entity_code', '') or ''),
         entity_name=str(payload.get('entity_name', '') or ''),
-        education_level_raw=_normalize_optional(_object_to_string(payload.get('education_level'))),
-        education_level=_parse_major_department_education_level(
-            _object_to_string(payload.get('education_level'))
-        ),
         major_department_alias=_normalize_optional(
             _object_to_string(payload.get('major_department_alias'))
         ),
@@ -10152,12 +10739,12 @@ def _historical_import_row_from_payload(
 def _historical_archive_fingerprint(
     *,
     metadata: _HistoricalEvaluationImportMetadata,
-    education_level: HistoricalEvaluationEducationLevel,
     rows: list[_HistoricalEvaluationImportRow],
 ) -> str:
     payload = {
         'source_label': metadata.source_label,
-        'education_level': education_level.value,
+        'major_department_id': metadata.major_department_id,
+        'major_department_label': metadata.major_department_label,
         'academic_year_label': metadata.academic_year_label,
         'semester_label': metadata.semester_label,
         'group_id': metadata.group_id,
@@ -10220,57 +10807,108 @@ def _parse_historical_active_term_key(value: str | None) -> tuple[str, str] | No
     return year_key, semester_key
 
 
-def _derive_historical_archive_education_level(
+_HISTORICAL_MAJOR_DEPARTMENT_FAMILY_NAMES: dict[str, set[str]] = {
+    'basic_ed': {
+        'basic education',
+        'basic education department',
+        'junior high school',
+        'junior high school department',
+        'junior high',
+        'elementary',
+        'kindergarten',
+        'kinder',
+        'preschool',
+    },
+    'senior_high': {
+        'senior high',
+        'senior high school',
+        'senior high school department',
+    },
+    'college': {
+        'college',
+    },
+}
+
+_HISTORICAL_MAJOR_DEPARTMENT_FAMILY_CODES: dict[str, set[str]] = {
+    'basic_ed': {'be', 'bed', 'bas', 'jh', 'jhs'},
+    'senior_high': {'sh', 'shs'},
+    'college': {'cl', 'col'},
+}
+
+_HISTORICAL_MAJOR_DEPARTMENT_CANONICAL_NAMES: dict[str, str] = {
+    'basic_ed': 'basic education',
+    'senior_high': 'senior high school',
+    'college': 'college',
+}
+
+_HISTORICAL_MAJOR_DEPARTMENT_CANONICAL_CODES: dict[str, tuple[str, ...]] = {
+    'basic_ed': ('be', 'bed', 'bas'),
+    'senior_high': ('sh', 'shs'),
+    'college': ('cl', 'col'),
+}
+
+
+def _historical_major_department_family_from_value(
+    value: str | None,
+) -> Literal['basic_ed', 'senior_high', 'college'] | None:
+    normalized = _normalized_key(value)
+    if normalized is None:
+        return None
+    compact = normalized.replace(' ', '')
+    for family, codes in _HISTORICAL_MAJOR_DEPARTMENT_FAMILY_CODES.items():
+        if compact in codes:
+            return family  # type: ignore[return-value]
+    for family, names in _HISTORICAL_MAJOR_DEPARTMENT_FAMILY_NAMES.items():
+        if normalized in names:
+            return family  # type: ignore[return-value]
+    return None
+
+
+def _historical_major_department_family_from_candidate(
     *,
-    rows: list[_HistoricalEvaluationImportRow],
-    row_resolution_lookup: dict[int, _HistoricalRowResolution],
-    taxonomy_mapping_lookup: dict[tuple[str, str], int | None],
-    taxonomy_context: _HistoricalTaxonomyOptionContext,
-) -> HistoricalEvaluationEducationLevel:
-    major_department_level_by_id = {
-        candidate_id: education_level
-        for (
-            candidate_id,
-            _candidate_label,
-            _candidate_code,
-            education_level,
-        ) in taxonomy_context.major_departments
-    }
-    derived_levels: set[MajorDepartmentEducationLevel] = set()
+    label: str | None,
+    code: str | None,
+) -> Literal['basic_ed', 'senior_high', 'college'] | None:
+    return _historical_major_department_family_from_value(code) or (
+        _historical_major_department_family_from_value(label)
+    )
 
-    for row in rows:
-        resolved_taxonomy = _resolve_historical_row_taxonomy(
-            row=row,
-            row_resolution_lookup=row_resolution_lookup,
-            taxonomy_mapping_lookup=taxonomy_mapping_lookup,
-            taxonomy_context=taxonomy_context,
-        )
-        resolved_major_department_id = resolved_taxonomy.resolved_major_department_id
-        if resolved_major_department_id is None:
-            raise UniversitySetupServiceError(
-                status_code=400,
-                code='HISTORICAL_MAJOR_DEPARTMENT_REQUIRED',
-                message='Resolve major departments before importing this historical file.',
-            )
-        major_department_level = major_department_level_by_id.get(int(resolved_major_department_id))
-        if major_department_level is None:
-            raise UniversitySetupServiceError(
-                status_code=400,
-                code='HISTORICAL_MAJOR_DEPARTMENT_TIER_REQUIRED',
-                message=(
-                    'Assign education level to every referenced major department '
-                    'before importing this historical file.'
-                ),
-            )
-        derived_levels.add(major_department_level)
 
-    if len(derived_levels) != 1:
-        raise UniversitySetupServiceError(
-            status_code=400,
-            code='HISTORICAL_MIXED_MAJOR_DEPARTMENT_TIERS',
-            message='Split historical file by school tier before importing it.',
+def _select_historical_canonical_major_department_candidate(
+    candidates: list[tuple[int, str, str | None] | tuple[int, str, str | None, object]],
+    family: Literal['basic_ed', 'senior_high', 'college'] | None,
+) -> tuple[int, str] | None:
+    if family is None:
+        return None
+
+    family_candidates = [
+        (candidate_id, candidate_label, candidate_code)
+        for candidate_id, candidate_label, candidate_code, *_rest in candidates
+        if _historical_major_department_family_from_candidate(
+            label=candidate_label,
+            code=candidate_code,
         )
-    return _historical_education_level_from_major_department(next(iter(derived_levels)))
+        == family
+    ]
+    if not family_candidates:
+        return None
+
+    canonical_name = _HISTORICAL_MAJOR_DEPARTMENT_CANONICAL_NAMES[family]
+    for candidate_id, candidate_label, _candidate_code in family_candidates:
+        if _normalized_key(candidate_label) == canonical_name:
+            return candidate_id, candidate_label
+
+    preferred_codes = _HISTORICAL_MAJOR_DEPARTMENT_CANONICAL_CODES[family]
+    for preferred_code in preferred_codes:
+        for candidate_id, candidate_label, candidate_code in family_candidates:
+            if _normalized_key(candidate_code) == preferred_code:
+                return candidate_id, candidate_label
+
+    candidate_id, candidate_label, _candidate_code = sorted(
+        family_candidates,
+        key=lambda item: (item[1].lower(), item[0]),
+    )[0]
+    return candidate_id, candidate_label
 
 
 def _build_historical_taxonomy_mapping_summaries(
@@ -10319,6 +10957,14 @@ def _build_historical_taxonomy_mapping_summaries(
         matched_automatically = len(matched_options) == 1
         if matched_automatically:
             matched_id, matched_label = matched_options[0]
+        elif label_type == 'major_department':
+            canonical_match = _select_historical_canonical_major_department_candidate(
+                candidates=candidates,
+                family=_historical_major_department_family_from_value(source_label),
+            )
+            if canonical_match is not None:
+                matched_id, matched_label = canonical_match
+                matched_automatically = True
 
         summaries.append(
             HistoricalTaxonomyMappingSummary(
@@ -10411,6 +11057,46 @@ def _build_effective_historical_taxonomy_mapping_lookup(
     return auto_lookup
 
 
+def _apply_historical_taxonomy_mapping_selection_summaries(
+    *,
+    summaries: list[dict[str, object]] | list[HistoricalTaxonomyMappingSummary],
+    mappings: list[HistoricalTaxonomyMappingInput],
+) -> list[dict[str, object]]:
+    override_lookup = {
+        (item.label_type, _normalized_key(item.source_label) or ''): item.target_id
+        for item in mappings
+    }
+    next_summaries: list[dict[str, object]] = []
+    for raw_summary in summaries:
+        summary = (
+            raw_summary
+            if isinstance(raw_summary, HistoricalTaxonomyMappingSummary)
+            else HistoricalTaxonomyMappingSummary.model_validate(raw_summary)
+        )
+        source_key = _normalized_key(summary.source_label) or ''
+        override_id = override_lookup.get((summary.label_type, source_key), ...)
+        matched_id = summary.matched_id
+        matched_label = summary.matched_label
+        matched_automatically = summary.matched_automatically
+        if override_id is not ...:
+            matched_id = override_id
+            matched_label = next(
+                (option.label for option in summary.options if option.id == override_id),
+                None,
+            )
+            matched_automatically = False
+        next_summaries.append(
+            summary.model_copy(
+                update={
+                    'matched_id': matched_id,
+                    'matched_label': matched_label,
+                    'matched_automatically': matched_automatically,
+                }
+            ).model_dump(mode='json')
+        )
+    return next_summaries
+
+
 def _build_historical_row_resolution_lookup(
     resolutions: list[HistoricalImportRowResolutionInput],
 ) -> dict[int, _HistoricalRowResolution]:
@@ -10437,7 +11123,6 @@ def _resolve_historical_row_taxonomy(
             candidate_id,
             candidate_label,
             _candidate_code,
-            _education_level,
         ) in taxonomy_context.major_departments
     }
     department_meta_by_id = {

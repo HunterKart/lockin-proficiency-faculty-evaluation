@@ -228,11 +228,24 @@ class SubjectOfferingsImportSessionLookupResponse(CamelCaseModel):
     session: SubjectOfferingsImportSessionResponse | None = None
 
 
+class UniversitySetupScopeTermOption(CamelCaseModel):
+    school_term_id: int = Field(..., ge=1)
+    academic_term_label: str
+
+
+class UniversitySetupTermScopeMeta(CamelCaseModel):
+    has_any_records: bool = False
+    current_scope_has_records: bool = False
+    latest_term_with_data: UniversitySetupScopeTermOption | None = None
+    recommended_default_term_filter: str = 'current'
+
+
 class SubjectOfferingsResponse(CamelCaseModel):
     offerings: list[SubjectOfferingRead]
     subjects: list[SubjectOfferingSubjectOption]
     faculty: list[SubjectOfferingFacultyOption]
     pagination: UniversitySetupImportPagination
+    scope_meta: UniversitySetupTermScopeMeta = Field(default_factory=UniversitySetupTermScopeMeta)
 
 
 class SubjectOfferingSubjectOptionsResponse(CamelCaseModel):
@@ -342,6 +355,33 @@ class EnrollmentRead(CamelCaseModel):
     archived_at: str | None = None
 
 
+class EnrollmentTermSummary(CamelCaseModel):
+    school_term_id: int
+    academic_term_label: str
+    term_state: Literal['current', 'historical']
+    record_count: int = Field(..., ge=0)
+    student_count: int = Field(..., ge=0)
+    subject_offering_count: int = Field(..., ge=0)
+    active_record_count: int = Field(..., ge=0)
+    archived_record_count: int = Field(..., ge=0)
+    last_record_added_at: str | None = None
+    last_record_updated_at: str | None = None
+
+
+class EnrollmentTermsResponse(CamelCaseModel):
+    terms: list[EnrollmentTermSummary] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
+class EnrollmentTermDetailResponse(CamelCaseModel):
+    term: EnrollmentTermSummary
+
+
+class EnrollmentTermRecordsResponse(CamelCaseModel):
+    records: list[EnrollmentRead] = Field(default_factory=list)
+    pagination: UniversitySetupImportPagination
+
+
 class EnrollmentClosedTermArchiveOption(CamelCaseModel):
     school_term_id: int
     academic_term_label: str
@@ -368,6 +408,7 @@ class EnrollmentsResponse(CamelCaseModel):
     students: list[EnrollmentStudentOption] = Field(default_factory=list)
     subject_offerings: list[EnrollmentSubjectOfferingOption] = Field(default_factory=list)
     pagination: UniversitySetupImportPagination
+    scope_meta: UniversitySetupTermScopeMeta = Field(default_factory=UniversitySetupTermScopeMeta)
 
 
 class EnrollmentStudentOptionsResponse(CamelCaseModel):
@@ -407,6 +448,7 @@ class HistoricalEvaluationsImportMetadata(CamelCaseModel):
     source_label: str = Field(..., min_length=1, max_length=255)
     academic_year_label: str = Field(..., min_length=1, max_length=32)
     semester_label: str = Field(..., min_length=1, max_length=32)
+    major_department_id: int = Field(..., ge=1)
     group_id: str | None = Field(default=None, min_length=1, max_length=36)
     import_mode: Literal['students_only', 'separate', 'shared']
     evaluator_source: Literal['student', 'department_head']
@@ -503,6 +545,13 @@ class HistoricalEvaluationsImportApplyRequest(CamelCaseModel):
     row_resolutions: list[HistoricalImportRowResolutionInput] = Field(default_factory=list)
 
 
+class HistoricalEvaluationsImportRevalidateRequest(CamelCaseModel):
+    session_id: int = Field(..., ge=1)
+    potential_duplicate_mode: Literal['keep', 'skip_later'] | None = None
+    taxonomy_mappings: list[HistoricalTaxonomyMappingInput] = Field(default_factory=list)
+    row_resolutions: list[HistoricalImportRowResolutionInput] = Field(default_factory=list)
+
+
 class HistoricalTaxonomyMappingInput(CamelCaseModel):
     label_type: Literal['major_department', 'department', 'program']
     source_label: str = Field(..., min_length=1, max_length=255)
@@ -543,6 +592,8 @@ class HistoricalEvaluationsImportSessionResponse(UniversitySetupImportSessionBas
     source_label: str
     academic_year_label: str
     semester_label: str
+    major_department_id: int = Field(..., ge=1)
+    major_department_label: str
     group_id: str | None = None
     import_mode: Literal['students_only', 'separate', 'shared']
     evaluator_source: Literal['student', 'department_head']
@@ -576,7 +627,8 @@ class HistoricalEvaluationArchiveRead(CamelCaseModel):
     id: int
     source_kind: Literal['imported_file', 'auto_archived_submission']
     source_label: str
-    education_level: Literal['basic_ed', 'senior_high', 'college']
+    major_department_id: int | None = None
+    major_department_label: str | None = None
     academic_year_label: str
     semester_label: str
     group_id: str | None = None
@@ -617,14 +669,12 @@ class MajorDepartmentOption(CamelCaseModel):
     id: int
     name: str
     short_name: str | None = None
-    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     archived_at: str | None = None
 
 
 class MajorDepartmentCreateRequest(CamelCaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     short_name: str = Field(..., min_length=1, max_length=50)
-    education_level: Literal['basic_ed', 'senior_high', 'college']
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -632,7 +682,6 @@ class MajorDepartmentCreateRequest(CamelCaseModel):
 class MajorDepartmentUpdateRequest(CamelCaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     short_name: str = Field(..., min_length=1, max_length=50)
-    education_level: Literal['basic_ed', 'senior_high', 'college']
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -656,7 +705,6 @@ class DepartmentsProgramsImportRowInput(CamelCaseModel):
     row_type: Literal['major_department', 'department', 'program']
     entity_code: str = Field(..., min_length=1, max_length=50)
     entity_name: str = Field(..., min_length=1, max_length=255)
-    education_level: Literal['basic_ed', 'senior_high', 'college'] | None = None
     major_department_alias: str | None = Field(default=None, max_length=50)
     department_alias: str | None = Field(default=None, max_length=50)
     head_school_id: str | None = Field(default=None, max_length=100)

@@ -78,13 +78,8 @@ vi.mock('@/api/university-admin/university-setup', () => ({
 
 const MOCK_RESPONSE = {
   majorDepartments: [
-    { id: 1, name: 'College', shortName: 'COL', educationLevel: 'college' as const },
-    {
-      id: 2,
-      name: 'Basic Education',
-      shortName: 'BED',
-      educationLevel: 'basic_ed' as const,
-    },
+    { id: 1, name: 'College', shortName: 'COL' },
+    { id: 2, name: 'Basic Education', shortName: 'BED' },
   ],
   headUsers: [
     {
@@ -472,14 +467,12 @@ describe('DepartmentsProgramsPage', () => {
     const dialog = screen.getByRole('dialog', { name: /Add Major Department/i })
     await user.type(within(dialog).getByLabelText(/Major Department Name/i), 'Graduate School')
     await user.type(within(dialog).getByLabelText(/^Code \*$/i), 'GS')
-    await selectOptionByLabel(user, /Education Level/i, /^College$/i)
     await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
 
     await waitFor(() =>
       expect(createMajorDepartment).toHaveBeenCalledWith({
         name: 'Graduate School',
         shortName: 'GS',
-        educationLevel: 'college',
       }),
     )
   })
@@ -501,15 +494,12 @@ describe('DepartmentsProgramsPage', () => {
     const codeInput = within(dialog).getByLabelText(/^Code \*$/i)
     await user.clear(codeInput)
     await user.type(codeInput, 'CD')
-    await selectOptionByLabel(user, /Education Level/i, /^Senior High$/i)
-
     await user.click(within(dialog).getByRole('button', { name: /^Save$/i }))
 
     await waitFor(() =>
       expect(updateMajorDepartment).toHaveBeenCalledWith(1, {
         name: 'Collegiate Division',
         shortName: 'CD',
-        educationLevel: 'senior_high',
       }),
     )
   })
@@ -552,10 +542,10 @@ describe('DepartmentsProgramsPage', () => {
       fileInput,
       new File(
         [
-          'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n' +
-            'major_department,COL,College,college,,,,,\n' +
-            'department,COE,College of Engineering,,COL,,DH-1001,Dahlia,Head\n' +
-            'program,BSCE,BS Civil Engineering,,,COE,,,\n',
+          'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n' +
+            'major_department,COL,College,,,,,\n' +
+            'department,COE,College of Engineering,COL,,DH-1001,Dahlia,Head\n' +
+            'program,BSCE,BS Civil Engineering,,COE,,,\n',
         ],
         'departments_programs.csv',
         { type: 'text/csv' },
@@ -597,8 +587,8 @@ describe('DepartmentsProgramsPage', () => {
       within(dialog).getByLabelText(/CSV File/i),
       new File(
         [
-          'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n' +
-            'department,COE,College of Engineering,,COL,,DH-1001,Dahlia,Head\n',
+          'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n' +
+            'department,COE,College of Engineering,COL,,DH-1001,Dahlia,Head\n',
         ],
         'departments_programs.csv',
         { type: 'text/csv' },
@@ -670,8 +660,8 @@ describe('DepartmentsProgramsPage', () => {
       within(dialog).getByLabelText(/CSV File/i),
       new File(
         [
-          'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n' +
-            'department,COE,College of Engineering,,UNKNOWN,,,,\n',
+          'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n' +
+            'department,COE,College of Engineering,UNKNOWN,,,,\n',
         ],
         'departments_programs.csv',
         { type: 'text/csv' },

@@ -32,10 +32,14 @@ from app.schemas.university_setup import (
     EnrollmentsResponse,
     EnrollmentStudentOptionsResponse,
     EnrollmentSubjectOfferingOptionsResponse,
+    EnrollmentTermDetailResponse,
+    EnrollmentTermRecordsResponse,
+    EnrollmentTermsResponse,
     EnrollmentUpdateRequest,
     HistoricalEvaluationArchivesResponse,
     HistoricalEvaluationsImportApplyRequest,
     HistoricalEvaluationsImportMetadata,
+    HistoricalEvaluationsImportRevalidateRequest,
     HistoricalEvaluationsImportSessionLookupResponse,
     HistoricalEvaluationsImportSessionResponse,
     HistoricalEvaluationsImportSessionRowsResponse,
@@ -133,7 +137,7 @@ async def list_departments_programs(
         return _service_error_response(request, exc)
 
 
-@router.get('/enrollments', response_model=EnrollmentsResponse)
+@router.get('/enrollments', response_model=EnrollmentsResponse, deprecated=True)
 async def list_enrollments(
     request: Request,
     user: SessionUser,
@@ -167,7 +171,86 @@ async def list_enrollments(
         return _service_error_response(request, exc)
 
 
-@router.get('/enrollments/student-options', response_model=EnrollmentStudentOptionsResponse)
+@router.get('/enrollments/terms', response_model=EnrollmentTermsResponse)
+async def list_enrollment_terms(
+    request: Request,
+    user: SessionUser,
+    q: str = Query(default=''),
+    term_state: str = Query(default='all', alias='termState'),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, alias='pageSize', ge=1, le=100),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentTermsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.list_enrollment_terms(
+            university_id=user.university_id,
+            search_query=q,
+            term_state=term_state,  # type: ignore[arg-type]
+            page=page,
+            page_size=page_size,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get('/enrollments/terms/{school_term_id}', response_model=EnrollmentTermDetailResponse)
+async def get_enrollment_term_detail(
+    school_term_id: int,
+    request: Request,
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentTermDetailResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.get_enrollment_term_detail(
+            university_id=user.university_id,
+            school_term_id=school_term_id,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get(
+    '/enrollments/terms/{school_term_id}/records',
+    response_model=EnrollmentTermRecordsResponse,
+)
+async def list_enrollment_term_records(
+    school_term_id: int,
+    request: Request,
+    user: SessionUser,
+    q: str = Query(default=''),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, alias='pageSize', ge=1, le=100),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> EnrollmentTermRecordsResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.list_enrollment_term_records(
+            university_id=user.university_id,
+            school_term_id=school_term_id,
+            search_query=q,
+            page=page,
+            page_size=page_size,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.get(
+    '/enrollments/student-options',
+    response_model=EnrollmentStudentOptionsResponse,
+    deprecated=True,
+)
 async def list_enrollment_student_options(
     request: Request,
     user: SessionUser,
@@ -194,6 +277,7 @@ async def list_enrollment_student_options(
 @router.get(
     '/enrollments/subject-offering-options',
     response_model=EnrollmentSubjectOfferingOptionsResponse,
+    deprecated=True,
 )
 async def list_enrollment_subject_offering_options(
     request: Request,
@@ -222,7 +306,12 @@ async def list_enrollment_subject_offering_options(
         return _service_error_response(request, exc)
 
 
-@router.post('/enrollments', response_model=EnrollmentRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    '/enrollments',
+    response_model=EnrollmentRead,
+    status_code=status.HTTP_201_CREATED,
+    deprecated=True,
+)
 async def create_enrollment(
     request: Request,
     user: SessionUser,
@@ -242,6 +331,7 @@ async def create_enrollment(
 @router.get(
     '/enrollments/closed-term-archive-preview',
     response_model=EnrollmentClosedTermArchivePreviewResponse,
+    deprecated=True,
 )
 async def preview_closed_term_enrollment_archive(
     request: Request,
@@ -263,6 +353,7 @@ async def preview_closed_term_enrollment_archive(
 @router.post(
     '/enrollments/closed-term-archive',
     response_model=EnrollmentClosedTermArchiveResponse,
+    deprecated=True,
 )
 async def archive_closed_term_enrollments(
     request: Request,
@@ -284,7 +375,7 @@ async def archive_closed_term_enrollments(
         return _service_error_response(request, exc)
 
 
-@router.patch('/enrollments/{enrollment_id}', response_model=EnrollmentRead)
+@router.patch('/enrollments/{enrollment_id}', response_model=EnrollmentRead, deprecated=True)
 async def update_enrollment(
     enrollment_id: int,
     request: Request,
@@ -306,7 +397,11 @@ async def update_enrollment(
         return _service_error_response(request, exc)
 
 
-@router.delete('/enrollments/{enrollment_id}', status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    '/enrollments/{enrollment_id}',
+    status_code=status.HTTP_204_NO_CONTENT,
+    deprecated=True,
+)
 async def archive_enrollment(
     enrollment_id: int,
     request: Request,
@@ -328,7 +423,11 @@ async def archive_enrollment(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post('/enrollments/{enrollment_id}/restore', response_model=EnrollmentRead)
+@router.post(
+    '/enrollments/{enrollment_id}/restore',
+    response_model=EnrollmentRead,
+    deprecated=True,
+)
 async def restore_enrollment(
     enrollment_id: int,
     request: Request,
@@ -585,6 +684,7 @@ async def analyze_historical_evaluations_import(
     source_label: Annotated[str, Form()],
     academic_year_label: Annotated[str, Form()],
     semester_label: Annotated[str, Form()],
+    major_department_id: Annotated[int, Form()],
     template_id: Annotated[int, Form()],
     template_version_number: Annotated[int, Form()],
     file: Annotated[UploadFile, File(...)],
@@ -602,6 +702,7 @@ async def analyze_historical_evaluations_import(
             source_label=source_label,
             academic_year_label=academic_year_label,
             semester_label=semester_label,
+            major_department_id=major_department_id,
             group_id=group_id,
             import_mode=import_mode,
             evaluator_source=evaluator_source,
@@ -706,6 +807,29 @@ async def list_historical_evaluations_import_session_rows(
             page=page,
             page_size=page_size,
             status_filter=row_status,  # type: ignore[arg-type]
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+
+@router.post(
+    '/historical-evaluations/import/revalidate',
+    response_model=HistoricalEvaluationsImportSessionResponse,
+)
+async def revalidate_historical_evaluations_import(
+    request: Request,
+    user: SessionUser,
+    payload: HistoricalEvaluationsImportRevalidateRequest,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> HistoricalEvaluationsImportSessionResponse | Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        return await service.revalidate_historical_evaluations_import(
+            university_id=user.university_id,
+            payload=payload,
         )
     except UniversitySetupServiceError as exc:
         return _service_error_response(request, exc)

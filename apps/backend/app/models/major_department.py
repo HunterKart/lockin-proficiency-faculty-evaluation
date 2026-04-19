@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from enum import Enum
 from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, func
-from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -14,12 +12,6 @@ if TYPE_CHECKING:
     from app.models.department import Department
     from app.models.university import University
     from app.models.user import User
-
-
-class MajorDepartmentEducationLevel(str, Enum):
-    BASIC_ED = 'basic_ed'
-    SENIOR_HIGH = 'senior_high'
-    COLLEGE = 'college'
 
 
 class MajorDepartment(Base):
@@ -47,14 +39,6 @@ class MajorDepartment(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     code: Mapped[str] = mapped_column(String(50), nullable=False)
-    education_level: Mapped[MajorDepartmentEducationLevel | None] = mapped_column(
-        SAEnum(
-            MajorDepartmentEducationLevel,
-            name='major_department_education_level',
-            values_callable=lambda enum_cls: [member.value for member in enum_cls],
-        ),
-        nullable=True,
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -80,4 +64,4 @@ class MajorDepartment(Base):
     )
 
 
-__all__ = ['MajorDepartment', 'MajorDepartmentEducationLevel']
+__all__ = ['MajorDepartment']

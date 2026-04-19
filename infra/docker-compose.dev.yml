@@ -42,7 +42,7 @@ services:
     env_file:
       - ./.env
     command: >-
-      sh -c "redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}"
+      sh -c "redis-server --appendonly no --save \"\" --requirepass ${REDIS_PASSWORD}"
     ports:
       - "6379:6379"
     healthcheck:

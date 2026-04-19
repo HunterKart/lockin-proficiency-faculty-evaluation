@@ -305,6 +305,57 @@ async def test_list_subject_offerings_supports_current_scope_and_option_omission
     assert [item['edpCode'] for item in body['offerings']] == ['CUR-101']
     assert body['subjects'] == []
     assert body['faculty'] == []
+    assert body['scopeMeta']['hasAnyRecords'] is True
+    assert body['scopeMeta']['currentScopeHasRecords'] is True
+    assert body['scopeMeta']['recommendedDefaultTermFilter'] == 'current'
+    assert body['scopeMeta']['latestTermWithData']['schoolTermId'] == current_term_id
+
+
+@pytest.mark.asyncio
+async def test_list_subject_offerings_scope_meta_falls_back_to_latest_term_with_data(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    faculty = await _seed_faculty(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        username='subject-offering-historical-fallback',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='HIST101',
+        descriptive_title='Historical Scope Subject',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    old_term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    db_session.add(
+        SubjectOffering(
+            university_id=admin_context.university.id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=old_term_id,
+            modality_id=modality_id,
+            edp_code='OLD-HIST-1',
+            subject_type=SubjectType.STANDARD,
+        )
+    )
+    await db_session.commit()
+
+    response = await api_client.get('/api/v1/university-admin/university-setup/subject-offerings')
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    scope_meta = response.json()['scopeMeta']
+    assert scope_meta['hasAnyRecords'] is True
+    assert scope_meta['currentScopeHasRecords'] is False
+    assert scope_meta['recommendedDefaultTermFilter'] == str(old_term_id)
+    assert scope_meta['latestTermWithData']['schoolTermId'] == old_term_id
 
 
 @pytest.mark.asyncio

@@ -314,6 +314,7 @@ export default function SubjectsPage(): JSX.Element {
     placeholderData: keepPreviousData,
   })
   const importSession = importSessionQuery.data
+  const canLoadImportIssueRows = importSession?.hasStagedRows === true
   const importRowsData = importRowsQuery.data?.rows
   const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
@@ -351,6 +352,7 @@ export default function SubjectsPage(): JSX.Element {
       importState.open &&
       importState.step === 'analyze' &&
       importState.sessionId != null &&
+      canLoadImportIssueRows &&
       shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
   })
   const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
@@ -1099,6 +1101,12 @@ export default function SubjectsPage(): JSX.Element {
                           {importSession.globalErrors.map((message) => (
                             <p key={message}>{message}</p>
                           ))}
+                          {!canLoadImportIssueRows ? (
+                            <p className="mt-3">
+                              Row preview is unavailable because the file failed before rows could
+                              be staged. Fix the file and analyze again.
+                            </p>
+                          ) : null}
                         </div>
                       ) : null}
 

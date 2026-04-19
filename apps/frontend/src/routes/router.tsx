@@ -4,10 +4,16 @@ import { redirect, Route, Router, createRootRouteWithContext, Outlet } from '@ta
 import { lazy } from 'react'
 
 import AppShell from '@/App'
-import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import { sessionQueryOptions, type SessionResponse, UnauthorizedError } from '@/api/auth'
 import { canAccessEvaluationView, hasEvaluationView } from '@/features/evaluations'
 import { getManualSignupDraft } from '@/lib/manual-signup/draft'
 import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
+import { markProtectedRedirectSessionFailure } from '@/lib/auth-cache'
+import {
+  getRouteSessionSnapshot,
+  isFreshRouteSessionSnapshot,
+  ROUTE_SESSION_STALE_TIME_MS,
+} from '@/lib/route-session-cache'
 import { publicPaths } from '@/routes/paths'
 import {
   normalizeDashboardSearchForView,
@@ -42,6 +48,10 @@ const DashboardLayout = lazy(() => import('./app/dashboard-layout'))
 
 export type RouterContext = {
   queryClient: QueryClient | null
+}
+
+type ProtectedRouteContext = {
+  session: SessionResponse
 }
 
 type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEGMENTS]
@@ -196,21 +206,85 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
   return context.queryClient
 }
 
+const ensureRouteSession = async (queryClient: QueryClient): Promise<SessionResponse> => {
+  const snapshot = getRouteSessionSnapshot(queryClient)
+
+  if (snapshot.promise) {
+    return snapshot.promise
+  }
+
+  if (snapshot.session && isFreshRouteSessionSnapshot(snapshot.sessionAt)) {
+    return snapshot.session
+  }
+
+  if (snapshot.unauthorizedError && isFreshRouteSessionSnapshot(snapshot.unauthorizedAt)) {
+    throw snapshot.unauthorizedError
+  }
+
+  const promise = queryClient
+    .fetchQuery({
+      ...sessionQueryOptions(),
+      staleTime: ROUTE_SESSION_STALE_TIME_MS,
+      gcTime: ROUTE_SESSION_STALE_TIME_MS,
+    })
+    .then((session) => {
+      queryClient.setQueryData(sessionQueryOptions().queryKey, session)
+      snapshot.session = session
+      snapshot.sessionAt = Date.now()
+      snapshot.unauthorizedError = null
+      snapshot.unauthorizedAt = 0
+      return session
+    })
+    .catch((error: unknown) => {
+      snapshot.session = null
+      snapshot.sessionAt = 0
+      if (error instanceof UnauthorizedError) {
+        snapshot.unauthorizedError = error
+        snapshot.unauthorizedAt = Date.now()
+      } else {
+        snapshot.unauthorizedError = null
+        snapshot.unauthorizedAt = 0
+      }
+      throw error
+    })
+    .finally(() => {
+      snapshot.promise = null
+    })
+
+  snapshot.promise = promise
+  return promise
+}
+
 // New canonical structure: /$role/dashboard
 const roleRoute = new Route({
   getParentRoute: () => rootRoute,
   path: '$role',
   component: () => <Outlet />,
   gcTime: 0,
-  beforeLoad: async ({ params, context }) => {
-    const queryClient = requireQueryClient(context)
-    const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
-    if (!isRoleRouteSegment(expectedSegment)) {
-      throw redirect({ to: '/', replace: true })
-    }
-    if (params.role !== expectedSegment) {
-      throw redirect({ to: dashboardRoute.to, params: { role: expectedSegment }, replace: true })
+  beforeLoad: async ({ params, context, location }) => {
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureRouteSession(queryClient)
+      const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
+      if (!isRoleRouteSegment(expectedSegment)) {
+        throw redirect({ to: '/', replace: true })
+      }
+      if (params.role !== expectedSegment) {
+        throw redirect({ to: dashboardRoute.to, params: { role: expectedSegment }, replace: true })
+      }
+      return { session } satisfies ProtectedRouteContext
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
     }
   },
 })
@@ -224,8 +298,7 @@ const dashboardRoute = new Route({
     validateDashboardSearch(search as Record<string, unknown>),
   beforeLoad: async ({ context, location, params }) => {
     try {
-      const queryClient = requireQueryClient(context)
-      const session = await ensureSession(queryClient)
+      const session = context.session
       const allowedViews = new Set(allowedViewsForRole(session.role))
       const rawSearch = searchToObject(location.search)
       const currentSearch = validateDashboardSearch(rawSearch)
@@ -302,6 +375,7 @@ const dashboardRoute = new Route({
       }
     } catch (error) {
       if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
         throw redirect({
           to: publicPaths.login,
           search: {
@@ -313,7 +387,7 @@ const dashboardRoute = new Route({
       throw error
     }
   },
-  loader: ({ context }) => requireQueryClient(context).ensureQueryData(sessionQueryOptions()),
+  loader: ({ context }) => context.session,
 })
 
 // Backward compatibility: redirect old paths to the new structure
@@ -322,18 +396,32 @@ const legacyDashboardRoute = new Route({
   path: '/dashboard',
   component: () => null,
   beforeLoad: async ({ context, location }) => {
-    const queryClient = requireQueryClient(context)
-    const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const seg = ROLE_ROUTE_SEGMENTS[session.role]
-    if (location.pathname === '/dashboard') {
-      const preservedSearch = location.search as Record<string, unknown>
-      throw redirect({
-        to: dashboardRoute.to,
-        params: { role: seg },
-        // preserve query string (e.g., email_change_token, view)
-        search: preservedSearch,
-        replace: true,
-      })
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureRouteSession(queryClient)
+      const seg = ROLE_ROUTE_SEGMENTS[session.role]
+      if (location.pathname === '/dashboard') {
+        const preservedSearch = location.search as Record<string, unknown>
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: seg },
+          // preserve query string (e.g., email_change_token, view)
+          search: preservedSearch,
+          replace: true,
+        })
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
     }
   },
 })
@@ -342,11 +430,25 @@ const legacyDashboardRoleRoute = new Route({
   getParentRoute: () => legacyDashboardRoute,
   path: '$role',
   component: () => null,
-  beforeLoad: async ({ context }) => {
-    const queryClient = requireQueryClient(context)
-    const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const seg = ROLE_ROUTE_SEGMENTS[session.role]
-    throw redirect({ to: dashboardRoute.to, params: { role: seg }, replace: true })
+  beforeLoad: async ({ context, location }) => {
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureRouteSession(queryClient)
+      const seg = ROLE_ROUTE_SEGMENTS[session.role]
+      throw redirect({ to: dashboardRoute.to, params: { role: seg }, replace: true })
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
+    }
   },
 })
 

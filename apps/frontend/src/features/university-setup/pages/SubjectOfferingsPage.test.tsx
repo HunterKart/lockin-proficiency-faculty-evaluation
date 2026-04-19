@@ -132,6 +132,15 @@ const MOCK_OFFERINGS_RESPONSE = {
     totalItems: 2,
     totalPages: 1,
   },
+  scopeMeta: {
+    hasAnyRecords: true,
+    currentScopeHasRecords: true,
+    latestTermWithData: {
+      schoolTermId: 302,
+      academicTermLabel: '2025-2026 · 2nd Semester',
+    },
+    recommendedDefaultTermFilter: 'current',
+  },
 }
 
 const MOCK_TERMS = [
@@ -235,6 +244,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
           totalItems: offerings.length,
           totalPages: 1,
         },
+        scopeMeta: structuredClone(MOCK_OFFERINGS_RESPONSE.scopeMeta),
       }
     })
     vi.mocked(listUniversitySetupSubjectOfferingSubjectOptions).mockImplementation(
@@ -415,6 +425,144 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     })
   })
 
+  it('falls back to latest term with data when current scope is empty, then explains empty current scope on manual switch', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    vi.mocked(fetchAcademicTerms).mockResolvedValueOnce([
+      {
+        id: 1,
+        year_start: 2025,
+        year_end: 2026,
+        label: 'AY 2025 - 2026',
+        is_active: true,
+        can_retire: true,
+        retire_lock_message: null,
+        version: 1,
+        owned_by_tenant: true,
+        source: 'tenant',
+        terms: [{ id: 302, semester: '2nd Semester', label: '2nd Semester' }],
+      },
+      {
+        id: 2,
+        year_start: 2024,
+        year_end: 2025,
+        label: 'AY 2024 - 2025',
+        is_active: false,
+        can_retire: true,
+        retire_lock_message: null,
+        version: 1,
+        owned_by_tenant: true,
+        source: 'tenant',
+        terms: [{ id: 201, semester: '2nd Semester', label: '2nd Semester' }],
+      },
+    ])
+    vi.mocked(listUniversitySetupSubjectOfferings).mockImplementationOnce(async (params) => {
+      expect(params?.currentOnly).toBe(true)
+      return {
+        offerings: [],
+        subjects: structuredClone(MOCK_OFFERINGS_RESPONSE.subjects),
+        faculty: structuredClone(MOCK_OFFERINGS_RESPONSE.faculty),
+        pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
+        scopeMeta: {
+          hasAnyRecords: true,
+          currentScopeHasRecords: false,
+          latestTermWithData: {
+            schoolTermId: 201,
+            academicTermLabel: '2024-2025 · 2nd Semester',
+          },
+          recommendedDefaultTermFilter: '201',
+        },
+      }
+    })
+    vi.mocked(listUniversitySetupSubjectOfferings).mockImplementationOnce(async (params) => {
+      expect(params?.schoolTermId).toBe(201)
+      expect(params?.currentOnly).toBe(false)
+      return {
+        offerings: [
+          {
+            ...MOCK_OFFERINGS_RESPONSE.offerings[0],
+            edpCode: '40101',
+            schoolTermId: 201,
+            academicTermLabel: '2024-2025 · 2nd Semester',
+          },
+        ],
+        subjects: structuredClone(MOCK_OFFERINGS_RESPONSE.subjects),
+        faculty: structuredClone(MOCK_OFFERINGS_RESPONSE.faculty),
+        pagination: { page: 1, pageSize: 5, totalItems: 1, totalPages: 1 },
+        scopeMeta: {
+          hasAnyRecords: true,
+          currentScopeHasRecords: false,
+          latestTermWithData: {
+            schoolTermId: 201,
+            academicTermLabel: '2024-2025 · 2nd Semester',
+          },
+          recommendedDefaultTermFilter: '201',
+        },
+      }
+    })
+    vi.mocked(listUniversitySetupSubjectOfferings).mockImplementation(async (params) => {
+      if (params?.currentOnly) {
+        return {
+          offerings: [],
+          subjects: structuredClone(MOCK_OFFERINGS_RESPONSE.subjects),
+          faculty: structuredClone(MOCK_OFFERINGS_RESPONSE.faculty),
+          pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
+          scopeMeta: {
+            hasAnyRecords: true,
+            currentScopeHasRecords: false,
+            latestTermWithData: {
+              schoolTermId: 201,
+              academicTermLabel: '2024-2025 · 2nd Semester',
+            },
+            recommendedDefaultTermFilter: '201',
+          },
+        }
+      }
+      return {
+        offerings: [
+          {
+            ...MOCK_OFFERINGS_RESPONSE.offerings[0],
+            edpCode: '40101',
+            schoolTermId: 201,
+            academicTermLabel: '2024-2025 · 2nd Semester',
+          },
+        ],
+        subjects: structuredClone(MOCK_OFFERINGS_RESPONSE.subjects),
+        faculty: structuredClone(MOCK_OFFERINGS_RESPONSE.faculty),
+        pagination: { page: 1, pageSize: 5, totalItems: 1, totalPages: 1 },
+        scopeMeta: {
+          hasAnyRecords: true,
+          currentScopeHasRecords: false,
+          latestTermWithData: {
+            schoolTermId: 201,
+            academicTermLabel: '2024-2025 · 2nd Semester',
+          },
+          recommendedDefaultTermFilter: '201',
+        },
+      }
+    })
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+
+    expect(await screen.findByText('00040101')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(listUniversitySetupSubjectOfferings).toHaveBeenCalledWith(
+        expect.objectContaining({ schoolTermId: 201, currentOnly: false }),
+      ),
+    )
+
+    await selectOptionByLabel(
+      user,
+      /Subject offerings academic term filter/i,
+      /Current \/ active terms/i,
+    )
+    expect(await screen.findByText(/No current \/ active term offerings/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Latest available offerings are in 2024-2025 · 2nd Semester/i),
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /View latest term/i }))
+    expect(await screen.findByText('00040101')).toBeInTheDocument()
+  })
+
   it('uses searchable subject filter copy and capped scroll container', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
@@ -553,6 +701,12 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
         totalItems: 0,
         totalPages: 1,
       },
+      scopeMeta: {
+        hasAnyRecords: false,
+        currentScopeHasRecords: false,
+        latestTermWithData: null,
+        recommendedDefaultTermFilter: 'current',
+      },
     })
     vi.mocked(getUniversitySetupReadiness).mockResolvedValue({
       items: [
@@ -589,7 +743,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     const fileInput = within(dialog).getByLabelText(/CSV File/i)
     const file = new File(
       [
-        'academic_year_label,semester,modality,edp_code,subject_code,faculty_school_id,subject_type,days,start_time,end_time,room\n' +
+        'academic_year,term,delivery_mode,offering_code,subject_code,faculty_school_id,subject_type,days,start_time,end_time,room\n' +
           '2025-2026,1st Semester,Face-to-Face,00016,CHEM101,20240021,Standard,MWF,08:00,09:00,RM-201\n' +
           '2025-2026,1st Semester,Hybrid,49626,HRM35,20240031,Lab,TTh,13:00,15:00,HRM-LAB\n',
       ],
@@ -633,7 +787,7 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
       within(dialog).getByLabelText(/CSV File/i),
       new File(
         [
-          'academic_year_label,semester,modality,edp_code,subject_code\n2025-2026,1st Semester,Face-to-Face,00016,CHEM101\n',
+          'academic_year,term,delivery_mode,offering_code,subject_code\n2025-2026,1st Semester,Face-to-Face,00016,CHEM101\n',
         ],
         'subject-offerings.csv',
         {

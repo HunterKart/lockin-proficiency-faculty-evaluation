@@ -21,6 +21,7 @@ import {
   type UniversitySetupImportOverviewItem,
   type UniversitySetupImportType,
 } from '@/api/university-admin/university-setup-imports'
+import { listHistoricalEvaluationsImportRows } from '@/api/university-admin/historical-evaluations'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
@@ -159,12 +160,7 @@ function isInProgress(status: UniversitySetupImportOverviewItem['status']): bool
 }
 
 function canResumeReview(item: UniversitySetupImportOverviewItem): boolean {
-  return (
-    item.hasStagedRows &&
-    (item.status === 'ready_for_apply' ||
-      item.status === 'analysis_failed' ||
-      item.status === 'apply_failed')
-  )
+  return item.hasStagedRows && item.status === 'ready_for_apply'
 }
 
 export default function UniversitySetupOverviewPage(): JSX.Element {
@@ -240,6 +236,20 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
     [],
   )
   const summary = overviewQuery.data?.summary
+  const failedHistoricalRowsQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'failed-rows', selectedItem?.sessionId],
+    queryFn: () =>
+      listHistoricalEvaluationsImportRows({
+        sessionId: selectedItem?.sessionId as number,
+        page: 1,
+        pageSize: 10,
+        status: 'issue',
+      }),
+    enabled:
+      selectedItem?.importType === 'historical_evaluations' &&
+      selectedItem.hasStagedRows &&
+      (selectedItem.status === 'analysis_failed' || selectedItem.status === 'apply_failed'),
+  })
 
   async function clearSummarySearchParam(): Promise<void> {
     const searchObject = searchToObject(location.search)
@@ -622,6 +632,75 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
                   {selectedItem.globalErrors.map((message) => (
                     <p key={message}>{message}</p>
                   ))}
+                </div>
+              ) : null}
+
+              {selectedItem.importType === 'historical_evaluations' &&
+              selectedItem.hasStagedRows &&
+              (selectedItem.status === 'analysis_failed' ||
+                selectedItem.status === 'apply_failed') ? (
+                <div className="rounded-xl border border-border bg-background px-4 py-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-foreground">Failed row preview</p>
+                    <p className="text-sm text-muted-foreground">
+                      Review retained failed rows here. This stays inside Overview and does not
+                      reopen the source page as a live review draft.
+                    </p>
+                  </div>
+                  {failedHistoricalRowsQuery.isLoading ? (
+                    <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="size-4 animate-spin" />
+                        Loading failed rows...
+                      </span>
+                    </div>
+                  ) : failedHistoricalRowsQuery.isError ? (
+                    <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                      Unable to load retained failed rows right now.
+                    </div>
+                  ) : (failedHistoricalRowsQuery.data?.rows.length ?? 0) === 0 ? (
+                    <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
+                      No retained failed rows are available for this session.
+                    </div>
+                  ) : (
+                    <div className="mt-4 space-y-3">
+                      {failedHistoricalRowsQuery.data?.rows.map((row) => (
+                        <div
+                          key={row.rowNumber}
+                          className="rounded-lg border border-border bg-muted/10 px-4 py-3"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <p className="font-medium text-foreground">Row {row.rowNumber}</p>
+                            <Badge
+                              variant="outline"
+                              className={statusTone(
+                                row.status === 'error' ? 'apply_failed' : 'ready_for_apply',
+                              )}
+                            >
+                              {row.status === 'error' ? 'Error' : 'Warning'}
+                            </Badge>
+                          </div>
+                          <p className="mt-2 text-sm font-medium text-foreground">
+                            {row.studentLastName}, {row.studentFirstName}
+                            {' · '}
+                            {row.subjectOfferingEdpCode ?? 'No offering code'}
+                          </p>
+                          <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+                            {row.messages.map((message) => (
+                              <p key={`${row.rowNumber}-${message}`}>{message}</p>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      {(failedHistoricalRowsQuery.data?.pagination.totalItems ?? 0) >
+                      (failedHistoricalRowsQuery.data?.rows.length ?? 0) ? (
+                        <p className="text-xs text-muted-foreground">
+                          Showing first {failedHistoricalRowsQuery.data?.rows.length ?? 0} failed
+                          row previews from this session.
+                        </p>
+                      ) : null}
+                    </div>
+                  )}
                 </div>
               ) : null}
 

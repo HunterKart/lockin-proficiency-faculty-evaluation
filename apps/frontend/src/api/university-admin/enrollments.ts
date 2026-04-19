@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import type { UniversitySetupTermScopeMeta } from '@/api/university-admin/term-scope'
 import type {
   UniversitySetupImportDiscardResponse,
   UniversitySetupImportStatus,
@@ -40,6 +41,35 @@ export type UniversitySetupEnrollment = {
   archivedAt: string | null
 }
 
+export type UniversitySetupEnrollmentTermState = 'current' | 'historical'
+
+export type UniversitySetupEnrollmentTermSummary = {
+  schoolTermId: number
+  academicTermLabel: string
+  termState: UniversitySetupEnrollmentTermState
+  recordCount: number
+  studentCount: number
+  subjectOfferingCount: number
+  activeRecordCount: number
+  archivedRecordCount: number
+  lastRecordAddedAt: string | null
+  lastRecordUpdatedAt: string | null
+}
+
+export type UniversitySetupEnrollmentTermsResponse = {
+  terms: UniversitySetupEnrollmentTermSummary[]
+  pagination: UniversitySetupPagination
+}
+
+export type UniversitySetupEnrollmentTermDetailResponse = {
+  term: UniversitySetupEnrollmentTermSummary
+}
+
+export type UniversitySetupEnrollmentTermRecordsResponse = {
+  records: UniversitySetupEnrollment[]
+  pagination: UniversitySetupPagination
+}
+
 export type UniversitySetupEnrollmentClosedTermArchiveOption = {
   schoolTermId: number
   academicTermLabel: string
@@ -66,6 +96,7 @@ export type UniversitySetupEnrollmentsResponse = {
   students: UniversitySetupEnrollmentStudentOption[]
   subjectOfferings: UniversitySetupEnrollmentSubjectOfferingOption[]
   pagination: UniversitySetupPagination
+  scopeMeta: UniversitySetupTermScopeMeta
 }
 
 export type UniversitySetupEnrollmentStudentOptionsResponse = {
@@ -170,6 +201,54 @@ export async function listUniversitySetupEnrollments(params?: {
         includeRecords: params?.includeRecords ?? undefined,
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 25,
+      },
+    },
+  )
+  return response.data
+}
+
+export async function listUniversitySetupEnrollmentTerms(params?: {
+  q?: string
+  termState?: 'all' | 'current' | 'historical'
+  page?: number
+  pageSize?: number
+}): Promise<UniversitySetupEnrollmentTermsResponse> {
+  const response = await apiClient.get<UniversitySetupEnrollmentTermsResponse>(
+    '/api/v1/university-admin/university-setup/enrollments/terms',
+    {
+      params: {
+        q: params?.q ?? '',
+        termState: params?.termState ?? 'all',
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 25,
+      },
+    },
+  )
+  return response.data
+}
+
+export async function getUniversitySetupEnrollmentTermDetail(
+  schoolTermId: number,
+): Promise<UniversitySetupEnrollmentTermDetailResponse> {
+  const response = await apiClient.get<UniversitySetupEnrollmentTermDetailResponse>(
+    `/api/v1/university-admin/university-setup/enrollments/terms/${schoolTermId}`,
+  )
+  return response.data
+}
+
+export async function listUniversitySetupEnrollmentTermRecords(params: {
+  schoolTermId: number
+  q?: string
+  page?: number
+  pageSize?: number
+}): Promise<UniversitySetupEnrollmentTermRecordsResponse> {
+  const response = await apiClient.get<UniversitySetupEnrollmentTermRecordsResponse>(
+    `/api/v1/university-admin/university-setup/enrollments/terms/${params.schoolTermId}/records`,
+    {
+      params: {
+        q: params.q ?? '',
+        page: params.page ?? 1,
+        pageSize: params.pageSize ?? 25,
       },
     },
   )

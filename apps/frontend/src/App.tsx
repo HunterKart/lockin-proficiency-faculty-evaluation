@@ -11,9 +11,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import {
   clearAuthSessionCache,
+  clearProtectedRedirectSessionFailure,
   clearRememberMeEnabled,
   clearLogoutPending,
   clearSessionObserved,
+  hasProtectedRedirectSessionFailure,
   isRememberMeEnabled,
   isLogoutPending,
   isSessionLikelyActive,
@@ -22,6 +24,7 @@ import {
   resetAuthEnvironment,
 } from '@/lib/auth-cache'
 import { logger } from '@/lib/logger'
+import { peekRecentRouteSession } from '@/lib/route-session-cache'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { applyTheme, getLocalTheme } from '@/lib/theme'
@@ -35,6 +38,10 @@ export default function AppShell() {
   const [termsOpen, setTermsOpen] = useState(false)
   const [dashboardPendingFallbackReady, setDashboardPendingFallbackReady] = useState(false)
   const [sessionLikelyActive, setSessionLikelyActive] = useState(() => isSessionLikelyActive())
+  const redirectProbeSuppressionRef = useRef<{ key: string | null; value: boolean }>({
+    key: null,
+    value: false,
+  })
   const routerState = useRouterState()
   const { location, resolvedLocation, status } = routerState
   const navigate = useNavigate()
@@ -52,11 +59,36 @@ export default function AppShell() {
   const isDashboardLocation = dashboardPrefixes.some((prefix) =>
     location.pathname.startsWith(prefix),
   )
+  const hasRedirectSearchParam = useMemo(() => {
+    const rawSearch = location.search as unknown
+    if (rawSearch && typeof rawSearch === 'object') {
+      return typeof (rawSearch as Record<string, unknown>).redirect === 'string'
+    }
+    const search = typeof rawSearch === 'string' ? rawSearch : String(rawSearch ?? '')
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return params.has('redirect')
+  }, [location.search])
+  const redirectProbeKey =
+    isAuthLocation && hasRedirectSearchParam
+      ? `${location.pathname}:${JSON.stringify(location.search)}`
+      : null
+  if (redirectProbeSuppressionRef.current.key !== redirectProbeKey) {
+    const shouldSuppress = redirectProbeKey ? hasProtectedRedirectSessionFailure() : false
+    redirectProbeSuppressionRef.current = {
+      key: redirectProbeKey,
+      value: shouldSuppress,
+    }
+    if (shouldSuppress) {
+      clearProtectedRedirectSessionFailure()
+    }
+  }
+  const suppressRedirectSessionProbe = redirectProbeSuppressionRef.current.value
   const shouldProbeSession = isAuthLocation || isDashboardLocation || sessionLikelyActive
   const sessionQuery = useQuery({
     ...sessionQueryOptions(),
-    enabled: shouldProbeSession,
-    refetchOnMount: true,
+    initialData: peekRecentRouteSession(queryClient),
+    enabled: shouldProbeSession && !suppressRedirectSessionProbe,
+    refetchOnMount: !suppressRedirectSessionProbe,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
   })

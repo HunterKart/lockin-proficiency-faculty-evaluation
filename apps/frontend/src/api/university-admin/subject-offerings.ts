@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import type { UniversitySetupTermScopeMeta } from '@/api/university-admin/term-scope'
 import type {
   UniversitySetupImportDiscardResponse,
   UniversitySetupImportStatus,
@@ -41,6 +42,7 @@ export type UniversitySetupSubjectOfferingsResponse = {
   subjects: UniversitySetupSubjectOfferingSubjectOption[]
   faculty: UniversitySetupSubjectOfferingFacultyOption[]
   pagination: UniversitySetupPagination
+  scopeMeta: UniversitySetupTermScopeMeta
 }
 
 export type UniversitySetupSubjectOfferingSubjectOptionsResponse = {

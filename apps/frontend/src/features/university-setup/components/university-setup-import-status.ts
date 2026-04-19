@@ -26,13 +26,22 @@ export function isUniversitySetupImportDiscardable(
   return status != null && DISCARDABLE_IMPORT_STATUSES.includes(status)
 }
 
-type ImportReviewSession = Pick<UniversitySetupImportOverviewItem, 'status' | 'hasStagedRows'>
+type ImportReviewSession = Pick<
+  UniversitySetupImportOverviewItem,
+  'status' | 'hasStagedRows' | 'globalErrors'
+>
 
 export function shouldShowUniversitySetupImportReviewSurface(
   session: ImportReviewSession | null | undefined,
 ): boolean {
-  return (
-    session?.hasStagedRows === true &&
-    (session.status === 'ready_for_apply' || session.status === 'analysis_failed')
-  )
+  if (session == null) {
+    return false
+  }
+  if (session.status === 'ready_for_apply') {
+    return session.hasStagedRows === true
+  }
+  if (session.status === 'analysis_failed') {
+    return session.hasStagedRows === true || session.globalErrors.length > 0
+  }
+  return false
 }

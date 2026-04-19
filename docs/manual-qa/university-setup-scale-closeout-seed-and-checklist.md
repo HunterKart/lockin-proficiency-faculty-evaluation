@@ -105,12 +105,13 @@ Then log in as seeded university admin.
 ### Enrollments
 
 - Open `/university-admin/dashboard?view=university_setup_enrollments`
-- Confirm default active list stays scoped to current / active terms
-- Open `Archive Closed Terms`
-- Confirm closed term preview appears with seeded closed count
-- Archive closed term
-- Confirm active/default list shrinks to current-term rows
-- Confirm archived/history path still exposes archived rows
+- Confirm top-level table shows academic-term summaries instead of individual enrollment rows
+- Confirm both current and historical seeded terms appear by default
+- Open one historical term
+- Confirm detail view loads summary first and does not show raw rows until `View enrollment records`
+- Open raw rows from detail view and confirm seeded historical record appears read-only
+- Confirm page does not show `Add Enrollment`, `Archive Closed Terms`, or `Import History`
+- Confirm import audit remains in `University Setup Overview`
 
 ### Subject Offerings
 

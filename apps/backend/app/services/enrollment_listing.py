@@ -7,6 +7,7 @@ from sqlalchemy import delete, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.config import settings
 from app.models.academic import Enrollment, SchoolTerm, SchoolYear, Subject, SubjectOffering
 from app.models.department import Department
 from app.models.enrollment_listing import EnrollmentListing
@@ -43,6 +44,11 @@ def _format_schedule_label(
     return ' • '.join(base_parts) if base_parts else None
 
 
+def _chunk_values(values: list[int], *, chunk_size: int) -> Iterable[list[int]]:
+    for start in range(0, len(values), chunk_size):
+        yield values[start : start + chunk_size]
+
+
 class EnrollmentListingSyncService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -61,15 +67,17 @@ class EnrollmentListingSyncService:
         if not normalized_ids:
             return
 
-        await self._session.execute(
-            delete(EnrollmentListing).where(EnrollmentListing.enrollment_id.in_(normalized_ids))
-        )
+        chunk_size = settings.university_setup_import_batch_size
+        for chunk in _chunk_values(normalized_ids, chunk_size=chunk_size):
+            await self._session.execute(
+                delete(EnrollmentListing).where(EnrollmentListing.enrollment_id.in_(chunk))
+            )
 
-        rows = await self._load_source_rows(enrollment_ids=normalized_ids)
-        if not rows:
-            return
+            rows = await self._load_source_rows(enrollment_ids=chunk)
+            if not rows:
+                continue
 
-        await self._session.execute(insert(EnrollmentListing), rows)
+            await self._session.execute(insert(EnrollmentListing), rows)
 
     async def refresh_for_user_ids(
         self,

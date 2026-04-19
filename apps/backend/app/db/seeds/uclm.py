@@ -87,7 +87,6 @@ UNIVERSITY_DATA: Final[dict[str, str]] = {
 
 SEED_MAJOR_DEPARTMENTS: Final[tuple[SeedMajorDepartment, ...]] = (
     SeedMajorDepartment(code='BE', name='Basic Education'),
-    SeedMajorDepartment(code='JH', name='Junior High School'),
     SeedMajorDepartment(code='SH', name='Senior High School'),
     SeedMajorDepartment(code='CL', name='College'),
 )

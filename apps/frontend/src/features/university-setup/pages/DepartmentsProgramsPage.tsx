@@ -167,7 +167,6 @@ type MajorDepartmentFormState = {
   id: number | null
   name: string
   shortName: string
-  educationLevel: '' | 'basic_ed' | 'senior_high' | 'college'
 }
 
 type MajorDepartmentManagementState = {
@@ -199,7 +198,6 @@ function emptyMajorDepartmentForm(): MajorDepartmentFormState {
     id: null,
     name: '',
     shortName: '',
-    educationLevel: '',
   }
 }
 
@@ -259,21 +257,6 @@ function getDuplicateKindLabel(
   if (kind === 'program') return 'program'
   return 'department head user'
 }
-
-function formatMajorDepartmentEducationLevel(
-  value: 'basic_ed' | 'senior_high' | 'college' | null,
-): string {
-  if (value === 'basic_ed') return 'Basic Ed'
-  if (value === 'senior_high') return 'Senior High'
-  if (value === 'college') return 'College'
-  return 'Unassigned'
-}
-
-const MAJOR_DEPARTMENT_EDUCATION_LEVEL_OPTIONS: SelectFieldOption[] = [
-  { value: 'basic_ed', label: 'Basic Ed' },
-  { value: 'senior_high', label: 'Senior High' },
-  { value: 'college', label: 'College' },
-]
 
 function emptyDialogState(): DepartmentDialogState {
   return {
@@ -690,20 +673,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     mutationFn: async () => {
       const name = majorDepartmentManagement.form.name.trim()
       const shortName = majorDepartmentManagement.form.shortName.trim()
-      const educationLevel = majorDepartmentManagement.form.educationLevel
       if (!name) {
         throw new Error('Major department name is required.')
       }
       if (!shortName) {
         throw new Error('Major department code is required.')
       }
-      if (!educationLevel) {
-        throw new Error('Major department education level is required.')
-      }
       const payload = {
         name,
         shortName,
-        educationLevel,
       }
       if (majorDepartmentManagement.form.id != null) {
         return updateMajorDepartment(majorDepartmentManagement.form.id, payload)
@@ -898,6 +876,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       importSessionQuery.data.status !== 'analyzing',
     placeholderData: keepPreviousData,
   })
+  const canLoadImportIssueRows = importSessionQuery.data?.hasStagedRows === true
   const importSession = importSessionQuery.data
   const importRowsData = importRowsQuery.data?.rows
   const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
@@ -937,6 +916,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       importState.open &&
       importState.step === 'analyze' &&
       importState.sessionId != null &&
+      canLoadImportIssueRows &&
       shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
   })
   const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
@@ -1037,7 +1017,6 @@ export default function DepartmentsProgramsPage(): JSX.Element {
         id: majorDepartment.id,
         name: majorDepartment.name,
         shortName: majorDepartment.shortName ?? '',
-        educationLevel: majorDepartment.educationLevel ?? '',
       },
     }))
   }
@@ -1489,21 +1468,30 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         ),
                       },
                       {
-                        label: 'entity_code',
+                        label: 'code',
                         content: (
                           <>the short code for that department or program, like `COE` or `BSCE`.</>
                         ),
                       },
                       {
-                        label: 'entity_name',
+                        label: 'name',
                         content: <>the full name that should appear in the system.</>,
                       },
                       {
-                        label: 'education_level',
+                        label: 'major_department_code',
                         content: (
                           <>
-                            for `major_department` rows only, use `basic_ed`, `senior_high`, or
-                            `college`.
+                            for department rows, enter the parent major department code. Leave it
+                            blank for `major_department` and `program` rows.
+                          </>
+                        ),
+                      },
+                      {
+                        label: 'department_code',
+                        content: (
+                          <>
+                            for program rows, enter the parent department code. Leave it blank for
+                            `major_department` and `department` rows.
                           </>
                         ),
                       },
@@ -1521,26 +1509,24 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                       {
                         content: (
                           <>
-                            For `major_department` rows, set `education_level`, then keep both alias
-                            columns and all head columns blank.
+                            For `major_department` rows, keep parent-code columns and head columns
+                            blank.
                           </>
                         ),
                       },
                       {
                         content: (
                           <>
-                            For department rows, leave `education_level` blank and fill in
-                            `major_department_alias` with an existing or same-file major department
-                            code, like `COL`.
+                            For department rows, fill in `major_department_code` with an existing or
+                            same-file major department code, like `COL`.
                           </>
                         ),
                       },
                       {
                         content: (
                           <>
-                            For program rows, leave `major_department_alias` blank, keep head
-                            columns blank, and put the department code in `department_alias`, like
-                            `COE`.
+                            For program rows, leave `major_department_code` blank, keep head columns
+                            blank, and put the department code in `department_code`, like `COE`.
                           </>
                         ),
                       },
@@ -1763,6 +1749,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                           {importSession.globalErrors.map((message) => (
                             <p key={message}>{message}</p>
                           ))}
+                          {!canLoadImportIssueRows ? (
+                            <p className="mt-3">
+                              Row preview is unavailable because the file failed before rows could
+                              be staged. Fix the file and analyze again.
+                            </p>
+                          ) : null}
                         </div>
                       ) : null}
 
@@ -2098,7 +2090,6 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>Code</TableHead>
-                    <TableHead>Tier</TableHead>
                     <TableHead>Linked Departments</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -2107,7 +2098,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                   {filteredMajorDepartments.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={5}
+                        colSpan={4}
                         className="py-8 text-center text-sm text-muted-foreground"
                       >
                         No major departments found.
@@ -2123,9 +2114,6 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         <TableRow key={majorDepartment.id}>
                           <TableCell className="font-medium">{majorDepartment.name}</TableCell>
                           <TableCell>{majorDepartment.shortName ?? '-'}</TableCell>
-                          <TableCell>
-                            {formatMajorDepartmentEducationLevel(majorDepartment.educationLevel)}
-                          </TableCell>
                           <TableCell>{linkedDepartments}</TableCell>
                           <TableCell>
                             <div className="flex justify-end gap-2">
@@ -2257,24 +2245,6 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     form: { ...current.form, shortName: event.target.value },
                   }))
                 }
-              />
-            </div>
-            <div className="space-y-1.5">
-              <SelectField
-                id="major-department-education-level"
-                label="Education Level *"
-                value={majorDepartmentManagement.form.educationLevel}
-                onValueChange={(value) =>
-                  setMajorDepartmentManagement((current) => ({
-                    ...current,
-                    form: {
-                      ...current.form,
-                      educationLevel: value as MajorDepartmentFormState['educationLevel'],
-                    },
-                  }))
-                }
-                options={MAJOR_DEPARTMENT_EDUCATION_LEVEL_OPTIONS}
-                placeholder="Select education level"
               />
             </div>
           </div>

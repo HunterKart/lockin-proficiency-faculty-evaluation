@@ -4,48 +4,25 @@ import { useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import {
-  Archive,
-  FileSpreadsheet,
-  Loader2,
-  Pencil,
-  Plus,
-  RefreshCcw,
-  Search,
-  Trash2,
-  Upload,
-} from 'lucide-react'
+import { Eye, FileSpreadsheet, Loader2, Search, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { fetchAcademicTerms } from '@/api/academic'
-import {
-  getUniversitySetupReadiness,
-  listUniversitySetupImportSessions,
-  type UniversitySetupImportOverviewItem,
-} from '@/api/university-admin/university-setup-imports'
 import {
   analyzeUniversitySetupEnrollmentImport,
   applyUniversitySetupEnrollmentImport,
-  archiveUniversitySetupEnrollment,
-  archiveUniversitySetupClosedTermEnrollments,
-  createUniversitySetupEnrollment,
   discardUniversitySetupEnrollmentImportSession,
   downloadEnrollmentImportTemplate,
-  getUniversitySetupEnrollmentClosedTermArchivePreview,
   getActiveUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentImportSession,
-  listUniversitySetupEnrollmentStudentOptions,
-  listUniversitySetupEnrollmentSubjectOfferingOptions,
+  getUniversitySetupEnrollmentTermDetail,
   listUniversitySetupEnrollmentImportRows,
-  listUniversitySetupEnrollments,
-  restoreUniversitySetupEnrollment,
-  updateUniversitySetupEnrollment,
+  listUniversitySetupEnrollmentTermRecords,
+  listUniversitySetupEnrollmentTerms,
   type UniversitySetupEnrollment,
-  type UniversitySetupEnrollmentClosedTermArchiveOption,
   type UniversitySetupEnrollmentImportSession,
-  type UniversitySetupEnrollmentStudentOption,
-  type UniversitySetupEnrollmentSubjectOfferingOption,
+  type UniversitySetupEnrollmentTermSummary,
 } from '@/api/university-admin/enrollments'
+import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
@@ -62,7 +39,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { SelectField as SharedSelectField } from '@/components/ui/select-field'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -73,16 +49,12 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
-import {
-  refreshUniversitySetupImportViews,
-  refreshUniversitySetupReadiness,
-} from '@/features/university-setup/components/import-refresh'
+import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
 import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
 import {
   UniversitySetupImportIssueSummary,
@@ -102,49 +74,22 @@ import {
   UNIVERSITY_SETUP_READINESS_QUERY_KEY,
   UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
 } from '@/features/university-setup/query-defaults'
-import {
-  LookupSelectField,
-  type LookupSelectOption,
-} from '@/features/university-setup/components/LookupSelectField'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
-const HISTORY_QUERY_KEY = ['university-setup', 'enrollment-import-batches'] as const
-const RECORDS_QUERY_KEY = ['university-setup', 'enrollments', 'records'] as const
-const CLOSED_TERM_ARCHIVE_PREVIEW_QUERY_KEY = [
-  'university-setup',
-  'enrollments',
-  'closed-term-archive-preview',
-] as const
-const STUDENT_OPTIONS_QUERY_KEY = ['university-setup', 'enrollments', 'student-options'] as const
-const OFFERING_OPTIONS_QUERY_KEY = [
-  'university-setup',
-  'enrollments',
-  'subject-offering-options',
-] as const
-const ACADEMIC_TERMS_QUERY_KEY = ['academic', 'terms', 'all'] as const
+const TERM_LIST_QUERY_KEY = ['university-setup', 'enrollment-terms'] as const
+const TERM_DETAIL_QUERY_KEY = ['university-setup', 'enrollment-term-detail'] as const
+const TERM_RECORDS_QUERY_KEY = ['university-setup', 'enrollment-term-records'] as const
+const IMPORT_QUERY_KEY = ['university-setup', 'enrollment-import'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
-const CURRENT_TERM_FILTER_VALUE = 'current'
-const ALL_TERM_FILTER_VALUE = 'all'
 const IMPORT_STEPS = [
   { key: 'upload', label: 'Upload File' },
   { key: 'analyze', label: 'Review & Import' },
 ] as const
 
-type EnrollmentsTab = 'records' | 'history'
-type EnrollmentStatusFilter = 'active' | 'archived' | 'all'
-type EnrollmentDialogMode = 'add' | 'edit'
+type EnrollmentTermFilter = 'all' | 'current' | 'historical'
 type ImportStep = 'upload' | 'analyze'
 type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
-type EnrollmentTermFilter =
-  | typeof CURRENT_TERM_FILTER_VALUE
-  | typeof ALL_TERM_FILTER_VALUE
-  | `${number}`
-
-type EnrollmentFormState = {
-  studentId: string
-  subjectOfferingId: string
-}
 
 type ImportState = {
   open: boolean
@@ -155,13 +100,6 @@ type ImportState = {
   rowStatusFilter: ImportRowStatusFilter
   rowPage: number
   rowPageSize: number
-}
-
-function emptyEnrollmentForm(): EnrollmentFormState {
-  return {
-    studentId: '',
-    subjectOfferingId: '',
-  }
 }
 
 function emptyImportState(): ImportState {
@@ -217,56 +155,44 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(idx === 0 ? 0 : value >= 10 ? 1 : 2)} ${units[idx]}`
 }
 
-function formatUploadDate(value: string): string {
+function formatDateTime(value: string | null): string {
+  if (!value) return 'No recent changes'
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return value
   return new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   }).format(parsed)
 }
 
-function formatImportStatusLabel(status: UniversitySetupImportOverviewItem['status']): string {
-  switch (status) {
-    case 'analysis_queued':
-      return 'Queued for analysis'
-    case 'analyzing':
-      return 'Analyzing'
-    case 'ready_for_apply':
-      return 'Ready for review'
-    case 'analysis_failed':
-      return 'Analysis failed'
-    case 'apply_queued':
-      return 'Queued for import'
-    case 'applying':
-      return 'Importing'
-    case 'apply_failed':
-      return 'Import failed'
-    case 'completed':
-      return 'Completed'
-    case 'expired':
-      return 'Expired'
-  }
+function formatTermStateLabel(
+  value: EnrollmentTermFilter | UniversitySetupEnrollmentTermSummary['termState'],
+): string {
+  return value === 'current'
+    ? 'Current term'
+    : value === 'historical'
+      ? 'Historical term'
+      : 'All terms'
 }
 
-function importStatusClassName(status: UniversitySetupImportOverviewItem['status']): string {
-  switch (status) {
-    case 'completed':
-      return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-    case 'ready_for_apply':
-      return 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-    case 'analysis_failed':
-    case 'apply_failed':
-      return 'border-destructive/30 bg-destructive/10 text-destructive'
-    default:
-      return 'border-border bg-muted text-muted-foreground'
-  }
+function termStateClassName(value: UniversitySetupEnrollmentTermSummary['termState']): string {
+  return value === 'current'
+    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+    : 'border-border bg-muted text-muted-foreground'
 }
 
-function formatArchivedDate(value: string | null): string {
-  if (!value) return 'Active'
-  return `Archived ${formatUploadDate(value)}`
+function formatTermCoverage(term: UniversitySetupEnrollmentTermSummary): string {
+  return `${term.studentCount} student${term.studentCount === 1 ? '' : 's'} • ${term.subjectOfferingCount} offering${term.subjectOfferingCount === 1 ? '' : 's'}`
+}
+
+function formatTermRecordBreakdown(term: UniversitySetupEnrollmentTermSummary): string {
+  if (term.archivedRecordCount > 0) {
+    return `${term.activeRecordCount} available • ${term.archivedRecordCount} legacy archived`
+  }
+  return `${term.recordCount} available`
 }
 
 function formatStudentMeta(enrollment: UniversitySetupEnrollment): string {
@@ -279,84 +205,16 @@ function formatSubjectMeta(enrollment: UniversitySetupEnrollment): string {
   return title && title.length > 0 ? `${enrollment.edpCode} • ${title}` : enrollment.edpCode
 }
 
-function formatStudentOptionLabel(option: UniversitySetupEnrollmentStudentOption): string {
-  return `${option.schoolId} • ${option.fullName}`
-}
-
-function formatOfferingOptionLabel(option: UniversitySetupEnrollmentSubjectOfferingOption): string {
-  const title = option.descriptiveTitle?.trim()
-  const titlePart = title && title.length > 0 ? ` • ${title}` : ''
-  return `${option.edpCode} • ${option.courseCode}${titlePart}`
-}
-
-function buildEnrollmentTermFilterOptions(
-  terms: Awaited<ReturnType<typeof fetchAcademicTerms>>,
-): Array<{ value: EnrollmentTermFilter; label: string }> {
-  const options: Array<{ value: EnrollmentTermFilter; label: string }> = [
-    { value: CURRENT_TERM_FILTER_VALUE, label: 'Current / active terms' },
-    { value: ALL_TERM_FILTER_VALUE, label: 'All terms' },
-  ]
-  for (const schoolYear of terms) {
-    for (const term of schoolYear.terms) {
-      options.push({
-        value: String(term.id) as EnrollmentTermFilter,
-        label: `${schoolYear.year_start}-${schoolYear.year_end} · ${term.label}`,
-      })
-    }
-  }
-  return options
-}
-
-function buildStudentOptions(
-  base: UniversitySetupEnrollmentStudentOption[],
-  current: UniversitySetupEnrollment | null,
-): UniversitySetupEnrollmentStudentOption[] {
-  if (current == null || base.some((option) => option.id === current.studentId)) {
-    return base
-  }
-  return [
-    {
-      id: current.studentId,
-      schoolId: current.studentSchoolId,
-      fullName: current.studentName,
-      departmentName: current.departmentName,
-      programName: current.programName,
-    },
-    ...base,
-  ]
-}
-
-function buildOfferingOptions(
-  base: UniversitySetupEnrollmentSubjectOfferingOption[],
-  current: UniversitySetupEnrollment | null,
-): UniversitySetupEnrollmentSubjectOfferingOption[] {
-  if (current == null || base.some((option) => option.id === current.subjectOfferingId)) {
-    return base
-  }
-  return [
-    {
-      id: current.subjectOfferingId,
-      edpCode: current.edpCode,
-      courseCode: current.courseCode,
-      descriptiveTitle: current.descriptiveTitle,
-      instructorName: current.instructorName,
-      academicTermLabel: current.academicTermLabel,
-      scheduleLabel: current.scheduleLabel,
-    },
-    ...base,
-  ]
-}
-
-function EnrollmentSkeletonRows({ count }: { count: number }): JSX.Element {
+function TermSkeletonRows({ count }: { count: number }): JSX.Element {
   return (
     <>
       {Array.from({ length: count }, (_, index) => (
-        <TableRow key={`enrollment-record-skeleton-${index}`}>
+        <TableRow key={`enrollment-term-skeleton-${index}`}>
           <TableCell>
-            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-4 w-44" />
           </TableCell>
           <TableCell>
-            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-6 w-28 rounded-full" />
           </TableCell>
           <TableCell>
             <Skeleton className="h-4 w-36" />
@@ -365,13 +223,10 @@ function EnrollmentSkeletonRows({ count }: { count: number }): JSX.Element {
             <Skeleton className="h-4 w-32" />
           </TableCell>
           <TableCell>
-            <Skeleton className="h-6 w-24 rounded-full" />
+            <Skeleton className="h-4 w-36" />
           </TableCell>
           <TableCell className="text-right">
-            <div className="ml-auto flex w-fit gap-2">
-              <Skeleton className="h-8 w-8 rounded-md" />
-              <Skeleton className="h-8 w-8 rounded-md" />
-            </div>
+            <Skeleton className="ml-auto h-9 w-24 rounded-md" />
           </TableCell>
         </TableRow>
       ))}
@@ -379,13 +234,13 @@ function EnrollmentSkeletonRows({ count }: { count: number }): JSX.Element {
   )
 }
 
-function HistorySkeletonRows({ count }: { count: number }): JSX.Element {
+function TermRecordsSkeletonRows({ count }: { count: number }): JSX.Element {
   return (
     <>
       {Array.from({ length: count }, (_, index) => (
-        <TableRow key={`enrollment-history-skeleton-${index}`}>
+        <TableRow key={`enrollment-term-record-skeleton-${index}`}>
           <TableCell>
-            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-4 w-36" />
           </TableCell>
           <TableCell>
             <Skeleton className="h-4 w-24" />
@@ -394,16 +249,10 @@ function HistorySkeletonRows({ count }: { count: number }): JSX.Element {
             <Skeleton className="h-4 w-40" />
           </TableCell>
           <TableCell>
-            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-4 w-28" />
           </TableCell>
           <TableCell>
-            <Skeleton className="h-4 w-24" />
-          </TableCell>
-          <TableCell>
-            <Skeleton className="h-4 w-24" />
-          </TableCell>
-          <TableCell className="text-right">
-            <Skeleton className="ml-auto h-8 w-14 rounded-md" />
+            <Skeleton className="h-6 w-28 rounded-full" />
           </TableCell>
         </TableRow>
       ))}
@@ -417,121 +266,50 @@ export default function EnrollmentsPage(): JSX.Element {
   const location = useRouterState({ select: (state) => state.location })
   const searchImportSessionId = parseImportSessionId(location.search)
 
-  const [activeTab, setActiveTab] = useState<EnrollmentsTab>('records')
+  const [termSearch, setTermSearch] = useState('')
+  const debouncedTermSearch = useDebouncedValue(termSearch, 250)
+  const [termStateFilter, setTermStateFilter] = useState<EnrollmentTermFilter>('all')
+  const [termPage, setTermPage] = useState(1)
+  const [termPageSize, setTermPageSize] = useState(5)
 
-  const [recordsSearch, setRecordsSearch] = useState('')
-  const debouncedRecordsSearch = useDebouncedValue(recordsSearch, 250)
-  const [recordsStatusFilter, setRecordsStatusFilter] = useState<EnrollmentStatusFilter>('active')
-  const [recordsTermFilter, setRecordsTermFilter] =
-    useState<EnrollmentTermFilter>(CURRENT_TERM_FILTER_VALUE)
-  const [recordsPage, setRecordsPage] = useState(1)
-  const [recordsPageSize, setRecordsPageSize] = useState(5)
+  const [selectedTerm, setSelectedTerm] = useState<UniversitySetupEnrollmentTermSummary | null>(
+    null,
+  )
+  const [termDetailOpen, setTermDetailOpen] = useState(false)
+  const [hasRequestedTermRecords, setHasRequestedTermRecords] = useState(false)
+  const [showTermRecords, setShowTermRecords] = useState(false)
+  const [termRecordsSearch, setTermRecordsSearch] = useState('')
+  const debouncedTermRecordsSearch = useDebouncedValue(termRecordsSearch, 250)
+  const [termRecordsPage, setTermRecordsPage] = useState(1)
+  const [termRecordsPageSize, setTermRecordsPageSize] = useState(5)
 
-  const [historySearch, setHistorySearch] = useState('')
-  const debouncedHistorySearch = useDebouncedValue(historySearch, 250)
-  const [historyPage, setHistoryPage] = useState(1)
-  const [historyPageSize, setHistoryPageSize] = useState(5)
-
-  const [enrollmentDialogOpen, setEnrollmentDialogOpen] = useState(false)
-  const [enrollmentDialogMode, setEnrollmentDialogMode] = useState<EnrollmentDialogMode>('add')
-  const [editingEnrollment, setEditingEnrollment] = useState<UniversitySetupEnrollment | null>(null)
-  const [enrollmentForm, setEnrollmentForm] = useState<EnrollmentFormState>(emptyEnrollmentForm)
-  const [showFormValidation, setShowFormValidation] = useState(false)
-  const [studentLookupSearch, setStudentLookupSearch] = useState('')
-  const [subjectOfferingLookupSearch, setSubjectOfferingLookupSearch] = useState('')
-  const debouncedStudentLookupSearch = useDebouncedValue(studentLookupSearch, 250)
-  const debouncedSubjectOfferingLookupSearch = useDebouncedValue(subjectOfferingLookupSearch, 250)
-
-  const [archiveTarget, setArchiveTarget] = useState<UniversitySetupEnrollment | null>(null)
-  const [closedTermArchiveDialogOpen, setClosedTermArchiveDialogOpen] = useState(false)
-  const [closedTermArchiveTermId, setClosedTermArchiveTermId] = useState('')
   const [isDragging, setIsDragging] = useState(false)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
-  const selectedRecordsTermId =
-    recordsTermFilter !== CURRENT_TERM_FILTER_VALUE && recordsTermFilter !== ALL_TERM_FILTER_VALUE
-      ? Number.parseInt(recordsTermFilter, 10)
-      : null
-  const recordsUseCurrentScope = recordsTermFilter === CURRENT_TERM_FILTER_VALUE
-  const recordsListQueryKey = useMemo(
+
+  const selectedTermId = selectedTerm?.schoolTermId ?? null
+  const termListQueryKey = useMemo(
     () =>
       [
-        ...RECORDS_QUERY_KEY,
-        debouncedRecordsSearch,
-        recordsStatusFilter,
-        recordsTermFilter,
-        recordsPage,
-        recordsPageSize,
+        ...TERM_LIST_QUERY_KEY,
+        debouncedTermSearch,
+        termStateFilter,
+        termPage,
+        termPageSize,
       ] as const,
-    [debouncedRecordsSearch, recordsPage, recordsPageSize, recordsStatusFilter, recordsTermFilter],
+    [debouncedTermSearch, termPage, termPageSize, termStateFilter],
   )
-  const historyListQueryKey = useMemo(
-    () => [...HISTORY_QUERY_KEY, debouncedHistorySearch, historyPage, historyPageSize] as const,
-    [debouncedHistorySearch, historyPage, historyPageSize],
-  )
-
-  const recordsQuery = useQuery({
-    queryKey: recordsListQueryKey,
-    queryFn: () =>
-      listUniversitySetupEnrollments({
-        q: debouncedRecordsSearch,
-        status: recordsStatusFilter,
-        schoolTermId: Number.isInteger(selectedRecordsTermId) ? selectedRecordsTermId : null,
-        currentOnly: recordsUseCurrentScope,
-        includeOptions: false,
-        includeRecords: true,
-        page: recordsPage,
-        pageSize: recordsPageSize,
-      }),
-    placeholderData: keepPreviousData,
-    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
-  })
-  const enrollmentStudentOptionsQuery = useQuery({
-    queryKey: [...STUDENT_OPTIONS_QUERY_KEY, debouncedStudentLookupSearch] as const,
-    queryFn: () =>
-      listUniversitySetupEnrollmentStudentOptions({
-        q: debouncedStudentLookupSearch,
-        limit: 25,
-      }),
-    enabled: enrollmentDialogOpen,
-    placeholderData: keepPreviousData,
-    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
-  })
-  const enrollmentSubjectOfferingOptionsQuery = useQuery({
-    queryKey: [
-      ...OFFERING_OPTIONS_QUERY_KEY,
-      debouncedSubjectOfferingLookupSearch,
-      recordsTermFilter,
-    ] as const,
-    queryFn: () =>
-      listUniversitySetupEnrollmentSubjectOfferingOptions({
-        q: debouncedSubjectOfferingLookupSearch,
-        schoolTermId: Number.isInteger(selectedRecordsTermId) ? selectedRecordsTermId : null,
-        currentOnly: recordsUseCurrentScope,
-        limit: 25,
-      }),
-    enabled: enrollmentDialogOpen,
-    placeholderData: keepPreviousData,
-    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
-  })
-
-  const batchesQuery = useQuery({
-    queryKey: historyListQueryKey,
-    queryFn: () =>
-      listUniversitySetupImportSessions({
-        type: 'enrollments',
-        status: 'all',
-        q: debouncedHistorySearch,
-        page: historyPage,
-        pageSize: historyPageSize,
-      }),
-    placeholderData: keepPreviousData,
-    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
-  })
 
   const termsQuery = useQuery({
-    queryKey: ACADEMIC_TERMS_QUERY_KEY,
-    queryFn: () => fetchAcademicTerms({ includeInactive: true }),
+    queryKey: termListQueryKey,
+    queryFn: () =>
+      listUniversitySetupEnrollmentTerms({
+        q: debouncedTermSearch,
+        termState: termStateFilter,
+        page: termPage,
+        pageSize: termPageSize,
+      }),
+    placeholderData: keepPreviousData,
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
@@ -540,14 +318,35 @@ export default function EnrollmentsPage(): JSX.Element {
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
   })
-  const closedTermArchivePreviewQuery = useQuery({
-    queryKey: CLOSED_TERM_ARCHIVE_PREVIEW_QUERY_KEY,
-    queryFn: getUniversitySetupEnrollmentClosedTermArchivePreview,
+
+  const termDetailQuery = useQuery({
+    queryKey: [...TERM_DETAIL_QUERY_KEY, selectedTermId] as const,
+    queryFn: () => getUniversitySetupEnrollmentTermDetail(selectedTermId as number),
+    enabled: termDetailOpen && selectedTermId != null,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
+
+  const termRecordsQuery = useQuery({
+    queryKey: [
+      ...TERM_RECORDS_QUERY_KEY,
+      selectedTermId,
+      debouncedTermRecordsSearch,
+      termRecordsPage,
+      termRecordsPageSize,
+    ] as const,
+    queryFn: () =>
+      listUniversitySetupEnrollmentTermRecords({
+        schoolTermId: selectedTermId as number,
+        q: debouncedTermRecordsSearch,
+        page: termRecordsPage,
+        pageSize: termRecordsPageSize,
+      }),
+    enabled: termDetailOpen && hasRequestedTermRecords && selectedTermId != null,
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
   const importSessionQuery = useQuery({
-    queryKey: [...HISTORY_QUERY_KEY, 'import', 'session', importState.sessionId],
+    queryKey: [...IMPORT_QUERY_KEY, 'session', importState.sessionId] as const,
     queryFn: () => getUniversitySetupEnrollmentImportSession(importState.sessionId as number),
     enabled: importState.open && importState.sessionId != null,
     refetchInterval: (query) => {
@@ -557,29 +356,29 @@ export default function EnrollmentsPage(): JSX.Element {
         session.status === 'analyzing' ||
         session.status === 'apply_queued' ||
         session.status === 'applying'
-        ? 2000
+        ? 5000
         : false
     },
   })
+
   useUniversitySetupImportCompletionRefresh({
     sessionId: backgroundImportSessionId,
-    sourceQueryKey: HISTORY_QUERY_KEY,
-    additionalSourceQueryKeys: [RECORDS_QUERY_KEY],
-    sessionQueryKeyPrefix: [...HISTORY_QUERY_KEY, 'import', 'session'],
+    sourceQueryKey: TERM_LIST_QUERY_KEY,
+    additionalSourceQueryKeys: [TERM_DETAIL_QUERY_KEY, TERM_RECORDS_QUERY_KEY],
+    sessionQueryKeyPrefix: [...IMPORT_QUERY_KEY, 'session'],
     getSession: getUniversitySetupEnrollmentImportSession,
     onSettled: () => setBackgroundImportSessionId(null),
   })
 
   const importRowsQuery = useQuery({
     queryKey: [
-      ...HISTORY_QUERY_KEY,
-      'import',
+      ...IMPORT_QUERY_KEY,
       'rows',
       importState.sessionId,
       importState.rowPage,
       importState.rowPageSize,
       importState.rowStatusFilter,
-    ],
+    ] as const,
     queryFn: () =>
       listUniversitySetupEnrollmentImportRows({
         sessionId: importState.sessionId as number,
@@ -596,6 +395,23 @@ export default function EnrollmentsPage(): JSX.Element {
     placeholderData: keepPreviousData,
   })
 
+  const importIssueSummaryQuery = useQuery({
+    queryKey: [...IMPORT_QUERY_KEY, 'rows', importState.sessionId, 'issue-summary'] as const,
+    queryFn: () =>
+      listUniversitySetupEnrollmentImportRows({
+        sessionId: importState.sessionId as number,
+        page: 1,
+        pageSize: 25,
+        status: 'issue',
+      }),
+    enabled:
+      importState.open &&
+      importState.step === 'analyze' &&
+      importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
+      shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
+  })
+
   const enrollmentsReadiness = useMemo(
     () =>
       readinessQuery.data?.items.find((item) => item.view === 'university_setup_enrollments') ??
@@ -605,76 +421,41 @@ export default function EnrollmentsPage(): JSX.Element {
   const enrollmentsBlockedReason =
     enrollmentsReadiness?.status === 'blocked' ? enrollmentsReadiness.message : null
 
-  const enrollmentRecords = useMemo(
-    () => recordsQuery.data?.enrollments ?? [],
-    [recordsQuery.data?.enrollments],
-  )
-  const academicTerms = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
-  const studentOptions = useMemo(
-    () => buildStudentOptions(enrollmentStudentOptionsQuery.data ?? [], editingEnrollment),
-    [editingEnrollment, enrollmentStudentOptionsQuery.data],
-  )
-  const subjectOfferingOptions = useMemo(
-    () => buildOfferingOptions(enrollmentSubjectOfferingOptionsQuery.data ?? [], editingEnrollment),
-    [editingEnrollment, enrollmentSubjectOfferingOptionsQuery.data],
-  )
-  const termFilterOptions = useMemo(
-    () => buildEnrollmentTermFilterOptions(academicTerms),
-    [academicTerms],
-  )
-  const selectedStudent = useMemo(
-    () => studentOptions.find((option) => String(option.id) === enrollmentForm.studentId) ?? null,
-    [enrollmentForm.studentId, studentOptions],
-  )
-  const selectedOffering = useMemo(
+  const enrollmentTerms = useMemo(() => termsQuery.data?.terms ?? [], [termsQuery.data?.terms])
+  const activeTerm =
+    termDetailQuery.data?.term != null && termDetailQuery.data.term.schoolTermId === selectedTermId
+      ? termDetailQuery.data.term
+      : selectedTerm
+  const termRecords = useMemo(
     () =>
-      subjectOfferingOptions.find(
-        (option) => String(option.id) === enrollmentForm.subjectOfferingId,
-      ) ?? null,
-    [enrollmentForm.subjectOfferingId, subjectOfferingOptions],
+      termRecordsQuery.data != null &&
+      termRecordsQuery.data.records.every(
+        (record) => record.academicTermLabel === selectedTerm?.academicTermLabel,
+      )
+        ? termRecordsQuery.data.records
+        : [],
+    [selectedTerm?.academicTermLabel, termRecordsQuery.data],
   )
-  const selectedStudentOption = useMemo<LookupSelectOption | null>(
-    () =>
-      selectedStudent
-        ? {
-            value: String(selectedStudent.id),
-            label: formatStudentOptionLabel(selectedStudent),
-          }
-        : null,
-    [selectedStudent],
-  )
-  const selectedOfferingOption = useMemo<LookupSelectOption | null>(
-    () =>
-      selectedOffering
-        ? {
-            value: String(selectedOffering.id),
-            label: formatOfferingOptionLabel(selectedOffering),
-          }
-        : null,
-    [selectedOffering],
-  )
-  const isEnrollmentsBootstrapPending =
-    readinessQuery.isLoading || (recordsQuery.isLoading && recordsQuery.data == null)
-  const importActionDisabled = isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null
-  const createActionDisabled = isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null
-  const formReady = enrollmentForm.studentId !== '' && enrollmentForm.subjectOfferingId !== ''
-
-  const historySessions = useMemo(() => batchesQuery.data?.items ?? [], [batchesQuery.data?.items])
-  const closedTermArchiveOptions = useMemo(
-    () => closedTermArchivePreviewQuery.data?.terms ?? [],
-    [closedTermArchivePreviewQuery.data?.terms],
-  )
-  const selectedClosedTermArchive =
-    useMemo<UniversitySetupEnrollmentClosedTermArchiveOption | null>(
-      () =>
-        closedTermArchiveOptions.find(
-          (option) => String(option.schoolTermId) === closedTermArchiveTermId,
-        ) ?? null,
-      [closedTermArchiveOptions, closedTermArchiveTermId],
-    )
-
   const importSession = importSessionQuery.data
   const importRows = useMemo(() => importRowsQuery.data?.rows ?? [], [importRowsQuery.data?.rows])
+  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importIssueSummaryQuery.data?.rows ?? [])
+        .filter(
+          (row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid',
+        )
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: row.status,
+          messages: row.messages,
+        })),
+    [importIssueSummaryQuery.data?.rows],
+  )
+
+  const isEnrollmentsBootstrapPending =
+    readinessQuery.isLoading || (termsQuery.isLoading && termsQuery.data == null)
+  const importActionDisabled = isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null
+
   const importHasBlockingErrors =
     importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
   const importStatusErrorMessage = importSessionQuery.isError
@@ -696,103 +477,17 @@ export default function EnrollmentsPage(): JSX.Element {
   const importCanKeepForLater = importState.sessionId != null
   const importCanDiscard =
     importState.sessionId == null || isUniversitySetupImportDiscardable(importSession?.status)
-  const uploadStepHasReviewSession = importState.sessionId != null
-  const importIssueSummaryQuery = useQuery({
-    queryKey: [...HISTORY_QUERY_KEY, 'import', 'rows', importState.sessionId, 'issue-summary'],
-    queryFn: () =>
-      listUniversitySetupEnrollmentImportRows({
-        sessionId: importState.sessionId as number,
-        page: 1,
-        pageSize: 25,
-        status: 'issue',
-      }),
-    enabled:
-      importState.open &&
-      importState.step === 'analyze' &&
-      importState.sessionId != null &&
-      shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
-  })
-  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
-    () =>
-      (importIssueSummaryQuery.data?.rows ?? [])
-        .filter(
-          (row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid',
-        )
-        .map((row) => ({
-          rowNumber: row.rowNumber,
-          status: row.status,
-          messages: row.messages,
-        })),
-    [importIssueSummaryQuery.data?.rows],
-  )
-
-  const discardImportMutation = useMutation({
-    mutationFn: async () => {
-      if (importState.sessionId == null) return
-      await discardUniversitySetupEnrollmentImportSession(importState.sessionId)
-    },
-    onSuccess: async () => {
-      if (importState.sessionId != null) {
-        queryClient.removeQueries({
-          queryKey: [...HISTORY_QUERY_KEY, 'import', 'session', importState.sessionId],
-        })
-        queryClient.removeQueries({
-          queryKey: [...HISTORY_QUERY_KEY, 'import', 'rows', importState.sessionId],
-        })
-      }
-      resetImportFlow()
-      await refreshUniversitySetupImportViews({
-        queryClient,
-        sourceQueryKey: HISTORY_QUERY_KEY,
-        includeReadiness: true,
-      })
-    },
-    onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to discard this import review.'))
-    },
-  })
-
-  const keepImportDraft = () => {
-    setImportState((current) => ({
-      ...current,
-      open: false,
-      error: null,
-    }))
-    setIsDragging(false)
-  }
-
-  const discardImportDraft = async () => {
-    if (importState.sessionId == null) {
-      resetImportFlow()
-      return
-    }
-    if (!isUniversitySetupImportDiscardable(importSession?.status)) {
-      throw new Error('This import review cannot be discarded while processing is still active.')
-    }
-    await discardImportMutation.mutateAsync()
-  }
-
-  const importGuard = useUniversitySetupImportGuard({
-    isDirty: importDialogDirty,
-    canKeepForLater: importCanKeepForLater,
-    canDiscard: importCanDiscard,
-    isDiscarding: discardImportMutation.isPending,
-    onCloseClean: resetImportFlow,
-    onKeepForLater: keepImportDraft,
-    onDiscard: discardImportDraft,
-  })
 
   useEffect(() => {
-    setRecordsPage(1)
-  }, [debouncedRecordsSearch, recordsStatusFilter, recordsTermFilter])
+    setTermPage(1)
+  }, [debouncedTermSearch, termStateFilter])
 
   useEffect(() => {
-    setHistoryPage(1)
-  }, [debouncedHistorySearch])
+    setTermRecordsPage(1)
+  }, [debouncedTermRecordsSearch])
 
   useEffect(() => {
     if (searchImportSessionId == null) return
-    setActiveTab('history')
     setImportState((current) => ({
       ...current,
       open: true,
@@ -806,235 +501,17 @@ export default function EnrollmentsPage(): JSX.Element {
   }, [location.pathname, location.search, navigate, searchImportSessionId])
 
   useEffect(() => {
-    if (!closedTermArchiveDialogOpen) return
-    if (
-      closedTermArchiveTermId &&
-      closedTermArchiveOptions.some(
-        (option) => String(option.schoolTermId) === closedTermArchiveTermId,
-      )
-    ) {
-      return
-    }
-    setClosedTermArchiveTermId(
-      closedTermArchiveOptions[0] ? String(closedTermArchiveOptions[0].schoolTermId) : '',
-    )
-  }, [closedTermArchiveDialogOpen, closedTermArchiveOptions, closedTermArchiveTermId])
+    if (!termDetailOpen) return
+    setHasRequestedTermRecords(false)
+    setShowTermRecords(false)
+    setTermRecordsSearch('')
+    setTermRecordsPage(1)
+  }, [selectedTermId, termDetailOpen])
 
-  const refreshRecords = async (): Promise<void> => {
-    await queryClient.refetchQueries({
-      queryKey: recordsListQueryKey,
-      exact: true,
-    })
-  }
-
-  const refreshHistory = async (): Promise<void> => {
-    await queryClient.refetchQueries({
-      queryKey: historyListQueryKey,
-      exact: true,
-    })
-  }
-
-  const saveEnrollmentMutation = useMutation({
-    mutationFn: async () => {
-      if (!formReady) {
-        throw new Error('Select both a student and a subject offering.')
-      }
-      const payload = {
-        studentId: Number(enrollmentForm.studentId),
-        subjectOfferingId: Number(enrollmentForm.subjectOfferingId),
-      }
-      if (enrollmentDialogMode === 'edit' && editingEnrollment != null) {
-        return updateUniversitySetupEnrollment(editingEnrollment.id, payload)
-      }
-      return createUniversitySetupEnrollment(payload)
-    },
-    onSuccess: async () => {
-      await refreshRecords()
-      await refreshUniversitySetupReadiness(queryClient)
-      toast.success(enrollmentDialogMode === 'edit' ? 'Enrollment updated.' : 'Enrollment created.')
-      setEnrollmentDialogOpen(false)
-      setEditingEnrollment(null)
-      setEnrollmentForm(emptyEnrollmentForm())
-      setShowFormValidation(false)
-    },
-    onError: (error) => {
-      const fallback =
-        enrollmentDialogMode === 'edit'
-          ? 'Unable to update enrollment.'
-          : 'Unable to create enrollment.'
-      toast.error(resolveApiErrorMessage(error, fallback))
-    },
-  })
-
-  const archiveEnrollmentMutation = useMutation({
-    mutationFn: async () => {
-      if (archiveTarget == null) return
-      await archiveUniversitySetupEnrollment(archiveTarget.id)
-    },
-    onSuccess: async () => {
-      await refreshRecords()
-      await refreshUniversitySetupReadiness(queryClient)
-      toast.success('Enrollment archived.')
-      setArchiveTarget(null)
-    },
-    onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to archive enrollment.'))
-    },
-  })
-  const archiveClosedTermMutation = useMutation({
-    mutationFn: async () => {
-      const schoolTermId = Number.parseInt(closedTermArchiveTermId, 10)
-      if (!Number.isInteger(schoolTermId) || schoolTermId <= 0) {
-        throw new Error('Select a closed academic term to archive.')
-      }
-      return archiveUniversitySetupClosedTermEnrollments({ schoolTermId })
-    },
-    onSuccess: async (result) => {
-      await Promise.all([
-        refreshRecords(),
-        queryClient.invalidateQueries({
-          queryKey: CLOSED_TERM_ARCHIVE_PREVIEW_QUERY_KEY,
-          exact: true,
-        }),
-        refreshUniversitySetupReadiness(queryClient),
-      ])
-      setClosedTermArchiveDialogOpen(false)
-      setClosedTermArchiveTermId('')
-      toast.success(
-        `${result.archivedEnrollmentCount} enrollment${result.archivedEnrollmentCount === 1 ? '' : 's'} archived for ${result.academicTermLabel}.`,
-      )
-    },
-    onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to archive the selected closed term.'))
-    },
-  })
-
-  const restoreEnrollmentMutation = useMutation({
-    mutationFn: async (enrollmentId: number) => restoreUniversitySetupEnrollment(enrollmentId),
-    onSuccess: async () => {
-      await refreshRecords()
-      await refreshUniversitySetupReadiness(queryClient)
-      toast.success('Enrollment restored.')
-    },
-    onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to restore enrollment.'))
-    },
-  })
-
-  const analyzeImportMutation = useMutation({
-    mutationFn: async () => {
-      if (importState.file == null) throw new Error('Choose a CSV file to analyze.')
-      if (importState.sessionId != null) {
-        if (!isUniversitySetupImportDiscardable(importSession?.status)) {
-          throw new Error(
-            'Discard the current review session or wait for it to finish before analyzing a different file.',
-          )
-        }
-        await discardUniversitySetupEnrollmentImportSession(importState.sessionId)
-      }
-      const validation = validateUniversitySetupImportFile('enrollments', importState.file)
-      if (!validation.ok) {
-        throw new Error(validation.error)
-      }
-      return analyzeUniversitySetupEnrollmentImport(importState.file)
-    },
-    onSuccess: (session) => {
-      queryClient.setQueryData(
-        [...HISTORY_QUERY_KEY, 'import', 'session', session.sessionId],
-        session,
-      )
-      setImportState((current) => ({
-        ...current,
-        step: 'analyze',
-        sessionId: session.sessionId,
-        error: null,
-        rowPage: 1,
-      }))
-      void refreshUniversitySetupImportViews({
-        queryClient,
-        sourceQueryKey: HISTORY_QUERY_KEY,
-        includeSourceData: false,
-        includeReadiness: true,
-      })
-    },
-    onError: (error) => {
-      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
-      setImportState((current) => ({
-        ...current,
-        error: resolveApiErrorMessage(error, fallback),
-      }))
-    },
-  })
-
-  const applyImportMutation = useMutation({
-    mutationFn: async () => {
-      if (importState.sessionId == null) {
-        throw new Error('Analyze the CSV file before importing.')
-      }
-      return applyUniversitySetupEnrollmentImport({ sessionId: importState.sessionId })
-    },
-    onSuccess: async (session) => {
-      queryClient.setQueryData(
-        [...HISTORY_QUERY_KEY, 'import', 'session', session.sessionId],
-        session,
-      )
-      if (isUniversitySetupImportPending(session.status)) {
-        setBackgroundImportSessionId(session.sessionId)
-      }
-      const summary = session.result
-      setImportState(emptyImportState())
-      setIsDragging(false)
-      setActiveTab('records')
-      if (summary) {
-        await Promise.all([
-          refreshHistory(),
-          refreshRecords(),
-          refreshUniversitySetupImportViews({
-            queryClient,
-            sourceQueryKey: HISTORY_QUERY_KEY,
-            additionalSourceQueryKeys: [RECORDS_QUERY_KEY],
-            includeReadiness: true,
-          }),
-        ])
-        toast.success(
-          [`${summary.enrollmentsCreated} created`, `${summary.enrollmentsSkipped} skipped`].join(
-            ' • ',
-          ),
-        )
-      } else {
-        void refreshUniversitySetupImportViews({
-          queryClient,
-          sourceQueryKey: HISTORY_QUERY_KEY,
-          additionalSourceQueryKeys: [RECORDS_QUERY_KEY],
-          includeSourceData: false,
-          includeReadiness: true,
-        })
-        toast.success('Enrollment import queued.')
-      }
-    },
-    onError: (error) => {
-      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
-      toast.error(resolveApiErrorMessage(error, fallback))
-    },
-  })
-
-  function openAddEnrollment(): void {
-    setEnrollmentDialogMode('add')
-    setEditingEnrollment(null)
-    setEnrollmentForm(emptyEnrollmentForm())
-    setShowFormValidation(false)
-    setEnrollmentDialogOpen(true)
-  }
-
-  function openEditEnrollment(enrollment: UniversitySetupEnrollment): void {
-    setEnrollmentDialogMode('edit')
-    setEditingEnrollment(enrollment)
-    setEnrollmentForm({
-      studentId: String(enrollment.studentId),
-      subjectOfferingId: String(enrollment.subjectOfferingId),
-    })
-    setShowFormValidation(false)
-    setEnrollmentDialogOpen(true)
+  function clearTermFilters(): void {
+    setTermSearch('')
+    setTermStateFilter('all')
+    setTermPage(1)
   }
 
   function resetImportFlow(): void {
@@ -1043,7 +520,6 @@ export default function EnrollmentsPage(): JSX.Element {
   }
 
   async function openImportDialog(): Promise<void> {
-    setActiveTab('history')
     if (importState.file != null || importState.sessionId != null) {
       setImportState((current) => ({ ...current, open: true }))
       return
@@ -1052,7 +528,7 @@ export default function EnrollmentsPage(): JSX.Element {
       const activeSession = await getActiveUniversitySetupEnrollmentImportSession()
       if (activeSession != null) {
         queryClient.setQueryData(
-          [...HISTORY_QUERY_KEY, 'import', 'session', activeSession.sessionId],
+          [...IMPORT_QUERY_KEY, 'session', activeSession.sessionId],
           activeSession,
         )
         setImportState({
@@ -1120,486 +596,591 @@ export default function EnrollmentsPage(): JSX.Element {
     ;(document.getElementById('enrollments-import-file') as HTMLInputElement | null)?.click()
   }
 
-  function clearRecordFilters(): void {
-    setRecordsSearch('')
-    setRecordsStatusFilter('active')
-    setRecordsTermFilter(CURRENT_TERM_FILTER_VALUE)
-    setRecordsPage(1)
-  }
-
-  function clearHistoryFilters(): void {
-    setHistorySearch('')
-    setHistoryPage(1)
-  }
-
-  function openImportHistorySession(sessionId: number): void {
-    setActiveTab('history')
-    setImportState({
-      ...emptyImportState(),
-      open: true,
-      step: 'analyze',
-      sessionId,
+  async function refreshEnrollmentTermViews(): Promise<void> {
+    await refreshUniversitySetupImportViews({
+      queryClient,
+      sourceQueryKey: TERM_LIST_QUERY_KEY,
+      additionalSourceQueryKeys: [TERM_DETAIL_QUERY_KEY, TERM_RECORDS_QUERY_KEY],
+      includeReadiness: true,
     })
   }
+
+  const discardImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.sessionId == null) return
+      await discardUniversitySetupEnrollmentImportSession(importState.sessionId)
+    },
+    onSuccess: async () => {
+      if (importState.sessionId != null) {
+        queryClient.removeQueries({
+          queryKey: [...IMPORT_QUERY_KEY, 'session', importState.sessionId],
+        })
+        queryClient.removeQueries({
+          queryKey: [...IMPORT_QUERY_KEY, 'rows', importState.sessionId],
+        })
+      }
+      resetImportFlow()
+      await refreshEnrollmentTermViews()
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to discard this import review.'))
+    },
+  })
+
+  const keepImportDraft = () => {
+    setImportState((current) => ({
+      ...current,
+      open: false,
+      error: null,
+    }))
+    setIsDragging(false)
+  }
+
+  const discardImportDraft = async () => {
+    if (importState.sessionId == null) {
+      resetImportFlow()
+      return
+    }
+    if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+      throw new Error('This import review cannot be discarded while processing is still active.')
+    }
+    await discardImportMutation.mutateAsync()
+  }
+
+  const importGuard = useUniversitySetupImportGuard({
+    isDirty: importDialogDirty,
+    canKeepForLater: importCanKeepForLater,
+    canDiscard: importCanDiscard,
+    isDiscarding: discardImportMutation.isPending,
+    onCloseClean: resetImportFlow,
+    onKeepForLater: keepImportDraft,
+    onDiscard: discardImportDraft,
+  })
+
+  const analyzeImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.file == null) throw new Error('Choose a CSV file to analyze.')
+      if (importState.sessionId != null) {
+        if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+          throw new Error(
+            'Discard current review session or wait for it to finish before analyzing a different file.',
+          )
+        }
+        await discardUniversitySetupEnrollmentImportSession(importState.sessionId)
+      }
+      const validation = validateUniversitySetupImportFile('enrollments', importState.file)
+      if (!validation.ok) {
+        throw new Error(validation.error)
+      }
+      return analyzeUniversitySetupEnrollmentImport(importState.file)
+    },
+    onSuccess: (session) => {
+      queryClient.setQueryData([...IMPORT_QUERY_KEY, 'session', session.sessionId], session)
+      setImportState((current) => ({
+        ...current,
+        step: 'analyze',
+        sessionId: session.sessionId,
+        error: null,
+        rowPage: 1,
+      }))
+      void refreshEnrollmentTermViews()
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
+      setImportState((current) => ({
+        ...current,
+        error: resolveApiErrorMessage(error, fallback),
+      }))
+    },
+  })
+
+  const applyImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.sessionId == null) {
+        throw new Error('Analyze the CSV file before importing.')
+      }
+      return applyUniversitySetupEnrollmentImport({ sessionId: importState.sessionId })
+    },
+    onSuccess: async (session) => {
+      queryClient.setQueryData([...IMPORT_QUERY_KEY, 'session', session.sessionId], session)
+      if (isUniversitySetupImportPending(session.status)) {
+        setBackgroundImportSessionId(session.sessionId)
+      }
+      const summary = session.result
+      resetImportFlow()
+      if (summary) {
+        await refreshEnrollmentTermViews()
+        toast.success(
+          [`${summary.enrollmentsCreated} created`, `${summary.enrollmentsSkipped} skipped`].join(
+            ' • ',
+          ),
+        )
+      } else {
+        void refreshEnrollmentTermViews()
+        toast.success('Enrollment import queued.')
+      }
+    },
+    onError: (error) => {
+      const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
+      toast.error(resolveApiErrorMessage(error, fallback))
+    },
+  })
 
   return (
     <section aria-label="University setup enrollments" className="space-y-6">
       <PageSectionIntro
         eyebrow="University Setup"
         title="Enrollments"
-        description="Manage live enrollment records and enrollment import history."
+        description="Review enrollment support data by academic term. This module exists to verify evaluation eligibility and term coverage, not to manage registrar-style enrollment transactions."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span>
-                  <Button
-                    variant="outline"
-                    disabled={importActionDisabled}
-                    onClick={openImportDialog}
-                  >
-                    <Upload className="mr-2 size-4" />
-                    Import
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              {enrollmentsBlockedReason ? (
-                <TooltipContent sideOffset={6}>{enrollmentsBlockedReason}</TooltipContent>
-              ) : null}
-            </Tooltip>
-            {closedTermArchiveOptions.length > 0 ? (
-              <Button
-                variant="outline"
-                onClick={() => setClosedTermArchiveDialogOpen(true)}
-                disabled={
-                  closedTermArchivePreviewQuery.isLoading || archiveClosedTermMutation.isPending
-                }
-              >
-                <Archive className="mr-2 size-4" />
-                Archive Closed Terms
-              </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span>
+                <Button disabled={importActionDisabled} onClick={() => void openImportDialog()}>
+                  <Upload className="mr-2 size-4" />
+                  Import
+                </Button>
+              </span>
+            </TooltipTrigger>
+            {enrollmentsBlockedReason ? (
+              <TooltipContent sideOffset={6}>{enrollmentsBlockedReason}</TooltipContent>
             ) : null}
-            <Button onClick={openAddEnrollment} disabled={createActionDisabled}>
-              <Plus className="mr-2 size-4" />
-              Add Enrollment
-            </Button>
+          </Tooltip>
+        }
+      />
+
+      <FiltersToolbar
+        search={
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={termSearch}
+              onChange={(event) => setTermSearch(event.target.value)}
+              placeholder="Search academic year or semester"
+              aria-label="Search enrollment terms"
+              className="h-11 pl-9"
+            />
+          </div>
+        }
+        filters={
+          <div className="w-full sm:w-56">
+            <SharedSelectField
+              id="enrollment-term-state-filter"
+              label="Enrollment term lifecycle filter"
+              labelClassName="sr-only"
+              value={termStateFilter}
+              onValueChange={(value) => setTermStateFilter(value as EnrollmentTermFilter)}
+              options={[
+                { value: 'all', label: 'All terms' },
+                { value: 'current', label: 'Current terms' },
+                { value: 'historical', label: 'Historical terms' },
+              ]}
+              placeholder="All terms"
+              triggerClassName="h-11 px-4"
+            />
           </div>
         }
       />
 
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as EnrollmentsTab)}>
-        <TabsList className="h-auto w-full justify-start rounded-xl border border-border bg-muted/40 p-1 sm:w-auto">
-          <TabsTrigger value="records" className="min-w-[140px] rounded-lg px-4 py-2">
-            Records
-          </TabsTrigger>
-          <TabsTrigger value="history" className="min-w-[140px] rounded-lg px-4 py-2">
-            Import History
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="records" className="mt-6 space-y-6">
-          <FiltersToolbar
-            search={
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={recordsSearch}
-                  onChange={(event) => setRecordsSearch(event.target.value)}
-                  placeholder="Search by student, school ID, EDP code, subject, or instructor"
-                  aria-label="Search enrollment records"
-                  className="h-11 pl-9"
-                />
-              </div>
-            }
-            filters={
-              <>
-                <div className="w-full sm:w-64">
-                  <SharedSelectField
-                    id="enrollment-record-term-filter"
-                    label="Enrollment academic term filter"
-                    labelClassName="sr-only"
-                    value={recordsTermFilter}
-                    onValueChange={(value) => setRecordsTermFilter(value as EnrollmentTermFilter)}
-                    options={termFilterOptions}
-                    placeholder="Current / active terms"
-                    triggerClassName="h-11 px-4"
-                  />
-                </div>
-                <div className="w-full sm:w-56">
-                  <SharedSelectField
-                    id="enrollment-record-status-filter"
-                    label="Enrollment status filter"
-                    labelClassName="sr-only"
-                    value={recordsStatusFilter}
-                    onValueChange={(value) =>
-                      setRecordsStatusFilter(value as EnrollmentStatusFilter)
-                    }
-                    options={[
-                      { value: 'active', label: 'Active only' },
-                      { value: 'archived', label: 'Archived only' },
-                      { value: 'all', label: 'All records' },
-                    ]}
-                    placeholder="Active only"
-                    triggerClassName="h-11 px-4"
-                  />
-                </div>
-              </>
-            }
-          />
-
-          <div className="overflow-hidden rounded-xl border border-border bg-background">
-            <Table aria-label="Enrollment records">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Student</TableHead>
-                  <TableHead>School ID</TableHead>
-                  <TableHead>Subject</TableHead>
-                  <TableHead>Academic Term</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[104px] text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {recordsQuery.isLoading ? (
-                  <EnrollmentSkeletonRows count={recordsPageSize} />
-                ) : recordsQuery.isError ? (
-                  <PageTableMessageRow
-                    colSpan={6}
-                    pageSize={recordsPageSize}
-                    className="text-center text-sm text-destructive"
-                  >
-                    {resolveApiErrorMessage(
-                      recordsQuery.error,
-                      'Unable to load enrollment records.',
-                    )}
-                  </PageTableMessageRow>
-                ) : enrollmentRecords.length === 0 ? (
-                  <PageTableMessageRow colSpan={6} pageSize={recordsPageSize}>
-                    <OperationalDataEmptyState
-                      title={
-                        recordsSearch.trim().length > 0 ||
-                        recordsStatusFilter !== 'active' ||
-                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
-                          ? 'No enrollment records match current filters'
-                          : 'No enrollment records yet'
-                      }
-                      description={
-                        recordsSearch.trim().length > 0 ||
-                        recordsStatusFilter !== 'active' ||
-                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
-                          ? 'Clear search or filters to review more enrollment records.'
-                          : 'Add an enrollment manually or import a CSV to build this list.'
-                      }
-                      icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
-                      actionLabel={
-                        recordsSearch.trim().length > 0 ||
-                        recordsStatusFilter !== 'active' ||
-                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
-                          ? 'Clear filters'
-                          : !createActionDisabled
-                            ? 'Add Enrollment'
-                            : undefined
-                      }
-                      actionVariant={
-                        recordsSearch.trim().length > 0 ||
-                        recordsStatusFilter !== 'active' ||
-                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
-                          ? 'outline'
-                          : 'default'
-                      }
-                      onAction={
-                        recordsSearch.trim().length > 0 ||
-                        recordsStatusFilter !== 'active' ||
-                        recordsTermFilter !== CURRENT_TERM_FILTER_VALUE
-                          ? clearRecordFilters
-                          : !createActionDisabled
-                            ? openAddEnrollment
-                            : undefined
-                      }
-                    />
-                  </PageTableMessageRow>
-                ) : (
-                  enrollmentRecords.map((enrollment) => (
-                    <TableRow key={enrollment.id}>
-                      <TableCell>
-                        <div className="space-y-1">
-                          <p className="font-medium text-foreground">{enrollment.studentName}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatStudentMeta(enrollment)}
-                          </p>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-medium text-foreground">
-                        {enrollment.studentSchoolId}
-                      </TableCell>
-                      <TableCell>
-                        <div className="space-y-1">
-                          <p className="font-medium text-foreground">{enrollment.courseCode}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatSubjectMeta(enrollment)}
-                          </p>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className="space-y-1">
-                          <p className="text-foreground">{enrollment.academicTermLabel}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {enrollment.scheduleLabel ?? enrollment.instructorName}
-                          </p>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span
-                          className={cn(
-                            'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
-                            enrollment.archivedAt
-                              ? 'border-border bg-muted text-muted-foreground'
-                              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-                          )}
-                        >
-                          {enrollment.archivedAt ? 'Archived' : 'Active'}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-8 w-8"
-                            aria-label={`Edit enrollment for ${enrollment.studentSchoolId}`}
-                            onClick={() => openEditEnrollment(enrollment)}
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
-                          {enrollment.archivedAt ? (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8"
-                              aria-label={`Restore enrollment for ${enrollment.studentSchoolId}`}
-                              disabled={restoreEnrollmentMutation.isPending}
-                              onClick={() => restoreEnrollmentMutation.mutate(enrollment.id)}
-                            >
-                              <RefreshCcw className="size-4" />
-                            </Button>
-                          ) : (
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8"
-                              aria-label={`Archive enrollment for ${enrollment.studentSchoolId}`}
-                              onClick={() => setArchiveTarget(enrollment)}
-                            >
-                              <Archive className="size-4" />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-                {!recordsQuery.isLoading && !recordsQuery.isError && enrollmentRecords.length > 0
-                  ? PageTableFillerRows({
-                      colSpan: 6,
-                      rowCount: enrollmentRecords.length,
-                      pageSize: recordsPageSize,
-                    })
-                  : null}
-              </TableBody>
-            </Table>
-
-            {shouldRenderTablePagination(
-              recordsQuery.data?.pagination ?? {
-                page: recordsPage,
-                pageSize: recordsPageSize,
-                totalItems: 0,
-                totalPages: 1,
-              },
-            ) ? (
-              <div className="border-t border-border px-4 py-3">
-                <TablePagination
-                  pagination={
-                    recordsQuery.data?.pagination ?? {
-                      page: recordsPage,
-                      pageSize: recordsPageSize,
-                      totalItems: 0,
-                      totalPages: 1,
-                    }
+      <div className="overflow-hidden rounded-xl border border-border bg-background">
+        <Table aria-label="Enrollment terms">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Academic Term</TableHead>
+              <TableHead>Lifecycle</TableHead>
+              <TableHead>Coverage</TableHead>
+              <TableHead>Records</TableHead>
+              <TableHead>Last Activity</TableHead>
+              <TableHead className="w-[72px] text-center">Action</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {termsQuery.isLoading ? (
+              <TermSkeletonRows count={termPageSize} />
+            ) : termsQuery.isError ? (
+              <PageTableMessageRow
+                colSpan={6}
+                pageSize={termPageSize}
+                className="text-center text-sm text-destructive"
+              >
+                {resolveApiErrorMessage(termsQuery.error, 'Unable to load enrollment terms.')}
+              </PageTableMessageRow>
+            ) : enrollmentTerms.length === 0 ? (
+              <PageTableMessageRow colSpan={6} pageSize={termPageSize}>
+                <OperationalDataEmptyState
+                  title={
+                    debouncedTermSearch.trim().length > 0 || termStateFilter !== 'all'
+                      ? 'No enrollment terms match current filters'
+                      : 'No enrollment terms yet'
                   }
-                  onPageChange={setRecordsPage}
-                  onPageSizeChange={(nextPageSize) => {
-                    setRecordsPageSize(nextPageSize)
-                    setRecordsPage(1)
-                  }}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  showFirstLastButtons={false}
+                  description={
+                    debouncedTermSearch.trim().length > 0 || termStateFilter !== 'all'
+                      ? 'Clear search or filters to review more enrollment terms.'
+                      : 'Import enrollments after subject offerings are ready. University Setup Overview keeps full import file and session audit.'
+                  }
+                  icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                  actionLabel={
+                    debouncedTermSearch.trim().length > 0 || termStateFilter !== 'all'
+                      ? 'Clear filters'
+                      : !importActionDisabled
+                        ? 'Import'
+                        : undefined
+                  }
+                  actionVariant={
+                    debouncedTermSearch.trim().length > 0 || termStateFilter !== 'all'
+                      ? 'outline'
+                      : 'default'
+                  }
+                  onAction={
+                    debouncedTermSearch.trim().length > 0 || termStateFilter !== 'all'
+                      ? clearTermFilters
+                      : !importActionDisabled
+                        ? () => void openImportDialog()
+                        : undefined
+                  }
                 />
-              </div>
-            ) : null}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="history" className="mt-6 space-y-6">
-          <FiltersToolbar
-            search={
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={historySearch}
-                  onChange={(event) => setHistorySearch(event.target.value)}
-                  placeholder="Search by file name, session ID, import type, or started by"
-                  aria-label="Search enrollment import history"
-                  className="h-11 pl-9"
-                />
-              </div>
-            }
-            filters={null}
-          />
-
-          <div className="overflow-hidden rounded-xl border border-border bg-background">
-            <Table aria-label="Enrollment import history">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Imported File</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Rows</TableHead>
-                  <TableHead>Issues</TableHead>
-                  <TableHead>Updated</TableHead>
-                  <TableHead>Started By</TableHead>
-                  <TableHead className="w-[96px] text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {batchesQuery.isLoading ? (
-                  <HistorySkeletonRows count={historyPageSize} />
-                ) : batchesQuery.isError ? (
-                  <PageTableMessageRow
-                    colSpan={7}
-                    pageSize={historyPageSize}
-                    className="text-center text-sm text-destructive"
-                  >
-                    Unable to load enrollment import history.
-                  </PageTableMessageRow>
-                ) : historySessions.length === 0 ? (
-                  <PageTableMessageRow colSpan={7} pageSize={historyPageSize}>
-                    <OperationalDataEmptyState
-                      title={
-                        historySearch.trim().length > 0
-                          ? 'No enrollment imports match current filters'
-                          : 'No enrollment import history yet'
-                      }
-                      description={
-                        historySearch.trim().length > 0
-                          ? 'Clear search or filters to review more enrollment imports.'
-                          : 'Completed and failed enrollment import sessions appear here.'
-                      }
-                      icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
-                      actionLabel={
-                        historySearch.trim().length > 0
-                          ? 'Clear filters'
-                          : !importActionDisabled
-                            ? 'Import'
-                            : undefined
-                      }
-                      actionVariant={historySearch.trim().length > 0 ? 'outline' : 'default'}
-                      onAction={
-                        historySearch.trim().length > 0
-                          ? clearHistoryFilters
-                          : !importActionDisabled
-                            ? openImportDialog
-                            : undefined
-                      }
-                    />
-                  </PageTableMessageRow>
-                ) : (
-                  historySessions.map((historySession) => (
-                    <TableRow key={historySession.sessionId}>
-                      <TableCell>
-                        <div className="space-y-1">
-                          <p className="font-medium text-foreground">
-                            {historySession.sourceFilename}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            Session #{historySession.sessionId}
-                          </p>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <span
-                          className={cn(
-                            'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
-                            importStatusClassName(historySession.status),
-                          )}
-                        >
-                          {formatImportStatusLabel(historySession.status)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {historySession.validRows} valid / {historySession.rowsDetected} detected
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {historySession.errorCount} errors • {historySession.warningCount} warnings
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {formatUploadDate(historySession.completedAt ?? historySession.updatedAt)}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {historySession.createdByDisplayName ?? 'System'}
-                      </TableCell>
-                      <TableCell className="text-right">
+              </PageTableMessageRow>
+            ) : (
+              enrollmentTerms.map((term) => (
+                <TableRow key={term.schoolTermId}>
+                  <TableCell>
+                    <p className="font-medium text-foreground">{term.academicTermLabel}</p>
+                  </TableCell>
+                  <TableCell>
+                    <span
+                      className={cn(
+                        'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                        termStateClassName(term.termState),
+                      )}
+                    >
+                      {formatTermStateLabel(term.termState)}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatTermCoverage(term)}
+                  </TableCell>
+                  <TableCell>
+                    <div className="space-y-1">
+                      <p className="font-medium text-foreground">
+                        {term.recordCount} record{term.recordCount === 1 ? '' : 's'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatTermRecordBreakdown(term)}
+                      </p>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatDateTime(term.lastRecordUpdatedAt ?? term.lastRecordAddedAt)}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => openImportHistorySession(historySession.sessionId)}
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 text-muted-foreground hover:text-primary"
+                          aria-label={`View details for ${term.academicTermLabel}`}
+                          onClick={() => {
+                            setHasRequestedTermRecords(false)
+                            setShowTermRecords(false)
+                            setTermRecordsSearch('')
+                            setTermRecordsPage(1)
+                            setSelectedTerm(term)
+                            setTermDetailOpen(true)
+                          }}
                         >
-                          Open
+                          <Eye className="size-4" aria-hidden="true" />
                         </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-                {!batchesQuery.isLoading && !batchesQuery.isError && historySessions.length > 0
-                  ? PageTableFillerRows({
-                      colSpan: 7,
-                      rowCount: historySessions.length,
-                      pageSize: historyPageSize,
-                    })
-                  : null}
-              </TableBody>
-            </Table>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" sideOffset={6}>
+                        View term details
+                      </TooltipContent>
+                    </Tooltip>
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+            {!termsQuery.isLoading && !termsQuery.isError && enrollmentTerms.length > 0
+              ? PageTableFillerRows({
+                  colSpan: 6,
+                  rowCount: enrollmentTerms.length,
+                  pageSize: termPageSize,
+                })
+              : null}
+          </TableBody>
+        </Table>
 
-            {shouldRenderTablePagination(
-              batchesQuery.data?.pagination ?? {
-                page: historyPage,
-                pageSize: historyPageSize,
-                totalItems: 0,
-                totalPages: 1,
-              },
-            ) ? (
-              <div className="border-t border-border px-4 py-3">
-                <TablePagination
-                  pagination={
-                    batchesQuery.data?.pagination ?? {
-                      page: historyPage,
-                      pageSize: historyPageSize,
-                      totalItems: 0,
-                      totalPages: 1,
-                    }
-                  }
-                  onPageChange={setHistoryPage}
-                  onPageSizeChange={(nextPageSize) => {
-                    setHistoryPageSize(nextPageSize)
-                    setHistoryPage(1)
-                  }}
-                  pageSizeOptions={PAGE_SIZE_OPTIONS}
-                  showFirstLastButtons={false}
-                />
-              </div>
-            ) : null}
+        {shouldRenderTablePagination(
+          termsQuery.data?.pagination ?? {
+            page: termPage,
+            pageSize: termPageSize,
+            totalItems: 0,
+            totalPages: 1,
+          },
+        ) ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={
+                termsQuery.data?.pagination ?? {
+                  page: termPage,
+                  pageSize: termPageSize,
+                  totalItems: 0,
+                  totalPages: 1,
+                }
+              }
+              onPageChange={setTermPage}
+              onPageSizeChange={(nextPageSize) => {
+                setTermPageSize(nextPageSize)
+                setTermPage(1)
+              }}
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              showFirstLastButtons={false}
+            />
           </div>
-        </TabsContent>
-      </Tabs>
+        ) : null}
+      </div>
+
+      <Dialog
+        open={termDetailOpen}
+        onOpenChange={(open) => {
+          setTermDetailOpen(open)
+          if (!open) {
+            setSelectedTerm(null)
+            setHasRequestedTermRecords(false)
+            setShowTermRecords(false)
+            setTermRecordsSearch('')
+            setTermRecordsPage(1)
+          }
+        }}
+      >
+        <DialogContent className="grid max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-5xl">
+          <DialogHeader className="border-b px-6 py-5">
+            <DialogTitle>{activeTerm?.academicTermLabel ?? 'Enrollment term details'}</DialogTitle>
+            <DialogDescription>
+              Review term-level coverage first. Raw enrollment rows stay read-only and load only
+              when requested.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="min-h-0 overflow-y-auto">
+            <div className="space-y-6 px-6 py-6">
+              {termDetailQuery.isError ? (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                  {resolveApiErrorMessage(
+                    termDetailQuery.error,
+                    'Unable to load enrollment term details.',
+                  )}
+                </div>
+              ) : null}
+
+              <div className="grid gap-3 md:grid-cols-4">
+                {[
+                  {
+                    label: 'Lifecycle',
+                    value: activeTerm ? formatTermStateLabel(activeTerm.termState) : 'Loading...',
+                  },
+                  {
+                    label: 'Records',
+                    value: activeTerm ? `${activeTerm.recordCount} total` : 'Loading...',
+                  },
+                  {
+                    label: 'Students',
+                    value: activeTerm ? `${activeTerm.studentCount} linked` : 'Loading...',
+                  },
+                  {
+                    label: 'Offerings',
+                    value: activeTerm ? `${activeTerm.subjectOfferingCount} linked` : 'Loading...',
+                  },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-lg border border-border bg-muted/10 p-4">
+                    <p className="text-xs text-muted-foreground">{item.label}</p>
+                    <p className="mt-1 text-sm font-medium text-foreground">{item.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid gap-4 rounded-lg border border-border bg-muted/10 p-4 md:grid-cols-2">
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">Last record added</p>
+                  <p className="text-sm font-medium text-foreground">
+                    {formatDateTime(activeTerm?.lastRecordAddedAt ?? null)}
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">Last record updated</p>
+                  <p className="text-sm font-medium text-foreground">
+                    {formatDateTime(activeTerm?.lastRecordUpdatedAt ?? null)}
+                  </p>
+                </div>
+              </div>
+
+              {showTermRecords ? (
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-medium text-foreground">Enrollment records</p>
+                      <p className="text-sm text-muted-foreground">
+                        Read-only rows for this term only.
+                      </p>
+                    </div>
+                    <div className="w-full sm:max-w-sm">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          value={termRecordsSearch}
+                          onChange={(event) => setTermRecordsSearch(event.target.value)}
+                          placeholder="Search student, subject, or instructor"
+                          aria-label="Search enrollment rows in selected term"
+                          className="h-11 pl-9"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-lg border border-border">
+                    <Table aria-label="Enrollment records for selected term">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Student</TableHead>
+                          <TableHead>School ID</TableHead>
+                          <TableHead>Subject</TableHead>
+                          <TableHead>Instructor</TableHead>
+                          <TableHead>Record State</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {termRecordsQuery.isLoading ? (
+                          <TermRecordsSkeletonRows count={termRecordsPageSize} />
+                        ) : termRecordsQuery.isError ? (
+                          <PageTableMessageRow
+                            colSpan={5}
+                            pageSize={termRecordsPageSize}
+                            className="text-center text-sm text-destructive"
+                          >
+                            {resolveApiErrorMessage(
+                              termRecordsQuery.error,
+                              'Unable to load term records.',
+                            )}
+                          </PageTableMessageRow>
+                        ) : termRecords.length === 0 ? (
+                          <PageTableMessageRow colSpan={5} pageSize={termRecordsPageSize}>
+                            No enrollment rows match this search.
+                          </PageTableMessageRow>
+                        ) : (
+                          termRecords.map((record) => (
+                            <TableRow key={record.id}>
+                              <TableCell>
+                                <div className="space-y-1">
+                                  <p className="font-medium text-foreground">
+                                    {record.studentName}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {formatStudentMeta(record)}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell className="font-medium text-foreground">
+                                {record.studentSchoolId}
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-1">
+                                  <p className="font-medium text-foreground">{record.courseCode}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {formatSubjectMeta(record)}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="space-y-1">
+                                  <p className="text-foreground">{record.instructorName}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {record.scheduleLabel ?? 'No schedule details'}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <span
+                                  className={cn(
+                                    'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
+                                    record.archivedAt
+                                      ? 'border-border bg-muted text-muted-foreground'
+                                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                  )}
+                                >
+                                  {record.archivedAt ? 'Legacy archived' : 'Available'}
+                                </span>
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                        {!termRecordsQuery.isLoading &&
+                        !termRecordsQuery.isError &&
+                        termRecords.length > 0
+                          ? PageTableFillerRows({
+                              colSpan: 5,
+                              rowCount: termRecords.length,
+                              pageSize: termRecordsPageSize,
+                            })
+                          : null}
+                      </TableBody>
+                    </Table>
+
+                    {shouldRenderTablePagination(
+                      termRecordsQuery.data?.pagination ?? {
+                        page: termRecordsPage,
+                        pageSize: termRecordsPageSize,
+                        totalItems: 0,
+                        totalPages: 1,
+                      },
+                    ) ? (
+                      <div className="border-t border-border px-4 py-3">
+                        <TablePagination
+                          pagination={
+                            termRecordsQuery.data?.pagination ?? {
+                              page: termRecordsPage,
+                              pageSize: termRecordsPageSize,
+                              totalItems: 0,
+                              totalPages: 1,
+                            }
+                          }
+                          onPageChange={setTermRecordsPage}
+                          onPageSizeChange={(nextPageSize) => {
+                            setTermRecordsPageSize(nextPageSize)
+                            setTermRecordsPage(1)
+                          }}
+                          pageSizeOptions={PAGE_SIZE_OPTIONS}
+                          showFirstLastButtons={false}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+            <Button variant="outline" onClick={() => setTermDetailOpen(false)}>
+              Close
+            </Button>
+            <Button
+              type="button"
+              variant={showTermRecords ? 'outline' : 'default'}
+              onClick={() => {
+                if (showTermRecords) {
+                  setShowTermRecords(false)
+                  return
+                }
+                setHasRequestedTermRecords(true)
+                setShowTermRecords(true)
+              }}
+            >
+              {showTermRecords ? 'Hide enrollment records' : 'View enrollment records'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={importState.open}
@@ -1615,7 +1196,7 @@ export default function EnrollmentsPage(): JSX.Element {
           <DialogHeader className="border-b px-6 py-5">
             <DialogTitle>Import Enrollments</DialogTitle>
             <DialogDescription>
-              Upload CSV, review results, then import enrollments.
+              Upload CSV, review results, then import term-linked enrollments.
             </DialogDescription>
           </DialogHeader>
 
@@ -1639,10 +1220,10 @@ export default function EnrollmentsPage(): JSX.Element {
 
           {importState.step === 'upload' ? (
             <>
-              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
+              <div className="min-h-0 overflow-y-auto">
                 <div className="space-y-6 px-6 py-6">
                   <UniversitySetupImportGuidanceCard
-                    summary="One row means one student enrolled in one offering."
+                    summary="One row means one student enrolled in one subject offering."
                     columnEntries={[
                       {
                         label: 'student_school_id',
@@ -1651,7 +1232,7 @@ export default function EnrollmentsPage(): JSX.Element {
                         ),
                       },
                       {
-                        label: 'edp_code',
+                        label: 'offering_code',
                         content: (
                           <>subject offering code, exactly as stored in Subject Offerings.</>
                         ),
@@ -1660,8 +1241,8 @@ export default function EnrollmentsPage(): JSX.Element {
                         label: 'optional context',
                         content: (
                           <>
-                            student name, academic year, semester, subject details, schedule, room,
-                            major department, department, or program for warning-only cross-checks.
+                            student name, subject title, academic year, semester, schedule, room, or
+                            program for warning-only cross-checks.
                           </>
                         ),
                       },
@@ -1670,16 +1251,16 @@ export default function EnrollmentsPage(): JSX.Element {
                       {
                         content: (
                           <>
-                            Academic year and semester are still derived from matched subject
-                            offering records, not from a required import column.
+                            Term ownership still comes from matched subject offerings, not from a
+                            required import column.
                           </>
                         ),
                       },
                       {
                         content: (
                           <>
-                            Optional context mismatches are warnings only. Required key mismatches
-                            still block import.
+                            This module supports evaluation eligibility. It does not replace a full
+                            enrollment portal.
                           </>
                         ),
                       },
@@ -1689,6 +1270,13 @@ export default function EnrollmentsPage(): JSX.Element {
                         ),
                       },
                     ]}
+                  />
+
+                  <UniversitySetupTemplateDownloadCard
+                    description="Download enrollment CSV template before preparing a new batch."
+                    onClick={downloadEnrollmentImportTemplate}
+                    disabled={analyzeImportMutation.isPending}
+                    ariaLabel="Download enrollments import template"
                   />
 
                   {!importState.file ? (
@@ -1746,138 +1334,105 @@ export default function EnrollmentsPage(): JSX.Element {
                               {importState.file.name}
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              {formatBytes(importState.file.size)} • ready to analyze
+                              {formatBytes(importState.file.size)}
                             </p>
                           </div>
                         </div>
                         <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-9 w-9"
-                          aria-label="Remove file"
+                          type="button"
+                          variant="outline"
                           onClick={() => selectFile(null)}
+                          disabled={analyzeImportMutation.isPending}
                         >
-                          <Trash2 className="size-4" />
+                          Remove file
                         </Button>
                       </div>
                     </div>
                   )}
 
                   {importState.error ? (
-                    <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                       {importState.error}
                     </div>
                   ) : null}
-
-                  <UniversitySetupTemplateDownloadCard
-                    description="Download the current enrollment CSV template."
-                    onClick={downloadEnrollmentImportTemplate}
-                  />
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button variant="outline" onClick={importGuard.requestClose}>
-                  Cancel
+                <Button variant="outline" onClick={() => importGuard.requestClose()}>
+                  Close
                 </Button>
                 <Button
-                  onClick={() => {
-                    if (uploadStepHasReviewSession) {
-                      setImportState((current) => ({ ...current, step: 'analyze', error: null }))
-                      return
-                    }
-                    analyzeImportMutation.mutate()
-                  }}
-                  disabled={
-                    uploadStepHasReviewSession
-                      ? false
-                      : importState.file == null || analyzeImportMutation.isPending
-                  }
+                  onClick={() => analyzeImportMutation.mutate()}
+                  disabled={importState.file == null || analyzeImportMutation.isPending}
                 >
-                  {!uploadStepHasReviewSession && analyzeImportMutation.isPending ? (
+                  {analyzeImportMutation.isPending ? (
                     <Loader2 className="mr-2 size-4 animate-spin" />
                   ) : null}
-                  {uploadStepHasReviewSession ? 'Continue' : 'Analyze File'}
+                  Analyze File
                 </Button>
               </DialogFooter>
             </>
           ) : (
             <>
-              <div data-testid="enrollments-import-modal-body" className="min-h-0 overflow-y-auto">
-                <div className="space-y-5 px-6 py-6">
-                  {importNeedsStatusPanel ? (
-                    <UniversitySetupImportStatusPanel
-                      status={importSession?.status}
-                      isLoading={importSessionQuery.isLoading}
-                      isError={importSessionQuery.isError}
-                      errorMessage={
-                        importStatusErrorMessage ??
-                        importSession?.lastErrorMessage ??
-                        importSession?.globalErrors[0] ??
-                        null
-                      }
-                    />
-                  ) : null}
-                  {!importNeedsStatusPanel ? (
-                    <>
-                      <div className="rounded-xl border border-border bg-muted/10 p-5">
-                        <div className="space-y-2">
-                          <p className="font-medium text-foreground">Validation summary</p>
-                          <p className="text-sm text-muted-foreground">
-                            Review row warnings, duplicates, and blocking issues before you import.
-                          </p>
-                        </div>
+              <div className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  <UniversitySetupImportStatusPanel
+                    status={importSession?.status}
+                    isLoading={importSessionQuery.isLoading}
+                    isError={importSessionQuery.isError}
+                    errorMessage={importStatusErrorMessage}
+                  />
 
-                        <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                          <div className="rounded-lg border border-border bg-background px-4 py-3">
-                            <p className="text-xs font-semibold text-muted-foreground">
-                              ROWS DETECTED
-                            </p>
-                            <p className="mt-1 text-lg font-semibold text-foreground">
-                              {importSession?.rowsDetected ?? 0}
-                            </p>
+                  {importNeedsStatusPanel ? null : (
+                    <>
+                      <div className="grid gap-3 md:grid-cols-4">
+                        {[
+                          {
+                            label: 'Rows detected',
+                            value: String(importSession.rowsDetected),
+                          },
+                          {
+                            label: 'Valid rows',
+                            value: String(importSession.validRows),
+                          },
+                          {
+                            label: 'Warnings',
+                            value: String(importSession.warningCount),
+                          },
+                          {
+                            label: 'Errors',
+                            value: String(importSession.errorCount),
+                          },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="rounded-lg border border-border bg-muted/10 p-4"
+                          >
+                            <p className="text-xs text-muted-foreground">{item.label}</p>
+                            <p className="mt-1 text-sm font-medium text-foreground">{item.value}</p>
                           </div>
-                          <div className="rounded-lg border border-border bg-background px-4 py-3">
-                            <p className="text-xs font-semibold text-muted-foreground">
-                              VALID ROWS
-                            </p>
-                            <p className="mt-1 text-lg font-semibold text-foreground">
-                              {importSession?.validRows ?? 0}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-border bg-background px-4 py-3">
-                            <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                            <p className="mt-1 text-lg font-semibold text-foreground">
-                              {importSession?.warningCount ?? 0}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-border bg-background px-4 py-3">
-                            <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                            <p className="mt-1 text-lg font-semibold text-foreground">
-                              {importSession?.errorCount ?? 0}
-                            </p>
-                          </div>
-                        </div>
+                        ))}
                       </div>
 
-                      <UniversitySetupImportIssueSummary
-                        rows={importIssueRows}
-                        totalRows={importIssueSummaryQuery.data?.pagination.totalItems}
-                      />
+                      {importIssueRows.length > 0 ? (
+                        <UniversitySetupImportIssueSummary
+                          rows={importIssueRows}
+                          totalRows={importIssueRows.length}
+                        />
+                      ) : null}
 
-                      {importSession?.globalErrors.length ? (
-                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                      {importSession.globalErrors.length > 0 ? (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                           {importSession.globalErrors.map((message) => (
                             <p key={message}>{message}</p>
                           ))}
                         </div>
                       ) : null}
 
-                      {importSession?.duplicateMatches.length ? (
+                      {importSession.duplicateMatches.length ? (
                         <div className="rounded-xl border border-border bg-background p-4">
-                          <p className="font-medium text-foreground">
-                            Existing active enrollments found
-                          </p>
+                          <p className="font-medium text-foreground">Existing enrollments found</p>
                           <div className="mt-3 space-y-2 text-sm text-muted-foreground">
                             {importSession.duplicateMatches.map((match) => (
                               <p
@@ -1885,7 +1440,7 @@ export default function EnrollmentsPage(): JSX.Element {
                               >
                                 Row {match.rowNumber}: {match.studentSchoolId} already matches{' '}
                                 {match.existingCourseCode ?? match.edpCode} for{' '}
-                                {match.existingAcademicTermLabel ?? 'current term'}.
+                                {match.existingAcademicTermLabel ?? 'known term'}.
                               </p>
                             ))}
                           </div>
@@ -2047,7 +1602,7 @@ export default function EnrollmentsPage(): JSX.Element {
                         ) : null}
                       </div>
                     </>
-                  ) : null}
+                  )}
                 </div>
               </div>
 
@@ -2062,12 +1617,7 @@ export default function EnrollmentsPage(): JSX.Element {
                   </Button>
                   <Button
                     variant="outline"
-                    onClick={() =>
-                      setImportState((current) => ({
-                        ...current,
-                        step: 'upload',
-                      }))
-                    }
+                    onClick={() => setImportState((current) => ({ ...current, step: 'upload' }))}
                   >
                     Back
                   </Button>
@@ -2087,289 +1637,6 @@ export default function EnrollmentsPage(): JSX.Element {
         </DialogContent>
       </Dialog>
       {importGuard.dialog}
-
-      <Dialog
-        open={enrollmentDialogOpen}
-        onOpenChange={(next) => {
-          if (!saveEnrollmentMutation.isPending) {
-            setEnrollmentDialogOpen(next)
-            if (!next) {
-              setEditingEnrollment(null)
-              setEnrollmentForm(emptyEnrollmentForm())
-              setShowFormValidation(false)
-              setStudentLookupSearch('')
-              setSubjectOfferingLookupSearch('')
-            }
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
-            <DialogTitle>
-              {enrollmentDialogMode === 'edit' ? 'Edit Enrollment' : 'Add Enrollment'}
-            </DialogTitle>
-            <DialogDescription>
-              Select an existing student and subject offering. Academic term is derived from the
-              offering.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            {enrollmentStudentOptionsQuery.isError ||
-            enrollmentSubjectOfferingOptionsQuery.isError ? (
-              <p className="text-sm text-destructive">
-                {resolveApiErrorMessage(
-                  enrollmentStudentOptionsQuery.error ??
-                    enrollmentSubjectOfferingOptionsQuery.error,
-                  'Unable to load enrollment options.',
-                )}
-              </p>
-            ) : null}
-            <div className="space-y-2">
-              <Label htmlFor="enrollment-student">
-                Student <span className="text-destructive">*</span>
-              </Label>
-              <LookupSelectField
-                id="enrollment-student"
-                value={enrollmentForm.studentId}
-                onValueChange={(value) =>
-                  setEnrollmentForm((current) => ({ ...current, studentId: value }))
-                }
-                options={studentOptions.map((option) => ({
-                  value: String(option.id),
-                  label: formatStudentOptionLabel(option),
-                }))}
-                selectedOption={selectedStudentOption}
-                placeholder="Select a student"
-                searchPlaceholder="Search student"
-                emptyMessage="No students found."
-                disabled={saveEnrollmentMutation.isPending}
-                loading={enrollmentStudentOptionsQuery.isLoading}
-                ariaInvalid={showFormValidation && enrollmentForm.studentId === ''}
-                searchValue={studentLookupSearch}
-                onSearchValueChange={setStudentLookupSearch}
-              />
-              {selectedStudent ? (
-                <p className="text-xs text-muted-foreground">
-                  {[selectedStudent.departmentName, selectedStudent.programName]
-                    .filter(Boolean)
-                    .join(' • ') || 'No department or program'}
-                </p>
-              ) : null}
-              {showFormValidation && enrollmentForm.studentId === '' ? (
-                <p className="text-xs text-destructive">Student is required.</p>
-              ) : null}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="enrollment-subject-offering">
-                Subject Offering <span className="text-destructive">*</span>
-              </Label>
-              <LookupSelectField
-                id="enrollment-subject-offering"
-                value={enrollmentForm.subjectOfferingId}
-                onValueChange={(value) =>
-                  setEnrollmentForm((current) => ({ ...current, subjectOfferingId: value }))
-                }
-                options={subjectOfferingOptions.map((option) => ({
-                  value: String(option.id),
-                  label: formatOfferingOptionLabel(option),
-                }))}
-                selectedOption={selectedOfferingOption}
-                placeholder="Select a subject offering"
-                searchPlaceholder="Search subject offering"
-                emptyMessage="No subject offerings found."
-                disabled={saveEnrollmentMutation.isPending}
-                loading={enrollmentSubjectOfferingOptionsQuery.isLoading}
-                ariaInvalid={showFormValidation && enrollmentForm.subjectOfferingId === ''}
-                searchValue={subjectOfferingLookupSearch}
-                onSearchValueChange={setSubjectOfferingLookupSearch}
-              />
-              {selectedOffering ? (
-                <p className="text-xs text-muted-foreground">
-                  {selectedOffering.instructorName}
-                  {selectedOffering.scheduleLabel ? ` • ${selectedOffering.scheduleLabel}` : ''}
-                </p>
-              ) : null}
-              {showFormValidation && enrollmentForm.subjectOfferingId === '' ? (
-                <p className="text-xs text-destructive">Subject offering is required.</p>
-              ) : null}
-            </div>
-
-            <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm">
-              <p className="font-medium text-foreground">Academic Term</p>
-              <p className="mt-1 text-muted-foreground">
-                {selectedOffering?.academicTermLabel ??
-                  'Select a subject offering to derive the term.'}
-              </p>
-            </div>
-
-            {editingEnrollment?.archivedAt ? (
-              <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm">
-                <p className="font-medium text-foreground">Current Status</p>
-                <p className="mt-1 text-muted-foreground">
-                  {formatArchivedDate(editingEnrollment.archivedAt)}
-                </p>
-              </div>
-            ) : null}
-          </div>
-
-          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4 sm:justify-between">
-            <Button
-              variant="outline"
-              onClick={() => setEnrollmentDialogOpen(false)}
-              disabled={saveEnrollmentMutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => {
-                if (!formReady) {
-                  setShowFormValidation(true)
-                  return
-                }
-                saveEnrollmentMutation.mutate()
-              }}
-              disabled={saveEnrollmentMutation.isPending}
-            >
-              {saveEnrollmentMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : null}
-              {enrollmentDialogMode === 'edit' ? 'Save Changes' : 'Add Enrollment'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={archiveTarget != null}
-        onOpenChange={(open) => (!open ? setArchiveTarget(null) : null)}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
-            <DialogTitle>Archive enrollment?</DialogTitle>
-            <DialogDescription>
-              This record will be hidden from active enrollment views until restored.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm">
-            <p className="font-medium text-foreground">{archiveTarget?.studentName}</p>
-            <p className="text-muted-foreground">
-              {archiveTarget
-                ? `${archiveTarget.studentSchoolId} • ${archiveTarget.courseCode}`
-                : ''}
-            </p>
-            <p className="text-muted-foreground">{archiveTarget?.academicTermLabel ?? ''}</p>
-          </div>
-
-          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
-            <Button
-              variant="outline"
-              onClick={() => setArchiveTarget(null)}
-              disabled={archiveEnrollmentMutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => archiveEnrollmentMutation.mutate()}
-              disabled={archiveEnrollmentMutation.isPending}
-            >
-              {archiveEnrollmentMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : null}
-              Archive
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={closedTermArchiveDialogOpen}
-        onOpenChange={(open) => {
-          if (!archiveClosedTermMutation.isPending) {
-            setClosedTermArchiveDialogOpen(open)
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader className="-mx-6 -mt-6 border-b px-6 py-5">
-            <DialogTitle>Archive closed-term enrollments?</DialogTitle>
-            <DialogDescription>
-              Move one closed academic term off the active hot path while keeping archived records
-              available from the existing records filter.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            {closedTermArchivePreviewQuery.isLoading ? (
-              <p className="text-sm text-muted-foreground">Loading eligible academic terms...</p>
-            ) : closedTermArchivePreviewQuery.isError ? (
-              <p className="text-sm text-destructive">
-                {resolveApiErrorMessage(
-                  closedTermArchivePreviewQuery.error,
-                  'Unable to load closed academic terms.',
-                )}
-              </p>
-            ) : closedTermArchiveOptions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No closed academic terms currently have active enrollments to archive.
-              </p>
-            ) : (
-              <>
-                <SharedSelectField
-                  id="closed-term-enrollment-archive"
-                  label="Closed academic term"
-                  value={closedTermArchiveTermId}
-                  onValueChange={setClosedTermArchiveTermId}
-                  options={closedTermArchiveOptions.map((option) => ({
-                    value: String(option.schoolTermId),
-                    label: `${option.academicTermLabel} (${option.activeEnrollmentCount})`,
-                  }))}
-                  placeholder="Select a closed academic term"
-                  triggerClassName="h-11 px-4"
-                />
-
-                <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm">
-                  <p className="font-medium text-foreground">
-                    {selectedClosedTermArchive?.academicTermLabel ?? 'Select a closed term'}
-                  </p>
-                  <p className="mt-1 text-muted-foreground">
-                    {selectedClosedTermArchive
-                      ? `${selectedClosedTermArchive.activeEnrollmentCount} active enrollment${selectedClosedTermArchive.activeEnrollmentCount === 1 ? '' : 's'} will move to archived records.`
-                      : 'Choose a closed term to preview the archive count.'}
-                  </p>
-                </div>
-              </>
-            )}
-          </div>
-
-          <DialogFooter className="-mx-6 -mb-6 border-t px-6 py-4">
-            <Button
-              variant="outline"
-              onClick={() => setClosedTermArchiveDialogOpen(false)}
-              disabled={archiveClosedTermMutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => archiveClosedTermMutation.mutate()}
-              disabled={
-                archiveClosedTermMutation.isPending ||
-                closedTermArchiveOptions.length === 0 ||
-                selectedClosedTermArchive == null
-              }
-            >
-              {archiveClosedTermMutation.isPending ? (
-                <Loader2 className="mr-2 size-4 animate-spin" />
-              ) : null}
-              Archive Closed Term
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </section>
   )
 }

@@ -26,6 +26,7 @@ import {
   getHistoricalEvaluationsImportSession,
   listHistoricalEvaluationsImportRows,
   listHistoricalEvaluationArchives,
+  revalidateHistoricalEvaluationsImport,
   type HistoricalImportRowResolutionInput,
   type HistoricalPotentialDuplicateMode,
   type HistoricalTaxonomyMappingInput,
@@ -72,11 +73,9 @@ import {
   getUniversitySetupImportHelperText,
   validateUniversitySetupImportFile,
 } from '@/features/university-setup/import-file-limits'
+import { listDepartmentsPrograms } from '@/api/university-admin/university-setup'
 import { refreshUniversitySetupImportViews } from '@/features/university-setup/components/import-refresh'
-import {
-  UniversitySetupImportIssueSummary,
-  type UniversitySetupImportIssueRow,
-} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import type { UniversitySetupImportIssueRow } from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
 import { UniversitySetupImportStatusPanel } from '@/features/university-setup/components/UniversitySetupImportStatusPanel'
 import { UniversitySetupImportStepIndicator } from '@/features/university-setup/components/UniversitySetupImportStepIndicator'
 import { UniversitySetupTemplateDownloadCard } from '@/features/university-setup/components/UniversitySetupTemplateDownloadCard'
@@ -99,16 +98,23 @@ const IMPORT_PAGE_SIZE_OPTIONS = [5, 10, 25, 50]
 const HISTORICAL_DUPLICATE_WARNING_MESSAGE =
   'This row looks like a duplicate of an earlier row in the same file.'
 const IMPORT_STEPS = [
-  { key: 'meta', label: 'Fill Up' },
+  { key: 'details', label: 'Details' },
   { key: 'upload', label: 'Upload File' },
-  { key: 'analyze', label: 'Analyze File' },
+  { key: 'link', label: 'Link Historical Labels' },
+  { key: 'validate', label: 'Validate & Import' },
 ] as const
 
-type HistoricalRowType = 'basic_ed' | 'senior_high' | 'college'
 type HistoricalImportMode = 'students_only' | 'separate' | 'shared'
 type HistoricalEvaluatorSource = 'student' | 'department_head'
-type ImportStep = 'meta' | 'upload' | 'analyze'
+type ImportStep = 'details' | 'upload' | 'link' | 'validate'
 type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
+
+type HistoricalIssueDigestItem = {
+  message: string
+  status: 'warning' | 'error'
+  count: number
+  rowNumbers: number[]
+}
 
 type HistoricalTemplateBinding = {
   id: number
@@ -124,6 +130,7 @@ type ImportState = {
   error: string | null
   academicYearLabel: string
   semesterLabel: string
+  majorDepartmentId: string
   importMode: HistoricalImportMode | null
   uploadSource: HistoricalEvaluatorSource
   groupId: string | null
@@ -190,11 +197,12 @@ const EVALUATOR_SOURCE_OPTIONS: Array<{
 function emptyImportState(): ImportState {
   return {
     open: false,
-    step: 'meta',
+    step: 'details',
     file: null,
     error: null,
     academicYearLabel: '',
     semesterLabel: '',
+    majorDepartmentId: '',
     importMode: null,
     uploadSource: 'student',
     groupId: null,
@@ -211,6 +219,56 @@ function emptyImportState(): ImportState {
     potentialDuplicateMode: '',
     completedUploadSources: [],
   }
+}
+
+function getHistoricalImportStepForSession(session: HistoricalEvaluationsImportSession): ImportStep {
+  if (
+    session.status === 'analysis_failed' &&
+    (session.hasStagedRows || session.globalErrors.length > 0)
+  ) {
+    return 'link'
+  }
+  if (
+    session.status === 'analysis_queued' ||
+    session.status === 'analyzing' ||
+    session.status === 'apply_queued' ||
+    session.status === 'applying'
+  ) {
+    return 'link'
+  }
+  return 'validate'
+}
+
+function buildHistoricalIssueDigest(
+  rows: UniversitySetupImportIssueRow[],
+): HistoricalIssueDigestItem[] {
+  const grouped = new Map<string, HistoricalIssueDigestItem>()
+  for (const row of rows) {
+    for (const message of row.messages) {
+      const key = `${row.status}:${message}`
+      const existing = grouped.get(key)
+      if (existing) {
+        existing.count += 1
+        existing.rowNumbers.push(row.rowNumber)
+        continue
+      }
+      grouped.set(key, {
+        message,
+        status: row.status,
+        count: 1,
+        rowNumbers: [row.rowNumber],
+      })
+    }
+  }
+  return Array.from(grouped.values()).sort((left, right) => {
+    if (left.status !== right.status) {
+      return left.status === 'error' ? -1 : 1
+    }
+    if (left.count !== right.count) {
+      return right.count - left.count
+    }
+    return left.message.localeCompare(right.message)
+  })
 }
 
 function formatBytes(bytes: number): string {
@@ -312,12 +370,6 @@ function toHistoricalTemplateBinding(template: TemplateSummary): HistoricalTempl
     status: template.status,
     version: template.version,
   }
-}
-
-function formatEducationLevel(value: HistoricalRowType): string {
-  if (value === 'basic_ed') return 'Basic Ed'
-  if (value === 'senior_high') return 'Senior High'
-  return 'College'
 }
 
 function SectionReveal({
@@ -427,13 +479,20 @@ function isHistoricalSetupReady(
     | 'importMode'
     | 'academicYearLabel'
     | 'semesterLabel'
+    | 'majorDepartmentId'
     | 'sharedTemplateId'
     | 'studentTemplateId'
     | 'departmentHeadTemplateId'
   >,
 ): boolean {
   if (state.importMode == null) return false
-  if (state.academicYearLabel === '' || state.semesterLabel === '') return false
+  if (
+    state.academicYearLabel === '' ||
+    state.semesterLabel === '' ||
+    state.majorDepartmentId === ''
+  ) {
+    return false
+  }
   if (state.importMode === 'shared') {
     return state.sharedTemplateId !== ''
   }
@@ -594,6 +653,15 @@ export default function HistoricalDataPage(): JSX.Element {
     queryFn: getUniversitySetupReadiness,
     refetchOnWindowFocus: true,
   })
+  const majorDepartmentsQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'major-departments'],
+    queryFn: () =>
+      listDepartmentsPrograms({
+        page: 1,
+        pageSize: 1,
+      }),
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  })
 
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
@@ -644,7 +712,7 @@ export default function HistoricalDataPage(): JSX.Element {
         session.status === 'analyzing' ||
         session.status === 'apply_queued' ||
         session.status === 'applying'
-        ? 2000
+        ? 5000
         : false
     },
   })
@@ -685,6 +753,7 @@ export default function HistoricalDataPage(): JSX.Element {
       importState.open &&
       importState.sessionId != null &&
       importSessionQuery.data?.hasStagedRows === true &&
+      (importState.step === 'link' || importState.step === 'validate') &&
       importSessionQuery.data.status !== 'analysis_queued' &&
       importSessionQuery.data.status !== 'analyzing',
   })
@@ -694,13 +763,14 @@ export default function HistoricalDataPage(): JSX.Element {
       listHistoricalEvaluationsImportRows({
         sessionId: importState.sessionId as number,
         page: 1,
-        pageSize: 25,
+        pageSize: 100,
         status: 'issue',
       }),
     enabled:
       importState.open &&
-      importState.step === 'analyze' &&
+      importState.step === 'validate' &&
       importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
       shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
   })
 
@@ -822,6 +892,16 @@ export default function HistoricalDataPage(): JSX.Element {
       })),
     [sharedTemplates],
   )
+  const majorDepartmentOptions = useMemo(
+    () =>
+      (majorDepartmentsQuery.data?.majorDepartments ?? []).map((majorDepartment) => ({
+        value: String(majorDepartment.id),
+        label: majorDepartment.shortName
+          ? `${majorDepartment.name} (${majorDepartment.shortName})`
+          : majorDepartment.name,
+      })),
+    [majorDepartmentsQuery.data?.majorDepartments],
+  )
 
   const academicYearOptions = useMemo(() => {
     const values = archivesQuery.data?.academicYearOptions ?? []
@@ -899,8 +979,14 @@ export default function HistoricalDataPage(): JSX.Element {
     if (!importSession) return
     setImportState((current) => ({
       ...current,
+      step:
+        current.step === 'validate' &&
+        getHistoricalImportStepForSession(importSession) !== 'validate'
+          ? getHistoricalImportStepForSession(importSession)
+          : current.step,
       academicYearLabel: importSession.academicYearLabel,
       semesterLabel: importSession.semesterLabel,
+      majorDepartmentId: String(importSession.majorDepartmentId),
       importMode: importSession.importMode,
       uploadSource: importSession.evaluatorSource,
       groupId: importSession.groupId,
@@ -940,6 +1026,7 @@ export default function HistoricalDataPage(): JSX.Element {
   const importStatusErrorMessage = importSessionQuery.isError
     ? resolveApiErrorMessage(importSessionQuery.error, 'Unable to refresh import status.')
     : null
+  const canLoadImportIssueRows = importSession?.hasStagedRows === true
   const importIsPending = isUniversitySetupImportPending(importSession?.status)
   const importShowsReviewSurface = shouldShowUniversitySetupImportReviewSurface(importSession)
   const importNeedsStatusPanel =
@@ -953,7 +1040,14 @@ export default function HistoricalDataPage(): JSX.Element {
   const importCanApply =
     importShowsReviewSurface &&
     importSession != null &&
+    importSession.errorCount === 0 &&
     importSession.globalErrors.length === 0 &&
+    (importSession.duplicateCandidates.length === 0 || importState.potentialDuplicateMode !== '')
+  const importCanRevalidate =
+    importShowsReviewSurface &&
+    importSession != null &&
+    importSession.hasStagedRows &&
+    !importIsPending &&
     (importSession.duplicateCandidates.length === 0 || importState.potentialDuplicateMode !== '')
   const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(() => {
     const duplicateRowNumbers = new Set(
@@ -975,6 +1069,10 @@ export default function HistoricalDataPage(): JSX.Element {
         messages: row.messages,
       }))
   }, [importIssueSummaryQuery.data?.rows, importSession?.duplicateCandidates])
+  const importIssueDigest = useMemo(
+    () => buildHistoricalIssueDigest(importIssueRows).slice(0, 8),
+    [importIssueRows],
+  )
   const importDialogDirty =
     importState.open &&
     (importState.file != null ||
@@ -982,6 +1080,7 @@ export default function HistoricalDataPage(): JSX.Element {
       importState.importMode != null ||
       importState.academicYearLabel !== '' ||
       importState.semesterLabel !== '' ||
+      importState.majorDepartmentId !== '' ||
       importState.sharedTemplateId !== '' ||
       importState.studentTemplateId !== '' ||
       importState.departmentHeadTemplateId !== '')
@@ -1055,7 +1154,7 @@ export default function HistoricalDataPage(): JSX.Element {
       return {
         ...emptyImportState(),
         open: true,
-        step: 'analyze',
+        step: 'validate',
         sessionId: searchImportSessionId,
         rowStatusFilter: 'all',
       }
@@ -1094,6 +1193,7 @@ export default function HistoricalDataPage(): JSX.Element {
           sourceLabel: importState.file.name,
           academicYearLabel: importState.academicYearLabel,
           semesterLabel: importState.semesterLabel,
+          majorDepartmentId: Number(importState.majorDepartmentId),
           groupId: importState.groupId,
           importMode: importState.importMode,
           evaluatorSource: importState.uploadSource,
@@ -1108,7 +1208,7 @@ export default function HistoricalDataPage(): JSX.Element {
       setImportState((current) => ({
         ...current,
         open: true,
-        step: 'analyze',
+        step: 'link',
         sessionId: session.sessionId,
         error: null,
         rowPage: 1,
@@ -1132,6 +1232,44 @@ export default function HistoricalDataPage(): JSX.Element {
         ...current,
         error: resolveApiErrorMessage(error, fallback),
       }))
+    },
+  })
+
+  const revalidateImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.sessionId == null) {
+        throw new Error('Analyze the file before revalidating historical links.')
+      }
+      return revalidateHistoricalEvaluationsImport({
+        sessionId: importState.sessionId,
+        potentialDuplicateMode:
+          importSession?.duplicateCandidates.length && importState.potentialDuplicateMode !== ''
+            ? importState.potentialDuplicateMode
+            : null,
+        taxonomyMappings: importState.taxonomyMappings,
+        rowResolutions: importState.rowResolutions.filter(
+          (item) => item.departmentTargetId != null || item.majorDepartmentTargetId != null,
+        ),
+      })
+    },
+    onSuccess: (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      setImportState((current) => ({
+        ...current,
+        step: getHistoricalImportStepForSession(session),
+        rowPage: 1,
+        rowResolutions: current.rowResolutions.filter(
+          (item) => item.departmentTargetId != null || item.majorDepartmentTargetId != null,
+        ),
+        potentialDuplicateMode: session.potentialDuplicateMode ?? current.potentialDuplicateMode,
+      }))
+    },
+    onError: (error) => {
+      const fallback =
+        error instanceof Error
+          ? error.message
+          : 'Unable to revalidate historical labels right now.'
+      toast.error(resolveApiErrorMessage(error, fallback))
     },
   })
 
@@ -1249,6 +1387,7 @@ export default function HistoricalDataPage(): JSX.Element {
       importState.importMode != null ||
       importState.academicYearLabel !== '' ||
       importState.semesterLabel !== '' ||
+      importState.majorDepartmentId !== '' ||
       importState.sharedTemplateId !== '' ||
       importState.studentTemplateId !== '' ||
       importState.departmentHeadTemplateId !== ''
@@ -1266,7 +1405,7 @@ export default function HistoricalDataPage(): JSX.Element {
         setImportState({
           ...emptyImportState(),
           open: true,
-          step: 'analyze',
+          step: getHistoricalImportStepForSession(activeSession),
           sessionId: activeSession.sessionId,
           potentialDuplicateMode: activeSession.potentialDuplicateMode ?? '',
         })
@@ -1364,17 +1503,21 @@ export default function HistoricalDataPage(): JSX.Element {
   }
 
   const uploadStepUnlocked = metaReady
-  const reviewStepUnlocked = importState.sessionId != null || importState.step === 'analyze'
+  const linkStepUnlocked = importState.sessionId != null || importState.step === 'link'
+  const validateStepUnlocked =
+    importState.sessionId != null || importState.step === 'validate'
   const canNavigateToStep = (step: ImportStep): boolean => {
-    if (step === 'meta') return true
+    if (step === 'details') return true
     if (step === 'upload') return uploadStepUnlocked
-    return reviewStepUnlocked
+    if (step === 'link') return linkStepUnlocked
+    return validateStepUnlocked
   }
 
   const shouldShowTemplateSection =
     importState.importMode != null &&
     importState.academicYearLabel !== '' &&
-    importState.semesterLabel !== ''
+    importState.semesterLabel !== '' &&
+    importState.majorDepartmentId !== ''
   const shouldShowTermSection = importState.importMode != null
   const uploadStepHasReviewSession = importState.sessionId != null
   const allHistoricalModesBlocked =
@@ -1441,7 +1584,7 @@ export default function HistoricalDataPage(): JSX.Element {
             <TableRow>
               <TableHead>Academic Year</TableHead>
               <TableHead>Semester</TableHead>
-              <TableHead>Type</TableHead>
+              <TableHead>Major Department</TableHead>
               <TableHead>Mode</TableHead>
               <TableHead>Source</TableHead>
               <TableHead>Evaluation Form</TableHead>
@@ -1493,7 +1636,7 @@ export default function HistoricalDataPage(): JSX.Element {
                   </TableCell>
                   <TableCell className="text-foreground">{archive.semesterLabel}</TableCell>
                   <TableCell className="text-muted-foreground">
-                    {formatEducationLevel(archive.educationLevel)}
+                    {archive.majorDepartmentLabel ?? 'Unassigned'}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {formatImportModeLabel(archive.importMode)}
@@ -1585,7 +1728,7 @@ export default function HistoricalDataPage(): JSX.Element {
         <DialogContent
           className={cn(
             'max-h-[calc(100vh-2rem)] max-w-[calc(100vw-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0',
-            importState.step === 'meta' ? 'sm:max-w-4xl' : 'lg:max-w-5xl',
+            importState.step === 'details' ? 'sm:max-w-4xl' : 'lg:max-w-5xl',
           )}
         >
           <DialogHeader className="border-b px-6 py-5">
@@ -1616,7 +1759,7 @@ export default function HistoricalDataPage(): JSX.Element {
             onChange={handleFileInput}
           />
 
-          {importState.step === 'meta' ? (
+          {importState.step === 'details' ? (
             <>
               <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
                 <div className="divide-y divide-border">
@@ -1717,65 +1860,128 @@ export default function HistoricalDataPage(): JSX.Element {
                   </div>
 
                   <SectionReveal open={shouldShowTermSection} className="border-t border-border">
-                    <div className="px-6 py-5">
-                      <div className="grid gap-4 md:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <Label htmlFor="historical-academic-year">Academic Year</Label>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className="h-auto p-0 text-xs font-medium text-primary underline underline-offset-2 hover:bg-transparent hover:text-primary/80"
-                              onClick={openSchoolYearManager}
-                            >
-                              Manage school years
-                            </Button>
-                          </div>
-                          <SharedSelectField
-                            id="historical-academic-year"
-                            value={importState.academicYearLabel}
-                            onValueChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                academicYearLabel: value,
-                              }))
-                            }
-                            options={importAcademicYearOptions}
-                            placeholder="Select academic year"
-                            ariaInvalid={
-                              importState.showMetaValidation && importState.academicYearLabel === ''
-                            }
-                            triggerClassName="h-11 px-4"
-                          />
-                          <div className="min-h-4">
-                            {importState.showMetaValidation &&
-                            importState.academicYearLabel === '' ? (
-                              <p className="text-xs text-destructive">Academic year is required.</p>
-                            ) : null}
+                    <div className="space-y-5 px-6 py-5">
+                      <div className="space-y-3">
+                        <div className="space-y-1">
+                          <p className="text-sm font-semibold text-foreground">Academic scope</p>
+                          <p className="text-sm leading-6 text-muted-foreground">
+                            Choose the top-level major department this historical import belongs to.
+                          </p>
+                        </div>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="historical-major-department">Major Department</Label>
+                            <SharedSelectField
+                              id="historical-major-department"
+                              value={importState.majorDepartmentId}
+                              onValueChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  majorDepartmentId: value,
+                                }))
+                              }
+                              options={majorDepartmentOptions}
+                              placeholder={
+                                majorDepartmentsQuery.isLoading
+                                  ? 'Loading major departments'
+                                  : 'Select major department'
+                              }
+                              disabled={
+                                majorDepartmentsQuery.isLoading ||
+                                majorDepartmentsQuery.isError ||
+                                majorDepartmentOptions.length === 0
+                              }
+                              ariaInvalid={
+                                importState.showMetaValidation &&
+                                importState.majorDepartmentId === ''
+                              }
+                              triggerClassName="h-11 px-4"
+                            />
+                            <div className="min-h-4">
+                              {majorDepartmentsQuery.isError ? (
+                                <p className="text-xs text-destructive">
+                                  Unable to load major departments right now.
+                                </p>
+                              ) : importState.showMetaValidation &&
+                                importState.majorDepartmentId === '' ? (
+                                <p className="text-xs text-destructive">
+                                  Major department is required.
+                                </p>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
+                      </div>
 
-                        <div className="space-y-2">
-                          <SelectField
-                            id="historical-semester"
-                            label="Semester"
-                            value={importState.semesterLabel}
-                            onChange={(value) =>
-                              setImportState((current) => ({
-                                ...current,
-                                semesterLabel: value,
-                              }))
-                            }
-                            options={importSemesterOptions}
-                            placeholder="Select semester"
-                            ariaInvalid={
-                              importState.showMetaValidation && !importState.semesterLabel
-                            }
-                          />
-                          <div className="min-h-4">
-                            {importState.showMetaValidation && !importState.semesterLabel ? (
-                              <p className="text-xs text-destructive">Semester is required.</p>
-                            ) : null}
+                      <div className="space-y-3 border-t border-border pt-5">
+                        <div className="space-y-1">
+                          <p className="text-sm font-semibold text-foreground">Academic period</p>
+                          <p className="text-sm leading-6 text-muted-foreground">
+                            Set the academic year and semester that this archive must match.
+                          </p>
+                        </div>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <Label htmlFor="historical-academic-year">Academic Year</Label>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                className="h-auto p-0 text-xs font-medium text-primary underline underline-offset-2 hover:bg-transparent hover:text-primary/80"
+                                onClick={openSchoolYearManager}
+                              >
+                                Manage school years
+                              </Button>
+                            </div>
+                            <SharedSelectField
+                              id="historical-academic-year"
+                              value={importState.academicYearLabel}
+                              onValueChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  academicYearLabel: value,
+                                }))
+                              }
+                              options={importAcademicYearOptions}
+                              placeholder="Select academic year"
+                              ariaInvalid={
+                                importState.showMetaValidation &&
+                                importState.academicYearLabel === ''
+                              }
+                              triggerClassName="h-11 px-4"
+                            />
+                            <div className="min-h-4">
+                              {importState.showMetaValidation &&
+                              importState.academicYearLabel === '' ? (
+                                <p className="text-xs text-destructive">
+                                  Academic year is required.
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <SelectField
+                              id="historical-semester"
+                              label="Semester"
+                              value={importState.semesterLabel}
+                              onChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  semesterLabel: value,
+                                }))
+                              }
+                              options={importSemesterOptions}
+                              placeholder="Select semester"
+                              ariaInvalid={
+                                importState.showMetaValidation && !importState.semesterLabel
+                              }
+                            />
+                            <div className="min-h-4">
+                              {importState.showMetaValidation && !importState.semesterLabel ? (
+                                <p className="text-xs text-destructive">Semester is required.</p>
+                              ) : null}
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -2005,6 +2211,19 @@ export default function HistoricalDataPage(): JSX.Element {
                         {importState.semesterLabel || '-'}
                       </p>
                     </div>
+                    <div>
+                      <p className="text-xs font-semibold text-muted-foreground">
+                        MAJOR DEPARTMENT
+                      </p>
+                      <p className="font-medium text-foreground">
+                        {importSession?.majorDepartmentLabel ??
+                          majorDepartmentsQuery.data?.majorDepartments.find(
+                            (majorDepartment) =>
+                              String(majorDepartment.id) === importState.majorDepartmentId,
+                          )?.name ??
+                          '-'}
+                      </p>
+                    </div>
                     {importState.groupId ? (
                       <div>
                         <p className="text-xs font-semibold text-muted-foreground">GROUP</p>
@@ -2154,7 +2373,7 @@ export default function HistoricalDataPage(): JSX.Element {
                     onClick={() =>
                       setImportState((current) => ({
                         ...current,
-                        step: 'meta',
+                        step: 'details',
                       }))
                     }
                   >
@@ -2164,7 +2383,7 @@ export default function HistoricalDataPage(): JSX.Element {
                   <Button
                     onClick={() => {
                       if (uploadStepHasReviewSession) {
-                        setImportState((current) => ({ ...current, step: 'analyze', error: null }))
+                        setImportState((current) => ({ ...current, step: 'link', error: null }))
                         return
                       }
                       analyzeImportMutation.mutate()
@@ -2178,12 +2397,12 @@ export default function HistoricalDataPage(): JSX.Element {
                     {!uploadStepHasReviewSession && analyzeImportMutation.isPending ? (
                       <Loader2 className="mr-2 size-4 animate-spin" />
                     ) : null}
-                    {uploadStepHasReviewSession ? 'Continue' : 'Analyze File'}
+                    {uploadStepHasReviewSession ? 'Continue to links' : 'Analyze File'}
                   </Button>
                 </div>
               </DialogFooter>
             </>
-          ) : (
+          ) : importState.step === 'link' ? (
             <>
               <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
                 <div className="space-y-6 px-6 py-6">
@@ -2205,10 +2424,11 @@ export default function HistoricalDataPage(): JSX.Element {
                       <div className="rounded-xl border border-border bg-muted/10 p-5">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <p className="font-medium text-foreground">Validation summary</p>
+                            <p className="font-medium text-foreground">Link review</p>
                             <p className="text-sm text-muted-foreground">
-                              Review template-driven section checks, rating-count validation, and
-                              open-ended response slot alignment before importing.
+                              Map legacy labels first. This keeps historical snapshots intact while
+                              linking major departments, departments, and duplicate handling before
+                              final validation.
                             </p>
                           </div>
                           <span
@@ -2266,13 +2486,14 @@ export default function HistoricalDataPage(): JSX.Element {
                           {importSession.globalErrors.map((message) => (
                             <p key={message}>{message}</p>
                           ))}
+                          {!canLoadImportIssueRows ? (
+                            <p className="mt-3">
+                              Row preview is unavailable because the file failed before rows could
+                              be staged. Fix the file and analyze again.
+                            </p>
+                          ) : null}
                         </div>
                       ) : null}
-
-                      <UniversitySetupImportIssueSummary
-                        rows={importIssueRows}
-                        totalRows={importIssueSummaryQuery.data?.pagination.totalItems}
-                      />
 
                       {importSession?.status === 'analysis_queued' ||
                       importSession?.status === 'analyzing' ? (
@@ -2383,10 +2604,11 @@ export default function HistoricalDataPage(): JSX.Element {
                       {importSession?.taxonomyMappings.length ? (
                         <div className="rounded-xl border border-border bg-background p-4">
                           <div className="space-y-1">
-                            <p className="font-medium text-foreground">Taxonomy mapping</p>
+                            <p className="font-medium text-foreground">Link historical labels</p>
                             <p className="text-sm text-muted-foreground">
-                              Keep imported labels as historical snapshots. Optional mappings link
-                              them to current major departments, departments, and programs.
+                              Keep imported labels as historical snapshots. Use these links so the
+                              archive can roll up under current major departments, departments, and
+                              programs without rewriting the source labels.
                             </p>
                           </div>
                           <div className="mt-4 space-y-4">
@@ -2413,32 +2635,37 @@ export default function HistoricalDataPage(): JSX.Element {
                                           ? 'Department'
                                           : 'Program'}
                                       {mapping.matchedAutomatically && mapping.matchedLabel
-                                        ? ` • auto-matched to ${mapping.matchedLabel}`
+                                        ? ` • auto-linked to ${mapping.matchedLabel}`
                                         : ''}
                                     </p>
                                   </div>
                                   <SharedSelectField
                                     id={`taxonomy-mapping-${mapping.labelType}-${mapping.sourceLabel}`}
-                                    label="Mapped value"
+                                    label="Linked value"
                                     value={
                                       stateMapping?.targetId != null
                                         ? String(stateMapping.targetId)
                                         : '__none__'
                                     }
                                     onValueChange={(value) =>
-                                      setImportState((current) => ({
-                                        ...current,
-                                        taxonomyMappings: current.taxonomyMappings.map((item) =>
-                                          item.labelType === mapping.labelType &&
-                                          item.sourceLabel === mapping.sourceLabel
-                                            ? {
-                                                ...item,
-                                                targetId:
-                                                  value !== '__none__' ? Number(value) : null,
-                                              }
-                                            : item,
-                                        ),
-                                      }))
+                                      setImportState((current) => {
+                                        const nextEntry = {
+                                          labelType: mapping.labelType,
+                                          sourceLabel: mapping.sourceLabel,
+                                          targetId: value !== '__none__' ? Number(value) : null,
+                                        } satisfies HistoricalTaxonomyMappingInput
+                                        const remaining = current.taxonomyMappings.filter(
+                                          (item) =>
+                                            !(
+                                              item.labelType === mapping.labelType &&
+                                              item.sourceLabel === mapping.sourceLabel
+                                            ),
+                                        )
+                                        return {
+                                          ...current,
+                                          taxonomyMappings: [...remaining, nextEntry],
+                                        }
+                                      })
                                     }
                                     options={[
                                       { value: '__none__', label: 'Keep snapshot label only' },
@@ -2460,10 +2687,10 @@ export default function HistoricalDataPage(): JSX.Element {
                       <div className="rounded-xl border border-border bg-background p-4">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <p className="font-medium text-foreground">Row feedback</p>
+                            <p className="font-medium text-foreground">Resolve row-level links</p>
                             <p className="mt-1 text-sm text-muted-foreground">
-                              Review the analyzed rows from the server and narrow the list when you
-                              need to inspect only warnings or errors.
+                              Fix unresolved row links here first. After that, run validation to
+                              refresh grouped issues and unlock final import.
                             </p>
                           </div>
                           <div className="w-full max-w-56">
@@ -2473,11 +2700,11 @@ export default function HistoricalDataPage(): JSX.Element {
                               value={importState.rowStatusFilter}
                               onChange={(value) =>
                                 setImportState((current) => ({
-                                  ...current,
-                                  rowStatusFilter: value as ImportRowStatusFilter,
-                                  rowPage: 1,
-                                }))
-                              }
+                                      ...current,
+                                      rowStatusFilter: value as ImportRowStatusFilter,
+                                      rowPage: 1,
+                                    }))
+                                  }
                               options={[
                                 { value: 'all', label: 'All rows' },
                                 { value: 'issue', label: 'Errors & warnings' },
@@ -2519,8 +2746,6 @@ export default function HistoricalDataPage(): JSX.Element {
                                   }
                                   const needsDepartmentResolution =
                                     row.departmentResolutionStatus === 'unresolved'
-                                  const needsMajorResolution =
-                                    row.majorDepartmentResolutionStatus === 'unresolved'
 
                                   return (
                                     <div
@@ -2552,7 +2777,7 @@ export default function HistoricalDataPage(): JSX.Element {
                                         <p className="font-medium text-foreground">
                                           {row.studentLastName}, {row.studentFirstName}
                                           {' · '}
-                                          {row.subjectOfferingEdpCode ?? 'No EDP code'}
+                                          {row.subjectOfferingEdpCode ?? 'No offering code'}
                                         </p>
                                         {row.messages.length ? (
                                           row.messages.map((message) => (
@@ -2572,7 +2797,7 @@ export default function HistoricalDataPage(): JSX.Element {
                                           </p>
                                         ) : null}
                                       </div>
-                                      {needsDepartmentResolution || needsMajorResolution ? (
+                                      {needsDepartmentResolution ? (
                                         <div className="mt-4 grid gap-3 border-t border-border/70 pt-4 md:grid-cols-2">
                                           {needsDepartmentResolution ? (
                                             <div className="space-y-2">
@@ -2617,19 +2842,19 @@ export default function HistoricalDataPage(): JSX.Element {
                                                     value: '__none__',
                                                     label: 'Leave unresolved',
                                                   },
-                                                  ...importSession.departmentResolutionOptions.map(
-                                                    (option) => ({
-                                                      value: String(option.id),
-                                                      label: option.label,
-                                                    }),
-                                                  ),
-                                                ]}
-                                                placeholder="Leave unresolved"
-                                                triggerClassName="h-11 px-4"
-                                              />
-                                            </div>
+                                        ...importSession.departmentResolutionOptions.map(
+                                                  (option) => ({
+                                                    value: String(option.id),
+                                                    label: option.label,
+                                                  }),
+                                                ),
+                                              ]}
+                                              placeholder="Leave unresolved"
+                                              triggerClassName="h-11 px-4"
+                                            />
+                                          </div>
                                           ) : null}
-                                          {needsMajorResolution ? (
+                                          {row.majorDepartmentResolutionStatus === 'unresolved' ? (
                                             <div className="space-y-2">
                                               <p className="text-sm font-medium text-foreground">
                                                 Resolve major department
@@ -2739,6 +2964,313 @@ export default function HistoricalDataPage(): JSX.Element {
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'upload',
+                      }))
+                    }
+                    disabled={
+                      importSession?.status === 'apply_queued' ||
+                      importSession?.status === 'applying'
+                    }
+                  >
+                    <ChevronLeft className="mr-2 size-4" />
+                    Back
+                  </Button>
+                  <Button
+                    onClick={() => revalidateImportMutation.mutate()}
+                    disabled={!importCanRevalidate || revalidateImportMutation.isPending}
+                  >
+                    {revalidateImportMutation.isPending ? (
+                      <Loader2 className="mr-2 size-4 animate-spin" />
+                    ) : null}
+                    Validate links
+                  </Button>
+                </div>
+              </DialogFooter>
+            </>
+          ) : (
+            <>
+              <div data-testid="historical-import-modal-body" className="min-h-0 overflow-y-auto">
+                <div className="space-y-6 px-6 py-6">
+                  {importNeedsStatusPanel ? (
+                    <UniversitySetupImportStatusPanel
+                      status={importSession?.status}
+                      isLoading={importSessionQuery.isLoading}
+                      isError={importSessionQuery.isError}
+                      errorMessage={
+                        importStatusErrorMessage ??
+                        importSession?.lastErrorMessage ??
+                        importSession?.globalErrors[0] ??
+                        null
+                      }
+                    />
+                  ) : null}
+                  {!importNeedsStatusPanel ? (
+                    <>
+                      <div className="rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">Validation and import</p>
+                            <p className="text-sm text-muted-foreground">
+                              Review grouped issues first, then inspect explicit row feedback below
+                              before importing this historical archive.
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-md px-2.5 py-1 text-xs font-semibold',
+                              importSession?.errorCount
+                                ? 'bg-destructive/10 text-destructive'
+                                : importSession?.warningCount
+                                  ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                  : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                            )}
+                          >
+                            {importSession?.errorCount
+                              ? 'Blocking issues remain'
+                              : importSession?.warningCount
+                                ? 'Warnings remain'
+                                : 'Ready to import'}
+                          </span>
+                        </div>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              ROWS DETECTED
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.rowsDetected ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              VALID ROWS
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.validRows ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.warningCount ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.errorCount ?? 0}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {importSession?.globalErrors.length ? (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                          {importSession.globalErrors.map((message) => (
+                            <p key={message}>{message}</p>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <div className="rounded-xl border border-border bg-background p-4">
+                        <div className="space-y-1">
+                          <p className="font-medium text-foreground">Issue digest</p>
+                          <p className="text-sm text-muted-foreground">
+                            Similar row issues are grouped here first so you do not need to scan
+                            every row card immediately.
+                          </p>
+                        </div>
+                        {importIssueDigest.length > 0 ? (
+                          <div className="mt-4 grid gap-3 md:grid-cols-2">
+                            {importIssueDigest.map((item) => (
+                              <div
+                                key={`${item.status}-${item.message}`}
+                                className="rounded-lg border border-border bg-muted/10 px-4 py-3"
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <p className="text-sm font-medium text-foreground">
+                                    {item.status === 'error' ? 'Error group' : 'Warning group'}
+                                  </p>
+                                  <span
+                                    className={cn(
+                                      'rounded-md px-2 py-1 text-xs font-semibold',
+                                      item.status === 'error'
+                                        ? 'bg-destructive/10 text-destructive'
+                                        : 'bg-orange-500/10 text-orange-700 dark:text-orange-300',
+                                    )}
+                                  >
+                                    {item.count} row{item.count === 1 ? '' : 's'}
+                                  </span>
+                                </div>
+                                <p className="mt-2 text-sm text-foreground">{item.message}</p>
+                                <p className="mt-2 text-xs text-muted-foreground">
+                                  Sample rows: {item.rowNumbers.slice(0, 5).join(', ')}
+                                  {item.rowNumbers.length > 5 ? ', ...' : ''}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+                            No grouped row issues remain. This archive is ready for import.
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-border bg-background p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">Explicit row feedback</p>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              Use this when you need exact row-level messages after reading the
+                              grouped digest above.
+                            </p>
+                          </div>
+                          <div className="w-full max-w-56">
+                            <SelectField
+                              id="historical-import-row-status-filter"
+                              label="Review filter"
+                              value={importState.rowStatusFilter}
+                              onChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowStatusFilter: value as ImportRowStatusFilter,
+                                  rowPage: 1,
+                                }))
+                              }
+                              options={[
+                                { value: 'all', label: 'All rows' },
+                                { value: 'issue', label: 'Errors & warnings' },
+                                { value: 'error', label: 'Errors only' },
+                                { value: 'warning', label: 'Warnings only' },
+                                { value: 'valid', label: 'Valid only' },
+                              ]}
+                              placeholder="Select review filter"
+                            />
+                          </div>
+                        </div>
+
+                        {importRowsQuery.isLoading ? (
+                          <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-6 text-center text-sm text-muted-foreground">
+                            Loading review rows...
+                          </div>
+                        ) : importRowsQuery.isError ? (
+                          <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                            {resolveApiErrorMessage(
+                              importRowsQuery.error,
+                              'Unable to load import review rows.',
+                            )}
+                          </div>
+                        ) : (importRowsQuery.data?.rows.length ?? 0) === 0 ? (
+                          <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200">
+                            No row-level issues were detected. This file is ready to import.
+                          </div>
+                        ) : (
+                          <>
+                            <div className="mt-4 space-y-3">
+                              {importRowsQuery.data?.rows.map((row) => (
+                                <div
+                                  key={row.rowNumber}
+                                  className="rounded-lg border border-border bg-muted/10 px-4 py-3"
+                                >
+                                  <div className="flex items-center justify-between gap-3">
+                                    <p className="font-medium text-foreground">
+                                      Row {row.rowNumber}
+                                    </p>
+                                    <span
+                                      className={cn(
+                                        'rounded-md px-2 py-1 text-xs font-semibold',
+                                        row.status === 'error'
+                                          ? 'bg-destructive/10 text-destructive'
+                                          : row.status === 'warning'
+                                            ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
+                                            : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                      )}
+                                    >
+                                      {row.status === 'error'
+                                        ? 'Error'
+                                        : row.status === 'warning'
+                                          ? 'Warning'
+                                          : 'Valid'}
+                                    </span>
+                                  </div>
+                                  <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                                    <p className="font-medium text-foreground">
+                                      {row.studentLastName}, {row.studentFirstName}
+                                      {' · '}
+                                      {row.subjectOfferingEdpCode ?? 'No offering code'}
+                                    </p>
+                                    {row.messages.length ? (
+                                      row.messages.map((message) => (
+                                        <p key={`${row.rowNumber}-${message}`}>{message}</p>
+                                      ))
+                                    ) : (
+                                      <p>Ready to import.</p>
+                                    )}
+                                    {row.resolvedDepartmentLabel ||
+                                    row.resolvedMajorDepartmentLabel ? (
+                                      <p className="text-xs text-muted-foreground">
+                                        Snapshot rollup: {row.resolvedDepartmentLabel ?? 'No department'}
+                                        {' · '}
+                                        {row.resolvedMajorDepartmentLabel ?? 'No major department'}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                            {shouldRenderTablePagination(
+                              importRowsQuery.data?.pagination ?? {
+                                page: 1,
+                                pageSize: importState.rowPageSize,
+                                totalItems: 0,
+                                totalPages: 1,
+                              },
+                            ) ? (
+                              <div className="mt-4 border-t border-border pt-4">
+                                <TablePagination
+                                  pagination={
+                                    importRowsQuery.data?.pagination ?? {
+                                      page: 1,
+                                      pageSize: importState.rowPageSize,
+                                      totalItems: 0,
+                                      totalPages: 1,
+                                    }
+                                  }
+                                  onPageChange={(nextPage) =>
+                                    setImportState((current) => ({ ...current, rowPage: nextPage }))
+                                  }
+                                  onPageSizeChange={(nextPageSize) =>
+                                    setImportState((current) => ({
+                                      ...current,
+                                      rowPageSize: nextPageSize,
+                                      rowPage: 1,
+                                    }))
+                                  }
+                                  pageSizeOptions={IMPORT_PAGE_SIZE_OPTIONS}
+                                  showFirstLastButtons={false}
+                                />
+                              </div>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <DialogFooter className="border-t px-6 py-4 sm:justify-between">
+                <Button variant="outline" onClick={importGuard.requestClose}>
+                  Cancel
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
                     onClick={() => void importGuard.requestDiscardConfirmation()}
                     disabled={!importCanDiscard || discardImportMutation.isPending}
                   >
@@ -2749,7 +3281,7 @@ export default function HistoricalDataPage(): JSX.Element {
                     onClick={() =>
                       setImportState((current) => ({
                         ...current,
-                        step: 'upload',
+                        step: 'link',
                       }))
                     }
                     disabled={

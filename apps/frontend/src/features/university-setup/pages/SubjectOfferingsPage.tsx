@@ -423,6 +423,16 @@ function buildSubjectOfferingTermFilterOptions(
   return options
 }
 
+function normalizeSubjectOfferingsTermFilter(
+  value: string | null | undefined,
+): SubjectOfferingsTermFilter {
+  if (value === ALL_TERM_FILTER_VALUE) return ALL_TERM_FILTER_VALUE
+  if (value === CURRENT_TERM_FILTER_VALUE) return CURRENT_TERM_FILTER_VALUE
+  return /^\d+$/.test(value ?? '')
+    ? (value as SubjectOfferingsTermFilter)
+    : CURRENT_TERM_FILTER_VALUE
+}
+
 function formatDisplayedEdpCode(edpCode: string): string {
   return edpCode.trim().padStart(8, '0')
 }
@@ -537,6 +547,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const debouncedSearch = useDebouncedValue(search, 250)
   const [termFilter, setTermFilter] =
     useState<SubjectOfferingsTermFilter>(CURRENT_TERM_FILTER_VALUE)
+  const [hasManuallyChangedTermFilter, setHasManuallyChangedTermFilter] = useState(false)
   const [courseFilter, setCourseFilter] = useState('all')
   const [teacherFilter, setTeacherFilter] = useState('all')
   const [subjectFilterSearch, setSubjectFilterSearch] = useState('')
@@ -690,6 +701,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
   )
   const offeringsBlockedReason =
     offeringsReadiness?.status === 'blocked' ? offeringsReadiness.message : null
+  const recommendedTermFilter = normalizeSubjectOfferingsTermFilter(
+    offeringsResponse?.scopeMeta.recommendedDefaultTermFilter,
+  )
+  const latestTermWithData = offeringsResponse?.scopeMeta.latestTermWithData ?? null
 
   const refreshOfferings = async (): Promise<void> => {
     await queryClient.refetchQueries({
@@ -783,6 +798,19 @@ export default function SubjectOfferingsPage(): JSX.Element {
   }, [debouncedSearch, termFilter, courseFilter, teacherFilter])
 
   useEffect(() => {
+    if (hasManuallyChangedTermFilter) return
+    if (offeringsQuery.isLoading || offeringsQuery.isError) return
+    if (termFilter === recommendedTermFilter) return
+    setTermFilter(recommendedTermFilter)
+  }, [
+    hasManuallyChangedTermFilter,
+    offeringsQuery.isError,
+    offeringsQuery.isLoading,
+    recommendedTermFilter,
+    termFilter,
+  ])
+
+  useEffect(() => {
     if (searchImportSessionId == null) return
     setImportState((current) => ({
       ...current,
@@ -806,6 +834,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
     termFilter !== CURRENT_TERM_FILTER_VALUE ||
     courseFilter !== 'all' ||
     teacherFilter !== 'all'
+  const shouldShowCurrentTermFallbackEmptyState =
+    termFilter === CURRENT_TERM_FILTER_VALUE &&
+    hasManuallyChangedTermFilter &&
+    offeringsResponse?.scopeMeta.hasAnyRecords === true &&
+    offeringsResponse.scopeMeta.currentScopeHasRecords === false &&
+    latestTermWithData != null
   const importSessionQuery = useQuery({
     queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
     queryFn: () => getUniversitySetupSubjectOfferingsImportSession(importState.sessionId as number),
@@ -854,6 +888,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
     placeholderData: keepPreviousData,
   })
   const importSession = importSessionQuery.data
+  const canLoadImportIssueRows = importSession?.hasStagedRows === true
   const importRowsData = importRowsQuery.data?.rows
   const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
@@ -953,6 +988,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
       importState.open &&
       importState.step === 'analyze' &&
       importState.sessionId != null &&
+      canLoadImportIssueRows &&
       shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
   })
   const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
@@ -1235,6 +1271,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
 
   function clearTableFilters(): void {
     setSearch('')
+    setHasManuallyChangedTermFilter(false)
     setTermFilter(CURRENT_TERM_FILTER_VALUE)
     setCourseFilter('all')
     setTeacherFilter('all')
@@ -1246,7 +1283,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
       <PageSectionIntro
         eyebrow="University Setup"
         title="Subject Offerings"
-        description="Manage scheduled offerings for the current term."
+        description="Manage scheduled offerings across academic terms."
         actions={
           <>
             <Tooltip>
@@ -1304,7 +1341,10 @@ export default function SubjectOfferingsPage(): JSX.Element {
                 label="Subject offerings academic term filter"
                 labelClassName="sr-only"
                 value={termFilter}
-                onValueChange={(value) => setTermFilter(value as SubjectOfferingsTermFilter)}
+                onValueChange={(value) => {
+                  setHasManuallyChangedTermFilter(true)
+                  setTermFilter(value as SubjectOfferingsTermFilter)
+                }}
                 options={termFilterOptions}
                 placeholder="Current / active terms"
                 triggerClassName="h-11 px-4"
@@ -1378,30 +1418,47 @@ export default function SubjectOfferingsPage(): JSX.Element {
               <PageTableMessageRow colSpan={7} pageSize={pageSize}>
                 <OperationalDataEmptyState
                   title={
-                    hasActiveTableFilters
-                      ? 'No offerings match current filters'
-                      : 'No offerings yet'
+                    shouldShowCurrentTermFallbackEmptyState
+                      ? 'No current / active term offerings'
+                      : hasActiveTableFilters
+                        ? 'No offerings match current filters'
+                        : 'No offerings yet'
                   }
                   description={
-                    hasActiveTableFilters
-                      ? 'Clear search or filters to review more subject offerings.'
-                      : 'Add or import offerings to build your term schedule.'
+                    shouldShowCurrentTermFallbackEmptyState
+                      ? `No offerings found in current / active terms. Latest available offerings are in ${latestTermWithData.academicTermLabel}.`
+                      : hasActiveTableFilters
+                        ? 'Clear search or filters to review more subject offerings.'
+                        : 'Add or import offerings to build your term schedule.'
                   }
                   icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
                   actionLabel={
-                    hasActiveTableFilters || offeringsBlockedReason == null
-                      ? hasActiveTableFilters
-                        ? 'Clear filters'
-                        : 'Add offering'
-                      : undefined
-                  }
-                  actionVariant={hasActiveTableFilters ? 'outline' : 'default'}
-                  onAction={
-                    hasActiveTableFilters
-                      ? clearTableFilters
-                      : offeringsBlockedReason == null
-                        ? openAddOffering
+                    shouldShowCurrentTermFallbackEmptyState
+                      ? 'View latest term'
+                      : hasActiveTableFilters || offeringsBlockedReason == null
+                        ? hasActiveTableFilters
+                          ? 'Clear filters'
+                          : 'Add offering'
                         : undefined
+                  }
+                  actionVariant={
+                    shouldShowCurrentTermFallbackEmptyState || hasActiveTableFilters
+                      ? 'outline'
+                      : 'default'
+                  }
+                  onAction={
+                    shouldShowCurrentTermFallbackEmptyState
+                      ? () => {
+                          setHasManuallyChangedTermFilter(true)
+                          setTermFilter(
+                            String(latestTermWithData.schoolTermId) as SubjectOfferingsTermFilter,
+                          )
+                        }
+                      : hasActiveTableFilters
+                        ? clearTableFilters
+                        : offeringsBlockedReason == null
+                          ? openAddOffering
+                          : undefined
                   }
                 />
               </PageTableMessageRow>
@@ -1530,7 +1587,7 @@ export default function SubjectOfferingsPage(): JSX.Element {
                     summary="Use one row per subject offering and keep system references exact."
                     columnEntries={[
                       {
-                        label: 'academic_year_label',
+                        label: 'academic_year',
                         content: (
                           <>
                             the school year label exactly as used in the system, like `2025-2026`.
@@ -1538,19 +1595,19 @@ export default function SubjectOfferingsPage(): JSX.Element {
                         ),
                       },
                       {
-                        label: 'semester',
+                        label: 'term',
                         content: (
                           <>the semester name exactly as used in the system, like `1st Semester`.</>
                         ),
                       },
                       {
-                        label: 'modality',
+                        label: 'delivery_mode',
                         content: (
                           <>the class delivery mode, like `Face-to-Face`, `Hybrid`, or `Online`.</>
                         ),
                       },
                       {
-                        label: 'edp_code',
+                        label: 'offering_code',
                         content: <>the unique offering code for that class section.</>,
                       },
                       {
@@ -1805,6 +1862,12 @@ export default function SubjectOfferingsPage(): JSX.Element {
                           {importSession.globalErrors.map((message) => (
                             <p key={message}>{message}</p>
                           ))}
+                          {!canLoadImportIssueRows ? (
+                            <p className="mt-3">
+                              Row preview is unavailable because the file failed before rows could
+                              be staged. Fix the file and analyze again.
+                            </p>
+                          ) : null}
                         </div>
                       ) : null}
 

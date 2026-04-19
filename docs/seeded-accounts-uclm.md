@@ -24,7 +24,6 @@ These accounts are the intended seeded UCLM accounts after deployment cleanup.
 The seeded UCLM major departments are:
 
 - `BE` — Basic Education
-- `JH` — Junior High School
 - `SH` — Senior High School
 - `CL` — College
 

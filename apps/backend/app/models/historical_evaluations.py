@@ -32,6 +32,7 @@ if TYPE_CHECKING:
         EvaluationTemplateVersion,
         TemplateQuestion,
     )
+    from app.models.major_department import MajorDepartment
     from app.models.university import University
     from app.models.user import User
 
@@ -39,12 +40,6 @@ if TYPE_CHECKING:
 class HistoricalEvaluationSourceKind(str, Enum):
     IMPORTED_FILE = 'imported_file'
     AUTO_ARCHIVED_SUBMISSION = 'auto_archived_submission'
-
-
-class HistoricalEvaluationEducationLevel(str, Enum):
-    BASIC_ED = 'basic_ed'
-    SENIOR_HIGH = 'senior_high'
-    COLLEGE = 'college'
 
 
 class HistoricalEvaluationImportMode(str, Enum):
@@ -102,14 +97,13 @@ class HistoricalEvaluationArchive(Base):
         nullable=False,
     )
     source_label: Mapped[str] = mapped_column(String(255), nullable=False)
-    education_level: Mapped[HistoricalEvaluationEducationLevel] = mapped_column(
-        SAEnum(
-            HistoricalEvaluationEducationLevel,
-            name='historical_evaluation_education_level',
-            values_callable=lambda enum_cls: [member.value for member in enum_cls],
-        ),
-        nullable=False,
+    major_department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('major_departments.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
     )
+    major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
     semester_label: Mapped[str] = mapped_column(String(32), nullable=False)
     group_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
@@ -165,6 +159,7 @@ class HistoricalEvaluationArchive(Base):
         cascade='all, delete-orphan',
     )
     university: Mapped[University] = relationship()
+    major_department: Mapped[MajorDepartment | None] = relationship()
     template: Mapped[EvaluationTemplate] = relationship()
     template_version: Mapped[EvaluationTemplateVersion | None] = relationship()
     source_period: Mapped[EvaluationPeriod | None] = relationship()
@@ -345,7 +340,6 @@ class HistoricalEvaluationOpenResponse(Base):
 
 __all__ = [
     'HistoricalEvaluationArchive',
-    'HistoricalEvaluationEducationLevel',
     'HistoricalEvaluationEvaluatorSource',
     'HistoricalEvaluationImportMode',
     'HistoricalEvaluationOpenResponse',

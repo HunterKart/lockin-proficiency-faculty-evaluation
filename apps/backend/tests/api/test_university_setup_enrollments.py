@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import app.services.enrollment_listing as enrollment_listing_module
+import app.services.university_setup as university_setup_module
+import app.services.university_setup_imports as university_setup_imports_module
 import pytest
 from app.core.timezone import now
 from app.models.academic import (
@@ -309,6 +314,205 @@ async def test_apply_enrollment_import_creates_enrollments(
 
 
 @pytest.mark.asyncio
+async def test_enrollment_import_analysis_persists_preview_rows_across_batches(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        university_setup_imports_module,
+        'settings',
+        SimpleNamespace(
+            university_setup_import_batch_size=1,
+            university_setup_import_staging_ttl_seconds=24 * 60 * 60,
+        ),
+    )
+    await login_admin(api_client, admin_context)
+    await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.analysis.batch',
+        school_id='24100001',
+        first_name='Ava',
+        last_name='Batch',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.analysis.batch',
+        school_id='24100002',
+        first_name='Faye',
+        last_name='Chunk',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='ANL101',
+        descriptive_title='Analysis Batch Subject',
+    )
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    db_session.add(
+        SubjectOffering(
+            university_id=admin_context.university.id,
+            subject_id=subject.id,
+            faculty_id=faculty.id,
+            school_term_id=term_id,
+            modality_id=modality_id,
+            edp_code='ANL-1',
+            subject_type=SubjectType.STANDARD,
+            days='MWF',
+            room='RM-301',
+        )
+    )
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/analyze',
+        files={
+            'file': (
+                'enrollments.csv',
+                'student_school_id,edp_code\n24100001,ANL-1\n24109999,BAD-EDP\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_enrollment_import_analysis(db_session, session_id=session_id)
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/import/sessions/{session_id}/rows',
+        params={'page': 1, 'pageSize': 5, 'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    body = rows_response.json()
+    assert [row['rowNumber'] for row in body['rows']] == [2, 3]
+    assert body['rows'][0]['studentName'] == 'Ava Batch'
+    assert body['rows'][1]['status'] == 'error'
+
+
+@pytest.mark.asyncio
+async def test_apply_enrollment_import_creates_listings_across_batches(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    patched_settings = SimpleNamespace(university_setup_import_batch_size=1)
+    monkeypatch.setattr(university_setup_module, 'settings', patched_settings)
+    monkeypatch.setattr(enrollment_listing_module, 'settings', patched_settings)
+
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    first_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.apply.batch.1',
+        school_id='24110001',
+        first_name='Lia',
+        last_name='BatchOne',
+    )
+    second_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.apply.batch.2',
+        school_id='24110002',
+        first_name='Mia',
+        last_name='BatchTwo',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.apply.batch',
+        school_id='24110003',
+        first_name='Nina',
+        last_name='Chunk',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='APL101',
+        descriptive_title='Apply Batch Subject',
+    )
+    first_student_school_id = first_student.school_id
+    second_student_school_id = second_student.school_id
+    term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.HYBRID).limit(1)
+    )
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='APL-1',
+        subject_type=SubjectType.LAB,
+        days='TTH',
+        room='LAB-2',
+    )
+    db_session.add(offering)
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/analyze',
+        files={
+            'file': (
+                'enrollments.csv',
+                'student_school_id,edp_code\n24110001,APL-1\n24110002,APL-1\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_enrollment_import_analysis(db_session, session_id=session_id)
+
+    apply_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/enrollments/import/apply',
+        json={'sessionId': session_id},
+    )
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+    await _run_enrollment_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['result']['enrollmentsCreated'] == 2
+
+    listings = (
+        (
+            await db_session.execute(
+                select(EnrollmentListing).where(EnrollmentListing.university_id == university_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {listing.student_school_id for listing in listings} == {
+        first_student_school_id,
+        second_student_school_id,
+    }
+
+
+@pytest.mark.asyncio
 async def test_list_enrollments_supports_current_scope_and_option_omission(
     api_client: AsyncClient,
     admin_context: AdminContext,
@@ -407,6 +611,262 @@ async def test_list_enrollments_supports_current_scope_and_option_omission(
     assert [item['edpCode'] for item in body['enrollments']] == ['CUR-ENR']
     assert body['students'] == []
     assert body['subjectOfferings'] == []
+    assert body['scopeMeta']['hasAnyRecords'] is True
+    assert body['scopeMeta']['currentScopeHasRecords'] is True
+    assert body['scopeMeta']['recommendedDefaultTermFilter'] == 'current'
+    assert body['scopeMeta']['latestTermWithData']['schoolTermId'] == current_term_id
+
+
+@pytest.mark.asyncio
+async def test_list_enrollments_scope_meta_falls_back_to_latest_term_with_data(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.enrollment.history.only',
+        school_id='24000011',
+        first_name='Harper',
+        last_name='History',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.enrollment.history.only',
+        school_id='24000012',
+        first_name='Fiona',
+        last_name='Fallback',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='HIST201',
+        descriptive_title='Historical Enrollment Subject',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    old_term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    old_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=old_term_id,
+        modality_id=modality_id,
+        edp_code='OLD-HIST-ENR',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add(old_offering)
+    await db_session.flush()
+    db_session.add(
+        Enrollment(
+            university_id=admin_context.university.id,
+            student_id=student.id,
+            subject_offering_id=old_offering.id,
+        )
+    )
+    await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
+
+    response = await api_client.get('/api/v1/university-admin/university-setup/enrollments')
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    scope_meta = response.json()['scopeMeta']
+    assert scope_meta['hasAnyRecords'] is True
+    assert scope_meta['currentScopeHasRecords'] is False
+    assert scope_meta['recommendedDefaultTermFilter'] == str(old_term_id)
+    assert scope_meta['latestTermWithData']['schoolTermId'] == old_term_id
+
+
+@pytest.mark.asyncio
+async def test_list_enrollment_terms_groups_records_by_term(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    current_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.terms.current',
+        school_id='24010001',
+        first_name='Cara',
+        last_name='Current',
+    )
+    old_student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.terms.old',
+        school_id='24010002',
+        first_name='Hera',
+        last_name='History',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.terms',
+        school_id='24010003',
+        first_name='Felix',
+        last_name='Faculty',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='TERM101',
+        descriptive_title='Enrollment Term Summary Subject',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    old_term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    current_term_id = await _latest_school_term_id(
+        db_session,
+        university_id=admin_context.university.id,
+    )
+    old_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=old_term_id,
+        modality_id=modality_id,
+        edp_code='TERM-OLD',
+        subject_type=SubjectType.STANDARD,
+    )
+    current_offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=current_term_id,
+        modality_id=modality_id,
+        edp_code='TERM-CUR',
+        subject_type=SubjectType.STANDARD,
+    )
+    db_session.add_all([old_offering, current_offering])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=old_student.id,
+                subject_offering_id=old_offering.id,
+            ),
+            Enrollment(
+                university_id=admin_context.university.id,
+                student_id=current_student.id,
+                subject_offering_id=current_offering.id,
+            ),
+        ]
+    )
+    await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
+
+    response = await api_client.get('/api/v1/university-admin/university-setup/enrollments/terms')
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    body = response.json()
+    assert [item['schoolTermId'] for item in body['terms']] == [current_term_id, old_term_id]
+    assert body['terms'][0]['termState'] == 'current'
+    assert body['terms'][0]['recordCount'] == 1
+    assert body['terms'][1]['termState'] == 'historical'
+    assert body['terms'][1]['recordCount'] == 1
+
+
+@pytest.mark.asyncio
+async def test_enrollment_term_detail_and_records_return_read_only_rows(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.term.detail',
+        school_id='24010011',
+        first_name='Mia',
+        last_name='Rivera',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.term.detail',
+        school_id='24010012',
+        first_name='Lina',
+        last_name='Cruz',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=admin_context.university.id,
+        course_code='BIO105',
+        descriptive_title='Cell Biology',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    old_term_id = await _first_school_term_id(db_session, university_id=admin_context.university.id)
+    offering = SubjectOffering(
+        university_id=admin_context.university.id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=old_term_id,
+        modality_id=modality_id,
+        edp_code='BIO-777',
+        subject_type=SubjectType.LAB,
+        days='TTH',
+        room='LAB-7',
+    )
+    db_session.add(offering)
+    await db_session.flush()
+    db_session.add(
+        Enrollment(
+            university_id=admin_context.university.id,
+            student_id=student.id,
+            subject_offering_id=offering.id,
+        )
+    )
+    await db_session.commit()
+    await _refresh_enrollment_listing(db_session, university_id=admin_context.university.id)
+
+    detail_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/terms/{old_term_id}'
+    )
+    assert detail_response.status_code == status.HTTP_200_OK, detail_response.text
+    detail = detail_response.json()['term']
+    assert detail['schoolTermId'] == old_term_id
+    assert detail['termState'] == 'historical'
+    assert detail['recordCount'] == 1
+
+    records_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/enrollments/terms/{old_term_id}/records',
+        params={'q': 'Rivera'},
+    )
+    assert records_response.status_code == status.HTTP_200_OK, records_response.text
+    records = records_response.json()['records']
+    assert len(records) == 1
+    assert records[0]['studentSchoolId'] == '24010011'
+    assert records[0]['courseCode'] == 'BIO105'
 
 
 @pytest.mark.asyncio

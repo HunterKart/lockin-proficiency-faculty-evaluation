@@ -6,7 +6,7 @@ from io import BytesIO
 import pytest
 from app.core.timezone import ensure_timezone, now
 from app.models.department import Department
-from app.models.major_department import MajorDepartment, MajorDepartmentEducationLevel
+from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import RoleName
 from app.models.university import University
@@ -105,28 +105,11 @@ async def _seed_major_department(
     university: University,
     name: str,
     code: str,
-    education_level: MajorDepartmentEducationLevel | None = None,
 ) -> MajorDepartment:
-    if education_level is None:
-        normalized_name = name.strip().lower()
-        normalized_code = code.strip().upper()
-        if normalized_name in {'basic education', 'junior high school'} or normalized_code in {
-            'BED',
-            'BE',
-            'JH',
-            'JHS',
-            'BAS',
-        }:
-            education_level = MajorDepartmentEducationLevel.BASIC_ED
-        elif normalized_name == 'senior high school' or normalized_code in {'SH', 'SHS'}:
-            education_level = MajorDepartmentEducationLevel.SENIOR_HIGH
-        else:
-            education_level = MajorDepartmentEducationLevel.COLLEGE
     major_department = MajorDepartment(
         university_id=university.id,
         name=name,
         code=code,
-        education_level=education_level,
     )
     db_session.add(major_department)
     await db_session.flush()
@@ -419,11 +402,11 @@ async def test_analyze_departments_programs_import_returns_preview_and_duplicate
     await db_session.commit()
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'department,COE,College of Engineering,,COL,,,,\n'
-        'program,BSCHE,BS Chemical Engineering,,,COE,,,\n'
-        'department,CHTM,College of Hospitality and Tourism Management,,COL,,,,\n'
-        'program,BSHRM,BS Hospitality Management,,,CHTM,,,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'department,COE,College of Engineering,COL,,,,\n'
+        'program,BSCHE,BS Chemical Engineering,,COE,,,\n'
+        'department,CHTM,College of Hospitality and Tourism Management,COL,,,,\n'
+        'program,BSHRM,BS Hospitality Management,,CHTM,,,\n'
     )
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -456,8 +439,8 @@ async def test_analyze_departments_programs_import_flags_unknown_major_departmen
     await login_admin(api_client, admin_context)
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'department,COE,College of Engineering,,UNKNOWN,,,,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'department,COE,College of Engineering,UNKNOWN,,,,\n'
     )
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -480,37 +463,7 @@ async def test_analyze_departments_programs_import_flags_unknown_major_departmen
     assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
     rows = rows_response.json()['rows']
     assert rows[0]['status'] == 'error'
-    assert 'Unknown major department alias "UNKNOWN".' in rows[0]['messages']
-
-
-@pytest.mark.asyncio
-async def test_analyze_departments_programs_import_requires_major_row_tier(
-    api_client: AsyncClient,
-    admin_context: AdminContext,
-    db_session: AsyncSession,
-) -> None:
-    await login_admin(api_client, admin_context)
-
-    csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'major_department,GS,Graduate School,,,,,\n'
-    )
-    response = await api_client.post(
-        '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
-        files={'file': ('departments_programs.csv', csv_payload, 'text/csv')},
-    )
-
-    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
-    session_id = response.json()['sessionId']
-    await _run_departments_programs_import_analysis(db_session, session_id=session_id)
-
-    rows_response = await api_client.get(
-        f'/api/v1/university-admin/university-setup/departments-programs/import/sessions/{session_id}/rows'
-    )
-    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
-    rows = rows_response.json()['rows']
-    assert rows[0]['status'] == 'error'
-    assert 'Major department rows require an education_level.' in rows[0]['messages']
+    assert 'Unknown major department code "UNKNOWN".' in rows[0]['messages']
 
 
 @pytest.mark.asyncio
@@ -528,9 +481,9 @@ async def test_analyze_departments_programs_import_allows_missing_optional_head_
     )
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias\n'
-        'department,COE,College of Engineering,,COL,\n'
-        'program,BSCE,BS Civil Engineering,,,COE\n'
+        'row_type,code,name,major_department_code,department_code\n'
+        'department,COE,College of Engineering,COL,\n'
+        'program,BSCE,BS Civil Engineering,,COE\n'
     )
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -648,9 +601,9 @@ async def test_apply_departments_programs_import_replaces_duplicates_by_code(
     new_major_id = new_major.id
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'department,COE,College of Engineering,,COL,,,,\n'
-        'program,BSCHE,BS Chemical Engineering,,,COE,,,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'department,COE,College of Engineering,COL,,,,\n'
+        'program,BSCHE,BS Chemical Engineering,,COE,,,\n'
     )
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -716,11 +669,11 @@ async def test_apply_departments_programs_import_skips_duplicates_and_imports_ne
     university_id = admin_context.university.id
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'department,COE,College of Engineering,,COL,,,,\n'
-        'program,BSCHE,BS Chemical Engineering,,,COE,,,\n'
-        'department,CHTM,College of Hospitality and Tourism Management,,COL,,,,\n'
-        'program,BSHRM,BS Hospitality Management,,,CHTM,,,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'department,COE,College of Engineering,COL,,,,\n'
+        'program,BSCHE,BS Chemical Engineering,,COE,,,\n'
+        'department,CHTM,College of Hospitality and Tourism Management,COL,,,,\n'
+        'program,BSHRM,BS Hospitality Management,,CHTM,,,\n'
     )
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -790,10 +743,10 @@ async def test_analyze_departments_programs_import_supports_major_departments_an
     await db_session.commit()
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'major_department,GS,Graduate School,college,,,,,\n'
-        'department,GSO,Graduate Studies Office,,GS,,DH-1001,Dahlia,Head\n'
-        'program,MAED,Master of Arts in Education,,,GSO,,,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'major_department,GS,Graduate School,,,,,\n'
+        'department,GSO,Graduate Studies Office,GS,,DH-1001,Dahlia,Head\n'
+        'program,MAED,Master of Arts in Education,,GSO,,,\n'
     )
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -832,8 +785,8 @@ async def test_analyze_departments_programs_import_rejects_partial_head_fields(
     await db_session.commit()
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'department,COE,College of Engineering,,COL,,DH-1001,Dahlia,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'department,COE,College of Engineering,COL,,DH-1001,Dahlia,\n'
     )
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -865,10 +818,10 @@ async def test_apply_departments_programs_import_creates_major_department_and_he
     await login_admin(api_client, admin_context)
     university_id = admin_context.university.id
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'major_department,GS,Graduate School,college,,,,,\n'
-        'department,GSO,Graduate Studies Office,,GS,,DH-1001,Dahlia,Head\n'
-        'program,MAED,Master of Arts in Education,,,GSO,,,\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'major_department,GS,Graduate School,,,,,\n'
+        'department,GSO,Graduate Studies Office,GS,,DH-1001,Dahlia,Head\n'
+        'program,MAED,Master of Arts in Education,,GSO,,,\n'
     )
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -955,8 +908,8 @@ async def test_apply_departments_programs_import_skip_preserves_school_id_confli
     await db_session.commit()
 
     csv_payload = (
-        'row_type,entity_code,entity_name,education_level,major_department_alias,department_alias,head_school_id,head_first_name,head_last_name\n'
-        'department,COE,College of Engineering,,COL,,DH-1001,Dahlia,Head\n'
+        'row_type,code,name,major_department_code,department_code,head_school_id,head_first_name,head_last_name\n'
+        'department,COE,College of Engineering,COL,,DH-1001,Dahlia,Head\n'
     )
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
@@ -1100,21 +1053,18 @@ async def test_major_department_create_update_delete_and_in_use_guard(
 
     create_response = await api_client.post(
         '/api/v1/university-admin/university-setup/major-departments',
-        json={'name': 'Graduate School', 'shortName': 'GS', 'educationLevel': 'college'},
+        json={'name': 'Graduate School', 'shortName': 'GS'},
     )
     assert create_response.status_code == status.HTTP_201_CREATED, create_response.text
     created = create_response.json()
     assert created['name'] == 'Graduate School'
     assert created['shortName'] == 'GS'
-    assert created['educationLevel'] == 'college'
-
     update_response = await api_client.patch(
         f'/api/v1/university-admin/university-setup/major-departments/{created["id"]}',
-        json={'name': 'Graduate Studies', 'shortName': 'GSD', 'educationLevel': 'college'},
+        json={'name': 'Graduate Studies', 'shortName': 'GSD'},
     )
     assert update_response.status_code == status.HTTP_200_OK, update_response.text
     assert update_response.json()['name'] == 'Graduate Studies'
-    assert update_response.json()['educationLevel'] == 'college'
 
     major_department = await db_session.get(MajorDepartment, created['id'])
     assert major_department is not None

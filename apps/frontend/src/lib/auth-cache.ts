@@ -7,6 +7,7 @@ const LEGACY_SESSION_OBSERVED_KEY = 'proficiency:sessionObserved'
 const SESSION_OBSERVED_BROWSER_KEY = 'proficiency:sessionObservedThisBrowser'
 const REMEMBER_ME_ENABLED_KEY = 'proficiency:rememberMeEnabled'
 const SESSION_ENDED_NOTICE_KEY = 'proficiency:sessionEndedNotice'
+const PROTECTED_REDIRECT_SESSION_FAILURE_KEY = 'proficiency:protectedRedirectSessionFailure'
 
 function getSessionStorage(): Storage | null {
   if (typeof window === 'undefined') {
@@ -115,4 +116,20 @@ export function consumeSessionEndedNotice(): boolean {
 export function clearSessionEndedNotice(): void {
   const storage = getSessionStorage()
   storage?.removeItem(SESSION_ENDED_NOTICE_KEY)
+}
+
+export function markProtectedRedirectSessionFailure(): void {
+  const storage = getSessionStorage()
+  storage?.setItem(PROTECTED_REDIRECT_SESSION_FAILURE_KEY, 'true')
+}
+
+export function hasProtectedRedirectSessionFailure(): boolean {
+  const storage = getSessionStorage()
+  if (!storage) return false
+  return storage.getItem(PROTECTED_REDIRECT_SESSION_FAILURE_KEY) === 'true'
+}
+
+export function clearProtectedRedirectSessionFailure(): void {
+  const storage = getSessionStorage()
+  storage?.removeItem(PROTECTED_REDIRECT_SESSION_FAILURE_KEY)
 }

@@ -95,10 +95,22 @@ USER_IMPORT_HEADERS = [
     'last_name',
     'first_name',
     'middle_name',
-    'department_alias',
+    'department_code',
     'program_code',
-    'assign_as_department_head',
+    'mark_as_department_head',
 ]
+USER_IMPORT_HEADER_ALIASES = {
+    'role': 'role',
+    'school_id': 'school_id',
+    'last_name': 'last_name',
+    'first_name': 'first_name',
+    'middle_name': 'middle_name',
+    'department_code': 'department_code',
+    'department_alias': 'department_code',
+    'program_code': 'program_code',
+    'mark_as_department_head': 'mark_as_department_head',
+    'assign_as_department_head': 'mark_as_department_head',
+}
 
 
 @dataclass(slots=True)
@@ -736,7 +748,7 @@ class UniversitySetupUsersService:
             raise UniversitySetupUsersServiceError(
                 status_code=400,
                 code='IMPORT_VALIDATION_FAILED',
-                message='Resolve duplicate existing department aliases before importing users.',
+                message='Resolve duplicate existing department codes before importing users.',
             )
         programs_by_code = await self._load_programs_by_code(university_id=university_id)
         users_by_school_id = await self._load_users_by_school_id(university_id=university_id)
@@ -1489,15 +1501,15 @@ class UniversitySetupUsersService:
             department_alias_key = _normalized_key(row.department_alias)
             department = None
             if department_alias_key is None:
-                messages.append('Department alias is required.')
+                messages.append('Department code is required.')
             elif department_alias_key in ambiguous_department_aliases:
                 messages.append(
-                    f'Multiple existing departments already use the alias "{row.department_alias}".'
+                    f'Multiple existing departments already use the code "{row.department_alias}".'
                 )
             else:
                 department = departments_by_alias.get(department_alias_key)
                 if department is None:
-                    messages.append(f'Unknown department alias "{row.department_alias}".')
+                    messages.append(f'Unknown department code "{row.department_alias}".')
                 else:
                     department_name = department.name
 
@@ -1516,7 +1528,7 @@ class UniversitySetupUsersService:
 
             if row.assign_as_department_head and row.role != RoleName.DEPARTMENT_HEAD.value:
                 messages.append(
-                    'Only department head rows can set assign_as_department_head to true.'
+                    'Only department head rows can set mark_as_department_head to true.'
                 )
 
             if messages:
@@ -1919,19 +1931,60 @@ async def _parse_users_import_file(
     return _parse_users_import_text(text)
 
 
+def _resolve_users_import_headers(
+    fieldnames: list[str],
+) -> tuple[dict[str, str], list[str]]:
+    raw_to_canonical: dict[str, str] = {}
+    seen_canonical: set[str] = set()
+    unknown_headers: list[str] = []
+    duplicate_headers: list[str] = []
+
+    for raw_header in fieldnames:
+        normalized_header = _normalized_key(raw_header)
+        canonical_header = (
+            USER_IMPORT_HEADER_ALIASES.get(normalized_header)
+            if normalized_header is not None
+            else None
+        )
+        if canonical_header is None:
+            unknown_headers.append(raw_header)
+            continue
+        if canonical_header in seen_canonical:
+            duplicate_headers.append(raw_header)
+            continue
+        seen_canonical.add(canonical_header)
+        raw_to_canonical[raw_header] = canonical_header
+
+    errors: list[str] = []
+    missing_headers = [header for header in USER_IMPORT_HEADERS if header not in seen_canonical]
+    if missing_headers:
+        errors.append('The CSV must include required columns: ' + ', '.join(missing_headers) + '.')
+    if unknown_headers:
+        errors.append('Unknown user import columns: ' + ', '.join(sorted(unknown_headers)) + '.')
+    if duplicate_headers:
+        errors.append(
+            'Duplicate columns resolve to the same field: '
+            + ', '.join(sorted(duplicate_headers))
+            + '.'
+        )
+    return raw_to_canonical, errors
+
+
 def _parse_users_import_text(text: str) -> tuple[list[_UsersImportRow], list[str]]:
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    if fieldnames != USER_IMPORT_HEADERS:
-        return [], ['The CSV headers must exactly match: ' + ', '.join(USER_IMPORT_HEADERS) + '.']
+    raw_to_canonical, header_errors = _resolve_users_import_headers(fieldnames)
+    if header_errors:
+        return [], header_errors
 
     rows: list[_UsersImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
         normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
+            canonical_key: (value.strip() if isinstance(value, str) else '')
             for key, value in raw_row.items()
             if key is not None
+            if (canonical_key := raw_to_canonical.get(key.strip())) is not None
         }
         if not any(normalized_row.values()):
             continue
@@ -1943,10 +1996,10 @@ def _parse_users_import_text(text: str) -> tuple[list[_UsersImportRow], list[str
             )
             continue
 
-        assign_flag = _parse_bool_value(normalized_row.get('assign_as_department_head', ''))
+        assign_flag = _parse_bool_value(normalized_row.get('mark_as_department_head', ''))
         if assign_flag is None:
             global_errors.append(
-                f'Row {row_number}: assign_as_department_head must be true or false.'
+                f'Row {row_number}: mark_as_department_head must be true or false.'
             )
             continue
 
@@ -1958,7 +2011,7 @@ def _parse_users_import_text(text: str) -> tuple[list[_UsersImportRow], list[str
                 last_name=normalized_row.get('last_name', ''),
                 first_name=normalized_row.get('first_name', ''),
                 middle_name=_normalize_optional(normalized_row.get('middle_name', '')),
-                department_alias=normalized_row.get('department_alias', ''),
+                department_alias=normalized_row.get('department_code', ''),
                 program_code=_normalize_optional(normalized_row.get('program_code', '')),
                 assign_as_department_head=assign_flag,
             )

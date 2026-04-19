@@ -34,7 +34,7 @@ from app.models.evaluations import (
     TemplateStatus,
 )
 from app.models.historical_evaluations import HistoricalEvaluationArchive
-from app.models.major_department import MajorDepartment, MajorDepartmentEducationLevel
+from app.models.major_department import MajorDepartment
 from app.models.notification import Notification
 from app.models.program import Program
 from app.models.role import Role, RoleName
@@ -323,6 +323,7 @@ async def seed_university_setup_scale_closeout_qa(
         source_label='uscq-historical.xlsx',
         academic_year_label='2024-2025',
         semester_label='1st Semester',
+        major_department_id=major_department.id,
         import_mode='students_only',
         evaluator_source='student',
         template_id=template_id,
@@ -536,7 +537,6 @@ async def _ensure_taxonomy(
         university_id=university_id,
         name='College',
         code='COL',
-        education_level=MajorDepartmentEducationLevel.COLLEGE,
     )
     session.add(major_department)
     await session.flush()

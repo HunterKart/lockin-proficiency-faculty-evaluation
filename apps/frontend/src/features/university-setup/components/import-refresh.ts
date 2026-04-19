@@ -44,8 +44,9 @@ export function resolveUniversitySetupImportSourceQueryKeys(importType: string):
       return [['university-setup', 'subject-offerings']]
     case 'enrollments':
       return [
-        ['university-setup', 'enrollment-import-batches'],
-        ['university-setup', 'enrollments', 'records'],
+        ['university-setup', 'enrollment-terms'],
+        ['university-setup', 'enrollment-term-detail'],
+        ['university-setup', 'enrollment-term-records'],
       ]
     case 'historical_evaluations':
       return [['university-setup', 'historical-evaluation-archives']]

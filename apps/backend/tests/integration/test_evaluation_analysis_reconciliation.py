@@ -25,7 +25,6 @@ from app.models.evaluations_analysis import (
 )
 from app.models.historical_evaluations import (
     HistoricalEvaluationArchive,
-    HistoricalEvaluationEducationLevel,
     HistoricalEvaluationSourceKind,
 )
 from sqlalchemy import func, select
@@ -141,7 +140,7 @@ async def _create_historical_analysis_run(
         university_id=period.university_id,
         source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
         source_label='historical.csv',
-        education_level=HistoricalEvaluationEducationLevel.COLLEGE,
+        major_department_label='College',
         academic_year_label='2024-2025',
         semester_label='1st Semester',
         archive_fingerprint=f'reconciliation-{period.id}',
