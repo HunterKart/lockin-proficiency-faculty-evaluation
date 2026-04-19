@@ -158,22 +158,18 @@ const SEMESTER_OPTIONS: SelectFieldOption[] = [
 const IMPORT_MODE_OPTIONS: Array<{
   value: HistoricalImportMode
   label: string
-  description: string
 }> = [
   {
     value: 'students_only',
     label: 'Students only',
-    description: 'One student archive upload.',
   },
   {
     value: 'separate',
     label: 'Students + dept heads',
-    description: 'Two linked uploads, one template per evaluator source.',
   },
   {
     value: 'shared',
     label: 'Shared template',
-    description: 'Two linked uploads, both must reuse one shared template.',
   },
 ]
 
@@ -1822,8 +1818,8 @@ export default function HistoricalDataPage(): JSX.Element {
                   <div className="space-y-3 px-6 py-5">
                     <div className="space-y-1">
                       <p className="text-sm font-semibold text-foreground">Import mode</p>
-                      <p className="text-sm leading-6 text-muted-foreground">
-                        Start by choosing how this historical import should behave.
+                      <p className="text-sm text-muted-foreground">
+                        Choose how this import should run.
                       </p>
                     </div>
 
@@ -1863,7 +1859,7 @@ export default function HistoricalDataPage(): JSX.Element {
                             key={option.value}
                             htmlFor={`historical-import-mode-${option.value}`}
                             className={cn(
-                              'flex min-h-[6.75rem] flex-col justify-between rounded-lg border px-4 py-3 transition-colors',
+                              'flex min-h-[4.5rem] flex-col justify-center rounded-lg border px-4 py-2.5 transition-colors',
                               disabled
                                 ? 'cursor-not-allowed border-border/60 bg-muted/10 text-muted-foreground'
                                 : active
@@ -1872,18 +1868,7 @@ export default function HistoricalDataPage(): JSX.Element {
                             )}
                           >
                             <div className="flex items-start justify-between gap-4">
-                              <div className="space-y-1">
-                                <p className="font-semibold text-foreground">{option.label}</p>
-                                {disabled ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    {option.value === 'students_only'
-                                      ? 'Needs student template'
-                                      : option.value === 'shared'
-                                        ? 'Needs shared template'
-                                        : 'Needs student + department head templates'}
-                                  </p>
-                                ) : null}
-                              </div>
+                              <p className="font-semibold text-foreground">{option.label}</p>
                               <RadioGroupItem
                                 id={`historical-import-mode-${option.value}`}
                                 value={option.value}
@@ -1891,9 +1876,6 @@ export default function HistoricalDataPage(): JSX.Element {
                                 disabled={disabled}
                               />
                             </div>
-                            <p className="text-sm leading-5 text-muted-foreground">
-                              {option.description}
-                            </p>
                           </label>
                         )
                       })}

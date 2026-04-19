@@ -572,15 +572,16 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
           void clearSummarySearchParam()
         }}
       >
-        <DialogContent className="sm:max-w-4xl">
-          <DialogHeader>
+        <DialogContent className="grid max-h-[calc(100vh-6rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:max-w-4xl">
+          <DialogHeader className="border-b px-6 py-5 text-left">
             <DialogTitle>Import Summary</DialogTitle>
             <DialogDescription>
               Review the latest known state for this University Setup import session.
             </DialogDescription>
           </DialogHeader>
-          {selectedItem ? (
-            <div className="space-y-5">
+          <div className="min-h-0 overflow-y-auto px-6 py-5">
+            {selectedItem ? (
+              <div className="space-y-5">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
                   <p className="text-xs font-semibold text-muted-foreground">IMPORT</p>
@@ -719,9 +720,10 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
                   </div>
                 </div>
               ) : null}
-            </div>
-          ) : null}
-          <DialogFooter className="sm:justify-between">
+              </div>
+            ) : null}
+          </div>
+          <DialogFooter className="border-t px-6 py-4 sm:justify-between">
             <Button
               variant="outline"
               onClick={() => {
