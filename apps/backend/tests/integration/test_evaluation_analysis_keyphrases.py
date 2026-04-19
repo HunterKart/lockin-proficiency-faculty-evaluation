@@ -226,7 +226,11 @@ async def test_keyphrase_ingestion_inherits_parent_sentiment_and_filters_generic
                 ('active listening', 0.82),
                 ('malasakit support', 0.77),
             ],
-            department_text: [('department', 0.91), ('clarity', 0.88), ('steady planning', 0.8)],
+            department_text: [
+                ('department', 0.91),
+                ('clarity', 0.88),
+                ('steady planning', 0.8),
+            ],
         },
         lemma_map={
             'faculty': [_FakeToken(text='faculty', lemma_='faculty')],

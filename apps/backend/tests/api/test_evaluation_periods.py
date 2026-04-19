@@ -4,7 +4,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.core.timezone import PREFERRED_TIMEZONE
-from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
+from app.models.academic import (
+    Modality,
+    ModalityName,
+    SchoolTerm,
+    SchoolYear,
+    TermSemester,
+)
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -144,12 +150,18 @@ async def _seed_periods(
     student_template_version = EvaluationTemplateVersion(
         template_id=student_template.id,
         version_number=student_template.version,
-        payload={'template_id': student_template.id, 'version': student_template.version},
+        payload={
+            'template_id': student_template.id,
+            'version': student_template.version,
+        },
     )
     department_template_version = EvaluationTemplateVersion(
         template_id=department_template.id,
         version_number=department_template.version,
-        payload={'template_id': department_template.id, 'version': department_template.version},
+        payload={
+            'template_id': department_template.id,
+            'version': department_template.version,
+        },
     )
     db_session.add_all([student_template_version, department_template_version])
     await db_session.flush()
@@ -741,7 +753,10 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert by_student_role.status_code == status.HTTP_200_OK
     by_student_role_body = by_student_role.json()
     assert by_student_role_body['pagination']['total_items'] == 4
-    assert {row['state'] for row in by_student_role_body['data']} == {'scheduled', 'ended'}
+    assert {row['state'] for row in by_student_role_body['data']} == {
+        'scheduled',
+        'ended',
+    }
 
     by_department_role = await api_client.get(
         '/api/v1/evaluations/periods',
@@ -750,7 +765,10 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert by_department_role.status_code == status.HTTP_200_OK
     by_department_role_body = by_department_role.json()
     assert by_department_role_body['pagination']['total_items'] == 2
-    assert {row['state'] for row in by_department_role_body['data']} == {'scheduled', 'active'}
+    assert {row['state'] for row in by_department_role_body['data']} == {
+        'scheduled',
+        'active',
+    }
 
     by_term = await api_client.get(
         '/api/v1/evaluations/periods',
@@ -759,7 +777,10 @@ async def test_assignment_list_supports_pagination_filters_and_search(
     assert by_term.status_code == status.HTTP_200_OK
     by_term_body = by_term.json()
     assert by_term_body['pagination']['total_items'] == 2
-    assert {row['assessment_period'] for row in by_term_body['data']} == {'midterm', 'final'}
+    assert {row['assessment_period'] for row in by_term_body['data']} == {
+        'midterm',
+        'final',
+    }
 
     by_search = await api_client.get('/api/v1/evaluations/periods', params={'q': 'closed'})
     assert by_search.status_code == status.HTTP_200_OK
@@ -1623,7 +1644,10 @@ async def test_template_usage_returns_distinct_period_counts_and_filter_context(
     assert body['filter_context'] == {'template_id': shared_template.id}
     assert len(body['periods']) == 2
     assert {item['state'] for item in body['periods']} == {'scheduled', 'active'}
-    assert {item['assessment_period'] for item in body['periods']} == {'midterm', 'final'}
+    assert {item['assessment_period'] for item in body['periods']} == {
+        'midterm',
+        'final',
+    }
     scheduled_row = next(item for item in body['periods'] if item['state'] == 'scheduled')
     active_row = next(item for item in body['periods'] if item['state'] == 'active')
 
@@ -1683,7 +1707,9 @@ async def test_assignment_endpoints_require_university_admin_role(
 
 
 @pytest.mark.asyncio
-async def test_assignment_endpoints_require_authentication(api_client: AsyncClient) -> None:
+async def test_assignment_endpoints_require_authentication(
+    api_client: AsyncClient,
+) -> None:
     list_response = await api_client.get('/api/v1/evaluations/periods')
     assert list_response.status_code == status.HTTP_401_UNAUTHORIZED
 

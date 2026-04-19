@@ -23,7 +23,9 @@ from app.services.evaluations.analysis_aggregation import (
     EvaluationAnalysisAggregationService,
 )
 from app.services.evaluations.analysis_alerts import EvaluationAnalysisAlertService
-from app.services.evaluations.analysis_ingestion import EvaluationAnalysisIngestionService
+from app.services.evaluations.analysis_ingestion import (
+    EvaluationAnalysisIngestionService,
+)
 from app.services.evaluations.analysis_preflight import (
     AnalysisPreflightError,
     EvaluationAnalysisPreflightService,
@@ -750,7 +752,10 @@ async def _dispatch_terminal_run_alerts_if_needed(
     run,
     request_id: str | None,
 ) -> None:
-    if run.status not in {AnalysisRunStatus.FAILED, AnalysisRunStatus.COMPLETED_PARTIAL}:
+    if run.status not in {
+        AnalysisRunStatus.FAILED,
+        AnalysisRunStatus.COMPLETED_PARTIAL,
+    }:
         return
     alert_service = EvaluationAnalysisAlertService(session=session, settings=settings)
     await alert_service.dispatch_run_alert(run=run, request_id=request_id)

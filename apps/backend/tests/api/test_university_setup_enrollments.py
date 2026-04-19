@@ -281,7 +281,11 @@ async def test_apply_enrollment_import_creates_enrollments(
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/enrollments/import/analyze',
         files={
-            'file': ('enrollments.csv', 'student_school_id,edp_code\n23210814,452\n', 'text/csv')
+            'file': (
+                'enrollments.csv',
+                'student_school_id,edp_code\n23210814,452\n',
+                'text/csv',
+            )
         },
     )
     assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
@@ -780,7 +784,10 @@ async def test_list_enrollment_terms_groups_records_by_term(
 
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
-    assert [item['schoolTermId'] for item in body['terms']] == [current_term_id, old_term_id]
+    assert [item['schoolTermId'] for item in body['terms']] == [
+        current_term_id,
+        old_term_id,
+    ]
     assert body['terms'][0]['termState'] == 'current'
     assert body['terms'][0]['recordCount'] == 1
     assert body['terms'][1]['termState'] == 'historical'
@@ -1701,7 +1708,11 @@ async def test_enrollment_import_history_lists_only_real_import_sessions(
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/enrollments/import/analyze',
         files={
-            'file': ('enrollments.csv', 'student_school_id,edp_code\n2025101,49626\n', 'text/csv')
+            'file': (
+                'enrollments.csv',
+                'student_school_id,edp_code\n2025101,49626\n',
+                'text/csv',
+            )
         },
     )
     assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
@@ -1784,7 +1795,11 @@ async def test_enrollment_import_history_search_supports_creator_name_and_sessio
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/enrollments/import/analyze',
         files={
-            'file': ('enrollments.csv', 'student_school_id,edp_code\n2025301,301\n', 'text/csv')
+            'file': (
+                'enrollments.csv',
+                'student_school_id,edp_code\n2025301,301\n',
+                'text/csv',
+            )
         },
     )
     assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
@@ -1805,7 +1820,12 @@ async def test_enrollment_import_history_search_supports_creator_name_and_sessio
 
     id_response = await api_client.get(
         '/api/v1/university-admin/university-setup/import-sessions',
-        params={'type': 'enrollments', 'q': f'enrollment {session_id}', 'page': 1, 'pageSize': 5},
+        params={
+            'type': 'enrollments',
+            'q': f'enrollment {session_id}',
+            'page': 1,
+            'pageSize': 5,
+        },
     )
     assert id_response.status_code == status.HTTP_200_OK, id_response.text
     assert [item['sessionId'] for item in id_response.json()['items']] == [session_id]

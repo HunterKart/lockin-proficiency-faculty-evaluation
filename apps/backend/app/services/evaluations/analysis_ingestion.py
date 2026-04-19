@@ -40,7 +40,10 @@ from app.models.historical_evaluations import (
 )
 from app.services.evaluations.analysis_runs import AnalysisPermanentBatchError
 from app.services.evaluations.base import BaseEvaluationService
-from app.services.evaluations.execution import LIKERT_SCALE_LIMITS, OPEN_ENDED_MIN_LENGTH
+from app.services.evaluations.execution import (
+    LIKERT_SCALE_LIMITS,
+    OPEN_ENDED_MIN_LENGTH,
+)
 from app.services.evaluations.historical_analysis_support import (
     criterion_weight_map,
     load_historical_template_structure,
@@ -1027,7 +1030,11 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
             (row.faculty_id, row.subject_id, row.template_question_id): row for row in existing_rows
         }
 
-        for (faculty_id, subject_id, template_question_id), payload in subject_totals.items():
+        for (
+            faculty_id,
+            subject_id,
+            template_question_id,
+        ), payload in subject_totals.items():
             key = (faculty_id, subject_id, template_question_id)
             row = existing_by_key.get(key)
             if row is None:

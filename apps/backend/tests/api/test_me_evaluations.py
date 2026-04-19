@@ -5,7 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from app.core.timezone import ensure_timezone
-from app.models.academic import Modality, SchoolTerm, Subject, SubjectOffering, SubjectType
+from app.models.academic import (
+    Modality,
+    SchoolTerm,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,

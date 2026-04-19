@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
-    from app.services.evaluations.analysis_sentiment import AuthoritativeSentimentService
+    from app.services.evaluations.analysis_sentiment import (
+        AuthoritativeSentimentService,
+    )
 
 _SPACY_INVALID_LEMMAS = {'', '-pron-'}
 _DOMAIN_GENERIC_KEYPHRASES = frozenset(

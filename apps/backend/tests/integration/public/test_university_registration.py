@@ -332,7 +332,8 @@ async def test_activation_verify_complete_and_expired_resend_flow(
     _ = roles
     suffix = uuid4().hex
     submission = await api_client.post(
-        '/api/v1/public/university-registration', data=registration_payload_factory(suffix)
+        '/api/v1/public/university-registration',
+        data=registration_payload_factory(suffix),
     )
     request_id = submission.json()['requestId']
     token = await _approve_request(db_session, request_id)
@@ -469,7 +470,8 @@ async def test_activation_complete_returns_validation_errors(
     _ = roles
     suffix = uuid4().hex
     submission = await api_client.post(
-        '/api/v1/public/university-registration', data=registration_payload_factory(suffix)
+        '/api/v1/public/university-registration',
+        data=registration_payload_factory(suffix),
     )
     request_id = submission.json()['requestId']
     expired_token = await _approve_request(db_session, request_id)
@@ -500,7 +502,8 @@ async def test_registration_status_uses_latest_child_request(
 ) -> None:
     suffix = uuid4().hex
     submission = await api_client.post(
-        '/api/v1/public/university-registration', data=registration_payload_factory(suffix)
+        '/api/v1/public/university-registration',
+        data=registration_payload_factory(suffix),
     )
     parent_id = submission.json()['requestId']
     parent = await db_session.get(UniversityRegistrationRequest, parent_id)

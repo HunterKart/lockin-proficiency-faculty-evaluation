@@ -243,7 +243,10 @@ class TemplateImporter:
         suggested_name: str | None = None,
         progress_cb: ProgressCallback | None = None,
     ) -> TemplateImportPreviewData:
-        _ = (intended_evaluator, likert_scale)  # Reserved for future metadata enrichment
+        _ = (
+            intended_evaluator,
+            likert_scale,
+        )  # Reserved for future metadata enrichment
         tracker = _ProgressTracker(callback=progress_cb)
         tracker.update(2, step='validate', message='Validating the upload')
         tracker.update(6, step='read', message='Reading the file contents')
@@ -440,7 +443,10 @@ class TemplateImporter:
         warnings.extend(row_warnings)
         structural_warnings.extend(row_structural_warnings)
         return _ParsedContent(
-            rows=rows, warnings=warnings, structural_warnings=structural_warnings, metadata=metadata
+            rows=rows,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+            metadata=metadata,
         )
 
     def _parse_xlsx(

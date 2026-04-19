@@ -53,7 +53,9 @@ from app.models.evaluations_analysis import (
     EvaluationUniversityResult,
 )
 from app.models.user import User
-from app.services.evaluations.analysis_preflight import EvaluationAnalysisPreflightService
+from app.services.evaluations.analysis_preflight import (
+    EvaluationAnalysisPreflightService,
+)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI_PATH = BACKEND_ROOT / 'alembic.ini'
@@ -719,7 +721,8 @@ async def _verify_materialized_results(
     faculty_scope = await _load_materialization_faculty_scope(session, period_id=run.period_id)
 
     question_rows_by_scope: dict[
-        tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+        tuple[int, AnalysisEvaluatorRole],
+        list[EvaluationAnalysisQuantitativeAccumulator],
     ] = defaultdict(list)
     for row in question_rows:
         question_rows_by_scope[(int(row.faculty_id), row.evaluator_role)].append(row)
@@ -1194,7 +1197,10 @@ async def _load_materialization_role_contexts(
 
     bindings_by_role = {binding.evaluator_role: binding for binding in period.assignments}
     contexts: dict[AnalysisEvaluatorRole, _QaRoleContext] = {}
-    for evaluator_role in (IntendedEvaluator.STUDENT, IntendedEvaluator.DEPARTMENT_HEAD):
+    for evaluator_role in (
+        IntendedEvaluator.STUDENT,
+        IntendedEvaluator.DEPARTMENT_HEAD,
+    ):
         binding = bindings_by_role[evaluator_role]
         if binding.template is None:
             raise RuntimeError(
@@ -1278,7 +1284,8 @@ def _build_expected_faculty_quantitative_result(
     run: EvaluationAnalysisRun,
     role_contexts: dict[AnalysisEvaluatorRole, _QaRoleContext],
     question_rows_by_scope: dict[
-        tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+        tuple[int, AnalysisEvaluatorRole],
+        list[EvaluationAnalysisQuantitativeAccumulator],
     ],
     criterion_rows_by_scope: dict[
         tuple[int, AnalysisEvaluatorRole],
@@ -1422,10 +1429,16 @@ def _build_expected_separate_quantitative_values(
         criterion_averages[int(row.criterion_id)] = Decimal(str(row.criterion_average))
 
     student_quantitative = _quantize(
-        sum((Decimal(str(row.weighted_sum)) for row in student_criterion_rows), Decimal('0'))
+        sum(
+            (Decimal(str(row.weighted_sum)) for row in student_criterion_rows),
+            Decimal('0'),
+        )
     )
     department_quantitative = _quantize(
-        sum((Decimal(str(row.weighted_sum)) for row in department_criterion_rows), Decimal('0'))
+        sum(
+            (Decimal(str(row.weighted_sum)) for row in department_criterion_rows),
+            Decimal('0'),
+        )
     )
     student_normalized = _normalize_quantitative_score(
         quantitative_score=student_quantitative if student_criterion_rows else None,
@@ -1489,7 +1502,10 @@ def _build_expected_faculty_qualitative_result(
         top_keywords: list[dict[str, object]] = []
     else:
         qualitative_score = _quantize(
-            sum((Decimal(str(row.qualitative_score)) for row in analyzed_rows), Decimal('0'))
+            sum(
+                (Decimal(str(row.qualitative_score)) for row in analyzed_rows),
+                Decimal('0'),
+            )
             / Decimal(len(analyzed_rows))
         )
         dominant_sentiment = _resolve_dominant_response_sentiment(analyzed_rows)
@@ -1846,7 +1862,11 @@ def _build_top_keywords(
             )
         dominant_label = max(
             label_counts,
-            key=lambda label: (label_counts[label], label_confidence_totals[label], label),
+            key=lambda label: (
+                label_counts[label],
+                label_confidence_totals[label],
+                label,
+            ),
         )
         keywords.append(
             {
@@ -1856,7 +1876,10 @@ def _build_top_keywords(
             }
         )
     keywords.sort(
-        key=lambda keyword: (-int(keyword['frequency']), str(keyword['normalized_keyphrase']))
+        key=lambda keyword: (
+            -int(keyword['frequency']),
+            str(keyword['normalized_keyphrase']),
+        )
     )
     return keywords[:top_k]
 
@@ -1877,7 +1900,9 @@ def _resolve_dominant_response_sentiment(
     return AnalysisSentimentLabel(resolved)
 
 
-def _resolve_mode(values: list[AnalysisSentimentLabel]) -> AnalysisSentimentLabel | None:
+def _resolve_mode(
+    values: list[AnalysisSentimentLabel],
+) -> AnalysisSentimentLabel | None:
     if not values:
         return None
     counts = Counter(value.value for value in values)

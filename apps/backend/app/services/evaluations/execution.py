@@ -645,7 +645,8 @@ class EvaluationExecutionService(BaseEvaluationService):
                 .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
                 .join(User, User.id == EvaluationTask.faculty_id)
                 .outerjoin(
-                    SubjectOffering, SubjectOffering.id == EvaluationTask.subject_offering_id
+                    SubjectOffering,
+                    SubjectOffering.id == EvaluationTask.subject_offering_id,
                 )
                 .outerjoin(Subject, Subject.id == SubjectOffering.subject_id)
                 .where(*conditions)
@@ -656,7 +657,10 @@ class EvaluationExecutionService(BaseEvaluationService):
             (
                 await self.session.execute(
                     select(EvaluationTask.id)
-                    .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                    .join(
+                        EvaluationPeriod,
+                        EvaluationPeriod.id == EvaluationTask.period_id,
+                    )
                     .join(User, User.id == EvaluationTask.faculty_id)
                     .outerjoin(
                         SubjectOffering,
@@ -869,8 +873,14 @@ class EvaluationExecutionService(BaseEvaluationService):
                 await self.session.execute(
                     select(EvaluationSubmission.id)
                     .select_from(EvaluationSubmission)
-                    .join(EvaluationTask, EvaluationTask.id == EvaluationSubmission.task_id)
-                    .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationTask.period_id)
+                    .join(
+                        EvaluationTask,
+                        EvaluationTask.id == EvaluationSubmission.task_id,
+                    )
+                    .join(
+                        EvaluationPeriod,
+                        EvaluationPeriod.id == EvaluationTask.period_id,
+                    )
                     .join(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
                     .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
                     .join(User, User.id == EvaluationTask.faculty_id)
@@ -881,7 +891,8 @@ class EvaluationExecutionService(BaseEvaluationService):
                     .outerjoin(Subject, Subject.id == SubjectOffering.subject_id)
                     .where(*conditions)
                     .order_by(
-                        EvaluationSubmission.submitted_at.desc(), EvaluationSubmission.id.desc()
+                        EvaluationSubmission.submitted_at.desc(),
+                        EvaluationSubmission.id.desc(),
                     )
                     .offset(max(page - 1, 0) * page_size)
                     .limit(page_size)

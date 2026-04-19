@@ -199,7 +199,8 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         )
 
         question_rows_by_scope: dict[
-            tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+            tuple[int, AnalysisEvaluatorRole],
+            list[EvaluationAnalysisQuantitativeAccumulator],
         ] = defaultdict(list)
         for row in question_rows:
             question_rows_by_scope[(int(row.faculty_id), row.evaluator_role)].append(row)
@@ -395,7 +396,10 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
 
         bindings_by_role = {binding.evaluator_role: binding for binding in period.assignments}
         contexts: dict[AnalysisEvaluatorRole, _RoleAggregationContext] = {}
-        for evaluator_role in (IntendedEvaluator.STUDENT, IntendedEvaluator.DEPARTMENT_HEAD):
+        for evaluator_role in (
+            IntendedEvaluator.STUDENT,
+            IntendedEvaluator.DEPARTMENT_HEAD,
+        ):
             binding = bindings_by_role[evaluator_role]
             role = AnalysisEvaluatorRole(evaluator_role.value)
             weights_by_role = (run.normalized_weights or {}).get(role.value, {})
@@ -570,7 +574,8 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         run: EvaluationAnalysisRun,
         role_contexts: dict[AnalysisEvaluatorRole, _RoleAggregationContext],
         question_rows_by_scope: dict[
-            tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+            tuple[int, AnalysisEvaluatorRole],
+            list[EvaluationAnalysisQuantitativeAccumulator],
         ],
         criterion_rows_by_scope: dict[
             tuple[int, AnalysisEvaluatorRole],
@@ -605,11 +610,14 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
 
         completion_rate = self._safe_ratio(numerator=submitted_count, denominator=expected_count)
         if run.form_config_type is TemplateMode.SHARED:
-            question_averages, criterion_averages, quantitative_score, normalized_score = (
-                self._build_shared_quantitative_values(
-                    question_rows=all_question_rows,
-                    context=role_contexts[AnalysisEvaluatorRole.STUDENT],
-                )
+            (
+                question_averages,
+                criterion_averages,
+                quantitative_score,
+                normalized_score,
+            ) = self._build_shared_quantitative_values(
+                question_rows=all_question_rows,
+                context=role_contexts[AnalysisEvaluatorRole.STUDENT],
             )
             score_composition = run.score_composition
             criterion_averages_decimal = {
@@ -1153,7 +1161,11 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
                 )
             dominant_label = max(
                 label_counts,
-                key=lambda label: (label_counts[label], label_confidence_totals[label], label),
+                key=lambda label: (
+                    label_counts[label],
+                    label_confidence_totals[label],
+                    label,
+                ),
             )
             keywords.append(
                 {

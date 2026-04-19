@@ -17,7 +17,18 @@ from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
 from openpyxl import load_workbook
 from redis.exceptions import RedisError
-from sqlalchemy import Select, String, and_, case, cast, distinct, func, or_, select, update
+from sqlalchemy import (
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    distinct,
+    func,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -174,9 +185,15 @@ from app.schemas.university_setup_imports import (
 from app.services.auth.throttling import get_redis_client
 from app.services.enrollment_listing import EnrollmentListingSyncService
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
-from app.services.evaluations.analysis_timeframes import EvaluationAnalysisTimeframeService
-from app.services.university_setup_import_limits import get_university_setup_import_limit
-from app.services.university_setup_import_notifications import create_import_outcome_notification
+from app.services.evaluations.analysis_timeframes import (
+    EvaluationAnalysisTimeframeService,
+)
+from app.services.university_setup_import_limits import (
+    get_university_setup_import_limit,
+)
+from app.services.university_setup_import_notifications import (
+    create_import_outcome_notification,
+)
 from app.services.university_setup_imports import (
     DISCARDABLE_IMPORT_STATUSES,
     RETRYABLE_APPLY_STATUSES,
@@ -218,13 +235,18 @@ def _build_tokenized_ilike_filter(
     )
 
 
-def _import_session_has_staged_rows(import_session: UniversitySetupImportSession) -> bool:
+def _import_session_has_staged_rows(
+    import_session: UniversitySetupImportSession,
+) -> bool:
     return int(getattr(import_session, 'staged_row_count', 0) or 0) > 0
 
 
 def _active_school_year_filter(school_year_column) -> object:
     current_year = now().year
-    return and_(school_year_column.is_active.is_(True), school_year_column.year_end >= current_year)
+    return and_(
+        school_year_column.is_active.is_(True),
+        school_year_column.year_end >= current_year,
+    )
 
 
 def _term_recency_order_expression(term_column):
@@ -788,8 +810,14 @@ class UniversitySetupService:
             .select_from(SubjectOffering)
             .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
             .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
-            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
-            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .join(
+                school_term_alias,
+                SubjectOffering.school_term_id == school_term_alias.id,
+            )
+            .join(
+                school_year_alias,
+                school_term_alias.school_year_id == school_year_alias.id,
+            )
             .where(*filters)
         )
         has_any_records = bool(
@@ -817,8 +845,14 @@ class UniversitySetupService:
             .select_from(SubjectOffering)
             .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
             .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
-            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
-            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .join(
+                school_term_alias,
+                SubjectOffering.school_term_id == school_term_alias.id,
+            )
+            .join(
+                school_year_alias,
+                school_term_alias.school_year_id == school_year_alias.id,
+            )
             .where(*filters)
             .group_by(
                 school_term_alias.id,
@@ -1030,7 +1064,10 @@ class UniversitySetupService:
             await self._session.scalar(
                 select(func.count(distinct(Department.id)))
                 .select_from(Department)
-                .join(major_department, Department.major_department_id == major_department.id)
+                .join(
+                    major_department,
+                    Department.major_department_id == major_department.id,
+                )
                 .outerjoin(head_user, Department.head_user_id == head_user.id)
                 .outerjoin(Program, Program.department_id == Department.id)
                 .where(*base_filters)
@@ -1072,7 +1109,12 @@ class UniversitySetupService:
             )
 
         departments_result = await self._session.execute(
-            select(Department, major_department.name, head_user.first_name, head_user.last_name)
+            select(
+                Department,
+                major_department.name,
+                head_user.first_name,
+                head_user.last_name,
+            )
             .join(major_department, Department.major_department_id == major_department.id)
             .outerjoin(head_user, Department.head_user_id == head_user.id)
             .options(selectinload(Department.programs))
@@ -1081,7 +1123,12 @@ class UniversitySetupService:
         )
 
         department_rows_by_id: dict[int, DepartmentRead] = {}
-        for department, major_name, head_first_name, head_last_name in departments_result.all():
+        for (
+            department,
+            major_name,
+            head_first_name,
+            head_last_name,
+        ) in departments_result.all():
             programs = sorted(
                 [item for item in department.programs if item.archived_at is None],
                 key=lambda item: (item.program_code.lower(), item.name.lower()),
@@ -1555,7 +1602,10 @@ class UniversitySetupService:
                 subjects=[],
                 pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
             )
-        filters = [Subject.university_id == university_id, Subject.archived_at.is_(None)]
+        filters = [
+            Subject.university_id == university_id,
+            Subject.archived_at.is_(None),
+        ]
         normalized_query = search_query.strip()
         if normalized_query:
             pattern = f'%{normalized_query}%'
@@ -1661,7 +1711,10 @@ class UniversitySetupService:
                     .select_from(SubjectOffering)
                     .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
                     .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
-                    .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
+                    .join(
+                        school_term_alias,
+                        SubjectOffering.school_term_id == school_term_alias.id,
+                    )
                     .join(
                         school_year_alias,
                         school_term_alias.school_year_id == school_year_alias.id,
@@ -1688,8 +1741,14 @@ class UniversitySetupService:
                 )
                 .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
                 .join(faculty_alias, SubjectOffering.faculty_id == faculty_alias.id)
-                .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
-                .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+                .join(
+                    school_term_alias,
+                    SubjectOffering.school_term_id == school_term_alias.id,
+                )
+                .join(
+                    school_year_alias,
+                    school_term_alias.school_year_id == school_year_alias.id,
+                )
                 .outerjoin(modality_alias, SubjectOffering.modality_id == modality_alias.id)
                 .where(*base_filters)
                 .order_by(
@@ -1751,8 +1810,14 @@ class UniversitySetupService:
         if include_options:
             subjects_result = await self._session.execute(
                 select(Subject)
-                .where(Subject.university_id == university_id, Subject.archived_at.is_(None))
-                .order_by(Subject.subject_name_abbreviated.asc(), Subject.subject_full_name.asc())
+                .where(
+                    Subject.university_id == university_id,
+                    Subject.archived_at.is_(None),
+                )
+                .order_by(
+                    Subject.subject_name_abbreviated.asc(),
+                    Subject.subject_full_name.asc(),
+                )
             )
             faculty_result = await self._session.execute(
                 select(distinct(User.id), User.first_name, User.last_name)
@@ -2194,7 +2259,10 @@ class UniversitySetupService:
             )
             .outerjoin(
                 program_alias,
-                and_(program_alias.id == User.program_id, program_alias.archived_at.is_(None)),
+                and_(
+                    program_alias.id == User.program_id,
+                    program_alias.archived_at.is_(None),
+                ),
             )
             .where(
                 User.university_id == university_id,
@@ -2284,8 +2352,14 @@ class UniversitySetupService:
             )
             .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
             .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
-            .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
-            .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
+            .join(
+                school_term_alias,
+                school_term_alias.id == SubjectOffering.school_term_id,
+            )
+            .join(
+                school_year_alias,
+                school_year_alias.id == school_term_alias.school_year_id,
+            )
             .where(*filters)
             .order_by(
                 school_year_alias.year_start.desc(),
@@ -2906,7 +2980,8 @@ class UniversitySetupService:
             select(HistoricalEvaluationArchive)
             .where(*filters)
             .order_by(
-                HistoricalEvaluationArchive.created_at.desc(), HistoricalEvaluationArchive.id.desc()
+                HistoricalEvaluationArchive.created_at.desc(),
+                HistoricalEvaluationArchive.id.desc(),
             )
             .offset((pagination.page - 1) * pagination.page_size)
             .limit(pagination.page_size)
@@ -3360,7 +3435,13 @@ class UniversitySetupService:
                 code='IMPORT_TYPE_INVALID',
                 message='Invalid import type filter.',
             )
-        if status not in {'all', 'in_progress', 'ready_for_review', 'failed', 'completed'}:
+        if status not in {
+            'all',
+            'in_progress',
+            'ready_for_review',
+            'failed',
+            'completed',
+        }:
             raise UniversitySetupServiceError(
                 status_code=400,
                 code='IMPORT_STATUS_INVALID',
@@ -4538,7 +4619,11 @@ class UniversitySetupService:
             taxonomy_context = await self._load_historical_taxonomy_option_context(
                 university_id=import_session.university_id
             )
-            metadata, template, template_version = await self._resolve_historical_import_context(
+            (
+                metadata,
+                template,
+                template_version,
+            ) = await self._resolve_historical_import_context(
                 university_id=import_session.university_id,
                 metadata=metadata_payload,
             )
@@ -6187,7 +6272,10 @@ class UniversitySetupService:
                     continue
                 faculty = faculty_by_id[instructor_conflict.existing_id]
             school_term = term_by_label[
-                (_normalized_key(row.academic_year_label), _normalized_key(row.semester))
+                (
+                    _normalized_key(row.academic_year_label),
+                    _normalized_key(row.semester),
+                )
             ]
             modality = modality_by_name[_normalized_key(row.modality)]
             subject_type = _parse_subject_type(row.subject_type)
@@ -6397,7 +6485,11 @@ class UniversitySetupService:
         )
         if any(
             linked_id is not None
-            for linked_id in (linked_eval_task, linked_eval_submission, linked_eval_draft)
+            for linked_id in (
+                linked_eval_task,
+                linked_eval_submission,
+                linked_eval_draft,
+            )
         ):
             raise UniversitySetupServiceError(
                 status_code=400,
@@ -6972,7 +7064,11 @@ class UniversitySetupService:
                     messages.append('Major department rows must leave department_code blank.')
                 if any(
                     _normalized_key(value) is not None
-                    for value in (row.head_school_id, row.head_first_name, row.head_last_name)
+                    for value in (
+                        row.head_school_id,
+                        row.head_first_name,
+                        row.head_last_name,
+                    )
                 ):
                     messages.append('Major department rows must leave head columns blank.')
 
@@ -7023,7 +7119,11 @@ class UniversitySetupService:
 
                 warn_missing_head_columns = row.missing_optional_headers and not any(
                     _normalized_key(value) is not None
-                    for value in (row.head_school_id, row.head_first_name, row.head_last_name)
+                    for value in (
+                        row.head_school_id,
+                        row.head_first_name,
+                        row.head_last_name,
+                    )
                 )
 
                 head_values_present = {
@@ -7189,7 +7289,11 @@ class UniversitySetupService:
                     messages.append('Program rows must leave major_department_code blank.')
                 if any(
                     _normalized_key(value) is not None
-                    for value in (row.head_school_id, row.head_first_name, row.head_last_name)
+                    for value in (
+                        row.head_school_id,
+                        row.head_first_name,
+                        row.head_last_name,
+                    )
                 ):
                     messages.append('Program rows must leave head columns blank.')
 
@@ -7664,7 +7768,10 @@ class UniversitySetupService:
                 if hasattr(school_term.semester, 'value')
                 else str(school_term.semester)
             )
-            key = (_normalized_key(academic_year_label), _normalized_key(semester_label))
+            key = (
+                _normalized_key(academic_year_label),
+                _normalized_key(semester_label),
+            )
             if key not in terms_by_label:
                 terms_by_label[key] = school_term
         return terms_by_label
@@ -7695,8 +7802,14 @@ class UniversitySetupService:
                 school_year_alias.year_end,
             )
             .join(subject_alias, SubjectOffering.subject_id == subject_alias.id)
-            .join(school_term_alias, SubjectOffering.school_term_id == school_term_alias.id)
-            .join(school_year_alias, school_term_alias.school_year_id == school_year_alias.id)
+            .join(
+                school_term_alias,
+                SubjectOffering.school_term_id == school_term_alias.id,
+            )
+            .join(
+                school_year_alias,
+                school_term_alias.school_year_id == school_year_alias.id,
+            )
             .where(
                 SubjectOffering.university_id == university_id,
                 SubjectOffering.archived_at.is_(None),
@@ -7770,7 +7883,10 @@ class UniversitySetupService:
             select(Enrollment).where(Enrollment.university_id == university_id)
         )
         return {
-            (int(enrollment.student_id), int(enrollment.subject_offering_id)): enrollment
+            (
+                int(enrollment.student_id),
+                int(enrollment.subject_offering_id),
+            ): enrollment
             for enrollment in result.scalars().all()
         }
 
@@ -7801,7 +7917,9 @@ class UniversitySetupService:
         university_id: int,
         metadata: HistoricalEvaluationsImportMetadata,
     ) -> tuple[
-        _HistoricalEvaluationImportMetadata, EvaluationTemplate, EvaluationTemplateVersion | None
+        _HistoricalEvaluationImportMetadata,
+        EvaluationTemplate,
+        EvaluationTemplateVersion | None,
     ]:
         import_mode = HistoricalEvaluationImportMode(metadata.import_mode)
         evaluator_source = HistoricalEvaluationEvaluatorSource(metadata.evaluator_source)
@@ -7809,7 +7927,11 @@ class UniversitySetupService:
             university_id=university_id,
             major_department_id=metadata.major_department_id,
         )
-        template, template_version, template_context = await self._load_historical_template_context(
+        (
+            template,
+            template_version,
+            template_context,
+        ) = await self._load_historical_template_context(
             university_id=university_id,
             template_id=metadata.template_id,
             template_version_number=metadata.template_version_number,
@@ -7844,7 +7966,9 @@ class UniversitySetupService:
             HistoricalEvaluationEvaluatorSource.STUDENT
         ),
     ) -> tuple[
-        EvaluationTemplate, EvaluationTemplateVersion | None, _HistoricalEvaluationTemplateContext
+        EvaluationTemplate,
+        EvaluationTemplateVersion | None,
+        _HistoricalEvaluationTemplateContext,
     ]:
         template = await self._session.scalar(
             select(EvaluationTemplate)
@@ -7868,7 +7992,10 @@ class UniversitySetupService:
             if evaluator_source is HistoricalEvaluationEvaluatorSource.STUDENT
             else IntendedEvaluator.DEPARTMENT_HEAD
         )
-        if template.intended_evaluator not in {expected_evaluator, IntendedEvaluator.SHARED}:
+        if template.intended_evaluator not in {
+            expected_evaluator,
+            IntendedEvaluator.SHARED,
+        }:
             raise UniversitySetupServiceError(
                 status_code=400,
                 code='HISTORICAL_TEMPLATE_EVALUATOR_INVALID',
@@ -8012,7 +8139,12 @@ class UniversitySetupService:
                 for item in major_department_result.scalars().all()
             ],
             departments=[
-                (int(item.id), item.name, item.short_name, int(item.major_department_id))
+                (
+                    int(item.id),
+                    item.name,
+                    item.short_name,
+                    int(item.major_department_id),
+                )
                 for item in department_result.scalars().all()
             ],
             programs=[
@@ -8778,7 +8910,10 @@ class UniversitySetupService:
             edp_key = _normalized_key(row.edp_code)
             subject_key = _normalized_key(row.subject_code)
             faculty_key = _normalized_key(row.faculty_school_id)
-            term_key = (_normalized_key(row.academic_year_label), _normalized_key(row.semester))
+            term_key = (
+                _normalized_key(row.academic_year_label),
+                _normalized_key(row.semester),
+            )
             modality_key = _normalized_key(row.modality)
             historical_edp_key = _normalized_key(row.historical_edp_code)
 
@@ -8800,7 +8935,11 @@ class UniversitySetupService:
                 and term_key[0] is not None
                 and term_key[1] is not None
             ):
-                historical_alias_composite = (term_key[0], term_key[1], historical_edp_key)
+                historical_alias_composite = (
+                    term_key[0],
+                    term_key[1],
+                    historical_edp_key,
+                )
                 if historical_alias_composite in seen_historical_edp_codes:
                     messages.append(
                         'Previous offering code '
@@ -9135,7 +9274,8 @@ class UniversitySetupService:
                 message='Department is linked to an invalid major department.',
             )
         programs = sorted(
-            department.programs, key=lambda item: (item.program_code.lower(), item.name.lower())
+            department.programs,
+            key=lambda item: (item.program_code.lower(), item.name.lower()),
         )
         return DepartmentRead(
             id=department.id,
@@ -9350,7 +9490,9 @@ def _leading_zero_school_id_key(value: str | None) -> str | None:
     return normalized.lstrip('0') or '0'
 
 
-def _group_users_by_leading_zero_school_id(users: Iterable[User]) -> dict[str, list[User]]:
+def _group_users_by_leading_zero_school_id(
+    users: Iterable[User],
+) -> dict[str, list[User]]:
     grouped: dict[str, list[User]] = {}
     for user in users:
         key = _leading_zero_school_id_key(user.school_id)
@@ -9467,7 +9609,9 @@ def _historical_import_template_headers(
     ]
 
 
-def _historical_export_headers(template_context: _HistoricalEvaluationTemplateContext) -> list[str]:
+def _historical_export_headers(
+    template_context: _HistoricalEvaluationTemplateContext,
+) -> list[str]:
     return [
         *HISTORICAL_EXPORT_BASE_HEADERS,
         *[
@@ -10526,7 +10670,9 @@ def _object_to_string(value: object) -> str | None:
     return str(value)
 
 
-def _historical_row_to_raw_json(row: _HistoricalEvaluationImportRow) -> dict[str, object]:
+def _historical_row_to_raw_json(
+    row: _HistoricalEvaluationImportRow,
+) -> dict[str, object]:
     return {
         'row_number': row.row_number,
         'student_school_id': row.student_school_id,

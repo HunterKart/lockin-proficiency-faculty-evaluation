@@ -80,7 +80,9 @@ def test_resolve_model_release_path_requires_release_name() -> None:
         analysis_sentiment.resolve_model_release_path(settings=settings)
 
 
-def test_primary_sentiment_prepare_text_truncates_to_runtime_max_length(monkeypatch) -> None:
+def test_primary_sentiment_prepare_text_truncates_to_runtime_max_length(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(
         analysis_sentiment,
         '_load_release_metadata',

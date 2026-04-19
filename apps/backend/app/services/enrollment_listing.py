@@ -8,7 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.config import settings
-from app.models.academic import Enrollment, SchoolTerm, SchoolYear, Subject, SubjectOffering
+from app.models.academic import (
+    Enrollment,
+    SchoolTerm,
+    SchoolYear,
+    Subject,
+    SubjectOffering,
+)
 from app.models.department import Department
 from app.models.enrollment_listing import EnrollmentListing
 from app.models.program import Program
@@ -247,8 +253,14 @@ class EnrollmentListingSyncService:
             .join(SubjectOffering, SubjectOffering.id == Enrollment.subject_offering_id)
             .join(subject_alias, subject_alias.id == SubjectOffering.subject_id)
             .join(faculty_alias, faculty_alias.id == SubjectOffering.faculty_id)
-            .join(school_term_alias, school_term_alias.id == SubjectOffering.school_term_id)
-            .join(school_year_alias, school_year_alias.id == school_term_alias.school_year_id)
+            .join(
+                school_term_alias,
+                school_term_alias.id == SubjectOffering.school_term_id,
+            )
+            .join(
+                school_year_alias,
+                school_year_alias.id == school_term_alias.school_year_id,
+            )
             .outerjoin(department_alias, department_alias.id == student_alias.department_id)
             .outerjoin(program_alias, program_alias.id == student_alias.program_id)
             .where(Enrollment.id.in_(enrollment_ids))

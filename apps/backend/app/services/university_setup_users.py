@@ -55,8 +55,12 @@ from app.schemas.university_setup_users import (
     UniversitySetupUserUpdateRequest,
 )
 from app.services.enrollment_listing import EnrollmentListingSyncService
-from app.services.university_setup_import_limits import get_university_setup_import_limit
-from app.services.university_setup_import_notifications import create_import_outcome_notification
+from app.services.university_setup_import_limits import (
+    get_university_setup_import_limit,
+)
+from app.services.university_setup_import_notifications import (
+    create_import_outcome_notification,
+)
 from app.services.university_setup_imports import (
     DISCARDABLE_IMPORT_STATUSES,
     RETRYABLE_APPLY_STATUSES,
@@ -741,9 +745,10 @@ class UniversitySetupUsersService:
         leading_zero_conflict_mode: str,
         validation: _UsersImportValidationResult,
     ) -> UniversitySetupUsersImportApplyResponse:
-        departments_by_alias, ambiguous_department_aliases = await self._load_departments_by_alias(
-            university_id=university_id
-        )
+        (
+            departments_by_alias,
+            ambiguous_department_aliases,
+        ) = await self._load_departments_by_alias(university_id=university_id)
         if ambiguous_department_aliases:
             raise UniversitySetupUsersServiceError(
                 status_code=400,
@@ -1447,9 +1452,10 @@ class UniversitySetupUsersService:
         rows: list[_UsersImportRow],
         global_errors: list[str],
     ) -> _UsersImportValidationResult:
-        departments_by_alias, ambiguous_department_aliases = await self._load_departments_by_alias(
-            university_id=university_id
-        )
+        (
+            departments_by_alias,
+            ambiguous_department_aliases,
+        ) = await self._load_departments_by_alias(university_id=university_id)
         programs_by_code = await self._load_programs_by_code(university_id=university_id)
         users_by_school_id = await self._load_users_by_school_id(university_id=university_id)
         users_by_loose_school_id = _group_users_by_leading_zero_school_id(
@@ -1809,7 +1815,9 @@ def _leading_zero_school_id_key(value: str | None) -> str | None:
     return normalized.lstrip('0') or '0'
 
 
-def _group_users_by_leading_zero_school_id(users: Iterable[User]) -> dict[str, list[User]]:
+def _group_users_by_leading_zero_school_id(
+    users: Iterable[User],
+) -> dict[str, list[User]]:
     grouped: dict[str, list[User]] = {}
     for user in users:
         key = _leading_zero_school_id_key(user.school_id)

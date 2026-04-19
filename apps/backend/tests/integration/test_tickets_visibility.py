@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 async def _login_standard(api_client: AsyncClient, username_or_email: str, password: str) -> None:
     resp = await api_client.post(
-        '/api/v1/auth/login', json={'identifier': username_or_email, 'password': password}
+        '/api/v1/auth/login',
+        json={'identifier': username_or_email, 'password': password},
     )
     assert resp.status_code == status.HTTP_200_OK
 
@@ -19,7 +20,8 @@ async def _login_elevated_with_pin(
     api_client: AsyncClient, username_or_email: str, password: str, pin: str
 ) -> None:
     resp = await api_client.post(
-        '/api/v1/auth/login', json={'identifier': username_or_email, 'password': password}
+        '/api/v1/auth/login',
+        json={'identifier': username_or_email, 'password': password},
     )
     assert resp.status_code == status.HTTP_202_ACCEPTED
     challenge_id = resp.json()['pin_challenge_id']

@@ -129,7 +129,9 @@ from app.services.evaluations.analysis_aggregation import (
 from app.services.evaluations.analysis_runs import _period_labels
 from app.services.evaluations.analysis_timeframes import timeframe_labels_from_record
 from app.services.evaluations.base import BaseEvaluationService
-from app.services.evaluations.historical_analysis_support import load_historical_template_structure
+from app.services.evaluations.historical_analysis_support import (
+    load_historical_template_structure,
+)
 
 _VISIBLE_RUN_STATUSES = (
     AnalysisRunStatus.COMPLETED,
@@ -3476,7 +3478,8 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     )
                     .distinct()
                     .order_by(
-                        Subject.subject_name_abbreviated.asc(), HistoricalEvaluationRecord.id.asc()
+                        Subject.subject_name_abbreviated.asc(),
+                        HistoricalEvaluationRecord.id.asc(),
                     )
                 )
             ).all()
@@ -4633,7 +4636,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 await self.session.execute(
                     select(User.id, MajorDepartment.name)
                     .join(Department, Department.id == User.department_id)
-                    .join(MajorDepartment, MajorDepartment.id == Department.major_department_id)
+                    .join(
+                        MajorDepartment,
+                        MajorDepartment.id == Department.major_department_id,
+                    )
                     .where(User.id.in_(sorted(score_by_faculty)))
                 )
             ).all()

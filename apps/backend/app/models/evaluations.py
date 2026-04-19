@@ -30,7 +30,11 @@ from app.db.base import Base
 SQLBigInt = BigInteger().with_variant(Integer, 'sqlite')
 
 if TYPE_CHECKING:
-    from app.models.academic import Modality, SchoolTerm, SubjectOffering  # pragma: no cover
+    from app.models.academic import (
+        Modality,
+        SchoolTerm,
+        SubjectOffering,
+    )  # pragma: no cover
     from app.models.user import User  # pragma: no cover
 
 

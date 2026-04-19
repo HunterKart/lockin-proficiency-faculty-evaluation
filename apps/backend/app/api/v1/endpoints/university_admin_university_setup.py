@@ -3,7 +3,17 @@ from __future__ import annotations
 import io
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,7 +85,10 @@ from app.schemas.university_setup_imports import (
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
-from app.services.university_setup import UniversitySetupService, UniversitySetupServiceError
+from app.services.university_setup import (
+    UniversitySetupService,
+    UniversitySetupServiceError,
+)
 
 router = APIRouter(
     prefix='/university-admin/university-setup',
@@ -618,7 +631,10 @@ async def apply_enrollment_import(
         return _service_error_response(request, exc)
 
 
-@router.get('/historical-evaluations/archives', response_model=HistoricalEvaluationArchivesResponse)
+@router.get(
+    '/historical-evaluations/archives',
+    response_model=HistoricalEvaluationArchivesResponse,
+)
 async def list_historical_evaluation_archives(
     request: Request,
     user: SessionUser,
@@ -657,7 +673,10 @@ async def download_historical_evaluations_import_template(
         return denied
     service = UniversitySetupService(session)
     try:
-        payload, filename = await service.download_historical_evaluations_import_template(
+        (
+            payload,
+            filename,
+        ) = await service.download_historical_evaluations_import_template(
             university_id=user.university_id,
             template_id=template_id,
             template_version_number=template_version_number,
@@ -1301,7 +1320,10 @@ async def analyze_subjects_import(
         return _service_error_response(request, exc)
 
 
-@router.get('/subjects/import/sessions/active', response_model=SubjectsImportSessionLookupResponse)
+@router.get(
+    '/subjects/import/sessions/active',
+    response_model=SubjectsImportSessionLookupResponse,
+)
 async def get_active_subjects_import_session(
     request: Request,
     user: SessionUser,
@@ -1314,7 +1336,10 @@ async def get_active_subjects_import_session(
     return await service.get_active_subjects_import_session(university_id=user.university_id)
 
 
-@router.get('/subjects/import/sessions/{session_id}', response_model=SubjectsImportSessionResponse)
+@router.get(
+    '/subjects/import/sessions/{session_id}',
+    response_model=SubjectsImportSessionResponse,
+)
 async def get_subjects_import_session(
     session_id: int,
     request: Request,
@@ -1709,7 +1734,9 @@ async def apply_subject_offerings_import(
 
 
 @router.post(
-    '/subject-offerings', response_model=SubjectOfferingRead, status_code=status.HTTP_201_CREATED
+    '/subject-offerings',
+    response_model=SubjectOfferingRead,
+    status_code=status.HTTP_201_CREATED,
 )
 async def create_subject_offering(
     request: Request,

@@ -194,8 +194,18 @@ class TemplatesService(BaseEvaluationService):
                 func.count(EvaluationTemplate.id),
                 func.sum(case((EvaluationTemplate.status == TemplateStatus.DRAFT, 1), else_=0)),
                 func.sum(case((EvaluationTemplate.status == TemplateStatus.ACTIVE, 1), else_=0)),
-                func.sum(case((EvaluationTemplate.status == TemplateStatus.ASSIGNED, 1), else_=0)),
-                func.sum(case((EvaluationTemplate.status == TemplateStatus.ARCHIVED, 1), else_=0)),
+                func.sum(
+                    case(
+                        (EvaluationTemplate.status == TemplateStatus.ASSIGNED, 1),
+                        else_=0,
+                    )
+                ),
+                func.sum(
+                    case(
+                        (EvaluationTemplate.status == TemplateStatus.ARCHIVED, 1),
+                        else_=0,
+                    )
+                ),
             )
             .select_from(EvaluationTemplate)
             .where(EvaluationTemplate.university_id == university_id)
@@ -349,7 +359,10 @@ class TemplatesService(BaseEvaluationService):
 
         stmt = (
             select(EvaluationPeriodTemplate.template_id, EvaluationPeriod)
-            .join(EvaluationPeriod, EvaluationPeriodTemplate.period_id == EvaluationPeriod.id)
+            .join(
+                EvaluationPeriod,
+                EvaluationPeriodTemplate.period_id == EvaluationPeriod.id,
+            )
             .where(
                 EvaluationPeriod.university_id == university_id,
                 EvaluationPeriodTemplate.template_id.in_(template_ids),
@@ -871,7 +884,8 @@ class TemplatesService(BaseEvaluationService):
             if template.soft_delete_expires_at is None:
                 failed.append(
                     TemplatesBatchActionFailure(
-                        id=template.id, reason='This template can no longer be unarchived.'
+                        id=template.id,
+                        reason='This template can no longer be unarchived.',
                     )
                 )
                 continue
@@ -879,7 +893,8 @@ class TemplatesService(BaseEvaluationService):
             if expires_at < now():
                 failed.append(
                     TemplatesBatchActionFailure(
-                        id=template.id, reason='This template can no longer be unarchived.'
+                        id=template.id,
+                        reason='This template can no longer be unarchived.',
                     )
                 )
                 continue

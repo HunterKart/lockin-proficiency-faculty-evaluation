@@ -39,10 +39,16 @@ blindly. The supported state is:
 Use the local infra example for Docker-only values:
 
 ```bash
-cp infra/.env.example infra/.env
+make env-bootstrap
 make build
 make up
 make migrate-dc
+```
+
+Or use the one-command old-flow shortcut after `make bootstrap`:
+
+```bash
+make dc-start
 ```
 
 Key notes:
@@ -50,6 +56,7 @@ Key notes:
 - `infra/.env` only covers the Docker stack itself.
 - Backend and frontend runtime values still come from `apps/backend/.env*` and `apps/frontend/.env*`.
 - Redis uses both `REDIS_PASSWORD` and `REDIS_DB`.
+- Local Docker development now builds one reusable backend image for `backend`, `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker` instead of rebuilding the same backend image shape once per worker service.
 - The default worker topology is split by responsibility:
   - `worker` serves `email default --with-scheduler` through `python scripts/run_rq_worker.py`
   - `import-worker` serves `imports --with-scheduler` for University Setup analyze/apply jobs and delayed cleanup through `python scripts/run_rq_worker.py`
@@ -72,6 +79,8 @@ Important rules:
 - `infra/docker-compose.dokploy.yml` uses normal `${VAR}` interpolation.
 - Dokploy renders its Project and Environment variables into a `.env` before Compose runs.
 - Dokploy-specific `${{project.KEY}}` and `${{environment.KEY}}` references belong in `dokploy-env-strat/service-vars.env.example`, not in the compose file.
+- Dokploy now mirrors the local backend-image reuse pattern: `backend` is the only service that builds the backend image, and `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker` reuse that same on-host Compose-built image.
+- The Dokploy backend image reuse is local to the deployment host and Compose project. It is not a registry-push workflow and does not assume Dokploy build servers or pre-published images.
 - JSON-style values must stay valid JSON.
   Use `[]` for empty lists.
 - The compose file keeps the current loopback MySQL binding for SSH-tunneled database access.
@@ -90,7 +99,7 @@ That check verifies:
 - Dokploy env examples still cover the tracked backend, frontend, and infra env surface
 - The Dokploy service-variable worksheet uses valid scoped references and matches the compose file
 - `docker-compose.dev.yml` still resolves and includes the required `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker` topology
-- `docker-compose.dokploy.yml` still resolves for both production and staging merged env inputs with the same worker split, shared import staging volume, and the `analysis-ml` asset self-check wiring
+- `docker-compose.dokploy.yml` still resolves for both production and staging merged env inputs with the same worker split, shared import staging volume, backend upload and import mounts, shared backend image reuse, and the `analysis-ml` asset self-check wiring
 
 For a full handoff-quality validation, also run:
 

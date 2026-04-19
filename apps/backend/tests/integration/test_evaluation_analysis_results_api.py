@@ -887,7 +887,10 @@ async def analysis_result_seed(
         student_user=student_user,
         run_status=AnalysisRunStatus.COMPLETED_PARTIAL,
     )
-    single_source_period_id, single_source_timeframe_id = await _seed_single_source_result_period(
+    (
+        single_source_period_id,
+        single_source_timeframe_id,
+    ) = await _seed_single_source_result_period(
         db_session,
         university=university,
         admin_user_id=admin_context.user.id,
@@ -2133,7 +2136,10 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
             == analysis_result_seed.faculty_context.user.id
         )
         assert readiness_success_body['respondent_count'] > 0
-        assert readiness_success_body['empty_state'] == {'is_empty': False, 'reason': None}
+        assert readiness_success_body['empty_state'] == {
+            'is_empty': False,
+            'reason': None,
+        }
         assert len(generator.calls) == 0
 
         success = await api_client.post(
@@ -2374,7 +2380,10 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         )
         assert readiness_success_body['selected_subject']['subject_id'] == int(subject_id)
         assert readiness_success_body['respondent_count'] > 0
-        assert readiness_success_body['empty_state'] == {'is_empty': False, 'reason': None}
+        assert readiness_success_body['empty_state'] == {
+            'is_empty': False,
+            'reason': None,
+        }
         assert len(generator.calls) == 0
 
         success = await api_client.post(
@@ -2602,7 +2611,10 @@ async def test_faculty_ai_suggestions_saved_runs_support_archive_delete_and_expo
         assert list_response.status_code == 200, list_response.text
         list_body = list_response.json()
         assert list_body['pagination']['total_items'] == 2
-        assert {item['id'] for item in list_body['data']} == {first_run_id, regenerated_run_id}
+        assert {item['id'] for item in list_body['data']} == {
+            first_run_id,
+            regenerated_run_id,
+        }
 
         detail_response = await api_client.get(
             f'/api/v1/evaluations/ai-suggestions/faculty/runs/{first_run_id}'

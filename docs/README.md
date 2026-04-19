@@ -5,6 +5,7 @@ This repository has a few “core” docs that define how the project is built a
 ## Start here
 
 - **New developer setup:** `DEVELOPER-SETUP.md`
+- The old-flow happy path in that setup guide is `make bootstrap` then `make dc-start`.
 - **Non-negotiable project rules (principles, stack, workflow):** `.specify/memory/constitution.md`
 - **AI agent + repo workflow guide:** `AGENTS.md` (includes the repo-wide `Caveman` communication/compression policy)
 - **Scoped app guides:** `apps/backend/AGENTS.md`, `apps/frontend/AGENTS.md`

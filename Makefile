@@ -19,12 +19,15 @@ help: ## Show common commands
 	@grep -E '^[a-zA-Z0-9_-]+:.*?##' $(MAKEFILE_LIST) | sort | awk -F':|##' '{printf "  \033[1m%-15s\033[0m %s\n", $$1, $$3}'
 
 setup: repo-sanity ## Install backend and frontend dependencies
+	@printf "\n==> Syncing backend environment\n"
 	python -m venv apps/backend/.venv
 	# Keep pip-tools compatible with pip internals used by pip-compile.
 	$(BACKEND_PYTHON) -m pip install pip==25.0.1 pip-tools==7.5.1
 	$(BACKEND_PYTHON) -m piptools sync apps/backend/requirements-dev.txt
 	$(MAKE) bootstrap-analysis-assets
+	@printf "\n==> Syncing frontend dependencies\n"
 	npm --prefix $(FRONTEND_DIR) ci
+	@printf "\nSetup complete.\nNext steps:\n  make dev-backend\n  make dev-frontend\n  make dc-start\n\n"
 
 env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missing keys
 	python3 scripts/bootstrap_env.py
@@ -50,16 +53,26 @@ bootstrap-frontend: ## Install frontend dependencies from the committed lockfile
 	npm --prefix $(FRONTEND_DIR) ci
 
 bootstrap: ## Post-clone setup (Git LFS init/fetch, env sync, backend venv/deps, frontend deps)
+	@printf "\n==> Bootstrap phase 1/4: Git LFS and staged assets\n"
 	$(MAKE) bootstrap-lfs
+	@printf "\n==> Bootstrap phase 2/4: Env files\n"
 	$(MAKE) env-bootstrap
+	@printf "\n==> Bootstrap phase 3/4: Backend environment\n"
 	$(MAKE) bootstrap-backend
+	@printf "\n==> Bootstrap phase 4/4: Frontend dependencies\n"
 	$(MAKE) bootstrap-frontend
+	@printf "\nBootstrap complete.\nRecommended next steps:\n  make dc-start\n  make dev-backend\n  make dev-frontend\n\n"
 
 dc-start: ## Build, start Docker dev stack, and run migrations (ensures env files exist)
+	@printf "\n==> Preparing Docker env files\n"
 	$(MAKE) env-bootstrap
+	@printf "\n==> Building Docker images\n"
 	$(MAKE) build
+	@printf "\n==> Starting Docker dev stack\n"
 	$(MAKE) up
+	@printf "\n==> Applying Docker migrations\n"
 	$(MAKE) migrate-dc
+	@printf "\nDocker dev stack is ready.\n  Backend:  http://localhost:8000\n  Frontend: http://localhost:5173\n\n"
 
 compile-reqs: ## Regenerate requirements*.txt inside pinned toolchain container
 	docker run --rm -v "$(PWD)/apps/backend:/app" -w /app python:3.12.10-slim bash -lc "python -m pip install pip==25.0.1 pip-tools==7.5.1 && pip-compile --output-file=requirements.txt requirements-prod.in && pip-compile --output-file=requirements-dev.txt requirements-dev.in && pip-compile --output-file=requirements-docker-dev.txt requirements-docker-dev.in"

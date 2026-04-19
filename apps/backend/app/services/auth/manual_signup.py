@@ -697,7 +697,10 @@ class ManualSignupService:
 
         username_match = await self._session.execute(
             select(User.id)
-            .where(User.university_id == university_id, func.lower(User.username) == username)
+            .where(
+                User.university_id == university_id,
+                func.lower(User.username) == username,
+            )
             .limit(1)
         )
         if username_match.scalar_one_or_none() is not None:

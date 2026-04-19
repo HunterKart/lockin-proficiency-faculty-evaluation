@@ -972,11 +972,17 @@ def _build_shared_expectation(
         faculty_display_name=faculty_display_name,
         original_weights={
             'student': {str(criterion_ids[0]): 30.0, str(criterion_ids[1]): 60.0},
-            'department_head': {str(criterion_ids[0]): 30.0, str(criterion_ids[1]): 60.0},
+            'department_head': {
+                str(criterion_ids[0]): 30.0,
+                str(criterion_ids[1]): 60.0,
+            },
         },
         normalized_weights={
             'student': {str(criterion_ids[0]): 33.3333, str(criterion_ids[1]): 66.6667},
-            'department_head': {str(criterion_ids[0]): 33.3333, str(criterion_ids[1]): 66.6667},
+            'department_head': {
+                str(criterion_ids[0]): 33.3333,
+                str(criterion_ids[1]): 66.6667,
+            },
         },
         weight_normalization_applied=True,
         question_rows=(
@@ -990,13 +996,25 @@ def _build_shared_expectation(
                 AnalysisEvaluatorRole.STUDENT, question_ids[2], '4.0000', 1, '4.0000'
             ),
             AnalysisQaQuestionExpectation(
-                AnalysisEvaluatorRole.DEPARTMENT_HEAD, question_ids[0], '3.0000', 1, '3.0000'
+                AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                question_ids[0],
+                '3.0000',
+                1,
+                '3.0000',
             ),
             AnalysisQaQuestionExpectation(
-                AnalysisEvaluatorRole.DEPARTMENT_HEAD, question_ids[1], '1.0000', 1, '1.0000'
+                AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                question_ids[1],
+                '1.0000',
+                1,
+                '1.0000',
             ),
             AnalysisQaQuestionExpectation(
-                AnalysisEvaluatorRole.DEPARTMENT_HEAD, question_ids[2], '2.0000', 1, '2.0000'
+                AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                question_ids[2],
+                '2.0000',
+                1,
+                '2.0000',
             ),
         ),
         criterion_rows=(
@@ -1121,13 +1139,25 @@ def _build_separate_expectation(
         weight_normalization_applied=True,
         question_rows=(
             AnalysisQaQuestionExpectation(
-                AnalysisEvaluatorRole.STUDENT, student_question_ids[0], '10.0000', 2, '5.0000'
+                AnalysisEvaluatorRole.STUDENT,
+                student_question_ids[0],
+                '10.0000',
+                2,
+                '5.0000',
             ),
             AnalysisQaQuestionExpectation(
-                AnalysisEvaluatorRole.STUDENT, student_question_ids[1], '6.0000', 2, '3.0000'
+                AnalysisEvaluatorRole.STUDENT,
+                student_question_ids[1],
+                '6.0000',
+                2,
+                '3.0000',
             ),
             AnalysisQaQuestionExpectation(
-                AnalysisEvaluatorRole.STUDENT, student_question_ids[2], '8.0000', 2, '4.0000'
+                AnalysisEvaluatorRole.STUDENT,
+                student_question_ids[2],
+                '8.0000',
+                2,
+                '4.0000',
             ),
             AnalysisQaQuestionExpectation(
                 AnalysisEvaluatorRole.DEPARTMENT_HEAD,

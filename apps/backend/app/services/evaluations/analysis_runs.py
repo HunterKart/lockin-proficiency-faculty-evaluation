@@ -615,7 +615,10 @@ def _school_year_display_label_sql(value):
         (value.is_(None), None),
         (trimmed_value == '', None),
         (trimmed_value.like('AY %'), trimmed_value),
-        (trimmed_value.like('____-____'), literal('AY ') + func.replace(trimmed_value, '-', ' - ')),
+        (
+            trimmed_value.like('____-____'),
+            literal('AY ') + func.replace(trimmed_value, '-', ' - '),
+        ),
         else_=trimmed_value,
     )
 
@@ -769,7 +772,8 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                         )
                     )
                     .order_by(
-                        EvaluationAnalysisRun.triggered_at.asc(), EvaluationAnalysisRun.id.asc()
+                        EvaluationAnalysisRun.triggered_at.asc(),
+                        EvaluationAnalysisRun.id.asc(),
                     )
                 )
             )
@@ -1170,7 +1174,10 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
                     EvaluationAnalysisTimeframe,
                     EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
                 )
-                .outerjoin(EvaluationPeriod, EvaluationPeriod.id == EvaluationAnalysisRun.period_id)
+                .outerjoin(
+                    EvaluationPeriod,
+                    EvaluationPeriod.id == EvaluationAnalysisRun.period_id,
+                )
                 .outerjoin(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
                 .outerjoin(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
                 .where(*filters)

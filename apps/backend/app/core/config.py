@@ -292,8 +292,18 @@ class Settings(BaseSettings):
     @model_validator(mode='after')
     def validate_secret_key(self) -> Settings:
         environment = self.environment.strip().lower()
-        production_like = environment not in {'', 'development', 'dev', 'local', 'test', 'testing'}
-        weak_secret = self.secret_key.strip().lower() in {'change-me', 'change-me-locally'}
+        production_like = environment not in {
+            '',
+            'development',
+            'dev',
+            'local',
+            'test',
+            'testing',
+        }
+        weak_secret = self.secret_key.strip().lower() in {
+            'change-me',
+            'change-me-locally',
+        }
         if production_like and weak_secret:
             raise ValueError('SECRET_KEY must be changed in non-local environments.')
         return self

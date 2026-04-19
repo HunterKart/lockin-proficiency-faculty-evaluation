@@ -26,7 +26,9 @@ from app.schemas.university_setup_imports import (
     UniversitySetupImportOverviewSummary,
     UniversitySetupImportPagination,
 )
-from app.services.university_setup_import_limits import get_university_setup_import_limit
+from app.services.university_setup_import_limits import (
+    get_university_setup_import_limit,
+)
 
 
 def _search_query_tokens(value: str | None) -> list[str]:
@@ -423,7 +425,10 @@ class UniversitySetupImportSessionService:
         result = await self._session.execute(
             select(UniversitySetupImportSession, User)
             .outerjoin(User, User.id == UniversitySetupImportSession.created_by_user_id)
-            .join(page_session_ids, page_session_ids.c.id == UniversitySetupImportSession.id)
+            .join(
+                page_session_ids,
+                page_session_ids.c.id == UniversitySetupImportSession.id,
+            )
             .order_by(
                 UniversitySetupImportSession.updated_at.desc(),
                 UniversitySetupImportSession.id.desc(),

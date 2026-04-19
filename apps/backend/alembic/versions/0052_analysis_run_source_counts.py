@@ -11,16 +11,18 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = '0052_analysis_run_source_counts'
-down_revision = '0051_univ_setup_staged_rows'
+revision = "0052_analysis_run_source_counts"
+down_revision = "0051_univ_setup_staged_rows"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
     op.add_column(
-        'evaluation_analysis_runs',
-        sa.Column('source_record_count', sa.Integer(), nullable=False, server_default='0'),
+        "evaluation_analysis_runs",
+        sa.Column(
+            "source_record_count", sa.Integer(), nullable=False, server_default="0"
+        ),
     )
     op.execute(
         """
@@ -50,4 +52,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column('evaluation_analysis_runs', 'source_record_count')
+    op.drop_column("evaluation_analysis_runs", "source_record_count")

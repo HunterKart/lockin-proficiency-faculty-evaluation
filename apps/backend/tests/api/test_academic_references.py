@@ -58,7 +58,10 @@ async def test_list_school_terms_returns_tenant_owned_years(
 
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
-    assert [year['label'] for year in body['data']] == ['AY 2026 - 2027', 'AY 2025 - 2026']
+    assert [year['label'] for year in body['data']] == [
+        'AY 2026 - 2027',
+        'AY 2025 - 2026',
+    ]
     first_year = body['data'][0]
     assert 'label' in first_year
     assert [term['label'] for term in first_year['terms']] == [
@@ -99,7 +102,11 @@ async def test_list_modalities_returns_seeded_values(
             '/api/v1/academic/school-years',
             {'year_start': 2027, 'terms': ['1st Semester', '2nd Semester', 'Summer']},
         ),
-        ('patch', '/api/v1/academic/school-years/100', {'version': 1, 'is_active': False}),
+        (
+            'patch',
+            '/api/v1/academic/school-years/100',
+            {'version': 1, 'is_active': False},
+        ),
         (
             'patch',
             '/api/v1/academic/school-years/100/terms',
@@ -209,8 +216,18 @@ async def test_school_year_manager_lists_tenant_only_rows_with_search_and_effect
         'AY 2027 - 2028',
         'AY 2024 - 2025',
     ]
-    assert [row['is_active'] for row in default_body['data']] == [True, True, False, False]
-    assert [row['can_retire'] for row in default_body['data']] == [True, False, False, False]
+    assert [row['is_active'] for row in default_body['data']] == [
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert [row['can_retire'] for row in default_body['data']] == [
+        True,
+        False,
+        False,
+        False,
+    ]
     assert default_body['data'][0]['retire_lock_message'] is None
     assert default_body['data'][1]['retire_lock_message'] == (
         'This school year already has linked evaluation data and cannot be retired.'
@@ -430,7 +447,10 @@ async def test_school_year_manager_create_reactivate_and_stale_write_refresh_pla
     assert created_body['year_end'] == 2028
     assert created_body['is_active'] is True
     assert created_body['version'] == 1
-    assert [term['label'] for term in created_body['terms']] == ['1st Semester', '2nd Semester']
+    assert [term['label'] for term in created_body['terms']] == [
+        '1st Semester',
+        '2nd Semester',
+    ]
 
     planner_response = await api_client.get('/api/v1/academic/terms')
     assert planner_response.status_code == status.HTTP_200_OK, planner_response.text
@@ -619,7 +639,10 @@ async def test_school_year_terms_edit_state_and_update_block_in_use_term_removal
     assert updated_response.status_code == status.HTTP_200_OK, updated_response.text
     updated_body = updated_response.json()
     assert updated_body['version'] == 2
-    assert [term['label'] for term in updated_body['terms']] == ['1st Semester', '2nd Semester']
+    assert [term['label'] for term in updated_body['terms']] == [
+        '1st Semester',
+        '2nd Semester',
+    ]
 
     stale_response = await api_client.patch(
         f'/api/v1/academic/school-years/{school_year_id}/terms',

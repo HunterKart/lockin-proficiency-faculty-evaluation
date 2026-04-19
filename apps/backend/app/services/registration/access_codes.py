@@ -449,7 +449,9 @@ class AccessCodesService:
         return max(60, settings.access_code_preview_ttl_seconds)
 
     @staticmethod
-    def _serialize_preview_reservation(reservation: AccessCodePreviewReservation) -> str:
+    def _serialize_preview_reservation(
+        reservation: AccessCodePreviewReservation,
+    ) -> str:
         payload: dict[str, Any] = {
             'reservationId': reservation.reservation_id,
             'universityId': reservation.university_id,
@@ -463,7 +465,9 @@ class AccessCodesService:
         return json.dumps(payload, separators=(',', ':'))
 
     @staticmethod
-    def _deserialize_preview_reservation(value: str) -> AccessCodePreviewReservation | None:
+    def _deserialize_preview_reservation(
+        value: str,
+    ) -> AccessCodePreviewReservation | None:
         try:
             raw = json.loads(value)
         except json.JSONDecodeError:
@@ -775,13 +779,29 @@ class AccessCodesService:
         summary_stmt = (
             select(
                 func.count().label('total_generated'),
-                func.sum(case((summary_status == literal('active'), literal(1)), else_=literal(0))),
-                func.sum(case((summary_status == literal('used'), literal(1)), else_=literal(0))),
                 func.sum(
-                    case((summary_status == literal('expired'), literal(1)), else_=literal(0))
+                    case(
+                        (summary_status == literal('active'), literal(1)),
+                        else_=literal(0),
+                    )
                 ),
                 func.sum(
-                    case((summary_status == literal('revoked'), literal(1)), else_=literal(0))
+                    case(
+                        (summary_status == literal('used'), literal(1)),
+                        else_=literal(0),
+                    )
+                ),
+                func.sum(
+                    case(
+                        (summary_status == literal('expired'), literal(1)),
+                        else_=literal(0),
+                    )
+                ),
+                func.sum(
+                    case(
+                        (summary_status == literal('revoked'), literal(1)),
+                        else_=literal(0),
+                    )
                 ),
             )
             .select_from(RegistrationCode)

@@ -143,7 +143,9 @@ def _clean_text(value: str | None) -> str | None:
     return trimmed or None
 
 
-def _resolve_approve_reason(payload: ApproveRequestPayload) -> tuple[str | None, str | None]:
+def _resolve_approve_reason(
+    payload: ApproveRequestPayload,
+) -> tuple[str | None, str | None]:
     reason_code = _clean_text(payload.reason_code)
     custom_note = _clean_text(payload.custom_note)
     if reason_code:
@@ -153,7 +155,9 @@ def _resolve_approve_reason(payload: ApproveRequestPayload) -> tuple[str | None,
     return None, custom_note
 
 
-def _resolve_reject_reason(payload: RejectRequestPayload) -> tuple[str | None, str | None]:
+def _resolve_reject_reason(
+    payload: RejectRequestPayload,
+) -> tuple[str | None, str | None]:
     reason_code = _clean_text(payload.reason_code)
     custom_note = _clean_text(payload.custom_note)
     if reason_code:

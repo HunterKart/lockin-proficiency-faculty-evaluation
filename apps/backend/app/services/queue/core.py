@@ -135,7 +135,12 @@ def enqueue_delayed_job(
     except Exception as exc:  # pragma: no cover - exercised through endpoint monkeypatches
         logger.warning(
             'rq_queue.enqueue_failed',
-            extra={'flow': flow, 'request_id': request_id, 'job_id': job_id, 'reason': str(exc)},
+            extra={
+                'flow': flow,
+                'request_id': request_id,
+                'job_id': job_id,
+                'reason': str(exc),
+            },
         )
         raise QueueJobError('Unable to queue background work.') from exc
 

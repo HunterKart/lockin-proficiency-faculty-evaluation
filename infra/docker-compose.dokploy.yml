@@ -202,6 +202,12 @@ x-backend-env: &backend_env
   EVALUATION_HISTORY_MIN_AGGREGATION_COUNT: ${EVALUATION_HISTORY_MIN_AGGREGATION_COUNT}
   TZ: Asia/Manila
 
+x-backend-build: &backend_build
+  context: ../apps/backend
+  dockerfile: Dockerfile
+
+x-backend-image: &backend_image proficiency-backend-dokploy:local
+
 x-frontend-build-args: &frontend_build_args
   VITE_API_BASE_URL: ${VITE_API_BASE_URL}
   VITE_APP_NAME: ${VITE_APP_NAME}
@@ -262,9 +268,9 @@ services:
       - dokploy-network
 
   backend:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
+    image: *backend_image
+    pull_policy: build
+    build: *backend_build
     environment:
       <<: *backend_env
       GEO_DATA_DIR: /app/geo_data
@@ -321,9 +327,7 @@ services:
       - dokploy-network
 
   worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
+    image: *backend_image
     environment:
       <<: *backend_env
     restart: unless-stopped
@@ -336,9 +340,7 @@ services:
       - dokploy-network
 
   import-worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
+    image: *backend_image
     environment:
       <<: *backend_env
     restart: unless-stopped
@@ -353,9 +355,7 @@ services:
       - dokploy-network
 
   analysis-worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
+    image: *backend_image
     environment:
       <<: *backend_env
     restart: unless-stopped
@@ -368,9 +368,7 @@ services:
       - dokploy-network
 
   analysis-ml-worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
+    image: *backend_image
     environment:
       <<: *backend_env
     restart: unless-stopped

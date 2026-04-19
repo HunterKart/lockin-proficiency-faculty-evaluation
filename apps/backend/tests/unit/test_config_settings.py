@@ -5,7 +5,9 @@ from app.core.config import Settings
 from pydantic_settings import SettingsError
 
 
-def test_settings_reads_ai_suggestions_gemini_key_pool_from_json_array(monkeypatch) -> None:
+def test_settings_reads_ai_suggestions_gemini_key_pool_from_json_array(
+    monkeypatch,
+) -> None:
     monkeypatch.setenv('GEMINI_API_KEYS_AI_SUGGESTIONS', '["key-a", "key-b", "key-c"]')
 
     settings = Settings(_env_file=None)
@@ -33,7 +35,9 @@ def test_settings_reads_mail_transport_flags(monkeypatch) -> None:
     assert settings.validate_certs is False
 
 
-def test_settings_rejects_placeholder_secret_in_production_like_environment(monkeypatch) -> None:
+def test_settings_rejects_placeholder_secret_in_production_like_environment(
+    monkeypatch,
+) -> None:
     monkeypatch.setenv('ENVIRONMENT', 'production')
     monkeypatch.setenv('SECRET_KEY', 'change-me-locally')
 

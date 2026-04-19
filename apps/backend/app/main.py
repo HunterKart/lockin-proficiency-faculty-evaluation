@@ -94,7 +94,9 @@ async def service_health() -> dict[str, str]:
 app.include_router(api_router, prefix=settings.api_v1_prefix)
 
 
-def _sanitize_validation_errors(errors: list[dict[str, object]]) -> list[dict[str, object]]:
+def _sanitize_validation_errors(
+    errors: list[dict[str, object]],
+) -> list[dict[str, object]]:
     """Convert non-JSON-serializable values in validation errors to safe primitives."""
 
     def _sanitize(value: object) -> object:

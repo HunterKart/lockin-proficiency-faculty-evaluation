@@ -5,7 +5,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from app.models.academic import Modality, ModalityName, SchoolTerm, SchoolYear, TermSemester
+from app.models.academic import (
+    Modality,
+    ModalityName,
+    SchoolTerm,
+    SchoolYear,
+    TermSemester,
+)
 from app.models.evaluations import (
     AssignmentState,
     EvaluationPeriod,
@@ -1112,10 +1118,12 @@ async def test_batch_export_returns_zip(
 ) -> None:
     await login_admin(api_client, admin_context)
     first = await api_client.post(
-        '/api/v1/evaluations/templates', json=build_template_payload(name='Template One')
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Template One'),
     )
     second = await api_client.post(
-        '/api/v1/evaluations/templates', json=build_template_payload(name='Template Two')
+        '/api/v1/evaluations/templates',
+        json=build_template_payload(name='Template Two'),
     )
     assert first.status_code == status.HTTP_201_CREATED
     assert second.status_code == status.HTTP_201_CREATED
@@ -1230,7 +1238,10 @@ async def test_batch_archive_forbidden_for_non_admin(
 
     response = await api_client.post(
         '/api/v1/evaluations/templates/archive/batch',
-        json={'template_ids': [1], 'confirmation_phrase': 'Archive-Confirm-One-Templates'},
+        json={
+            'template_ids': [1],
+            'confirmation_phrase': 'Archive-Confirm-One-Templates',
+        },
     )
     assert response.status_code == status.HTTP_403_FORBIDDEN
     body = response.json()

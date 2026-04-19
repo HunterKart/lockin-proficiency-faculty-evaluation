@@ -79,7 +79,10 @@ async def _create_pending_user(
 
     verify_response = await api_client.post(
         '/api/v1/public/manual-signup/access-code/verify',
-        json={'accessCode': code_record.code_value, 'verificationToken': TEST_VERIFICATION_TOKEN},
+        json={
+            'accessCode': code_record.code_value,
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
     ticket = verify_response.json()['ticket']
 
@@ -240,7 +243,10 @@ async def test_create_account_returns_503_when_otp_email_enqueue_fails(
     code_record: RegistrationCode = manual_signup_seed['codes'][RoleName.STUDENT]
     verify_response = await api_client.post(
         '/api/v1/public/manual-signup/access-code/verify',
-        json={'accessCode': code_record.code_value, 'verificationToken': TEST_VERIFICATION_TOKEN},
+        json={
+            'accessCode': code_record.code_value,
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
     assert verify_response.status_code == status.HTTP_200_OK
     ticket = verify_response.json()['ticket']
@@ -1278,7 +1284,10 @@ async def test_pending_password_reset_request_is_neutral_and_creates_token(
 
     response = await api_client.post(
         '/api/v1/public/manual-signup/password/reset/request',
-        json={'identifier': payload['email'], 'verificationToken': TEST_VERIFICATION_TOKEN},
+        json={
+            'identifier': payload['email'],
+            'verificationToken': TEST_VERIFICATION_TOKEN,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK

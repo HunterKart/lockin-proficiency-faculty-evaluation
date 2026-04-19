@@ -207,7 +207,10 @@ async def list_registration_requests(
                 registrant=RegistrationListRegistrant(
                     full_name=' '.join(
                         part
-                        for part in [record.registrant_first_name, record.registrant_last_name]
+                        for part in [
+                            record.registrant_first_name,
+                            record.registrant_last_name,
+                        ]
                         if part
                     ).strip(),
                     job_title=record.registrant_job_title,

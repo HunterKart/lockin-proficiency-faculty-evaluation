@@ -8,7 +8,11 @@ from app.core.config import settings
 from app.core.rate_limiter import limiter
 from app.models.role import RoleName
 from app.models.user import User
-from app.schemas.auth import ForgotPasswordPolicyHints, PinChangeRequest, PinChangeResponse
+from app.schemas.auth import (
+    ForgotPasswordPolicyHints,
+    PinChangeRequest,
+    PinChangeResponse,
+)
 from app.services.auth.audit import AuditEvent, AuthAuditAction, log_auth_event
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.pin_change_policy import (
@@ -161,7 +165,8 @@ async def change_pin(
             changed=True,
         )
         return JSONResponse(
-            status_code=status.HTTP_200_OK, content=response.model_dump(by_alias=True, mode='json')
+            status_code=status.HTTP_200_OK,
+            content=response.model_dump(by_alias=True, mode='json'),
         )
 
     result = await policy.process_request(
@@ -208,5 +213,6 @@ async def change_pin(
         changed=True,
     )
     return JSONResponse(
-        status_code=status.HTTP_200_OK, content=response.model_dump(by_alias=True, mode='json')
+        status_code=status.HTTP_200_OK,
+        content=response.model_dump(by_alias=True, mode='json'),
     )

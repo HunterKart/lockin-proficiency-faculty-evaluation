@@ -11,63 +11,65 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = '0053_enrollment_listing'
-down_revision = '0052_analysis_run_source_counts'
+revision = "0053_enrollment_listing"
+down_revision = "0052_analysis_run_source_counts"
 branch_labels = None
 depends_on = None
 
 
 def upgrade() -> None:
     op.create_table(
-        'enrollment_listing',
-        sa.Column('enrollment_id', sa.BigInteger(), nullable=False),
-        sa.Column('university_id', sa.Integer(), nullable=False),
-        sa.Column('archived_at', sa.DateTime(timezone=True), nullable=True),
-        sa.Column('student_id', sa.Integer(), nullable=False),
-        sa.Column('department_id', sa.Integer(), nullable=True),
-        sa.Column('program_id', sa.Integer(), nullable=True),
-        sa.Column('student_school_id', sa.String(length=100), nullable=False),
-        sa.Column('student_first_name', sa.String(length=100), nullable=False),
-        sa.Column('student_last_name', sa.String(length=100), nullable=False),
-        sa.Column('student_name', sa.String(length=255), nullable=False),
-        sa.Column('department_name', sa.String(length=255), nullable=True),
-        sa.Column('program_name', sa.String(length=255), nullable=True),
-        sa.Column('subject_offering_id', sa.BigInteger(), nullable=False),
-        sa.Column('subject_id', sa.BigInteger(), nullable=False),
-        sa.Column('faculty_id', sa.Integer(), nullable=False),
-        sa.Column('school_term_id', sa.BigInteger(), nullable=False),
-        sa.Column('school_year_id', sa.BigInteger(), nullable=False),
-        sa.Column('school_year_start', sa.SmallInteger(), nullable=False),
-        sa.Column('school_year_end', sa.SmallInteger(), nullable=False),
-        sa.Column('school_year_is_active', sa.Boolean(), nullable=False),
-        sa.Column('semester_label', sa.String(length=32), nullable=False),
-        sa.Column('academic_term_label', sa.String(length=64), nullable=False),
-        sa.Column('edp_code', sa.String(length=50), nullable=False),
-        sa.Column('course_code', sa.String(length=50), nullable=False),
-        sa.Column('descriptive_title', sa.String(length=255), nullable=True),
-        sa.Column('instructor_first_name', sa.String(length=100), nullable=False),
-        sa.Column('instructor_last_name', sa.String(length=100), nullable=False),
-        sa.Column('instructor_name', sa.String(length=255), nullable=False),
-        sa.Column('schedule_label', sa.String(length=255), nullable=True),
-        sa.ForeignKeyConstraint(['enrollment_id'], ['enrollments.id'], ondelete='CASCADE'),
-        sa.PrimaryKeyConstraint('enrollment_id'),
+        "enrollment_listing",
+        sa.Column("enrollment_id", sa.BigInteger(), nullable=False),
+        sa.Column("university_id", sa.Integer(), nullable=False),
+        sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("student_id", sa.Integer(), nullable=False),
+        sa.Column("department_id", sa.Integer(), nullable=True),
+        sa.Column("program_id", sa.Integer(), nullable=True),
+        sa.Column("student_school_id", sa.String(length=100), nullable=False),
+        sa.Column("student_first_name", sa.String(length=100), nullable=False),
+        sa.Column("student_last_name", sa.String(length=100), nullable=False),
+        sa.Column("student_name", sa.String(length=255), nullable=False),
+        sa.Column("department_name", sa.String(length=255), nullable=True),
+        sa.Column("program_name", sa.String(length=255), nullable=True),
+        sa.Column("subject_offering_id", sa.BigInteger(), nullable=False),
+        sa.Column("subject_id", sa.BigInteger(), nullable=False),
+        sa.Column("faculty_id", sa.Integer(), nullable=False),
+        sa.Column("school_term_id", sa.BigInteger(), nullable=False),
+        sa.Column("school_year_id", sa.BigInteger(), nullable=False),
+        sa.Column("school_year_start", sa.SmallInteger(), nullable=False),
+        sa.Column("school_year_end", sa.SmallInteger(), nullable=False),
+        sa.Column("school_year_is_active", sa.Boolean(), nullable=False),
+        sa.Column("semester_label", sa.String(length=32), nullable=False),
+        sa.Column("academic_term_label", sa.String(length=64), nullable=False),
+        sa.Column("edp_code", sa.String(length=50), nullable=False),
+        sa.Column("course_code", sa.String(length=50), nullable=False),
+        sa.Column("descriptive_title", sa.String(length=255), nullable=True),
+        sa.Column("instructor_first_name", sa.String(length=100), nullable=False),
+        sa.Column("instructor_last_name", sa.String(length=100), nullable=False),
+        sa.Column("instructor_name", sa.String(length=255), nullable=False),
+        sa.Column("schedule_label", sa.String(length=255), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["enrollment_id"], ["enrollments.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("enrollment_id"),
     )
     op.create_index(
-        'ix_enrollment_listing_university_id',
-        'enrollment_listing',
-        ['university_id'],
+        "ix_enrollment_listing_university_id",
+        "enrollment_listing",
+        ["university_id"],
         unique=False,
     )
     op.create_index(
-        'ix_enrollment_listing_university_status_term',
-        'enrollment_listing',
-        ['university_id', 'archived_at', 'school_term_id'],
+        "ix_enrollment_listing_university_status_term",
+        "enrollment_listing",
+        ["university_id", "archived_at", "school_term_id"],
         unique=False,
     )
     op.create_index(
-        'ix_enrollment_listing_university_current_scope',
-        'enrollment_listing',
-        ['university_id', 'school_year_is_active', 'school_year_end', 'archived_at'],
+        "ix_enrollment_listing_university_current_scope",
+        "enrollment_listing",
+        ["university_id", "school_year_is_active", "school_year_end", "archived_at"],
         unique=False,
     )
     op.execute(
@@ -171,7 +173,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index('ix_enrollment_listing_university_current_scope', table_name='enrollment_listing')
-    op.drop_index('ix_enrollment_listing_university_status_term', table_name='enrollment_listing')
-    op.drop_index('ix_enrollment_listing_university_id', table_name='enrollment_listing')
-    op.drop_table('enrollment_listing')
+    op.drop_index(
+        "ix_enrollment_listing_university_current_scope",
+        table_name="enrollment_listing",
+    )
+    op.drop_index(
+        "ix_enrollment_listing_university_status_term", table_name="enrollment_listing"
+    )
+    op.drop_index(
+        "ix_enrollment_listing_university_id", table_name="enrollment_listing"
+    )
+    op.drop_table("enrollment_listing")

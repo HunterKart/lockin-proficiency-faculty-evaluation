@@ -637,7 +637,8 @@ class EvaluationReportsService(FacultyDirectoryService):
                 HistoricalEvaluationRecord.faculty_user_id.is_not(None),
             )
             .order_by(
-                HistoricalEvaluationRecord.registered_on.asc(), HistoricalEvaluationRecord.id.asc()
+                HistoricalEvaluationRecord.registered_on.asc(),
+                HistoricalEvaluationRecord.id.asc(),
             )
         )
 
@@ -2445,7 +2446,11 @@ class EvaluationReportsService(FacultyDirectoryService):
             return (identity_label, scope.faculty_name, scope.department_name)
         if self._enum_matches(payload.scope, ReportScope.DEPARTMENT):
             if payload.all_departments:
-                return ('Department', 'All Departments', 'University-wide department breakdown')
+                return (
+                    'Department',
+                    'All Departments',
+                    'University-wide department breakdown',
+                )
             department_scope_id = await self._resolve_department_scope_id(
                 user=user,
                 role_name=role_name,

@@ -11,26 +11,28 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0048_uclm_school_year_seed'
-down_revision = '0047_setup_archives_hist_modes'
+revision = "0048_uclm_school_year_seed"
+down_revision = "0047_setup_archives_hist_modes"
 branch_labels = None
 depends_on = None
 
-UCLM_ACRONYM = 'UCLM'
+UCLM_ACRONYM = "UCLM"
 SEEDED_YEAR_STARTS = tuple(range(2020, 2027))
-SEEDED_SEMESTERS = ('1st Semester', '2nd Semester', 'Summer')
+SEEDED_SEMESTERS = ("1st Semester", "2nd Semester", "Summer")
 CURRENT_YEAR = 2026
 
 
 def upgrade() -> None:
     bind = op.get_bind()
     metadata = sa.MetaData()
-    universities = sa.Table('universities', metadata, autoload_with=bind)
-    school_years = sa.Table('school_years', metadata, autoload_with=bind)
-    school_terms = sa.Table('school_terms', metadata, autoload_with=bind)
+    universities = sa.Table("universities", metadata, autoload_with=bind)
+    school_years = sa.Table("school_years", metadata, autoload_with=bind)
+    school_terms = sa.Table("school_terms", metadata, autoload_with=bind)
 
     university_id = bind.execute(
-        sa.select(universities.c.id).where(universities.c.acronym == UCLM_ACRONYM).limit(1)
+        sa.select(universities.c.id)
+        .where(universities.c.acronym == UCLM_ACRONYM)
+        .limit(1)
     ).scalar_one_or_none()
     if university_id is None:
         return

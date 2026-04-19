@@ -3,7 +3,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from app.models.evaluations_analysis import AnalysisSentimentLabel
-from app.services.evaluations.analysis_aggregation import EvaluationAnalysisAggregationService
+from app.services.evaluations.analysis_aggregation import (
+    EvaluationAnalysisAggregationService,
+)
 
 
 def test_build_top_keywords_excludes_domain_generic_terms() -> None:

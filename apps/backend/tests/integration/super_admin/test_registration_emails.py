@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 from app.models.audit_log import AuditLog
-from app.models.university import RegistrationRequestStatus, UniversityRegistrationRequest
+from app.models.university import (
+    RegistrationRequestStatus,
+    UniversityRegistrationRequest,
+)
 from app.models.user import User
 from fastapi import status
 from httpx import AsyncClient

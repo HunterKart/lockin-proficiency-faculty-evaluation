@@ -12,7 +12,13 @@ from sqlalchemy.orm import selectinload
 from app.api.responses import error_response
 from app.core import timezone
 from app.db.session import get_session
-from app.models.academic import Modality, SchoolTerm, SchoolYear, SubjectOffering, TermSemester
+from app.models.academic import (
+    Modality,
+    SchoolTerm,
+    SchoolYear,
+    SubjectOffering,
+    TermSemester,
+)
 from app.models.evaluations import EvaluationPeriod
 from app.models.role import RoleName
 from app.models.user import User
@@ -75,7 +81,8 @@ def _serialize_school_year(
     is_active = _is_school_year_active(year=year, current_year=current_year)
     can_retire = is_active and year.id not in (linked_school_year_ids or set())
     terms = sorted(
-        year.terms, key=lambda term: TERM_SEMESTER_ORDER[_resolve_term_semester(term.semester)]
+        year.terms,
+        key=lambda term: TERM_SEMESTER_ORDER[_resolve_term_semester(term.semester)],
     )
     return SchoolYearRead(
         id=year.id,

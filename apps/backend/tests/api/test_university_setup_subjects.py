@@ -86,7 +86,10 @@ async def test_list_subjects_returns_only_current_university_subjects(
     response = await api_client.get('/api/v1/university-admin/university-setup/subjects')
 
     assert response.status_code == status.HTTP_200_OK, response.text
-    assert [item['courseCode'] for item in response.json()['subjects']] == ['ENGL 100', 'MATH 100']
+    assert [item['courseCode'] for item in response.json()['subjects']] == [
+        'ENGL 100',
+        'MATH 100',
+    ]
 
 
 @pytest.mark.asyncio
@@ -108,7 +111,10 @@ async def test_create_update_and_delete_subject(
 
     update_response = await api_client.patch(
         f'/api/v1/university-admin/university-setup/subjects/{created["id"]}',
-        json={'courseCode': 'ENGL 101', 'descriptiveTitle': 'Advanced Communication Arts'},
+        json={
+            'courseCode': 'ENGL 101',
+            'descriptiveTitle': 'Advanced Communication Arts',
+        },
     )
     assert update_response.status_code == status.HTTP_200_OK, update_response.text
     assert update_response.json()['courseCode'] == 'ENGL 101'
@@ -255,7 +261,13 @@ async def test_analyze_subjects_import_flags_invalid_headers_and_duplicate_codes
 
     invalid_header_response = await api_client.post(
         '/api/v1/university-admin/university-setup/subjects/import/analyze',
-        files={'file': ('subjects.csv', 'code,title\nCHEM101,General Chemistry\n', 'text/csv')},
+        files={
+            'file': (
+                'subjects.csv',
+                'code,title\nCHEM101,General Chemistry\n',
+                'text/csv',
+            )
+        },
     )
     assert invalid_header_response.status_code == status.HTTP_202_ACCEPTED, (
         invalid_header_response.text

@@ -850,7 +850,10 @@ async def test_failed_run_rerun_reuses_run_id_and_rematerializes_results_cleanly
             await db_session.execute(
                 select(EvaluationSubjectResult)
                 .where(EvaluationSubjectResult.run_id == run.id)
-                .order_by(EvaluationSubjectResult.faculty_id, EvaluationSubjectResult.subject_id)
+                .order_by(
+                    EvaluationSubjectResult.faculty_id,
+                    EvaluationSubjectResult.subject_id,
+                )
             )
         )
         .scalars()

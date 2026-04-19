@@ -94,7 +94,11 @@ def test_tracked_layout_rejects_misplaced_frontend_code() -> None:
 
 
 def test_tracked_layout_allows_gitattributes_root_file() -> None:
-    tracked_paths = ['.gitattributes', 'apps/backend/app/main.py', 'apps/frontend/src/App.tsx']
+    tracked_paths = [
+        '.gitattributes',
+        'apps/backend/app/main.py',
+        'apps/frontend/src/App.tsx',
+    ]
     roots = {'apps'}
 
     findings = repo_sanity.tracked_layout_findings(tracked_paths, roots)

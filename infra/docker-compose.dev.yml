@@ -1,3 +1,12 @@
+x-backend-build: &backend_build
+  context: ../apps/backend
+  dockerfile: Dockerfile
+  network: host
+  args:
+    REQUIREMENTS_FILE: requirements-docker-dev.txt
+
+x-backend-image: &backend_image proficiency-backend-dev:local
+
 services:
   db:
     build:
@@ -56,12 +65,7 @@ services:
       - redis_data:/data
 
   worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
+    image: *backend_image
     working_dir: /app
     env_file:
       - ./.env
@@ -81,12 +85,7 @@ services:
         condition: service_healthy
 
   import-worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
+    image: *backend_image
     working_dir: /app
     env_file:
       - ./.env
@@ -107,12 +106,7 @@ services:
         condition: service_healthy
 
   analysis-worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
+    image: *backend_image
     working_dir: /app
     env_file:
       - ./.env
@@ -132,12 +126,7 @@ services:
         condition: service_healthy
 
   analysis-ml-worker:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
+    image: *backend_image
     working_dir: /app
     env_file:
       - ./.env
@@ -157,12 +146,8 @@ services:
         condition: service_healthy
 
   backend:
-    build:
-      context: ../apps/backend
-      dockerfile: Dockerfile
-      network: host
-      args:
-        REQUIREMENTS_FILE: requirements-docker-dev.txt
+    image: *backend_image
+    build: *backend_build
     working_dir: /app
     env_file:
       - ./.env

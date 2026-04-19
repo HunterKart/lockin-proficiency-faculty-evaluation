@@ -68,7 +68,10 @@ async def test_rollover_reconciliation_creates_current_year_for_live_universitie
     )
 
     assert result.year_start == 2027
-    assert result.changed_university_ids == (active_university.id, inactive_university.id)
+    assert result.changed_university_ids == (
+        active_university.id,
+        inactive_university.id,
+    )
 
     active_year = await _load_school_year(
         db_session,

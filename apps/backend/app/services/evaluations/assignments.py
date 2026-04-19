@@ -666,7 +666,11 @@ class AssignmentsService(BaseEvaluationService):
         def _sort_key(period: EvaluationPeriod) -> tuple[int, int, int, datetime, int]:
             school_year = period.term.school_year if period.term is not None else None
             semester = period.term.semester if period.term is not None else None
-            semester_rank = {TermSemester.FIRST: 0, TermSemester.SECOND: 1, TermSemester.SUMMER: 2}
+            semester_rank = {
+                TermSemester.FIRST: 0,
+                TermSemester.SECOND: 1,
+                TermSemester.SUMMER: 2,
+            }
             assessment_rank = {'midterm': 0, 'final': 1}
             return (
                 school_year.year_start if school_year is not None else 0,

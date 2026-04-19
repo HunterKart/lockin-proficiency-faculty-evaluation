@@ -447,7 +447,10 @@ async def test_dashboard_summary_recent_activity_includes_lifecycle_events_from_
 
     payload = response.json()
     actions = [item['action'] for item in payload['recentActivity']]
-    assert actions == ['UNIVERSITY_ADMIN_INVITATION_COMPLETED', 'REGISTRATION_SUBMITTED']
+    assert actions == [
+        'UNIVERSITY_ADMIN_INVITATION_COMPLETED',
+        'REGISTRATION_SUBMITTED',
+    ]
 
     submitted_item = next(
         item for item in payload['recentActivity'] if item['action'] == 'REGISTRATION_SUBMITTED'

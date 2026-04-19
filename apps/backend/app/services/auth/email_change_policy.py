@@ -204,7 +204,9 @@ class EmailChangePolicyService:
         pipe.zadd(accepted_key, {str(now.timestamp()): now.timestamp()})
         pipe.expire(accepted_key, ACCEPTED_WINDOW_SECONDS)
         pipe.setex(
-            self._cooldown_key(identifier), self._cooldown_seconds, str(cooldown_until.timestamp())
+            self._cooldown_key(identifier),
+            self._cooldown_seconds,
+            str(cooldown_until.timestamp()),
         )
         await pipe.execute()
 

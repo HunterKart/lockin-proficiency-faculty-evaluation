@@ -10,7 +10,10 @@ from app.api.responses import error_response
 from app.db.session import get_session
 from app.models.role import RoleName
 from app.models.user import User
-from app.schemas.super_admin_dashboard import SuperAdminDashboardSummary, UniversityGrowthResponse
+from app.schemas.super_admin_dashboard import (
+    SuperAdminDashboardSummary,
+    UniversityGrowthResponse,
+)
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.registration.dashboard import (

@@ -161,7 +161,9 @@ def criterion_weight_map(
     return result
 
 
-def _structure_from_payload(payload: dict[str, object]) -> HistoricalTemplateStructure | None:
+def _structure_from_payload(
+    payload: dict[str, object],
+) -> HistoricalTemplateStructure | None:
     likert_scale = payload.get('likert_scale')
     criteria_payload = payload.get('criteria')
     questions_payload = payload.get('questions')

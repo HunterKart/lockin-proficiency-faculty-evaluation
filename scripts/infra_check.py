@@ -94,13 +94,38 @@ def render_compose_config(label: str, *args: str) -> tuple[str | None, list[str]
 
 
 def service_block(compose_output: str, service_name: str) -> str | None:
-    pattern = re.compile(
-        rf'(?ms)^  {re.escape(service_name)}:\n(?P<body>(?:    .*\n|    \n)*)'
-    )
-    match = pattern.search(compose_output)
+    lines = compose_output.splitlines(keepends=True)
+    header = f'  {service_name}:\n'
+
+    for index, line in enumerate(lines):
+        if line != header:
+            continue
+
+        body_lines: list[str] = []
+        for body_line in lines[index + 1 :]:
+            if body_line.startswith('  ') and not body_line.startswith('    '):
+                break
+            if body_line.strip() == '':
+                body_lines.append(body_line)
+                continue
+            if not body_line.startswith('    '):
+                break
+            body_lines.append(body_line)
+
+        return ''.join(body_lines)
+
+    return None
+
+
+def image_for_service(compose_output: str, service_name: str) -> str | None:
+    body = service_block(compose_output, service_name)
+    if body is None:
+        return None
+
+    match = re.search(r'^    image: (.+)$', body, re.M)
     if match is None:
         return None
-    return match.group('body')
+    return match.group(1).strip()
 
 
 def validate_worker_topology(label: str, compose_output: str) -> list[str]:
@@ -124,6 +149,79 @@ def validate_worker_topology(label: str, compose_output: str) -> list[str]:
                 errors.append(
                     f'{label}: service `{service_name}` does not match expected topology pattern `{pattern}`'
                 )
+    return errors
+
+
+def validate_dokploy_backend_image_reuse(label: str, compose_output: str) -> list[str]:
+    shared_services = (
+        'backend',
+        'worker',
+        'import-worker',
+        'analysis-worker',
+        'analysis-ml-worker',
+    )
+
+    errors: list[str] = []
+    images: dict[str, str] = {}
+
+    for service_name in shared_services:
+        body = service_block(compose_output, service_name)
+        if body is None:
+            errors.append(f'{label}: missing required service `{service_name}` in rendered compose')
+            continue
+
+        image = image_for_service(compose_output, service_name)
+        if image is None:
+            errors.append(f'{label}: service `{service_name}` must render a shared backend image')
+        else:
+            images[service_name] = image
+
+    backend_body = service_block(compose_output, 'backend')
+    if backend_body is not None:
+        if re.search(r'^    build:\n', backend_body, re.M) is None:
+            errors.append(f'{label}: service `backend` must remain the single backend build owner')
+        if re.search(r'^    pull_policy: build$', backend_body, re.M) is None:
+            errors.append(
+                f'{label}: service `backend` must force local builds with `pull_policy: build`'
+            )
+
+    for service_name in shared_services[1:]:
+        body = service_block(compose_output, service_name)
+        if body is not None and re.search(r'^    build:\n', body, re.M) is not None:
+            errors.append(
+                f'{label}: service `{service_name}` must not render its own backend build block'
+            )
+
+    if len(images) == len(shared_services):
+        shared_image = images['backend']
+        mismatched = sorted(
+            service_name for service_name, image in images.items() if image != shared_image
+        )
+        if mismatched:
+            errors.append(
+                f'{label}: backend and workers must reuse one shared backend image, mismatched services: '
+                + ', '.join(mismatched)
+            )
+
+    import_worker_body = service_block(compose_output, 'import-worker')
+    if import_worker_body is not None and (
+        '/app/var/university_setup_imports' not in import_worker_body
+    ):
+        errors.append(
+            f'{label}: service `import-worker` must keep the shared import staging volume mount'
+        )
+
+    backend_body = service_block(compose_output, 'backend')
+    if backend_body is not None:
+        for required_mount in (
+            '/app/app/static/uploads',
+            '/app/var/university_setup_imports',
+        ):
+            if required_mount not in backend_body:
+                errors.append(
+                    f'{label}: service `backend` must keep required volume mount `{required_mount}`'
+                )
+
     return errors
 
 
@@ -285,6 +383,12 @@ def main() -> int:
                     production_config,
                 )
             )
+            errors.extend(
+                validate_dokploy_backend_image_reuse(
+                    'infra/docker-compose.dokploy.yml (production)',
+                    production_config,
+                )
+            )
 
         staging_config, staging_errors = render_compose_config(
             'infra/docker-compose.dokploy.yml (staging)',
@@ -297,6 +401,12 @@ def main() -> int:
         if staging_config is not None:
             errors.extend(
                 validate_worker_topology(
+                    'infra/docker-compose.dokploy.yml (staging)',
+                    staging_config,
+                )
+            )
+            errors.extend(
+                validate_dokploy_backend_image_reuse(
                     'infra/docker-compose.dokploy.yml (staging)',
                     staging_config,
                 )

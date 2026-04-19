@@ -569,7 +569,10 @@ def _ensure_departments(
             session.execute(
                 sa.select(departments.c.id).where(
                     departments.c.university_id == university_id,
-                    sa.or_(departments.c.short_name == seed.code, departments.c.name == seed.name),
+                    sa.or_(
+                        departments.c.short_name == seed.code,
+                        departments.c.name == seed.name,
+                    ),
                 )
             )
             .mappings()

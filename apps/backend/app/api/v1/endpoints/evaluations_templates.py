@@ -80,7 +80,9 @@ logger = logging.getLogger(__name__)
 SessionUser = Annotated[User, Depends(require_session_user)]
 
 
-def get_templates_service(session: AsyncSession = Depends(get_session)) -> TemplatesService:  # noqa: B008
+def get_templates_service(
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> TemplatesService:
     return TemplatesService(session=session, settings=get_settings())
 
 

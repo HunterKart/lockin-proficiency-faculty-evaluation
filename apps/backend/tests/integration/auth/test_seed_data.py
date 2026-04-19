@@ -17,7 +17,9 @@ password_helper = PasswordHelper()
 
 
 @pytest.mark.asyncio
-async def test_seed_uclm_data_populates_expected_records(db_session: AsyncSession) -> None:
+async def test_seed_uclm_data_populates_expected_records(
+    db_session: AsyncSession,
+) -> None:
     """The seeding helper should provision tenant, roles, and users."""
 
     await seed_uclm(db_session)

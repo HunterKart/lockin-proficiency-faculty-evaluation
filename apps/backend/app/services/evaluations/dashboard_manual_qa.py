@@ -1507,7 +1507,10 @@ def _submission_payload(
     for question in questions:
         if question['type'] == QuestionType.LIKERT.value:
             responses.append(
-                {'question_id': int(question['id']), 'likert_value': likert_values[likert_index]}
+                {
+                    'question_id': int(question['id']),
+                    'likert_value': likert_values[likert_index],
+                }
             )
             likert_index += 1
             continue

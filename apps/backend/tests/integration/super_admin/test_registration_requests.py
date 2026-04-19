@@ -260,7 +260,8 @@ async def test_attachment_download_requires_super_admin_and_matching_request(
     api_client.cookies.clear()
     student, student_password = student_user
     login = await api_client.post(
-        '/api/v1/auth/login', json={'identifier': student.email, 'password': student_password}
+        '/api/v1/auth/login',
+        json={'identifier': student.email, 'password': student_password},
     )
     assert login.status_code == status.HTTP_200_OK
     forbidden = await api_client.get(

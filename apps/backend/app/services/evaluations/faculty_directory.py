@@ -11,7 +11,10 @@ from app.core.config import Settings
 from app.models.academic import SchoolTerm, SchoolYear
 from app.models.department import Department
 from app.models.evaluations import EvaluationPeriod
-from app.models.evaluations_analysis import EvaluationAnalysisRun, EvaluationFacultyResult
+from app.models.evaluations_analysis import (
+    EvaluationAnalysisRun,
+    EvaluationFacultyResult,
+)
 from app.models.role import RoleName
 from app.models.university import University
 from app.models.user import User
@@ -351,8 +354,14 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                 EvaluationAnalysisRun.id,
                 EvaluationAnalysisRun.timeframe_id,
             )
-            .join(EvaluationAnalysisRun, EvaluationAnalysisRun.id == EvaluationFacultyResult.run_id)
-            .join(EvaluationPeriod, EvaluationPeriod.id == EvaluationFacultyResult.period_id)
+            .join(
+                EvaluationAnalysisRun,
+                EvaluationAnalysisRun.id == EvaluationFacultyResult.run_id,
+            )
+            .join(
+                EvaluationPeriod,
+                EvaluationPeriod.id == EvaluationFacultyResult.period_id,
+            )
             .join(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
             .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
             .join(User, User.id == EvaluationFacultyResult.faculty_id)

@@ -35,7 +35,9 @@ def _detail_from_content(content: str) -> str:
     return content.split(':', 1)[1].strip()
 
 
-def _assignment_target(notification: Notification) -> tuple[str | None, dict[str, str] | None]:
+def _assignment_target(
+    notification: Notification,
+) -> tuple[str | None, dict[str, str] | None]:
     if notification.recipient_type == 'Student':
         return '/student/dashboard', {'view': 'home'}
     if notification.recipient_type == 'DepartmentHead':
@@ -45,7 +47,9 @@ def _assignment_target(notification: Notification) -> tuple[str | None, dict[str
     return None, None
 
 
-def _analysis_target(notification: Notification) -> tuple[str | None, dict[str, str] | None]:
+def _analysis_target(
+    notification: Notification,
+) -> tuple[str | None, dict[str, str] | None]:
     if notification.recipient_type == 'Faculty':
         return '/faculty/dashboard', {'view': 'evaluation_insights'}
     if notification.recipient_type == 'DepartmentHead':
@@ -55,13 +59,17 @@ def _analysis_target(notification: Notification) -> tuple[str | None, dict[str, 
     return None, None
 
 
-def _analysis_run_target(notification: Notification) -> tuple[str | None, dict[str, str] | None]:
+def _analysis_run_target(
+    notification: Notification,
+) -> tuple[str | None, dict[str, str] | None]:
     if notification.recipient_type == 'UniversityAdmin':
         return '/university-admin/dashboard', {'view': 'analysis_runs'}
     return None, None
 
 
-def _present_registration_notification(notification: Notification) -> _NotificationPresentation:
+def _present_registration_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     detail = _detail_from_content(notification.content)
     title_map = {
         'UNIVERSITY_REQUEST_APPROVED': f'{detail} approved',
@@ -115,7 +123,9 @@ def _present_registration_notification(notification: Notification) -> _Notificat
     )
 
 
-def _present_assignment_notification(notification: Notification) -> _NotificationPresentation:
+def _present_assignment_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     title_map = {
         'EVALUATION_ASSIGNMENT_SCHEDULED': 'Evaluation assignment scheduled',
         'EVALUATION_ASSIGNMENT_UPDATED': 'Evaluation assignment updated',
@@ -145,7 +155,9 @@ def _present_assignment_notification(notification: Notification) -> _Notificatio
     )
 
 
-def _present_analysis_notification(notification: Notification) -> _NotificationPresentation:
+def _present_analysis_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     title_map = {
         'EVALUATION_ANALYSIS_RUN_FAILED': 'Evaluation analysis run failed',
         'EVALUATION_ANALYSIS_RUN_COMPLETED_PARTIAL': 'Evaluation analysis completed with warnings',
@@ -172,7 +184,9 @@ def _present_analysis_notification(notification: Notification) -> _NotificationP
     )
 
 
-def _present_import_notification(notification: Notification) -> _NotificationPresentation:
+def _present_import_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     metadata = _metadata(notification)
     import_type = str(metadata.get('importType') or 'import').replace('_', ' ')
     import_label = import_type.title()

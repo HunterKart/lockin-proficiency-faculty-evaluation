@@ -427,7 +427,10 @@ async def test_analyze_departments_programs_import_returns_preview_and_duplicate
     assert body['warningCount'] == 2
     assert body['errorCount'] == 0
     assert len(body['duplicateMatches']) == 2
-    assert {match['entityCode'] for match in body['duplicateMatches']} == {'COE', 'BSCHE'}
+    assert {match['entityCode'] for match in body['duplicateMatches']} == {
+        'COE',
+        'BSCHE',
+    }
 
 
 @pytest.mark.asyncio

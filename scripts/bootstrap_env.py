@@ -16,8 +16,9 @@ BACKEND_ENV_DOCKER = ROOT / "apps/backend/.env.docker"
 FRONTEND_ENV = ROOT / "apps/frontend/.env"
 FRONTEND_ENV_DOCKER = ROOT / "apps/frontend/.env.docker"
 INFRA_ENV = ROOT / "infra/.env"
-
-FIXED_REDIS_PASSWORD = "proficiency_redis"
+DEFAULT_MYSQL_DATABASE = "proficiency_database"
+DEFAULT_MYSQL_USER = "proficiency"
+DEFAULT_REDIS_DB = "0"
 
 
 def read_text(path: Path) -> str:
@@ -168,28 +169,63 @@ def existing_non_placeholder_secret() -> str | None:
     return None
 
 
-def build_sqlalchemy_url(url: str, host: str) -> str:
+def generated_stack_credentials() -> dict[str, str]:
+    return {
+        "MYSQL_ROOT_PASSWORD": secrets.token_urlsafe(24),
+        "MYSQL_DATABASE": DEFAULT_MYSQL_DATABASE,
+        "MYSQL_USER": DEFAULT_MYSQL_USER,
+        "MYSQL_PASSWORD": secrets.token_urlsafe(24),
+        "REDIS_PASSWORD": secrets.token_urlsafe(24),
+        "REDIS_DB": DEFAULT_REDIS_DB,
+    }
+
+
+def resolve_stack_credentials() -> dict[str, str]:
+    values = env_map(read_text(INFRA_ENV))
+    return {
+        "MYSQL_ROOT_PASSWORD": values.get("MYSQL_ROOT_PASSWORD", ""),
+        "MYSQL_DATABASE": values.get("MYSQL_DATABASE", DEFAULT_MYSQL_DATABASE),
+        "MYSQL_USER": values.get("MYSQL_USER", DEFAULT_MYSQL_USER),
+        "MYSQL_PASSWORD": values.get("MYSQL_PASSWORD", ""),
+        "REDIS_PASSWORD": values.get("REDIS_PASSWORD", ""),
+        "REDIS_DB": values.get("REDIS_DB", DEFAULT_REDIS_DB),
+    }
+
+
+def build_sqlalchemy_url(
+    url: str,
+    host: str,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+    database: str | None = None,
+) -> str:
     parsed = urlsplit(url)
     if not parsed.scheme or not parsed.netloc:
         return url
 
     userinfo = ""
-    if parsed.username is not None:
-        userinfo = quote(parsed.username, safe="")
-        if parsed.password is not None:
-            userinfo += f":{quote(parsed.password, safe='')}"
+    resolved_username = parsed.username if username is None else username
+    resolved_password = parsed.password if password is None else password
+    if resolved_username is not None:
+        userinfo = quote(resolved_username, safe="")
+        if resolved_password is not None:
+            userinfo += f":{quote(resolved_password, safe='')}"
         userinfo += "@"
 
     port = f":{parsed.port}" if parsed.port else ""
     new_netloc = f"{userinfo}{host}{port}"
-    return urlunsplit((parsed.scheme, new_netloc, parsed.path, parsed.query, parsed.fragment))
+    path = parsed.path
+    if database:
+        path = f"/{database}"
+    return urlunsplit((parsed.scheme, new_netloc, path, parsed.query, parsed.fragment))
 
 
-def build_redis_url(url: str, host: str, password: str) -> str:
+def build_redis_url(url: str, host: str, password: str, db_index: str) -> str:
     parsed = urlsplit(url)
     scheme = parsed.scheme or "redis"
     port = parsed.port or 6379
-    path = parsed.path or "/0"
+    path = f"/{db_index}"
     query = parsed.query
     fragment = parsed.fragment
 
@@ -210,6 +246,7 @@ def backend_updates_from_content(
     db_host: str,
     redis_host: str,
     secret_key: str,
+    stack_credentials: dict[str, str],
 ) -> dict[str, str]:
     values = env_map(content)
 
@@ -219,14 +256,34 @@ def backend_updates_from_content(
 
     return {
         "DATABASE_URL": (
-            build_sqlalchemy_url(database_url, db_host) if database_url else database_url
+            build_sqlalchemy_url(
+                database_url,
+                db_host,
+                username=stack_credentials["MYSQL_USER"],
+                password=stack_credentials["MYSQL_PASSWORD"],
+                database=stack_credentials["MYSQL_DATABASE"],
+            )
+            if database_url
+            else database_url
         ),
-        "ALEMBIC_DATABASE_URL": build_sqlalchemy_url(alembic_database_url, db_host)
+        "ALEMBIC_DATABASE_URL": build_sqlalchemy_url(
+            alembic_database_url,
+            db_host,
+            username=stack_credentials["MYSQL_USER"],
+            password=stack_credentials["MYSQL_PASSWORD"],
+            database=stack_credentials["MYSQL_DATABASE"],
+        )
         if alembic_database_url
         else alembic_database_url,
         "REDIS_HOST": redis_host,
-        "REDIS_PASSWORD": FIXED_REDIS_PASSWORD,
-        "REDIS_URL": build_redis_url(redis_url, redis_host, FIXED_REDIS_PASSWORD),
+        "REDIS_PASSWORD": stack_credentials["REDIS_PASSWORD"],
+        "REDIS_DB": stack_credentials["REDIS_DB"],
+        "REDIS_URL": build_redis_url(
+            redis_url,
+            redis_host,
+            stack_credentials["REDIS_PASSWORD"],
+            stack_credentials["REDIS_DB"],
+        ),
         "SECRET_KEY": secret_key,
     }
 
@@ -265,16 +322,14 @@ def sync_missing_env_keys(
     return inserted_keys
 
 
-def ensure_infra_env() -> None:
+def ensure_infra_env() -> dict[str, str]:
     if INFRA_ENV.exists():
-        sync_missing_env_keys(
-            INFRA_ENV,
-            INFRA_ENV_EXAMPLE,
-            {"REDIS_PASSWORD": FIXED_REDIS_PASSWORD},
-        )
-        return
+        sync_missing_env_keys(INFRA_ENV, INFRA_ENV_EXAMPLE)
+        return resolve_stack_credentials()
     create_from_template(INFRA_ENV, INFRA_ENV_EXAMPLE)
-    patch_env_file(INFRA_ENV, {"REDIS_PASSWORD": FIXED_REDIS_PASSWORD})
+    generated_credentials = generated_stack_credentials()
+    patch_env_file(INFRA_ENV, generated_credentials)
+    return generated_credentials
 
 
 def ensure_frontend_envs() -> None:
@@ -296,6 +351,7 @@ def ensure_frontend_envs() -> None:
 
 def ensure_backend_envs() -> None:
     secret_key = existing_non_placeholder_secret() or secrets.token_hex(32)
+    stack_credentials = resolve_stack_credentials()
     backend_example_content = read_text(BACKEND_ENV_EXAMPLE)
 
     local_backend_overrides = backend_updates_from_content(
@@ -303,12 +359,14 @@ def ensure_backend_envs() -> None:
         db_host="127.0.0.1",
         redis_host="127.0.0.1",
         secret_key=secret_key,
+        stack_credentials=stack_credentials,
     )
     docker_backend_overrides = backend_updates_from_content(
         backend_example_content,
         db_host="db",
         redis_host="redis",
         secret_key=secret_key,
+        stack_credentials=stack_credentials,
     )
 
     backend_created = False

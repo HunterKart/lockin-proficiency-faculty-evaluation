@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 from app.core.config import Settings
-from app.services.evaluations.analysis_keyphrases import AnalysisKeyphraseSpacyModelError
+from app.services.evaluations.analysis_keyphrases import (
+    AnalysisKeyphraseSpacyModelError,
+)
 
 MODULE_PATH = (
     Path(__file__).resolve().parents[2] / 'scripts' / 'bootstrap_analysis_keyphrase_assets.py'

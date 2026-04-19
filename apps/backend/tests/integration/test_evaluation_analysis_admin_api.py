@@ -6,7 +6,13 @@ from decimal import Decimal
 import app.api.v1.endpoints.evaluations_analysis as analysis_endpoint_module
 import app.services.evaluations.analysis_alerts as analysis_alerts_module
 import pytest
-from app.models.academic import SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
+from app.models.academic import (
+    SchoolTerm,
+    SchoolYear,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
 from app.models.audit_log import AuditLog
 from app.models.evaluations import (
     EvaluationPeriod,
@@ -45,7 +51,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from tests.api.conftest import ADMIN_PIN, AdminContext, _create_context_user, login_admin
+from tests.api.conftest import (
+    ADMIN_PIN,
+    AdminContext,
+    _create_context_user,
+    login_admin,
+)
 from tests.integration.test_evaluation_analysis_runs import (
     _analysis_test_settings,
     _create_template_version,

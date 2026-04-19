@@ -585,7 +585,8 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
                 EvaluationAISuggestionRun.filter_fingerprint == filter_fingerprint,
             )
             .order_by(
-                EvaluationAISuggestionRun.created_at.desc(), EvaluationAISuggestionRun.id.desc()
+                EvaluationAISuggestionRun.created_at.desc(),
+                EvaluationAISuggestionRun.id.desc(),
             )
             .limit(1)
         )
@@ -773,7 +774,8 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
         items = (
             await self.session.scalars(
                 base_stmt.order_by(
-                    EvaluationAISuggestionRun.created_at.desc(), EvaluationAISuggestionRun.id.desc()
+                    EvaluationAISuggestionRun.created_at.desc(),
+                    EvaluationAISuggestionRun.id.desc(),
                 )
                 .offset((normalized_page - 1) * normalized_page_size)
                 .limit(normalized_page_size)
@@ -920,9 +922,15 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
             ('Target faculty', detail.scope.faculty_name),
             ('Academic year', self._format_pdf_label(detail.period.school_year_label)),
             ('Semester', self._format_pdf_label(detail.period.semester)),
-            ('Assessment period', self._format_pdf_label(detail.period.assessment_period)),
+            (
+                'Assessment period',
+                self._format_pdf_label(detail.period.assessment_period),
+            ),
             ('Subject', subject_label),
-            ('Evaluator source', self._humanize_evaluator_source(detail.evaluator_source.selected)),
+            (
+                'Evaluator source',
+                self._humanize_evaluator_source(detail.evaluator_source.selected),
+            ),
             ('Respondents', str(detail.respondent_count)),
             ('Model', detail.model_name),
         ]
