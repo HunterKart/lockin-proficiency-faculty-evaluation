@@ -46,7 +46,7 @@ from app.schemas.university_setup import (
     EnrollmentTermRecordsResponse,
     EnrollmentTermsResponse,
     EnrollmentUpdateRequest,
-    HistoricalEvaluationArchivesResponse,
+    HistoricalEvaluationArchiveGroupsResponse,
     HistoricalEvaluationsImportApplyRequest,
     HistoricalEvaluationsImportMetadata,
     HistoricalEvaluationsImportRevalidateRequest,
@@ -633,17 +633,18 @@ async def apply_enrollment_import(
 
 @router.get(
     '/historical-evaluations/archives',
-    response_model=HistoricalEvaluationArchivesResponse,
+    response_model=HistoricalEvaluationArchiveGroupsResponse,
 )
 async def list_historical_evaluation_archives(
     request: Request,
     user: SessionUser,
     q: str = Query(default=''),
     academic_year: str = Query(default='all', alias='academicYear'),
+    semester: str = Query(default='all'),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, alias='pageSize', ge=1, le=100),
     session: AsyncSession = Depends(get_session),  # noqa: B008
-) -> HistoricalEvaluationArchivesResponse | Response:
+) -> HistoricalEvaluationArchiveGroupsResponse | Response:
     denied = await _ensure_university_admin(request=request, session=session, user=user)
     if denied is not None:
         return denied
@@ -653,6 +654,7 @@ async def list_historical_evaluation_archives(
             university_id=user.university_id,
             search_query=q,
             academic_year_filter=academic_year,
+            semester_filter=semester,
             page=page,
             page_size=page_size,
         )
@@ -901,6 +903,35 @@ async def download_historical_evaluation_archive(
     response = StreamingResponse(
         io.BytesIO(payload),
         media_type='text/csv; charset=utf-8',
+    )
+    response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+@router.get('/historical-evaluations/archive-groups/download')
+async def download_historical_evaluation_archive_group(
+    request: Request,
+    user: SessionUser,
+    academic_year: str = Query(..., alias='academicYear'),
+    semester: str = Query(...),
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+) -> Response:
+    denied = await _ensure_university_admin(request=request, session=session, user=user)
+    if denied is not None:
+        return denied
+    service = UniversitySetupService(session)
+    try:
+        payload, filename = await service.export_historical_evaluation_archive_group_zip(
+            university_id=user.university_id,
+            academic_year_label=academic_year,
+            semester_label=semester,
+        )
+    except UniversitySetupServiceError as exc:
+        return _service_error_response(request, exc)
+
+    response = StreamingResponse(
+        io.BytesIO(payload),
+        media_type='application/zip',
     )
     response.headers['Content-Disposition'] = f'attachment; filename="{filename}"'
     return response

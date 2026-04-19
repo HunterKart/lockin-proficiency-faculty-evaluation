@@ -20,7 +20,7 @@ import {
   analyzeHistoricalEvaluationsImport,
   applyHistoricalEvaluationsImport,
   discardHistoricalEvaluationsImportSession,
-  downloadHistoricalEvaluationArchive,
+  downloadHistoricalEvaluationArchiveGroup,
   downloadHistoricalEvaluationsImportTemplate,
   getActiveHistoricalEvaluationsImportSession,
   getHistoricalEvaluationsImportSession,
@@ -410,6 +410,11 @@ function formatEvaluatorSourceLabel(value: HistoricalEvaluatorSource | null): st
   return 'Legacy'
 }
 
+function formatJoinedLabels(values: string[], emptyLabel = 'None'): string {
+  if (values.length === 0) return emptyLabel
+  return values.join(', ')
+}
+
 function getTemplateRequirementCopy(
   importMode: HistoricalImportMode | null,
   evaluatorSource: HistoricalEvaluatorSource,
@@ -668,16 +673,18 @@ export default function HistoricalDataPage(): JSX.Element {
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
   const [academicYearFilter, setAcademicYearFilter] = useState('all')
+  const [semesterFilter, setSemesterFilter] = useState('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(5)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [isDragging, setIsDragging] = useState(false)
   const [templateRecoveryChoiceOpen, setTemplateRecoveryChoiceOpen] = useState(false)
-  const [downloadingArchiveId, setDownloadingArchiveId] = useState<number | null>(null)
+  const [downloadingArchiveGroupKey, setDownloadingArchiveGroupKey] = useState<string | null>(null)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
   const archivesListQueryKey = useMemo(
-    () => [...QUERY_KEY, debouncedSearch, academicYearFilter, page, pageSize] as const,
-    [academicYearFilter, debouncedSearch, page, pageSize],
+    () =>
+      [...QUERY_KEY, debouncedSearch, academicYearFilter, semesterFilter, page, pageSize] as const,
+    [academicYearFilter, debouncedSearch, page, pageSize, semesterFilter],
   )
 
   const archivesQuery = useQuery({
@@ -686,6 +693,7 @@ export default function HistoricalDataPage(): JSX.Element {
       listHistoricalEvaluationArchives({
         q: debouncedSearch,
         academicYear: academicYearFilter,
+        semester: semesterFilter,
         page,
         pageSize,
       }),
@@ -693,7 +701,10 @@ export default function HistoricalDataPage(): JSX.Element {
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
-  const archives = useMemo(() => archivesQuery.data?.archives ?? [], [archivesQuery.data?.archives])
+  const archiveGroups = useMemo(
+    () => archivesQuery.data?.groups ?? [],
+    [archivesQuery.data?.groups],
+  )
   const historicalReadiness = useMemo(
     () =>
       readinessQuery.data?.items.find((item) => item.view === 'university_setup_historical_data') ??
@@ -825,7 +836,8 @@ export default function HistoricalDataPage(): JSX.Element {
     [selectedTemplate],
   )
   const importSession = importSessionQuery.data
-  const hasActiveTableFilters = search.trim().length > 0 || academicYearFilter !== 'all'
+  const hasActiveTableFilters =
+    search.trim().length > 0 || academicYearFilter !== 'all' || semesterFilter !== 'all'
   const templateRequirementCopy = useMemo(
     () => getTemplateRequirementCopy(importState.importMode, importState.uploadSource),
     [importState.importMode, importState.uploadSource],
@@ -840,11 +852,11 @@ export default function HistoricalDataPage(): JSX.Element {
     const years = Array.from(
       new Set([
         ...academicSchoolYears.map((year) => `${year.year_start}-${year.year_end}`),
-        ...archives.map((archive) => archive.academicYearLabel),
+        ...archiveGroups.map((archiveGroup) => archiveGroup.academicYearLabel),
       ]),
     ).sort((a, b) => b.localeCompare(a))
     return years.map((academicYear) => ({ value: academicYear, label: academicYear }))
-  }, [academicSchoolYears, archives])
+  }, [academicSchoolYears, archiveGroups])
 
   const importSemesterOptions = useMemo(() => {
     const selectedYear = academicSchoolYears.find(
@@ -854,11 +866,11 @@ export default function HistoricalDataPage(): JSX.Element {
     if (selectedYear) {
       selectedYear.terms.forEach((term) => values.add(term.label))
     }
-    archives
-      .filter((archive) => archive.academicYearLabel === importState.academicYearLabel)
-      .forEach((archive) => {
-        if (archive.semesterLabel.trim().length > 0) {
-          values.add(archive.semesterLabel)
+    archiveGroups
+      .filter((archiveGroup) => archiveGroup.academicYearLabel === importState.academicYearLabel)
+      .forEach((archiveGroup) => {
+        if (archiveGroup.semesterLabel.trim().length > 0) {
+          values.add(archiveGroup.semesterLabel)
         }
       })
     if (!values.size) {
@@ -868,7 +880,7 @@ export default function HistoricalDataPage(): JSX.Element {
       { value: '', label: 'Select semester' },
       ...Array.from(values).map((value) => ({ value, label: value })),
     ]
-  }, [academicSchoolYears, archives, importState.academicYearLabel])
+  }, [academicSchoolYears, archiveGroups, importState.academicYearLabel])
 
   const studentTemplateOptions = useMemo(
     () =>
@@ -913,9 +925,17 @@ export default function HistoricalDataPage(): JSX.Element {
     ]
   }, [archivesQuery.data?.academicYearOptions])
 
+  const semesterOptions = useMemo(() => {
+    const values = archivesQuery.data?.semesterOptions ?? []
+    return [
+      { value: 'all', label: 'All Semesters' },
+      ...values.map((value) => ({ value, label: value })),
+    ]
+  }, [archivesQuery.data?.semesterOptions])
+
   useEffect(() => {
     setPage(1)
-  }, [academicYearFilter, debouncedSearch])
+  }, [academicYearFilter, debouncedSearch, semesterFilter])
 
   useEffect(() => {
     if (!importState.semesterLabel) {
@@ -1023,7 +1043,7 @@ export default function HistoricalDataPage(): JSX.Element {
     }))
   }, [importSession])
 
-  const pageRows = archives
+  const pageRows = archiveGroups
 
   const importStatusErrorMessage = importSessionQuery.isError
     ? resolveApiErrorMessage(importSessionQuery.error, 'Unable to refresh import status.')
@@ -1347,15 +1367,19 @@ export default function HistoricalDataPage(): JSX.Element {
   })
 
   const downloadArchiveMutation = useMutation({
-    mutationFn: async (archiveId: number) => {
-      setDownloadingArchiveId(archiveId)
-      await downloadHistoricalEvaluationArchive(archiveId)
+    mutationFn: async (params: { academicYearLabel: string; semesterLabel: string }) => {
+      const key = `${params.academicYearLabel}::${params.semesterLabel}`
+      setDownloadingArchiveGroupKey(key)
+      await downloadHistoricalEvaluationArchiveGroup({
+        academicYear: params.academicYearLabel,
+        semester: params.semesterLabel,
+      })
     },
     onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to download historical archive.'))
+      toast.error(resolveApiErrorMessage(error, 'Unable to download historical archive group.'))
     },
     onSettled: () => {
-      setDownloadingArchiveId(null)
+      setDownloadingArchiveGroupKey(null)
     },
   })
 
@@ -1531,7 +1555,7 @@ export default function HistoricalDataPage(): JSX.Element {
       <PageSectionIntro
         eyebrow="University Setup"
         title="Historical Evaluations"
-        description="Manage imported historical evaluation archives."
+        description="Manage grouped historical evaluation terms."
         actions={
           <Tooltip>
             <TooltipTrigger asChild>
@@ -1556,38 +1580,50 @@ export default function HistoricalDataPage(): JSX.Element {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search by academic year, semester, source file, or template"
-              aria-label="Search historical evaluation archives"
+              placeholder="Search by academic year, semester, major department, or evaluation form"
+              aria-label="Search historical evaluation archive groups"
               className="h-11 pl-9"
             />
           </div>
         }
         filters={
-          <div className="w-full sm:w-60">
-            <SelectField
-              id="historical-academic-year-filter"
-              label="Academic year filter"
-              labelClassName="sr-only"
-              value={academicYearFilter}
-              onChange={setAcademicYearFilter}
-              options={academicYearOptions}
-              placeholder="All academic years"
-            />
+          <div className="flex w-full flex-col gap-3 sm:flex-row sm:justify-end">
+            <div className="w-full sm:w-60">
+              <SelectField
+                id="historical-academic-year-filter"
+                label="Academic year filter"
+                labelClassName="sr-only"
+                value={academicYearFilter}
+                onChange={setAcademicYearFilter}
+                options={academicYearOptions}
+                placeholder="All academic years"
+              />
+            </div>
+            <div className="w-full sm:w-52">
+              <SelectField
+                id="historical-semester-filter"
+                label="Semester filter"
+                labelClassName="sr-only"
+                value={semesterFilter}
+                onChange={setSemesterFilter}
+                options={semesterOptions}
+                placeholder="All semesters"
+              />
+            </div>
           </div>
         }
       />
 
       <div className="overflow-hidden rounded-xl border border-border bg-background">
-        <Table aria-label="Historical evaluation archives">
+        <Table aria-label="Historical evaluation archive groups">
           <TableHeader>
             <TableRow>
               <TableHead>Academic Year</TableHead>
               <TableHead>Semester</TableHead>
-              <TableHead>Major Department</TableHead>
-              <TableHead>Mode</TableHead>
-              <TableHead>Source</TableHead>
-              <TableHead>Evaluation Form</TableHead>
-              <TableHead>Date Uploaded</TableHead>
+              <TableHead>Major Departments</TableHead>
+              <TableHead>Imports</TableHead>
+              <TableHead>Evaluation Forms</TableHead>
+              <TableHead>Latest Upload</TableHead>
               <TableHead className="w-[72px] text-right">Action</TableHead>
             </TableRow>
           </TableHeader>
@@ -1596,31 +1632,32 @@ export default function HistoricalDataPage(): JSX.Element {
               <SkeletonRows count={5} />
             ) : archivesQuery.isError ? (
               <PageTableMessageRow
-                colSpan={8}
+                colSpan={7}
                 pageSize={pageSize}
                 className="text-center text-sm text-destructive"
               >
-                Unable to load historical evaluation archives.
+                Unable to load historical evaluation terms.
               </PageTableMessageRow>
-            ) : archives.length === 0 ? (
-              <PageTableMessageRow colSpan={8} pageSize={pageSize}>
+            ) : archiveGroups.length === 0 ? (
+              <PageTableMessageRow colSpan={7} pageSize={pageSize}>
                 {hasActiveTableFilters ? (
                   <OperationalDataEmptyState
-                    title="No historical evaluation archives match current filters"
-                    description="Clear search or filters to review more archived imports."
+                    title="No historical evaluation terms match current filters"
+                    description="Clear search or filters to review more grouped historical imports."
                     icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
                     actionLabel="Clear filters"
                     actionVariant="outline"
                     onAction={() => {
                       setSearch('')
                       setAcademicYearFilter('all')
+                      setSemesterFilter('all')
                       setPage(1)
                     }}
                   />
                 ) : (
                   <OperationalDataEmptyState
-                    title="No historical evaluation archives yet"
-                    description="Import past evaluation spreadsheets to create normalized historical archives for analysis and download."
+                    title="No historical evaluation terms yet"
+                    description="Import past evaluation spreadsheets to create grouped historical terms for analysis and download."
                     icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
                     actionLabel={historicalBlockedReason == null ? 'Import' : undefined}
                     onAction={historicalBlockedReason == null ? openImportDialog : undefined}
@@ -1628,55 +1665,75 @@ export default function HistoricalDataPage(): JSX.Element {
                 )}
               </PageTableMessageRow>
             ) : (
-              pageRows.map((archive) => (
-                <TableRow key={archive.id}>
-                  <TableCell className="font-semibold text-foreground">
-                    {archive.academicYearLabel}
-                  </TableCell>
-                  <TableCell className="text-foreground">{archive.semesterLabel}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {archive.majorDepartmentLabel ?? 'Unassigned'}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {formatImportModeLabel(archive.importMode)}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {formatEvaluatorSourceLabel(archive.evaluatorSource)}
-                  </TableCell>
-                  <TableCell>
-                    <p className="text-foreground">
-                      {archive.templateNameSnapshot} · v{archive.templateVersionNumber}
-                    </p>
-                    {archive.groupId ? (
-                      <p className="text-xs text-muted-foreground">Group {archive.groupId}</p>
-                    ) : null}
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    <p>{formatUploadDate(archive.createdAt)}</p>
-                    <p className="text-xs">{archive.sourceLabel}</p>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-8 w-8"
-                      aria-label={`Download archive for ${archive.academicYearLabel} ${archive.semesterLabel}`}
-                      disabled={
-                        !archive.downloadAvailable ||
-                        (downloadArchiveMutation.isPending && downloadingArchiveId === archive.id)
-                      }
-                      onClick={() => downloadArchiveMutation.mutate(archive.id)}
-                    >
-                      <Download className="size-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))
+              pageRows.map((archiveGroup) => {
+                const downloadKey = `${archiveGroup.academicYearLabel}::${archiveGroup.semesterLabel}`
+                return (
+                  <TableRow key={downloadKey}>
+                    <TableCell className="font-semibold text-foreground">
+                      {archiveGroup.academicYearLabel}
+                    </TableCell>
+                    <TableCell className="text-foreground">{archiveGroup.semesterLabel}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {formatJoinedLabels(archiveGroup.majorDepartmentLabels, 'Unassigned')}
+                    </TableCell>
+                    <TableCell>
+                      <p className="text-foreground">
+                        {archiveGroup.archiveCount} file{archiveGroup.archiveCount === 1 ? '' : 's'}{' '}
+                        · {archiveGroup.rowCount} row{archiveGroup.rowCount === 1 ? '' : 's'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Modes:{' '}
+                        {formatJoinedLabels(archiveGroup.importModes.map(formatImportModeLabel))}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Sources:{' '}
+                        {formatJoinedLabels(
+                          archiveGroup.evaluatorSources.map(formatEvaluatorSourceLabel),
+                        )}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <p className="text-foreground">
+                        {formatJoinedLabels(archiveGroup.templateNames, 'No evaluation form')}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      <p>{formatUploadDate(archiveGroup.latestCreatedAt)}</p>
+                      <p className="text-xs">
+                        {archiveGroup.warningCount} warning
+                        {archiveGroup.warningCount === 1 ? '' : 's'} · {archiveGroup.errorCount}{' '}
+                        error{archiveGroup.errorCount === 1 ? '' : 's'}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        aria-label={`Download grouped archive for ${archiveGroup.academicYearLabel} ${archiveGroup.semesterLabel}`}
+                        disabled={
+                          !archiveGroup.downloadAvailable ||
+                          (downloadArchiveMutation.isPending &&
+                            downloadingArchiveGroupKey === downloadKey)
+                        }
+                        onClick={() =>
+                          downloadArchiveMutation.mutate({
+                            academicYearLabel: archiveGroup.academicYearLabel,
+                            semesterLabel: archiveGroup.semesterLabel,
+                          })
+                        }
+                      >
+                        <Download className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                )
+              })
             )}
-            {!archivesQuery.isLoading && !archivesQuery.isError && archives.length > 0
+            {!archivesQuery.isLoading && !archivesQuery.isError && archiveGroups.length > 0
               ? PageTableFillerRows({
-                  colSpan: 8,
+                  colSpan: 7,
                   rowCount: pageRows.length,
                   pageSize,
                 })

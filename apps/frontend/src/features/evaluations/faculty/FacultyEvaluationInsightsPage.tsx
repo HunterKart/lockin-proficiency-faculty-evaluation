@@ -5,6 +5,7 @@ import { ArrowLeft, Eye, RotateCcw, Search } from 'lucide-react'
 import { fetchCurrentUserProfile } from '@/api/auth'
 import {
   getFacultyAnalysisOpenEndedResponses,
+  type AnalysisResultPeriodRecordMetadata,
   type AnalysisResultUiEvaluatorSource,
   type FacultyRecordItem,
 } from '@/api/evaluations/analysis'
@@ -123,10 +124,37 @@ function createDefaultReportState(
   }
 }
 
+function toSelectedResultQuery(period: AnalysisResultPeriodRecordMetadata | null): {
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
+} | null {
+  if (period == null) {
+    return null
+  }
+
+  const assessmentPeriod =
+    period.assessment_period === 'midterm' || period.assessment_period === 'final'
+      ? period.assessment_period
+      : undefined
+
+  return {
+    timeframeId: period.timeframe_id ?? undefined,
+    sourceKind: period.source_kind ?? undefined,
+    schoolYearLabel: period.school_year_label ?? undefined,
+    semester: period.semester ?? undefined,
+    assessmentPeriod,
+  }
+}
+
 export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedTimeframeId, setSelectedTimeframeId] = useState<number | null>(null)
+  const [selectedPeriod, setSelectedPeriod] = useState<AnalysisResultPeriodRecordMetadata | null>(
+    null,
+  )
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -157,10 +185,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
         : undefined,
   })
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
-  const selectedRecord = useMemo(
-    () => records.find((record) => record.period.timeframe_id === selectedTimeframeId) ?? null,
-    [records, selectedTimeframeId],
-  )
+  const selectedResultQuery = useMemo(() => toSelectedResultQuery(selectedPeriod), [selectedPeriod])
   const academicYearOptions = useMemo(
     () =>
       (recordsQuery.data?.filters?.school_year_labels ?? []).map((label) => ({
@@ -208,19 +233,19 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const paginatedRecords = records
 
   const summaryQuery = useQuery({
-    ...facultyAnalysisOverviewQueryOptions({ timeframeId: selectedTimeframeId ?? 0 }),
-    enabled: viewMode === 'summary' && selectedTimeframeId != null,
+    ...facultyAnalysisOverviewQueryOptions(selectedResultQuery ?? {}),
+    enabled: viewMode === 'summary' && selectedResultQuery != null,
   })
   const reportQuery = useQuery({
     ...facultyAnalysisTemplateDetailQueryOptions({
-      timeframeId: selectedTimeframeId ?? 0,
+      ...(selectedResultQuery ?? {}),
       evaluatorSource: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
       subjectId:
         reportState.subjectValue === OVERALL_SUBJECT_VALUE
           ? undefined
           : Number(reportState.subjectValue),
     }),
-    enabled: viewMode === 'report' && selectedTimeframeId != null,
+    enabled: viewMode === 'report' && selectedResultQuery != null,
   })
   const profileQuery = useQuery({
     queryKey: ['auth', 'me'],
@@ -266,7 +291,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }, [reportState.subjectValue, subjectOptions, viewMode])
 
   function openRecord(record: FacultyRecordItem): void {
-    setSelectedTimeframeId(record.period.timeframe_id ?? null)
+    setSelectedPeriod(record.period)
     setSummaryState(createDefaultSummaryState())
     setReportState(createDefaultReportState())
     setViewMode('summary')
@@ -301,7 +326,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleGenerateReport(): void {
-    const activePeriod = reportQuery.data?.period ?? selectedRecord?.period ?? null
+    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
     const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
     if (!activePeriod || !activeScope) {
       return
@@ -695,7 +720,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     const departmentName =
       response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined
     const canGenerateReport =
-      selectedTimeframeId != null &&
+      selectedPeriod != null &&
       !reportQuery.isPending &&
       !profileQuery.isPending &&
       reportQuery.error == null &&
@@ -814,7 +839,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                     'faculty',
                     'open-ended-responses',
                     {
-                      timeframeId: selectedTimeframeId,
+                      ...selectedResultQuery,
                       evaluatorSource: reportState.evaluatorSource,
                       subjectId:
                         reportState.subjectValue !== OVERALL_SUBJECT_VALUE
@@ -824,7 +849,11 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                   ]}
                   loadOpenEndedResponses={({ templateQuestionId, sentiment, page, pageSize }) =>
                     getFacultyAnalysisOpenEndedResponses({
-                      timeframe_id: selectedTimeframeId ?? 0,
+                      timeframe_id: selectedPeriod?.timeframe_id ?? undefined,
+                      source_kind: selectedPeriod?.source_kind ?? undefined,
+                      school_year_label: selectedPeriod?.school_year_label ?? undefined,
+                      semester: selectedPeriod?.semester ?? undefined,
+                      assessment_period: selectedPeriod?.assessment_period ?? undefined,
                       evaluator_source: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
                       subject_id:
                         reportState.subjectValue !== OVERALL_SUBJECT_VALUE

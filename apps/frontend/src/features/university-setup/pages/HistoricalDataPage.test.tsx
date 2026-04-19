@@ -9,7 +9,7 @@ import {
   analyzeHistoricalEvaluationsImport,
   applyHistoricalEvaluationsImport,
   discardHistoricalEvaluationsImportSession,
-  downloadHistoricalEvaluationArchive,
+  downloadHistoricalEvaluationArchiveGroup,
   downloadHistoricalEvaluationsImportTemplate,
   getActiveHistoricalEvaluationsImportSession,
   getHistoricalEvaluationsImportSession,
@@ -97,7 +97,7 @@ vi.mock('@/api/university-admin/historical-evaluations', () => ({
   getActiveHistoricalEvaluationsImportSession: vi.fn(),
   getHistoricalEvaluationsImportSession: vi.fn(),
   listHistoricalEvaluationsImportRows: vi.fn(),
-  downloadHistoricalEvaluationArchive: vi.fn(),
+  downloadHistoricalEvaluationArchiveGroup: vi.fn(),
   downloadHistoricalEvaluationsImportTemplate: vi.fn(),
   revalidateHistoricalEvaluationsImport: vi.fn(),
 }))
@@ -124,7 +124,7 @@ const discardImportMock = vi.mocked(discardHistoricalEvaluationsImportSession)
 const getActiveImportSessionMock = vi.mocked(getActiveHistoricalEvaluationsImportSession)
 const getImportSessionMock = vi.mocked(getHistoricalEvaluationsImportSession)
 const listImportRowsMock = vi.mocked(listHistoricalEvaluationsImportRows)
-const downloadArchiveMock = vi.mocked(downloadHistoricalEvaluationArchive)
+const downloadArchiveGroupMock = vi.mocked(downloadHistoricalEvaluationArchiveGroup)
 const downloadTemplateMock = vi.mocked(downloadHistoricalEvaluationsImportTemplate)
 const revalidateImportMock = vi.mocked(revalidateHistoricalEvaluationsImport)
 const getReadinessMock = vi.mocked(getUniversitySetupReadiness)
@@ -316,32 +316,24 @@ describe('HistoricalDataPage', () => {
     })
 
     listArchivesMock.mockResolvedValue({
-      archives: [
+      groups: [
         {
-          id: 88,
-          sourceKind: 'imported_file',
-          sourceLabel: 'College.xlsx',
-          majorDepartmentId: 301,
-          majorDepartmentLabel: 'College',
           academicYearLabel: '2024-2025',
           semesterLabel: '1st Semester',
-          groupId: 'group-101',
-          importMode: 'shared',
-          evaluatorSource: 'department_head',
-          templateId: 101,
-          templateVersionId: 303,
-          templateVersionNumber: 3,
-          templateNameSnapshot: 'Student Faculty Evaluation',
-          sourcePeriodId: null,
-          createdByUserId: 12,
+          archiveCount: 2,
           rowCount: 25,
           warningCount: 1,
           errorCount: 0,
-          createdAt: '2026-04-05T08:00:00.000Z',
+          latestCreatedAt: '2026-04-05T08:00:00.000Z',
+          majorDepartmentLabels: ['College'],
+          importModes: ['shared'],
+          evaluatorSources: ['department_head'],
+          templateNames: ['Student Faculty Evaluation'],
           downloadAvailable: true,
         },
       ],
       academicYearOptions: ['2024-2025'],
+      semesterOptions: ['1st Semester'],
       pagination: {
         page: 1,
         pageSize: 5,
@@ -372,7 +364,7 @@ describe('HistoricalDataPage', () => {
       sessionId: READY_IMPORT_SESSION.sessionId,
       discarded: true,
     })
-    downloadArchiveMock.mockResolvedValue(undefined)
+    downloadArchiveGroupMock.mockResolvedValue(undefined)
     downloadTemplateMock.mockResolvedValue(undefined)
   })
 
@@ -382,23 +374,27 @@ describe('HistoricalDataPage', () => {
     renderWithQueryClient(<HistoricalDataPage />)
 
     expect(await screen.findByText(/2024-2025/i)).toBeVisible()
-    expect(screen.getByText(/College\.xlsx/i)).toBeVisible()
-    expect(screen.getByText(/^Shared$/i)).toBeVisible()
-    expect(screen.getByText(/^Department Head$/i)).toBeVisible()
+    expect(screen.getByText(/2 files · 25 rows/i)).toBeVisible()
+    expect(screen.getByText(/Modes:\s*Shared/i)).toBeVisible()
+    expect(screen.getByText(/Sources:\s*Department Head/i)).toBeVisible()
 
     await user.click(
       screen.getByRole('button', {
-        name: /Download archive for 2024-2025 1st Semester/i,
+        name: /Download grouped archive for 2024-2025 1st Semester/i,
       }),
     )
 
-    expect(downloadArchiveMock).toHaveBeenCalledWith(88)
+    expect(downloadArchiveGroupMock).toHaveBeenCalledWith({
+      academicYear: '2024-2025',
+      semester: '1st Semester',
+    })
   })
 
   it('hides the empty-state import action when historical prerequisites are not ready', async () => {
     listArchivesMock.mockResolvedValue({
-      archives: [],
+      groups: [],
       academicYearOptions: [],
+      semesterOptions: [],
       pagination: {
         page: 1,
         pageSize: 5,
@@ -422,7 +418,7 @@ describe('HistoricalDataPage', () => {
 
     renderWithQueryClient(<HistoricalDataPage />)
 
-    const emptyState = (await screen.findByText(/No historical evaluation archives yet/i)).closest(
+    const emptyState = (await screen.findByText(/No historical evaluation terms yet/i)).closest(
       'td',
     )
     expect(emptyState).not.toBeNull()

@@ -109,6 +109,10 @@ async def get_faculty_result_summary(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -126,6 +130,10 @@ async def get_faculty_result_summary(
     return await service.get_faculty_summary(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
     )
 
@@ -137,6 +145,10 @@ async def get_faculty_result_detail(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -154,6 +166,10 @@ async def get_faculty_result_detail(
     return await service.get_faculty_detail(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
     )
 
@@ -199,6 +215,10 @@ async def get_faculty_result_dashboard(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
 ) -> FacultyDashboardResponse | Response:
     access_denied = await _ensure_scope_access(
         request=request,
@@ -210,7 +230,14 @@ async def get_faculty_result_dashboard(
     if access_denied is not None:
         return access_denied
 
-    return await service.get_faculty_dashboard(user=user, period_id=period_id)
+    return await service.get_faculty_dashboard(
+        user=user,
+        period_id=period_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
+    )
 
 
 @router.get('/faculty/overview', response_model=FacultyOverviewResponse)
@@ -219,7 +246,11 @@ async def get_faculty_result_overview(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
 ) -> FacultyOverviewResponse | Response:
     access_denied = await _ensure_scope_access(
         request=request,
@@ -231,7 +262,14 @@ async def get_faculty_result_overview(
     if access_denied is not None:
         return access_denied
 
-    return await service.get_faculty_overview(user=user, timeframe_id=timeframe_id)
+    return await service.get_faculty_overview(
+        user=user,
+        timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
+    )
 
 
 @router.get('/faculty/template-detail', response_model=FacultyTemplateDetailResponse)
@@ -240,7 +278,11 @@ async def get_faculty_template_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -264,6 +306,10 @@ async def get_faculty_template_detail(
     return await service.get_faculty_template_detail(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
         subject_id=subject_id,
     )
@@ -275,7 +321,11 @@ async def get_faculty_open_ended_responses(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -305,6 +355,10 @@ async def get_faculty_open_ended_responses(
     return await service.get_faculty_open_ended_responses(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
         subject_id=subject_id,
         template_question_id=template_question_id,
@@ -321,6 +375,10 @@ async def get_department_result_summary(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -345,6 +403,10 @@ async def get_department_result_summary(
     return await service.get_department_summary(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
     )
 
@@ -356,6 +418,10 @@ async def get_department_result_detail(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -380,6 +446,10 @@ async def get_department_result_detail(
     return await service.get_department_detail(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
     )
 
@@ -432,6 +502,10 @@ async def get_department_result_dashboard(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -453,7 +527,15 @@ async def get_department_result_dashboard(
             request_id=_request_id(request),
         )
 
-    return await service.get_department_dashboard(user=user, period_id=period_id, scope=scope)
+    return await service.get_department_dashboard(
+        user=user,
+        period_id=period_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
+        scope=scope,
+    )
 
 
 @router.get('/department/overview', response_model=DepartmentOverviewResponse)
@@ -462,7 +544,11 @@ async def get_department_result_overview(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -487,6 +573,10 @@ async def get_department_result_overview(
     return await service.get_department_overview(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
     )
 
@@ -497,7 +587,11 @@ async def get_department_template_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -540,6 +634,10 @@ async def get_department_template_detail(
     return await service.get_department_template_detail(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
         evaluator_source=evaluator_source,
         subject_id=subject_id,
@@ -552,7 +650,11 @@ async def get_department_open_ended_responses(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultDepartmentScope = Query(  # noqa: B008
         default=AnalysisResultDepartmentScope.DEPARTMENT
     ),
@@ -601,6 +703,10 @@ async def get_department_open_ended_responses(
     return await service.get_department_open_ended_responses(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
         evaluator_source=evaluator_source,
         subject_id=subject_id,
@@ -618,6 +724,10 @@ async def get_university_result_summary(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -635,6 +745,10 @@ async def get_university_result_summary(
     return await service.get_university_summary(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
     )
 
@@ -646,6 +760,10 @@ async def get_university_result_detail(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     evaluator_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
     ),
@@ -663,6 +781,10 @@ async def get_university_result_detail(
     return await service.get_university_detail(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         evaluator_source=evaluator_source,
     )
 
@@ -708,6 +830,10 @@ async def get_university_result_dashboard(
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     period_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -731,6 +857,10 @@ async def get_university_result_dashboard(
     response = await service.get_university_dashboard(
         user=user,
         period_id=period_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
         department_id=department_id,
     )
@@ -748,7 +878,11 @@ async def get_university_open_ended_responses(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -786,6 +920,10 @@ async def get_university_open_ended_responses(
     response = await service.get_university_open_ended_responses(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
         department_id=department_id,
         evaluator_source=evaluator_source,
@@ -808,7 +946,11 @@ async def get_university_result_overview(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -832,6 +974,10 @@ async def get_university_result_overview(
     response = await service.get_university_overview(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
         department_id=department_id,
     )
@@ -849,7 +995,11 @@ async def get_university_template_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
-    timeframe_id: int = Query(..., ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    source_kind: Literal['live_period', 'historical_archive'] | None = Query(default=None),
+    school_year_label: str | None = Query(default=None),
+    semester: str | None = Query(default=None),
+    assessment_period: str | None = Query(default=None),
     scope: AnalysisResultUniversityScope = Query(  # noqa: B008
         default=AnalysisResultUniversityScope.UNIVERSITY
     ),
@@ -883,6 +1033,10 @@ async def get_university_template_detail(
     response = await service.get_university_template_detail(
         user=user,
         timeframe_id=timeframe_id,
+        source_kind=source_kind,
+        school_year_label=school_year_label,
+        semester=semester,
+        assessment_period=assessment_period,
         scope=scope,
         department_id=department_id,
         evaluator_source=evaluator_source,

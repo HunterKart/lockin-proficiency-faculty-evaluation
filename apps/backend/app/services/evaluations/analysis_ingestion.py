@@ -46,6 +46,7 @@ from app.services.evaluations.execution import (
 )
 from app.services.evaluations.historical_analysis_support import (
     criterion_weight_map,
+    historical_archive_evaluator_role,
     load_historical_template_structure,
     section_question_map,
 )
@@ -248,6 +249,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
 
         structure = load_historical_template_structure(archive)
         role_context = self._build_historical_role_context(run=run, archive=archive)
+        evaluator_role = role_context.role
         section_questions = section_question_map(structure)
         records = await self._load_historical_records(record_ids=historical_record_ids)
 
@@ -292,7 +294,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                         (
                             faculty_id,
                             question.template_question_id,
-                            AnalysisEvaluatorRole.STUDENT,
+                            evaluator_role,
                         )
                     )
 
@@ -327,9 +329,13 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         await self._refresh_criterion_accumulators(
             run=run,
             question_keys=question_keys,
-            role_contexts={AnalysisEvaluatorRole.STUDENT: role_context},
+            role_contexts={evaluator_role: role_context},
         )
-        await self._persist_historical_qualitative_responses(run=run, records=records)
+        await self._persist_historical_qualitative_responses(
+            run=run,
+            records=records,
+            evaluator_role=evaluator_role,
+        )
         await self.session.flush()
 
     async def _persist_qualitative_responses(
@@ -449,6 +455,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
         *,
         run: EvaluationAnalysisRun,
         records: list[HistoricalEvaluationRecord],
+        evaluator_role: AnalysisEvaluatorRole,
     ) -> None:
         sentiment_service: AuthoritativeSentimentService | None = None
         keyphrase_service: AnalysisKeyphraseService | None = None
@@ -470,7 +477,7 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
                     faculty_id=int(record.faculty_user_id),
                     subject_id=record.subject_id,
                     subject_offering_id=record.subject_offering_id,
-                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    evaluator_role=evaluator_role,
                     raw_text='',
                     question_prompt_snapshot=response.question_prompt_snapshot,
                     response_text_snapshot=response.response_text,
@@ -714,8 +721,8 @@ class EvaluationAnalysisIngestionService(BaseEvaluationService):
             normalized_weights=run.normalized_weights,
         )
         return _RoleTemplateContext(
-            role=AnalysisEvaluatorRole.STUDENT,
-            template_mode=TemplateMode.SHARED,
+            role=historical_archive_evaluator_role(archive),
+            template_mode=run.form_config_type or TemplateMode.SHARED,
             question_to_criterion={
                 question.template_question_id: int(question.criterion_id)
                 for question in structure.likert_questions

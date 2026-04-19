@@ -12,6 +12,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
@@ -123,8 +124,8 @@ from app.schemas.university_setup import (
     EnrollmentTermSummary,
     EnrollmentUpdateRequest,
     HeadUserOption,
-    HistoricalEvaluationArchiveRead,
-    HistoricalEvaluationArchivesResponse,
+    HistoricalEvaluationArchiveGroupRead,
+    HistoricalEvaluationArchiveGroupsResponse,
     HistoricalEvaluationOpenResponseInput,
     HistoricalEvaluationSectionInput,
     HistoricalEvaluationsImportApplyRequest,
@@ -256,6 +257,27 @@ def _term_recency_order_expression(term_column):
         (term_column == TermSemester.SUMMER.value, 2),
         else_=-1,
     )
+
+
+def _historical_semester_sort_key(label: str | None) -> tuple[int, str]:
+    normalized = (label or '').strip().lower()
+    order = {
+        '1st semester': 0,
+        'first semester': 0,
+        '2nd semester': 1,
+        'second semester': 1,
+        'summer': 2,
+    }.get(normalized, 99)
+    return (order, normalized)
+
+
+def _historical_filename_slug(value: str | None, *, fallback: str) -> str:
+    slug = re.sub(r'[^a-z0-9]+', '-', (value or '').strip().lower()).strip('-')
+    return slug or fallback
+
+
+def _sorted_distinct_strings(values: Iterable[str | None]) -> list[str]:
+    return sorted({value.strip() for value in values if isinstance(value, str) and value.strip()})
 
 
 MAJOR_DEPARTMENT_CODE_DUPLICATE_MESSAGE = (
@@ -750,6 +772,12 @@ class _DepartmentImportContext:
 class _ProgramImportContext:
     program: Program
     action: Literal['created', 'updated', 'skipped']
+
+
+@dataclass(slots=True)
+class _HistoricalArchiveCsvExport:
+    headers: tuple[str, ...]
+    rows: list[list[str]]
 
 
 @dataclass(slots=True)
@@ -2944,19 +2972,23 @@ class UniversitySetupService:
         university_id: int | None,
         search_query: str = '',
         academic_year_filter: str = 'all',
+        semester_filter: str = 'all',
         page: int = 1,
         page_size: int = 25,
-    ) -> HistoricalEvaluationArchivesResponse:
+    ) -> HistoricalEvaluationArchiveGroupsResponse:
         if university_id is None:
-            return HistoricalEvaluationArchivesResponse(
-                archives=[],
+            return HistoricalEvaluationArchiveGroupsResponse(
+                groups=[],
                 academic_year_options=[],
+                semester_options=[],
                 pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
             )
 
         filters = [HistoricalEvaluationArchive.university_id == university_id]
         if academic_year_filter != 'all':
             filters.append(HistoricalEvaluationArchive.academic_year_label == academic_year_filter)
+        if semester_filter != 'all':
+            filters.append(HistoricalEvaluationArchive.semester_label == semester_filter)
         normalized_query = search_query.strip()
         if normalized_query:
             pattern = f'%{normalized_query}%'
@@ -2969,13 +3001,6 @@ class UniversitySetupService:
                     HistoricalEvaluationArchive.major_department_label.ilike(pattern),
                 )
             )
-        total_items = int(
-            await self._session.scalar(
-                select(func.count(HistoricalEvaluationArchive.id)).where(*filters)
-            )
-            or 0
-        )
-        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
         result = await self._session.execute(
             select(HistoricalEvaluationArchive)
             .where(*filters)
@@ -2983,10 +3008,27 @@ class UniversitySetupService:
                 HistoricalEvaluationArchive.created_at.desc(),
                 HistoricalEvaluationArchive.id.desc(),
             )
-            .offset((pagination.page - 1) * pagination.page_size)
-            .limit(pagination.page_size)
         )
         archives = result.scalars().all()
+        grouped_archives: dict[tuple[str, str], list[HistoricalEvaluationArchive]] = {}
+        for archive in archives:
+            grouped_archives.setdefault(
+                (archive.academic_year_label, archive.semester_label),
+                [],
+            ).append(archive)
+        groups = [
+            self._serialize_historical_archive_group(group_archives)
+            for group_archives in grouped_archives.values()
+        ]
+        groups.sort(
+            key=lambda item: (
+                item.latest_created_at,
+                item.academic_year_label,
+                item.semester_label,
+            ),
+            reverse=True,
+        )
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=len(groups))
         academic_year_rows = (
             (
                 await self._session.execute(
@@ -2998,57 +3040,65 @@ class UniversitySetupService:
             .scalars()
             .all()
         )
-        return HistoricalEvaluationArchivesResponse(
-            archives=[
-                HistoricalEvaluationArchiveRead(
-                    id=int(archive.id),
-                    source_kind=archive.source_kind.value,
-                    source_label=archive.source_label,
-                    major_department_id=(
-                        int(archive.major_department_id)
-                        if archive.major_department_id is not None
-                        else None
-                    ),
-                    major_department_label=archive.major_department_label,
-                    academic_year_label=archive.academic_year_label,
-                    semester_label=archive.semester_label,
-                    group_id=archive.group_id,
-                    import_mode=archive.import_mode.value
-                    if archive.import_mode is not None
-                    else None,
-                    evaluator_source=(
-                        archive.evaluator_source.value
-                        if archive.evaluator_source is not None
-                        else None
-                    ),
-                    template_id=int(archive.template_id),
-                    template_version_id=(
-                        int(archive.template_version_id)
-                        if archive.template_version_id is not None
-                        else None
-                    ),
-                    template_version_number=int(archive.template_version_number),
-                    template_name_snapshot=archive.template_name_snapshot,
-                    source_period_id=(
-                        int(archive.source_period_id)
-                        if archive.source_period_id is not None
-                        else None
-                    ),
-                    created_by_user_id=(
-                        int(archive.created_by_user_id)
-                        if archive.created_by_user_id is not None
-                        else None
-                    ),
-                    row_count=int(archive.row_count),
-                    warning_count=int(archive.warning_count),
-                    error_count=int(archive.error_count),
-                    created_at=archive.created_at.isoformat(),
-                    download_available=bool(archive.row_count),
+        semester_rows = (
+            (
+                await self._session.execute(
+                    select(distinct(HistoricalEvaluationArchive.semester_label)).where(
+                        HistoricalEvaluationArchive.university_id == university_id
+                    )
                 )
-                for archive in archives
-            ],
+            )
+            .scalars()
+            .all()
+        )
+        start = (pagination.page - 1) * pagination.page_size
+        end = start + pagination.page_size
+        return HistoricalEvaluationArchiveGroupsResponse(
+            groups=groups[start:end],
             academic_year_options=[str(value) for value in academic_year_rows if value],
+            semester_options=sorted(
+                [str(value) for value in semester_rows if value],
+                key=_historical_semester_sort_key,
+            ),
             pagination=pagination,
+        )
+
+    def _serialize_historical_archive_group(
+        self,
+        archives: list[HistoricalEvaluationArchive],
+    ) -> HistoricalEvaluationArchiveGroupRead:
+        latest_created_at = max(archive.created_at for archive in archives)
+        import_mode_order = {'students_only': 0, 'separate': 1, 'shared': 2}
+        evaluator_source_order = {'student': 0, 'department_head': 1}
+        import_modes = sorted(
+            {archive.import_mode.value for archive in archives if archive.import_mode is not None},
+            key=lambda value: (import_mode_order.get(value, 99), value),
+        )
+        evaluator_sources = sorted(
+            {
+                archive.evaluator_source.value
+                for archive in archives
+                if archive.evaluator_source is not None
+            },
+            key=lambda value: (evaluator_source_order.get(value, 99), value),
+        )
+        return HistoricalEvaluationArchiveGroupRead(
+            academic_year_label=archives[0].academic_year_label,
+            semester_label=archives[0].semester_label,
+            archive_count=len(archives),
+            row_count=sum(int(archive.row_count or 0) for archive in archives),
+            warning_count=sum(int(archive.warning_count or 0) for archive in archives),
+            error_count=sum(int(archive.error_count or 0) for archive in archives),
+            latest_created_at=latest_created_at.isoformat(),
+            major_department_labels=_sorted_distinct_strings(
+                archive.major_department_label for archive in archives
+            ),
+            import_modes=import_modes,
+            evaluator_sources=evaluator_sources,
+            template_names=_sorted_distinct_strings(
+                archive.template_name_snapshot for archive in archives
+            ),
+            download_available=any(bool(archive.row_count) for archive in archives),
         )
 
     async def download_historical_evaluations_import_template(
@@ -5941,6 +5991,112 @@ class UniversitySetupService:
         university_id: int | None,
         archive_id: int,
     ) -> tuple[bytes, str]:
+        archive = await self._load_historical_archive_for_export(
+            university_id=university_id,
+            archive_id=archive_id,
+        )
+        export = await self._build_historical_archive_csv_export(archive)
+        semester_slug = _historical_filename_slug(
+            archive.semester_label,
+            fallback='semester',
+        )
+        filename = f'historical-evaluations-{archive.academic_year_label}-{semester_slug}.csv'
+        return self._encode_historical_csv_export(export), filename
+
+    async def export_historical_evaluation_archive_group_zip(
+        self,
+        *,
+        university_id: int | None,
+        academic_year_label: str,
+        semester_label: str,
+    ) -> tuple[bytes, str]:
+        archives = await self._load_historical_archives_for_group_export(
+            university_id=university_id,
+            academic_year_label=academic_year_label,
+            semester_label=semester_label,
+        )
+        if not archives:
+            raise UniversitySetupServiceError(
+                status_code=404,
+                code='HISTORICAL_EVALUATION_ARCHIVE_GROUP_NOT_FOUND',
+                message='Historical evaluation archive group not found.',
+            )
+
+        major_department_groups: dict[str, list[HistoricalEvaluationArchive]] = defaultdict(list)
+        for archive in archives:
+            major_label = (archive.major_department_label or '').strip() or 'Unassigned'
+            major_department_groups[major_label].append(archive)
+
+        buffer = BytesIO()
+        notices: list[str] = []
+        semester_slug = _historical_filename_slug(semester_label, fallback='semester')
+        year_slug = _historical_filename_slug(academic_year_label, fallback='academic-year')
+        with ZipFile(buffer, mode='w', compression=ZIP_DEFLATED) as archive_zip:
+            for major_label in sorted(major_department_groups):
+                compatible_exports: dict[
+                    tuple[str, ...],
+                    list[tuple[HistoricalEvaluationArchive, _HistoricalArchiveCsvExport]],
+                ] = defaultdict(list)
+                group_archives = sorted(
+                    major_department_groups[major_label],
+                    key=lambda item: (item.created_at, int(item.id)),
+                )
+                for group_archive in group_archives:
+                    csv_export = await self._build_historical_archive_csv_export(group_archive)
+                    compatible_exports[csv_export.headers].append((group_archive, csv_export))
+
+                major_slug = _historical_filename_slug(major_label, fallback='major-department')
+                sorted_export_sets = sorted(
+                    compatible_exports.values(),
+                    key=lambda items: (
+                        items[0][0].created_at,
+                        int(items[0][0].id),
+                    ),
+                )
+                if len(sorted_export_sets) > 1:
+                    notices.append(
+                        f'{major_label}: multiple form layouts were found for this term, '
+                        f'so the export was split into {len(sorted_export_sets)} CSV files.'
+                    )
+
+                for index, export_set in enumerate(sorted_export_sets, start=1):
+                    headers = export_set[0][1].headers
+                    rows: list[list[str]] = []
+                    for _, csv_export in export_set:
+                        rows.extend(csv_export.rows)
+                    export_name = (
+                        f'historical-evaluations-{year_slug}-{semester_slug}-{major_slug}.csv'
+                        if len(sorted_export_sets) == 1
+                        else (
+                            f'historical-evaluations-{year_slug}-{semester_slug}-'
+                            f'{major_slug}-part-{index}.csv'
+                        )
+                    )
+                    archive_zip.writestr(
+                        export_name,
+                        self._encode_historical_csv_export(
+                            _HistoricalArchiveCsvExport(headers=headers, rows=rows)
+                        ),
+                    )
+
+            if notices:
+                archive_zip.writestr(
+                    'README.txt',
+                    (
+                        'Historical Evaluations Export\n\n'
+                        + '\n'.join(f'- {notice}' for notice in notices)
+                    ).encode('utf-8'),
+                )
+
+        filename = f'historical-evaluations-{year_slug}-{semester_slug}.zip'
+        return buffer.getvalue(), filename
+
+    async def _load_historical_archive_for_export(
+        self,
+        *,
+        university_id: int | None,
+        archive_id: int,
+    ) -> HistoricalEvaluationArchive:
         if university_id is None:
             raise UniversitySetupServiceError(
                 status_code=400,
@@ -5976,11 +6132,58 @@ class UniversitySetupService:
                 code='HISTORICAL_EVALUATION_ARCHIVE_NOT_FOUND',
                 message='Historical evaluation archive not found.',
             )
+        return archive
 
-        output = StringIO()
-        writer = csv.writer(output, lineterminator='\n')
+    async def _load_historical_archives_for_group_export(
+        self,
+        *,
+        university_id: int | None,
+        academic_year_label: str,
+        semester_label: str,
+    ) -> list[HistoricalEvaluationArchive]:
+        if university_id is None:
+            raise UniversitySetupServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+
+        result = await self._session.execute(
+            select(HistoricalEvaluationArchive)
+            .options(
+                selectinload(HistoricalEvaluationArchive.records).selectinload(
+                    HistoricalEvaluationRecord.sections
+                ),
+                selectinload(HistoricalEvaluationArchive.records).selectinload(
+                    HistoricalEvaluationRecord.open_responses
+                ),
+                selectinload(HistoricalEvaluationArchive.template).selectinload(
+                    EvaluationTemplate.criteria
+                ),
+                selectinload(HistoricalEvaluationArchive.template).selectinload(
+                    EvaluationTemplate.questions
+                ),
+                selectinload(HistoricalEvaluationArchive.template_version),
+            )
+            .where(
+                HistoricalEvaluationArchive.university_id == university_id,
+                HistoricalEvaluationArchive.academic_year_label == academic_year_label,
+                HistoricalEvaluationArchive.semester_label == semester_label,
+            )
+            .order_by(
+                HistoricalEvaluationArchive.created_at.asc(),
+                HistoricalEvaluationArchive.id.asc(),
+            )
+        )
+        return result.scalars().all()
+
+    async def _build_historical_archive_csv_export(
+        self,
+        archive: HistoricalEvaluationArchive,
+    ) -> _HistoricalArchiveCsvExport:
         template_context = await self._load_historical_archive_template_context(archive)
-        writer.writerow(_historical_export_headers(template_context))
+        headers = tuple(_historical_export_headers(template_context))
+        rows: list[list[str]] = []
         for record in sorted(
             archive.records,
             key=lambda item: ((item.source_row_number or 0), int(item.id)),
@@ -5989,7 +6192,7 @@ class UniversitySetupService:
             open_responses_by_order = {
                 response.response_order: response for response in record.open_responses
             }
-            writer.writerow(
+            rows.append(
                 [
                     archive.academic_year_label,
                     archive.semester_label,
@@ -6036,10 +6239,14 @@ class UniversitySetupService:
                     ],
                 ]
             )
+        return _HistoricalArchiveCsvExport(headers=headers, rows=rows)
 
-        slug = re.sub(r'[^a-z0-9]+', '-', archive.semester_label.lower()).strip('-')
-        filename = f'historical-evaluations-{archive.academic_year_label}-{slug}.csv'
-        return output.getvalue().encode('utf-8'), filename
+    def _encode_historical_csv_export(self, export: _HistoricalArchiveCsvExport) -> bytes:
+        output = StringIO()
+        writer = csv.writer(output, lineterminator='\n')
+        writer.writerow(export.headers)
+        writer.writerows(export.rows)
+        return output.getvalue().encode('utf-8')
 
     async def analyze_enrollment_import(
         self,

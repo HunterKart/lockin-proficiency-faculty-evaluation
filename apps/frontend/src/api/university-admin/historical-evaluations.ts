@@ -5,33 +5,25 @@ import type {
 } from '@/api/university-admin/university-setup-imports'
 import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
 
-export type HistoricalEvaluationArchive = {
-  id: number
-  sourceKind: 'imported_file' | 'auto_archived_submission'
-  sourceLabel: string
-  majorDepartmentId: number | null
-  majorDepartmentLabel: string | null
+export type HistoricalEvaluationArchiveGroup = {
   academicYearLabel: string
   semesterLabel: string
-  groupId: string | null
-  importMode: 'students_only' | 'separate' | 'shared' | null
-  evaluatorSource: 'student' | 'department_head' | null
-  templateId: number
-  templateVersionId: number | null
-  templateVersionNumber: number
-  templateNameSnapshot: string
-  sourcePeriodId: number | null
-  createdByUserId: number | null
+  archiveCount: number
   rowCount: number
   warningCount: number
   errorCount: number
-  createdAt: string
+  latestCreatedAt: string
+  majorDepartmentLabels: string[]
+  importModes: Array<'students_only' | 'separate' | 'shared'>
+  evaluatorSources: Array<'student' | 'department_head'>
+  templateNames: string[]
   downloadAvailable: boolean
 }
 
-export type HistoricalEvaluationArchivesResponse = {
-  archives: HistoricalEvaluationArchive[]
+export type HistoricalEvaluationArchiveGroupsResponse = {
+  groups: HistoricalEvaluationArchiveGroup[]
   academicYearOptions: string[]
+  semesterOptions: string[]
   pagination: UniversitySetupPagination
 }
 
@@ -229,15 +221,17 @@ export type HistoricalEvaluationsImportRowsResponse = {
 export async function listHistoricalEvaluationArchives(params?: {
   q?: string
   academicYear?: string
+  semester?: string
   page?: number
   pageSize?: number
-}): Promise<HistoricalEvaluationArchivesResponse> {
-  const response = await apiClient.get<HistoricalEvaluationArchivesResponse>(
+}): Promise<HistoricalEvaluationArchiveGroupsResponse> {
+  const response = await apiClient.get<HistoricalEvaluationArchiveGroupsResponse>(
     '/api/v1/university-admin/university-setup/historical-evaluations/archives',
     {
       params: {
         q: params?.q ?? '',
         academicYear: params?.academicYear ?? 'all',
+        semester: params?.semester ?? 'all',
         page: params?.page ?? 1,
         pageSize: params?.pageSize ?? 25,
       },
@@ -355,6 +349,26 @@ export async function downloadHistoricalEvaluationArchive(archiveId: number): Pr
   const disposition = response.headers['content-disposition']
   const match = disposition?.match(/filename="?([^"]+)"?/)
   const filename = match?.[1] ?? 'historical-evaluations-export.csv'
+  triggerBlobDownload(response.data, filename)
+}
+
+export async function downloadHistoricalEvaluationArchiveGroup(params: {
+  academicYear: string
+  semester: string
+}): Promise<void> {
+  const response = await apiClient.get<Blob>(
+    '/api/v1/university-admin/university-setup/historical-evaluations/archive-groups/download',
+    {
+      params: {
+        academicYear: params.academicYear,
+        semester: params.semester,
+      },
+      responseType: 'blob',
+    },
+  )
+  const disposition = response.headers['content-disposition']
+  const match = disposition?.match(/filename="?([^"]+)"?/)
+  const filename = match?.[1] ?? 'historical-evaluations-export.zip'
   triggerBlobDownload(response.data, filename)
 }
 

@@ -623,33 +623,25 @@ class HistoricalEvaluationsImportSessionLookupResponse(CamelCaseModel):
     session: HistoricalEvaluationsImportSessionResponse | None = None
 
 
-class HistoricalEvaluationArchiveRead(CamelCaseModel):
-    id: int
-    source_kind: Literal['imported_file', 'auto_archived_submission']
-    source_label: str
-    major_department_id: int | None = None
-    major_department_label: str | None = None
+class HistoricalEvaluationArchiveGroupRead(CamelCaseModel):
     academic_year_label: str
     semester_label: str
-    group_id: str | None = None
-    import_mode: Literal['students_only', 'separate', 'shared'] | None = None
-    evaluator_source: Literal['student', 'department_head'] | None = None
-    template_id: int
-    template_version_id: int | None = None
-    template_version_number: int
-    template_name_snapshot: str
-    source_period_id: int | None = None
-    created_by_user_id: int | None = None
+    archive_count: int
     row_count: int
     warning_count: int
     error_count: int
-    created_at: str
+    latest_created_at: str
+    major_department_labels: list[str] = Field(default_factory=list)
+    import_modes: list[Literal['students_only', 'separate', 'shared']] = Field(default_factory=list)
+    evaluator_sources: list[Literal['student', 'department_head']] = Field(default_factory=list)
+    template_names: list[str] = Field(default_factory=list)
     download_available: bool = True
 
 
-class HistoricalEvaluationArchivesResponse(CamelCaseModel):
-    archives: list[HistoricalEvaluationArchiveRead] = Field(default_factory=list)
+class HistoricalEvaluationArchiveGroupsResponse(CamelCaseModel):
+    groups: list[HistoricalEvaluationArchiveGroupRead] = Field(default_factory=list)
     academic_year_options: list[str] = Field(default_factory=list)
+    semester_options: list[str] = Field(default_factory=list)
     pagination: UniversitySetupImportPagination
 
 

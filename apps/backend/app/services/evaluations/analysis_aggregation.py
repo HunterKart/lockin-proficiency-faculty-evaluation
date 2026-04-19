@@ -39,6 +39,7 @@ from app.services.evaluations.analysis_keyphrases import is_domain_generic_keyph
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.historical_analysis_support import (
     criterion_weight_map,
+    historical_archive_evaluator_role,
     load_historical_template_structure,
 )
 
@@ -363,20 +364,32 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
                 structure,
                 normalized_weights=run.normalized_weights,
             )
+            base_context = _RoleAggregationContext(
+                evaluator_role=historical_archive_evaluator_role(archive),
+                scale_max=_LIKERT_SCALE_MAX[LikertScale(structure.likert_scale)],
+                question_to_criterion={
+                    question.template_question_id: int(question.criterion_id)
+                    for question in structure.likert_questions
+                    if question.criterion_id is not None
+                },
+                criterion_weights={
+                    criterion_id: normalized_weight
+                    for criterion_id, (_, normalized_weight) in weight_map.items()
+                },
+            )
             return None, {
                 AnalysisEvaluatorRole.STUDENT: _RoleAggregationContext(
                     evaluator_role=AnalysisEvaluatorRole.STUDENT,
-                    scale_max=_LIKERT_SCALE_MAX[LikertScale(structure.likert_scale)],
-                    question_to_criterion={
-                        question.template_question_id: int(question.criterion_id)
-                        for question in structure.likert_questions
-                        if question.criterion_id is not None
-                    },
-                    criterion_weights={
-                        criterion_id: normalized_weight
-                        for criterion_id, (_, normalized_weight) in weight_map.items()
-                    },
-                )
+                    scale_max=base_context.scale_max,
+                    question_to_criterion=dict(base_context.question_to_criterion),
+                    criterion_weights=dict(base_context.criterion_weights),
+                ),
+                AnalysisEvaluatorRole.DEPARTMENT_HEAD: _RoleAggregationContext(
+                    evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                    scale_max=base_context.scale_max,
+                    question_to_criterion=dict(base_context.question_to_criterion),
+                    criterion_weights=dict(base_context.criterion_weights),
+                ),
             }
 
         period = await self.session.scalar(

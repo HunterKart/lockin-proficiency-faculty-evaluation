@@ -1213,14 +1213,18 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
         'records',
     ]
     assert faculty_records_body['empty_state'] == {'is_empty': False, 'reason': None}
-    assert faculty_records_body['pagination']['total_items'] == 3
+    assert faculty_records_body['pagination']['total_items'] == 2
     assert faculty_records_body['filters']['school_year_labels']
-    assert [record['period']['period_id'] for record in faculty_records_body['records']] == [
-        analysis_result_seed.single_source_period_id,
-        analysis_result_seed.partial_period_id,
-        analysis_result_seed.completed_period_id,
-    ]
+    assert faculty_records_body['records'][0]['period']['period_id'] == (
+        analysis_result_seed.single_source_period_id
+    )
+    assert faculty_records_body['records'][1]['period']['period_id'] is None
+    assert faculty_records_body['records'][1]['period']['school_year_label'] == 'AY 2025 - 2026'
+    assert faculty_records_body['records'][1]['period']['semester'] == '1st Semester'
+    assert faculty_records_body['records'][1]['period']['assessment_period'] == 'midterm'
     assert faculty_records_body['records'][0]['department_head_overall_score'] is None
+    assert faculty_records_body['records'][1]['period']['selection_kind'] == 'rollup'
+    assert faculty_records_body['records'][1]['period']['matched_run_count'] == 3
 
     filtered_faculty_records = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/records',
@@ -1228,11 +1232,10 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert filtered_faculty_records.status_code == 200, filtered_faculty_records.text
     filtered_faculty_body = filtered_faculty_records.json()
-    assert filtered_faculty_body['pagination']['total_items'] == 2
+    assert filtered_faculty_body['pagination']['total_items'] == 1
     assert [
         record['period']['assessment_period'] for record in filtered_faculty_body['records']
     ] == [
-        'midterm',
         'midterm',
     ]
 
@@ -1263,7 +1266,7 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
         'pagination',
         'records',
     ]
-    assert len(department_records_body['records']) == 3
+    assert len(department_records_body['records']) == 2
 
     department_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/dashboard',
@@ -1293,7 +1296,7 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
         'pagination',
         'records',
     ]
-    assert len(university_records_body['records']) == 4
+    assert len(university_records_body['records']) == 2
 
     university_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/dashboard',
@@ -2036,16 +2039,20 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
     )
     assert foreign_period.status_code == 200, foreign_period.text
     foreign_body = foreign_period.json()
-    assert foreign_body['period'] == {
-        'timeframe_id': None,
-        'period_id': None,
-        'run_id': None,
-        'period_label': None,
-        'school_year_label': None,
-        'semester': None,
-        'assessment_period': None,
-        'run_status': None,
-    }
+    assert foreign_body['period']['timeframe_id'] is None
+    assert foreign_body['period']['period_id'] is None
+    assert foreign_body['period']['run_id'] is None
+    assert foreign_body['period']['period_label'] is None
+    assert foreign_body['period']['school_year_label'] is None
+    assert foreign_body['period']['semester'] is None
+    assert foreign_body['period']['assessment_period'] is None
+    assert foreign_body['period']['run_status'] is None
+    assert foreign_body['period']['selection_kind'] == 'single_run'
+    assert foreign_body['period']['matched_run_count'] == 0
+    assert foreign_body['period']['detail_available'] is True
+    assert foreign_body['period']['rollup_notice_code'] is None
+    assert foreign_body['period']['rollup_notice_message'] is None
+    assert foreign_body['period']['source_kind'] is None
     assert foreign_body['empty_state'] == {
         'is_empty': True,
         'reason': 'no_completed_run',

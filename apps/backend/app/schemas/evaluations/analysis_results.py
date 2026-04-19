@@ -12,6 +12,7 @@ from app.models.evaluations_analysis import (
     AnalysisSentimentLabel,
     AnalysisSkipReason,
     AnalysisSource,
+    AnalysisTimeframeSourceKind,
 )
 
 
@@ -27,6 +28,16 @@ class AnalysisResultEmptyReason(str, Enum):
     NO_RESULTS_FOR_FILTER = 'no_results_for_filter'
 
 
+class AnalysisResultSelectionKind(str, Enum):
+    SINGLE_RUN = 'single_run'
+    ROLLUP = 'rollup'
+
+
+class AnalysisResultRollupNoticeCode(str, Enum):
+    COMPLETED_ONLY = 'completed_only'
+    DETAIL_UNAVAILABLE = 'detail_unavailable'
+
+
 class AnalysisResultPeriodMetadata(BaseModel):
     timeframe_id: int | None = None
     period_id: int | None = None
@@ -36,6 +47,12 @@ class AnalysisResultPeriodMetadata(BaseModel):
     semester: str | None = None
     assessment_period: str | None = None
     run_status: AnalysisRunStatus | None = None
+    source_kind: AnalysisTimeframeSourceKind | None = None
+    selection_kind: AnalysisResultSelectionKind = AnalysisResultSelectionKind.SINGLE_RUN
+    matched_run_count: int = 0
+    detail_available: bool = True
+    rollup_notice_code: AnalysisResultRollupNoticeCode | None = None
+    rollup_notice_message: str | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 
@@ -315,6 +332,12 @@ class AnalysisResultPeriodRecordMetadata(BaseModel):
     assessment_period: str | None = None
     assessment_period_label: str | None = None
     run_status: AnalysisRunStatus | None = None
+    source_kind: AnalysisTimeframeSourceKind | None = None
+    selection_kind: AnalysisResultSelectionKind = AnalysisResultSelectionKind.SINGLE_RUN
+    matched_run_count: int = 0
+    detail_available: bool = True
+    rollup_notice_code: AnalysisResultRollupNoticeCode | None = None
+    rollup_notice_message: str | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 

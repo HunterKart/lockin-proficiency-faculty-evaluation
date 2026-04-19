@@ -5,6 +5,7 @@ import { ArrowLeft, Eye, RotateCcw, Search } from 'lucide-react'
 import { fetchCurrentUserProfile } from '@/api/auth'
 import type {
   AnalysisDepartmentOption,
+  AnalysisResultPeriodRecordMetadata,
   AnalysisResultUiEvaluatorSource,
   AnalysisTextResponseItem,
   AnalysisResultUniversityScope,
@@ -168,10 +169,37 @@ function combineOverallFeedbackBuckets(
   }
 }
 
+function toSelectedResultQuery(period: AnalysisResultPeriodRecordMetadata | null): {
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
+} | null {
+  if (period == null) {
+    return null
+  }
+
+  const assessmentPeriod =
+    period.assessment_period === 'midterm' || period.assessment_period === 'final'
+      ? period.assessment_period
+      : undefined
+
+  return {
+    timeframeId: period.timeframe_id ?? undefined,
+    sourceKind: period.source_kind ?? undefined,
+    schoolYearLabel: period.school_year_label ?? undefined,
+    semester: period.semester ?? undefined,
+    assessmentPeriod,
+  }
+}
+
 export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedTimeframeId, setSelectedTimeframeId] = useState<number | null>(null)
+  const [selectedPeriod, setSelectedPeriod] = useState<AnalysisResultPeriodRecordMetadata | null>(
+    null,
+  )
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -206,9 +234,20 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   })
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
   const selectedRecord = useMemo(
-    () => records.find((record) => record.period.timeframe_id === selectedTimeframeId) ?? null,
-    [records, selectedTimeframeId],
+    () =>
+      selectedPeriod == null
+        ? null
+        : (records.find(
+            (record) =>
+              record.period.timeframe_id === selectedPeriod.timeframe_id &&
+              record.period.source_kind === selectedPeriod.source_kind &&
+              record.period.school_year_label === selectedPeriod.school_year_label &&
+              record.period.semester === selectedPeriod.semester &&
+              record.period.assessment_period === selectedPeriod.assessment_period,
+          ) ?? null),
+    [records, selectedPeriod],
   )
+  const selectedResultQuery = useMemo(() => toSelectedResultQuery(selectedPeriod), [selectedPeriod])
 
   const academicYearOptions = useMemo(
     () =>
@@ -258,19 +297,19 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
 
   const selectorQuery = useQuery({
     ...universityAnalysisOverviewQueryOptions({
-      timeframeId: selectedTimeframeId ?? 0,
+      ...(selectedResultQuery ?? {}),
       scope: 'university',
     }),
-    enabled: selectedTimeframeId != null && (viewMode === 'summary' || viewMode === 'report'),
+    enabled: selectedResultQuery != null && (viewMode === 'summary' || viewMode === 'report'),
   })
 
   const summaryQueryEnabled =
     viewMode === 'summary' &&
-    selectedTimeframeId != null &&
+    selectedResultQuery != null &&
     (selectionState.scope === 'university' || selectionState.departmentId != null)
   const summaryQuery = useQuery({
     ...universityAnalysisOverviewQueryOptions({
-      timeframeId: selectedTimeframeId ?? 0,
+      ...(selectedResultQuery ?? {}),
       scope: selectionState.scope,
       departmentId:
         selectionState.scope === 'department' && selectionState.departmentId
@@ -282,11 +321,11 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
 
   const reportQueryEnabled =
     viewMode === 'report' &&
-    selectedTimeframeId != null &&
+    selectedResultQuery != null &&
     (selectionState.scope === 'university' || selectionState.departmentId != null)
   const reportQuery = useQuery({
     ...universityAnalysisTemplateDetailQueryOptions({
-      timeframeId: selectedTimeframeId ?? 0,
+      ...(selectedResultQuery ?? {}),
       scope: selectionState.scope,
       departmentId:
         selectionState.scope === 'department' && selectionState.departmentId
@@ -348,7 +387,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   )
 
   function openRecord(record: UniversityRecordItem): void {
-    setSelectedTimeframeId(record.period.timeframe_id ?? null)
+    setSelectedPeriod(record.period)
     setSelectionState(createDefaultSelectionState())
     setSummaryState(createDefaultSummaryState())
     setReportState(createDefaultReportState())
@@ -367,7 +406,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleGenerateReport(): void {
-    const activePeriod = reportQuery.data?.period ?? selectedRecord?.period ?? null
+    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
     if (!activePeriod) {
       return
     }
@@ -654,7 +693,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                 )
                 setViewMode('report')
               }}
-              disabled={selectedTimeframeId == null}
+              disabled={selectedPeriod == null}
               className="h-11 rounded-xl px-5 self-start lg:self-center"
             >
               View Detailed Results
@@ -896,7 +935,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       profileQuery.isPending || (reportQueryEnabled && reportQuery.isPending)
     const showReportError = reportQueryEnabled && reportQuery.error != null
     const canGenerateReport =
-      selectedTimeframeId != null &&
+      selectedPeriod != null &&
       !showReportLoading &&
       !showReportError &&
       profileQuery.error == null &&
@@ -1089,7 +1128,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                         'university',
                         'open-ended-responses',
                         {
-                          timeframeId: selectedTimeframeId,
+                          ...selectedResultQuery,
                           scope: selectionState.scope,
                           departmentId:
                             selectionState.scope === 'department'
@@ -1100,7 +1139,11 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                       ]}
                       loadOpenEndedResponses={({ templateQuestionId, sentiment, page, pageSize }) =>
                         getUniversityAnalysisOpenEndedResponses({
-                          timeframe_id: selectedTimeframeId ?? 0,
+                          timeframe_id: selectedPeriod?.timeframe_id ?? undefined,
+                          source_kind: selectedPeriod?.source_kind ?? undefined,
+                          school_year_label: selectedPeriod?.school_year_label ?? undefined,
+                          semester: selectedPeriod?.semester ?? undefined,
+                          assessment_period: selectedPeriod?.assessment_period ?? undefined,
                           scope: selectionState.scope,
                           department_id:
                             selectionState.scope === 'department'

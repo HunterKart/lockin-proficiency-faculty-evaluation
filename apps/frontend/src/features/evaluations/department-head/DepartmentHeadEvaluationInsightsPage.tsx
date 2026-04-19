@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, RotateCcw, Search } from 'lucide-react'
 
 import { fetchCurrentUserProfile } from '@/api/auth'
 import type {
+  AnalysisResultPeriodRecordMetadata,
   AnalysisResultDepartmentScope,
   AnalysisResultUiEvaluatorSource,
   AnalysisTextResponseItem,
@@ -152,10 +153,37 @@ function combineOverallFeedbackBuckets(
   }
 }
 
+function toSelectedResultQuery(period: AnalysisResultPeriodRecordMetadata | null): {
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
+} | null {
+  if (period == null) {
+    return null
+  }
+
+  const assessmentPeriod =
+    period.assessment_period === 'midterm' || period.assessment_period === 'final'
+      ? period.assessment_period
+      : undefined
+
+  return {
+    timeframeId: period.timeframe_id ?? undefined,
+    sourceKind: period.source_kind ?? undefined,
+    schoolYearLabel: period.school_year_label ?? undefined,
+    semester: period.semester ?? undefined,
+    assessmentPeriod,
+  }
+}
+
 export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedTimeframeId, setSelectedTimeframeId] = useState<number | null>(null)
+  const [selectedPeriod, setSelectedPeriod] = useState<AnalysisResultPeriodRecordMetadata | null>(
+    null,
+  )
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -186,10 +214,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
         : undefined,
   })
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
-  const selectedRecord = useMemo(
-    () => records.find((record) => record.period.timeframe_id === selectedTimeframeId) ?? null,
-    [records, selectedTimeframeId],
-  )
+  const selectedResultQuery = useMemo(() => toSelectedResultQuery(selectedPeriod), [selectedPeriod])
   const academicYearOptions = useMemo(
     () =>
       (recordsQuery.data?.filters?.school_year_labels ?? []).map((label) => ({
@@ -238,14 +263,14 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
 
   const summaryQuery = useQuery({
     ...departmentAnalysisOverviewQueryOptions({
-      timeframeId: selectedTimeframeId ?? 0,
+      ...(selectedResultQuery ?? {}),
       scope: summaryState.scope,
     }),
-    enabled: viewMode === 'summary' && selectedTimeframeId != null,
+    enabled: viewMode === 'summary' && selectedResultQuery != null,
   })
   const reportQuery = useQuery({
     ...departmentAnalysisTemplateDetailQueryOptions({
-      timeframeId: selectedTimeframeId ?? 0,
+      ...(selectedResultQuery ?? {}),
       scope: reportState.scope,
       evaluatorSource: toAnalysisApiEvaluatorSource(
         reportState.scope === 'self' ? 'students' : reportState.evaluatorSource,
@@ -255,7 +280,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           ? Number(reportState.subjectValue)
           : undefined,
     }),
-    enabled: viewMode === 'report' && selectedTimeframeId != null,
+    enabled: viewMode === 'report' && selectedResultQuery != null,
   })
   const profileQuery = useQuery({
     queryKey: ['auth', 'me'],
@@ -315,7 +340,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }, [reportState.subjectValue, reportSubjectOptions, viewMode])
 
   function openRecord(record: DepartmentRecordItem): void {
-    setSelectedTimeframeId(record.period.timeframe_id ?? null)
+    setSelectedPeriod(record.period)
     const nextSummaryState = createDefaultSummaryState()
     setSummaryState(nextSummaryState)
     setReportState(createDefaultReportState(nextSummaryState))
@@ -343,7 +368,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleGenerateReport(): void {
-    const activePeriod = reportQuery.data?.period ?? selectedRecord?.period ?? null
+    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
     const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
     if (!activePeriod || !activeScope) {
       return
@@ -825,7 +850,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
         ? (response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined)
         : undefined
     const canGenerateReport =
-      selectedTimeframeId != null &&
+      selectedPeriod != null &&
       !reportQuery.isPending &&
       !profileQuery.isPending &&
       reportQuery.error == null &&
@@ -969,7 +994,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                     'department',
                     'open-ended-responses',
                     {
-                      timeframeId: selectedTimeframeId,
+                      ...selectedResultQuery,
                       scope: reportState.scope,
                       evaluatorSource: reportState.evaluatorSource,
                       subjectId:
@@ -981,7 +1006,11 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                   ]}
                   loadOpenEndedResponses={({ templateQuestionId, sentiment, page, pageSize }) =>
                     getDepartmentAnalysisOpenEndedResponses({
-                      timeframe_id: selectedTimeframeId ?? 0,
+                      timeframe_id: selectedPeriod?.timeframe_id ?? undefined,
+                      source_kind: selectedPeriod?.source_kind ?? undefined,
+                      school_year_label: selectedPeriod?.school_year_label ?? undefined,
+                      semester: selectedPeriod?.semester ?? undefined,
+                      assessment_period: selectedPeriod?.assessment_period ?? undefined,
                       scope: reportState.scope,
                       evaluator_source: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
                       subject_id:

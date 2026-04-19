@@ -848,7 +848,7 @@ async def _initialize_historical_analysis_run(
     if archive.template is None or archive.template_version is None:
         await session.refresh(archive, attribute_names=['template', 'template_version'])
     structure = load_historical_template_structure(archive)
-    config = derive_historical_run_configuration(structure)
+    config = derive_historical_run_configuration(archive, structure)
 
     await run_service.begin_run(run=run)
     run.form_config_type = config.form_config_type

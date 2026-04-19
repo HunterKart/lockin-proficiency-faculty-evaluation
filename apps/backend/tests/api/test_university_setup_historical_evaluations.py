@@ -5,6 +5,7 @@ from datetime import timedelta
 from decimal import Decimal
 from enum import StrEnum
 from io import BytesIO
+from zipfile import ZipFile
 
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
 import app.jobs.evaluation_analysis as analysis_jobs
@@ -1625,9 +1626,11 @@ async def test_apply_list_and_download_historical_archive(
     )
     assert list_response.status_code == status.HTTP_200_OK, list_response.text
     list_body = list_response.json()
-    assert list_body['archives'][0]['id'] == archive.id
-    assert list_body['archives'][0]['sourceKind'] == 'imported_file'
-    assert list_body['archives'][0]['sourceLabel'] == 'College.xlsx'
+    assert list_body['groups'][0]['academicYearLabel'] == '2024-2025'
+    assert list_body['groups'][0]['semesterLabel'] == '1st Semester'
+    assert list_body['groups'][0]['archiveCount'] == 1
+    assert list_body['groups'][0]['majorDepartmentLabels'] == ['College']
+    assert list_body['groups'][0]['templateNames'] == [template_name]
 
     download_response = await api_client.get(
         f'/api/v1/university-admin/university-setup/historical-evaluations/archives/{archive.id}/download'
@@ -1641,6 +1644,146 @@ async def test_apply_list_and_download_historical_archive(
     assert _section_values(PARTNER_SECTION_COUNTS[0]) in text
     assert 'Respectful teacher' in text
     assert 'College of Nursing' in text
+
+    grouped_download_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/historical-evaluations/archive-groups/download',
+        params={'academicYear': '2024-2025', 'semester': '1st Semester'},
+    )
+    assert grouped_download_response.status_code == status.HTTP_200_OK, (
+        grouped_download_response.text
+    )
+    assert grouped_download_response.headers['content-type'] == 'application/zip'
+    with ZipFile(BytesIO(grouped_download_response.content)) as archive_zip:
+        names = archive_zip.namelist()
+        assert names == ['historical-evaluations-2024-2025-1st-semester-college.csv']
+        grouped_text = archive_zip.read(names[0]).decode('utf-8')
+    assert template_name in grouped_text
+    assert 'Respectful teacher' in grouped_text
+    assert 'College of Nursing' in grouped_text
+
+
+@pytest.mark.asyncio
+async def test_historical_archive_overview_groups_same_term_archives_and_exports_zip_by_major_department(  # noqa: E501
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    college_major, _ = await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    basic_ed_major, _ = await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='Basic Education',
+        major_code='BED',
+        education_level=MajorDepartmentEducationLevel.BASIC_ED,
+        department_name='Junior High School',
+        department_code='JHS',
+    )
+    college_major_id = int(college_major.id)
+    basic_ed_major_id = int(basic_ed_major.id)
+    template_id = int(template.id)
+    template_version = int(template.version)
+    await db_session.commit()
+
+    first_analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data={
+            'source_label': 'College.xlsx',
+            'academic_year_label': '2024-2025',
+            'semester_label': '1st Semester',
+            'major_department_id': str(college_major_id),
+            'template_id': str(template_id),
+            'template_version_number': str(template_version),
+        },
+        files={'file': ('college.csv', _canonical_csv_payload(), 'text/csv')},
+    )
+    assert first_analyze_response.status_code == status.HTTP_202_ACCEPTED, (
+        first_analyze_response.text
+    )
+    first_session_id = first_analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=first_session_id)
+    await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': first_session_id},
+    )
+    await _run_historical_import_apply(db_session, session_id=first_session_id)
+
+    second_analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data={
+            'source_label': 'College.xlsx',
+            'academic_year_label': '2024-2025',
+            'semester_label': '1st Semester',
+            'major_department_id': str(basic_ed_major_id),
+            'template_id': str(template_id),
+            'template_version_number': str(template_version),
+        },
+        files={
+            'file': (
+                'basic-ed.csv',
+                _canonical_csv_payload(
+                    major_department='Basic Education',
+                    department='Junior High School',
+                    program='Basic Ed',
+                ),
+                'text/csv',
+            )
+        },
+    )
+    assert second_analyze_response.status_code == status.HTTP_202_ACCEPTED, (
+        second_analyze_response.text
+    )
+    second_session_id = second_analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=second_session_id)
+    await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': second_session_id},
+    )
+    await _run_historical_import_apply(db_session, session_id=second_session_id)
+
+    list_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/historical-evaluations/archives',
+        params={'academicYear': '2024-2025', 'semester': '1st Semester'},
+    )
+    assert list_response.status_code == status.HTTP_200_OK, list_response.text
+    list_body = list_response.json()
+    assert len(list_body['groups']) == 1
+    group = list_body['groups'][0]
+    assert group['archiveCount'] == 2
+    assert group['rowCount'] == 2
+    assert group['majorDepartmentLabels'] == ['Basic Education', 'College']
+
+    grouped_download_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/historical-evaluations/archive-groups/download',
+        params={'academicYear': '2024-2025', 'semester': '1st Semester'},
+    )
+    assert grouped_download_response.status_code == status.HTTP_200_OK, (
+        grouped_download_response.text
+    )
+    with ZipFile(BytesIO(grouped_download_response.content)) as archive_zip:
+        names = sorted(archive_zip.namelist())
+        assert names == [
+            'historical-evaluations-2024-2025-1st-semester-basic-education.csv',
+            'historical-evaluations-2024-2025-1st-semester-college.csv',
+        ]
+        basic_ed_text = archive_zip.read(names[0]).decode('utf-8')
+        college_text = archive_zip.read(names[1]).decode('utf-8')
+    assert 'Junior High School' in basic_ed_text
+    assert 'College of Nursing' in college_text
 
 
 @pytest.mark.asyncio

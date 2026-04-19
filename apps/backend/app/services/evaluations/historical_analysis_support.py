@@ -4,8 +4,12 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.evaluations import QuestionType, TemplateMode
-from app.models.evaluations_analysis import AnalysisScoreComposition
-from app.models.historical_evaluations import HistoricalEvaluationArchive
+from app.models.evaluations_analysis import AnalysisEvaluatorRole, AnalysisScoreComposition
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationEvaluatorSource,
+    HistoricalEvaluationImportMode,
+)
 
 _WEIGHT_EPSILON = Decimal('0.001')
 
@@ -61,6 +65,22 @@ class HistoricalRunConfiguration:
     normalized_weights: dict[str, object] | None
 
 
+def historical_archive_evaluator_role(
+    archive: HistoricalEvaluationArchive,
+) -> AnalysisEvaluatorRole:
+    if archive.evaluator_source is HistoricalEvaluationEvaluatorSource.DEPARTMENT_HEAD:
+        return AnalysisEvaluatorRole.DEPARTMENT_HEAD
+    return AnalysisEvaluatorRole.STUDENT
+
+
+def historical_archive_template_mode(
+    archive: HistoricalEvaluationArchive,
+) -> TemplateMode:
+    if archive.import_mode is HistoricalEvaluationImportMode.SEPARATE:
+        return TemplateMode.SEPARATE
+    return TemplateMode.SHARED
+
+
 def load_historical_template_structure(
     archive: HistoricalEvaluationArchive,
 ) -> HistoricalTemplateStructure:
@@ -80,18 +100,33 @@ def load_historical_template_structure(
 
 
 def derive_historical_run_configuration(
+    archive: HistoricalEvaluationArchive,
     structure: HistoricalTemplateStructure,
 ) -> HistoricalRunConfiguration:
     has_likert = bool(structure.likert_questions)
     has_open_ended = bool(structure.open_questions)
 
+    evaluator_source = archive.evaluator_source or HistoricalEvaluationEvaluatorSource.STUDENT
+    import_mode = archive.import_mode or HistoricalEvaluationImportMode.STUDENTS_ONLY
+
     if has_likert and has_open_ended:
-        score_composition = AnalysisScoreComposition.COMPOSITE
+        if evaluator_source is HistoricalEvaluationEvaluatorSource.DEPARTMENT_HEAD:
+            score_composition = AnalysisScoreComposition.SINGLE_SOURCE_DEPARTMENT_HEAD
+        elif import_mode is HistoricalEvaluationImportMode.SEPARATE:
+            score_composition = AnalysisScoreComposition.SINGLE_SOURCE_STUDENT
+        else:
+            score_composition = AnalysisScoreComposition.COMPOSITE
     elif has_likert:
-        score_composition = AnalysisScoreComposition.QUANTITATIVE_ONLY
+        if evaluator_source is HistoricalEvaluationEvaluatorSource.DEPARTMENT_HEAD:
+            score_composition = AnalysisScoreComposition.SINGLE_SOURCE_DEPARTMENT_HEAD
+        elif import_mode is HistoricalEvaluationImportMode.SEPARATE:
+            score_composition = AnalysisScoreComposition.SINGLE_SOURCE_STUDENT
+        else:
+            score_composition = AnalysisScoreComposition.QUANTITATIVE_ONLY
     else:
         score_composition = AnalysisScoreComposition.QUALITATIVE_ONLY
 
+    role_key = historical_archive_evaluator_role(archive).value
     original_role_weights = {
         str(criterion.criterion_id): float(criterion.weight_pct) for criterion in structure.criteria
     }
@@ -116,12 +151,12 @@ def derive_historical_run_configuration(
         }
 
     return HistoricalRunConfiguration(
-        form_config_type=TemplateMode.SHARED,
+        form_config_type=historical_archive_template_mode(archive),
         score_composition=score_composition,
         weight_normalization_applied=weight_normalization_applied,
-        original_weights={'student': original_role_weights} if original_role_weights else None,
+        original_weights={role_key: original_role_weights} if original_role_weights else None,
         normalized_weights=(
-            {'student': normalized_role_weights} if normalized_role_weights else None
+            {role_key: normalized_role_weights} if normalized_role_weights else None
         ),
     )
 
