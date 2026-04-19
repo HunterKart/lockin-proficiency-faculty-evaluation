@@ -106,13 +106,3 @@ async def test_dashboard_manual_qa_runner_builds_displayable_results(
         period.run_status in {'completed', 'completed_partial'} for period in summary.periods
     )
     assert any(period.pending_tasks_after_end > 0 for period in summary.periods)
-    assert all(
-        period.total_fallback_count
-        == (
-            period.response_gemini_count
-            + period.response_primary_fallback_count
-            + period.keyphrase_gemini_count
-            + period.keyphrase_primary_fallback_count
-        )
-        for period in summary.periods
-    )

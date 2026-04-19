@@ -43,11 +43,7 @@ def test_analysis_score_composition_enum_matches_plan() -> None:
 
 
 def test_analysis_source_enum_matches_plan() -> None:
-    assert [member.value for member in AnalysisSource] == [
-        'primary',
-        'gemini',
-        'primary_fallback',
-    ]
+    assert [member.value for member in AnalysisSource] == ['primary']
 
 
 def test_analysis_batch_status_supports_skipped_batches() -> None:

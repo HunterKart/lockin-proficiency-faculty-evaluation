@@ -63,14 +63,6 @@ class AnalysisRunBatchSummary(BaseModel):
     failed: int
 
 
-class AnalysisRunFallbackSummary(BaseModel):
-    response_gemini_count: int
-    response_primary_fallback_count: int
-    keyphrase_gemini_count: int
-    keyphrase_primary_fallback_count: int
-    total_fallback_count: int
-
-
 class AnalysisRunIssue(BaseModel):
     severity: str
     title: str
@@ -85,7 +77,6 @@ class AnalysisRunDetail(AnalysisRunListItem):
     no_responses: bool
     has_incomplete_results_warning: bool
     batch_summary: AnalysisRunBatchSummary
-    fallback_summary: AnalysisRunFallbackSummary
     error_count: int
     error_summary: list[dict[str, Any]]
     issues: list[AnalysisRunIssue]

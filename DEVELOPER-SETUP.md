@@ -351,7 +351,7 @@ If you want Python locally (for small scripts, etc.):
 
    - It should show `Python 3.12.10` or similar.
 
-> Note: The backend’s dev requirements include Linux‑only CUDA packages (`nvidia-*`), which may not install on native Windows. For full backend work, prefer **WSL2** or **Docker‑only backend**.
+> Note: Native Windows backend work is still best done through **WSL2** or **Docker-only backend** because the repo’s primary backend workflow assumes a POSIX shell, Docker Compose, and repo-local Linux/WSL-friendly tooling.
 
 ### 4.5 Clone the Repository on Windows
 
@@ -385,7 +385,7 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
    - This will:
      - Build and start MySQL, Redis, `worker`, `analysis-worker`, `analysis-ml-worker`, the backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
      - Start the checked-in lifecycle worker with scheduler support through `python scripts/run_rq_worker.py --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation.
-     - Start the dedicated `imports`, `analysis`, and `analysis-ml` workers with scheduler support through the same worker bootstrap script so delayed cleanup jobs and retry intervals keep draining. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local KeyBERT/spaCy assets are unavailable.
+     - Start the dedicated `imports`, `analysis`, and `analysis-ml` workers with scheduler support through the same worker bootstrap script so delayed cleanup jobs and retry intervals keep draining. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local spaCy keyphrase-runtime assets are unavailable.
      - Apply worker-only Redis hardening from `RQ_WORKER_*` env vars without changing the backend app's normal Redis client behavior.
 
 2. **Apply DB migrations inside Docker**
@@ -859,11 +859,11 @@ From the project root:
 
 ### 7.3 Backend Python dependencies fail on native Windows
 
-- If you see errors installing packages like `nvidia-cublas-cu12` or other `nvidia-*` packages on Windows:
-  - This is expected; these wheels are **Linux‑only**.
-  - Use:
+- If native Windows backend dependency sync or local backend scripts fail:
+  - Prefer:
     - **WSL2 Ubuntu** for backend dev, or
     - **Docker** (`infra/docker-compose.dev.yml`) for the backend and DB.
+  - The tracked backend setup and validation path is maintained primarily for WSL2/macOS/Linux and Docker-backed workflows.
 
 ### 7.4 Ports Already in Use (8000, 5173, 3306, 6379)
 

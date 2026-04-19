@@ -33,6 +33,10 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisTimeframe,
     EvaluationFacultyResult,
 )
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationSourceKind,
+)
 from app.models.notification import Notification
 from app.models.role import Role, RoleName
 from app.models.university import University
@@ -444,13 +448,6 @@ async def test_admin_run_list_and_detail_return_real_metadata(
         'skipped': 1,
         'failed': 0,
     }
-    assert detail_body['fallback_summary'] == {
-        'response_gemini_count': 0,
-        'response_primary_fallback_count': 0,
-        'keyphrase_gemini_count': 0,
-        'keyphrase_primary_fallback_count': 0,
-        'total_fallback_count': 0,
-    }
     assert detail_body['error_count'] == 1
     assert detail_body['can_rerun'] is False
     assert detail_body['requires_explicit_escalation'] is True
@@ -752,6 +749,199 @@ async def test_partial_escalation_is_auditable_and_alerts_create_side_effects(
         )
     )
     assert audit_row is not None
+    assert audit_row.actor_user_id == analysis_admin_context.user.id
+    assert audit_row.details == {
+        'previous_status': 'completed_partial',
+        'next_status': 'failed',
+    }
+
+
+@pytest.mark.asyncio
+async def test_analysis_alerts_support_historical_partial_runs_without_live_period(
+    db_session: AsyncSession,
+    analysis_admin_context: AdminContext,
+    monkeypatch,
+) -> None:
+    queued_emails: list[dict[str, object]] = []
+
+    def _capture_enqueue_email_job(*args, **kwargs):
+        queued_emails.append({'args': args, 'kwargs': kwargs})
+        return f'email-job-{len(queued_emails)}'
+
+    monkeypatch.setattr(analysis_alerts_module, 'enqueue_email_job', _capture_enqueue_email_job)
+
+    timeframe = EvaluationAnalysisTimeframe(
+        id=9991,
+        university_id=analysis_admin_context.university.id,
+        source_kind=AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
+        source_period_id=None,
+        source_archive_id=777,
+        academic_year_label='2022-2023',
+        term_label='2nd Semester',
+        assessment_period=None,
+    )
+    historical_run = EvaluationAnalysisRun(
+        id=9992,
+        period_id=None,
+        timeframe_id=timeframe.id,
+        timeframe=timeframe,
+        status=AnalysisRunStatus.COMPLETED_PARTIAL,
+        batch_size=100,
+        batch_count=2,
+        batches_completed=1,
+        batches_skipped=1,
+        error_summary=[{'code': 'ANALYSIS_BATCH_PERMANENT_FAILURE'}],
+    )
+    historical_run.batches = [
+        EvaluationAnalysisBatch(batch_index=0, status=AnalysisBatchStatus.COMPLETED),
+        EvaluationAnalysisBatch(batch_index=1, status=AnalysisBatchStatus.SKIPPED),
+    ]
+
+    alert_service = analysis_alerts_module.EvaluationAnalysisAlertService(
+        session=db_session,
+        settings=_analysis_test_settings(analysis_pipeline_enabled=True),
+    )
+    await alert_service.dispatch_run_alert(run=historical_run, request_id='historical-partial')
+    await db_session.commit()
+
+    notification_rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(
+                    Notification.recipient_id == analysis_admin_context.user.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(notification_rows) == 1
+    assert notification_rows[0].action_type == 'EVALUATION_ANALYSIS_RUN_COMPLETED_PARTIAL'
+    assert 'Historical evaluation analysis for AY 2022 - 2023 · 2nd Semester' in (
+        notification_rows[0].content
+    )
+    assert len(queued_emails) == 1
+
+
+@pytest.mark.asyncio
+async def test_historical_partial_escalation_uses_timeframe_tenant_and_succeeds(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_admin_context: AdminContext,
+    evaluation_template_factory,
+    monkeypatch,
+) -> None:
+    queued_emails: list[dict[str, object]] = []
+
+    def _capture_enqueue_email_job(*args, **kwargs):
+        queued_emails.append({'args': args, 'kwargs': kwargs})
+        return f'email-job-{len(queued_emails)}'
+
+    monkeypatch.setattr(analysis_alerts_module, 'enqueue_email_job', _capture_enqueue_email_job)
+
+    template = await evaluation_template_factory(
+        university=analysis_admin_context.university,
+        intended=IntendedEvaluator.SHARED,
+    )
+    template_version, _ = await _create_template_version(db_session, template=template)
+    archive = HistoricalEvaluationArchive(
+        university_id=analysis_admin_context.university.id,
+        source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
+        source_label='historical.csv',
+        major_department_label='College',
+        academic_year_label='2022-2023',
+        semester_label='2nd Semester',
+        archive_fingerprint='historical-admin-api-escalation',
+        template_id=template.id,
+        template_version_id=template_version.id,
+        template_version_number=template_version.version_number,
+        template_name_snapshot=template.name,
+        source_period_id=None,
+        created_by_user_id=analysis_admin_context.user.id,
+        row_count=0,
+        warning_count=0,
+        error_count=0,
+    )
+    db_session.add(archive)
+    await db_session.flush()
+
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=analysis_admin_context.university.id,
+        source_kind=AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
+        source_period_id=None,
+        source_archive_id=archive.id,
+        academic_year_label='2022-2023',
+        term_label='2nd Semester',
+        assessment_period=None,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+
+    historical_run = EvaluationAnalysisRun(
+        period_id=None,
+        timeframe_id=timeframe.id,
+        status=AnalysisRunStatus.COMPLETED_PARTIAL,
+        batch_size=100,
+        batch_count=2,
+        batches_completed=1,
+        batches_skipped=1,
+        error_summary=[{'code': 'ANALYSIS_BATCH_PERMANENT_FAILURE'}],
+    )
+    db_session.add(historical_run)
+    await db_session.flush()
+
+    batches = [
+        EvaluationAnalysisBatch(
+            run_id=historical_run.id,
+            batch_index=0,
+            status=AnalysisBatchStatus.COMPLETED,
+        ),
+        EvaluationAnalysisBatch(
+            run_id=historical_run.id,
+            batch_index=1,
+            status=AnalysisBatchStatus.SKIPPED,
+        ),
+    ]
+    db_session.add_all(batches)
+    await db_session.commit()
+
+    await login_admin(api_client, analysis_admin_context)
+    escalate_response = await api_client.post(
+        f'/api/v1/evaluations/analysis/runs/{historical_run.id}/escalate-to-failed'
+    )
+    assert escalate_response.status_code == 200, escalate_response.text
+    assert escalate_response.json()['run']['id'] == historical_run.id
+    assert escalate_response.json()['run']['status'] == 'failed'
+
+    await db_session.refresh(historical_run)
+    assert historical_run.status is AnalysisRunStatus.FAILED
+    assert historical_run.error_summary[-1]['stage'] == 'admin_escalation'
+    assert historical_run.error_summary[-1]['code'] == 'analysis_run_escalated_to_failed'
+
+    notification_rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(
+                    Notification.recipient_id == analysis_admin_context.user.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(notification_rows) == 1
+    assert notification_rows[0].action_type == 'EVALUATION_ANALYSIS_RUN_FAILED'
+    assert len(queued_emails) == 1
+
+    audit_row = await db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == 'EVALUATION_ANALYSIS_RUN_ESCALATED_TO_FAILED',
+            AuditLog.target_entity == 'EvaluationAnalysisRun',
+            AuditLog.target_id == historical_run.id,
+        )
+    )
+    assert audit_row is not None
+    assert audit_row.university_id == analysis_admin_context.university.id
     assert audit_row.actor_user_id == analysis_admin_context.user.id
     assert audit_row.details == {
         'previous_status': 'completed_partial',

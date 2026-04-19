@@ -221,7 +221,9 @@ function emptyImportState(): ImportState {
   }
 }
 
-function getHistoricalImportStepForSession(session: HistoricalEvaluationsImportSession): ImportStep {
+function getHistoricalImportStepForSession(
+  session: HistoricalEvaluationsImportSession,
+): ImportStep {
   if (
     session.status === 'analysis_failed' &&
     (session.hasStagedRows || session.globalErrors.length > 0)
@@ -1266,9 +1268,7 @@ export default function HistoricalDataPage(): JSX.Element {
     },
     onError: (error) => {
       const fallback =
-        error instanceof Error
-          ? error.message
-          : 'Unable to revalidate historical labels right now.'
+        error instanceof Error ? error.message : 'Unable to revalidate historical labels right now.'
       toast.error(resolveApiErrorMessage(error, fallback))
     },
   })
@@ -1504,8 +1504,7 @@ export default function HistoricalDataPage(): JSX.Element {
 
   const uploadStepUnlocked = metaReady
   const linkStepUnlocked = importState.sessionId != null || importState.step === 'link'
-  const validateStepUnlocked =
-    importState.sessionId != null || importState.step === 'validate'
+  const validateStepUnlocked = importState.sessionId != null || importState.step === 'validate'
   const canNavigateToStep = (step: ImportStep): boolean => {
     if (step === 'details') return true
     if (step === 'upload') return uploadStepUnlocked
@@ -2700,11 +2699,11 @@ export default function HistoricalDataPage(): JSX.Element {
                               value={importState.rowStatusFilter}
                               onChange={(value) =>
                                 setImportState((current) => ({
-                                      ...current,
-                                      rowStatusFilter: value as ImportRowStatusFilter,
-                                      rowPage: 1,
-                                    }))
-                                  }
+                                  ...current,
+                                  rowStatusFilter: value as ImportRowStatusFilter,
+                                  rowPage: 1,
+                                }))
+                              }
                               options={[
                                 { value: 'all', label: 'All rows' },
                                 { value: 'issue', label: 'Errors & warnings' },
@@ -2842,17 +2841,17 @@ export default function HistoricalDataPage(): JSX.Element {
                                                     value: '__none__',
                                                     label: 'Leave unresolved',
                                                   },
-                                        ...importSession.departmentResolutionOptions.map(
-                                                  (option) => ({
-                                                    value: String(option.id),
-                                                    label: option.label,
-                                                  }),
-                                                ),
-                                              ]}
-                                              placeholder="Leave unresolved"
-                                              triggerClassName="h-11 px-4"
-                                            />
-                                          </div>
+                                                  ...importSession.departmentResolutionOptions.map(
+                                                    (option) => ({
+                                                      value: String(option.id),
+                                                      label: option.label,
+                                                    }),
+                                                  ),
+                                                ]}
+                                                placeholder="Leave unresolved"
+                                                triggerClassName="h-11 px-4"
+                                              />
+                                            </div>
                                           ) : null}
                                           {row.majorDepartmentResolutionStatus === 'unresolved' ? (
                                             <div className="space-y-2">
@@ -3214,7 +3213,8 @@ export default function HistoricalDataPage(): JSX.Element {
                                     {row.resolvedDepartmentLabel ||
                                     row.resolvedMajorDepartmentLabel ? (
                                       <p className="text-xs text-muted-foreground">
-                                        Snapshot rollup: {row.resolvedDepartmentLabel ?? 'No department'}
+                                        Snapshot rollup:{' '}
+                                        {row.resolvedDepartmentLabel ?? 'No department'}
                                         {' · '}
                                         {row.resolvedMajorDepartmentLabel ?? 'No major department'}
                                       </p>

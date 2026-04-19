@@ -37,7 +37,10 @@ from app.models.evaluations_analysis import (
     EvaluationSubjectResult,
     EvaluationUniversityResult,
 )
-from app.models.historical_evaluations import HistoricalEvaluationRecord
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationRecord,
+)
 from app.models.major_department import MajorDepartment
 from app.models.user import User
 from app.schemas.evaluations.analysis_results import (
@@ -1469,6 +1472,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
         )
         timeframe_options = (
+            selectinload(EvaluationAnalysisRun.timeframe)
+            .selectinload(EvaluationAnalysisTimeframe.source_archive)
+            .selectinload(HistoricalEvaluationArchive.template_version),
+            selectinload(EvaluationAnalysisRun.timeframe)
+            .selectinload(EvaluationAnalysisTimeframe.source_archive)
+            .selectinload(HistoricalEvaluationArchive.template),
             selectinload(EvaluationAnalysisRun.timeframe).selectinload(
                 EvaluationAnalysisTimeframe.source_archive
             ),

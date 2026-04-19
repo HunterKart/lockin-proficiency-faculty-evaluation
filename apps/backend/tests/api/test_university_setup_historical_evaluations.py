@@ -831,10 +831,10 @@ async def test_revalidate_historical_import_can_fix_major_department_mapping_err
 
     analyze_response = await api_client.post(
         '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
-            data=_historical_import_metadata(
-                template=template,
-                major_department_id=basic_ed_major_id,
-            ),
+        data=_historical_import_metadata(
+            template=template,
+            major_department_id=basic_ed_major_id,
+        ),
         files={
             'file': (
                 'historical-college.xlsx',
@@ -866,12 +866,12 @@ async def test_revalidate_historical_import_can_fix_major_department_mapping_err
         json={
             'sessionId': session_id,
             'taxonomyMappings': [
-                    {
-                        'labelType': 'major_department',
-                        'sourceLabel': 'College',
-                        'targetId': basic_ed_major_id,
-                    }
-                ],
+                {
+                    'labelType': 'major_department',
+                    'sourceLabel': 'College',
+                    'targetId': basic_ed_major_id,
+                }
+            ],
             'rowResolutions': [],
         },
     )
@@ -2110,6 +2110,124 @@ async def test_historical_results_keep_snapshot_rollups_after_assignment_changes
     university_body = university_response.json()
     assert university_body['collections']['comparison_chart']['title'] == 'Major Department Scores'
     assert university_body['collections']['comparison_chart']['items'][0]['label'] == 'College'
+
+
+@pytest.mark.asyncio
+async def test_historical_university_open_ended_responses_load_template_without_async_lazy_io(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        analysis_results_endpoint_module,
+        'get_settings',
+        lambda: settings.model_copy(update={'analysis_pipeline_enabled': True}),
+    )
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    historical_major, historical_department = await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        major_name='College',
+        major_code='COL',
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    historical_major_id = int(historical_major.id)
+    historical_department_id = int(historical_department.id)
+    await db_session.commit()
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(
+            template=template,
+            major_department_id=historical_major_id,
+        ),
+        files={
+            'file': (
+                'historical.csv',
+                _canonical_csv_payload(open_responses=('Historical response',)),
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    apply_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={
+            'sessionId': session_id,
+            'taxonomyMappings': [
+                {
+                    'labelType': 'major_department',
+                    'sourceLabel': 'College',
+                    'targetId': historical_major_id,
+                },
+                {
+                    'labelType': 'department',
+                    'sourceLabel': 'College of Nursing',
+                    'targetId': historical_department_id,
+                },
+            ],
+        },
+    )
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+    await _run_historical_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    archive_id = session_response.json()['result']['archiveId']
+
+    run = await db_session.scalar(
+        select(EvaluationAnalysisRun)
+        .join(
+            EvaluationAnalysisTimeframe,
+            EvaluationAnalysisTimeframe.id == EvaluationAnalysisRun.timeframe_id,
+        )
+        .where(EvaluationAnalysisTimeframe.source_archive_id == archive_id)
+    )
+    assert run is not None
+    result = await _run_historical_analysis_run(db_session, run_id=int(run.id))
+    assert result.action == 'completed'
+
+    template_detail = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/template-detail',
+        params={
+            'timeframe_id': run.timeframe_id,
+            'scope': 'department',
+            'department_id': historical_department_id,
+        },
+    )
+    assert template_detail.status_code == status.HTTP_200_OK, template_detail.text
+    question_id = template_detail.json()['collections']['sections'][0]['open_ended_questions'][0][
+        'template_question_id'
+    ]
+
+    responses = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/open-ended-responses',
+        params={
+            'timeframe_id': run.timeframe_id,
+            'scope': 'department',
+            'department_id': historical_department_id,
+            'template_question_id': question_id,
+            'page_size': 10,
+        },
+    )
+    assert responses.status_code == status.HTTP_200_OK, responses.text
+    body = responses.json()
+    assert body['pagination']['total_items'] == 1
+    assert body['items'][0]['text'] == 'Historical response'
 
 
 @pytest.mark.asyncio

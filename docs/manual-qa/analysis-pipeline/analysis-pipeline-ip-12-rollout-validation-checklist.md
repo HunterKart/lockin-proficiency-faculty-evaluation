@@ -35,7 +35,7 @@ Use this checklist as the primary rollout-validation closeout artifact for `IP-1
   - `analysis-worker`: `rq worker bootstrap (queues=analysis ... with_scheduler=True)`
   - `analysis-ml-worker`: `rq worker bootstrap (queues=analysis-ml ... with_scheduler=True)`
 - The same log capture recorded the required asset self-check:
-  - `analysis-ml worker assets verified (release=hunterkart-proficiency-xlm-roberta-sentiment-analysis, keybert=sentence-transformers/paraphrase-xlm-r-multilingual-v1, spacy=en_core_web_sm)`
+  - `analysis-ml worker assets verified (release=hunterkart-proficiency-xlm-roberta-sentiment-analysis, spacy=en_core_web_sm)`
 - Idle soak:
   - start: `2026-04-09T04:52:42+08:00`
   - end: `2026-04-09T05:08:38+08:00`

@@ -6,7 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Runtime deps required by WeasyPrint, ONNX tooling, and other native wheels.
+# Runtime deps required by WeasyPrint and CPU-native ML wheels.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     libffi8 \
@@ -24,8 +24,7 @@ RUN python -m venv /opt/venv
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 ENV HF_HOME=/opt/huggingface \
-    HUGGINGFACE_HUB_CACHE=/opt/huggingface/hub \
-    SENTENCE_TRANSFORMERS_HOME=/opt/huggingface/sentence-transformers
+    HUGGINGFACE_HUB_CACHE=/opt/huggingface/hub
 
 # Pin pip & pip-tools to keep installs reproducible before syncing project deps.
 RUN pip install --no-cache-dir --default-timeout=1200 --retries 5 pip==25.0.1 pip-tools==7.5.1
@@ -35,7 +34,7 @@ COPY ${REQUIREMENTS_FILE} ./requirements.txt
 RUN pip install --no-cache-dir --default-timeout=1200 --retries 5 -r requirements.txt
 
 COPY . .
-RUN mkdir -p "${HF_HOME}" "${HUGGINGFACE_HUB_CACHE}" "${SENTENCE_TRANSFORMERS_HOME}"
+RUN mkdir -p "${HF_HOME}" "${HUGGINGFACE_HUB_CACHE}"
 RUN python scripts/bootstrap_analysis_keyphrase_assets.py
 
 EXPOSE 8000

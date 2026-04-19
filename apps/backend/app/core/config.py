@@ -5,7 +5,7 @@ from datetime import datetime, time
 from functools import lru_cache
 from typing import Annotated, Any
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -195,13 +195,6 @@ class Settings(BaseSettings):
         'hunterkart-proficiency-xlm-roberta-sentiment-analysis'
     )
     analysis_pipeline_model_root: str = 'models/sentiment/releases'
-    analysis_pipeline_gemini_enabled: bool = False
-    analysis_pipeline_gemini_model: str = 'gemini-2.5-flash-lite'
-    # Keyphrase runtime assets are bootstrap-cached locally. Runtime code must reuse the
-    # local Hugging Face cache and fail fast when KeyBERT or spaCy assets are unavailable.
-    analysis_pipeline_keybert_model_name: str = (
-        'sentence-transformers/paraphrase-xlm-r-multilingual-v1'
-    )
     analysis_pipeline_keyphrase_top_k: int = Field(default=5, ge=1)
     analysis_pipeline_spacy_model_name: str = 'en_core_web_sm'
     analysis_pipeline_reconciliation_enabled: bool = False
@@ -288,11 +281,6 @@ class Settings(BaseSettings):
         'You have been invited! Activate your University Admin Account.'
     )
 
-    gemini_api_key: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices('GEMINI_API_KEY', 'GOOGLE_GENAI_API_KEY'),
-    )
-    gemini_api_keys_sentiment: Annotated[list[str], NoDecode()] = Field(default_factory=list)
     gemini_api_keys_ai_suggestions: Annotated[list[str], NoDecode()] = Field(default_factory=list)
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
     environment: str = 'development'
@@ -361,7 +349,6 @@ class Settings(BaseSettings):
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
 
     @field_validator(
-        'gemini_api_keys_sentiment',
         'gemini_api_keys_ai_suggestions',
         mode='before',
     )
@@ -403,8 +390,6 @@ class Settings(BaseSettings):
         'analysis_pipeline_ml_queue_name',
         'analysis_pipeline_model_release_name',
         'analysis_pipeline_model_root',
-        'analysis_pipeline_gemini_model',
-        'analysis_pipeline_keybert_model_name',
         'analysis_pipeline_spacy_model_name',
         'university_setup_import_queue_name',
         'university_setup_import_staging_dir',

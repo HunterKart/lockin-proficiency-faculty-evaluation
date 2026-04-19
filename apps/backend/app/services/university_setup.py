@@ -278,12 +278,11 @@ SUBJECT_IMPORT_HEADER_ALIASES = {
     'subject_title': 'subject_title',
     'descriptive_title': 'subject_title',
 }
-SUBJECT_OFFERING_IMPORT_HEADERS = [
+SUBJECT_OFFERING_IMPORT_REQUIRED_HEADERS = [
     'academic_year',
     'term',
     'delivery_mode',
     'offering_code',
-    'previous_offering_code',
     'subject_code',
     'faculty_school_id',
     'subject_type',
@@ -291,6 +290,11 @@ SUBJECT_OFFERING_IMPORT_HEADERS = [
     'start_time',
     'end_time',
     'room',
+]
+SUBJECT_OFFERING_IMPORT_OPTIONAL_HEADERS = ['previous_offering_code']
+SUBJECT_OFFERING_IMPORT_HEADERS = [
+    *SUBJECT_OFFERING_IMPORT_REQUIRED_HEADERS,
+    *SUBJECT_OFFERING_IMPORT_OPTIONAL_HEADERS,
 ]
 SUBJECT_OFFERING_IMPORT_HEADER_ALIASES = {
     'academic_year': 'academic_year',
@@ -8118,17 +8122,15 @@ class UniversitySetupService:
                     int(resolved_taxonomy.resolved_major_department_id),
                     (resolved_taxonomy.resolved_major_department_label, None),
                 )
-                row_major_matches_selected = (
-                    int(resolved_taxonomy.resolved_major_department_id)
-                    == metadata.major_department_id
-                    or (
-                        selected_major_family is not None
-                        and _historical_major_department_family_from_candidate(
-                            label=resolved_major_label,
-                            code=resolved_major_code,
-                        )
-                        == selected_major_family
+                row_major_matches_selected = int(
+                    resolved_taxonomy.resolved_major_department_id
+                ) == metadata.major_department_id or (
+                    selected_major_family is not None
+                    and _historical_major_department_family_from_candidate(
+                        label=resolved_major_label,
+                        code=resolved_major_code,
                     )
+                    == selected_major_family
                 )
             else:
                 row_major_matches_selected = row_major_key in selected_major_keys or (
@@ -9921,7 +9923,8 @@ def _parse_subject_offerings_import_staged_file(
     fieldnames = [field.strip() for field in reader.fieldnames or []]
     raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
         fieldnames=fieldnames,
-        required_headers=SUBJECT_OFFERING_IMPORT_HEADERS,
+        required_headers=SUBJECT_OFFERING_IMPORT_REQUIRED_HEADERS,
+        optional_headers=SUBJECT_OFFERING_IMPORT_OPTIONAL_HEADERS,
         header_aliases=SUBJECT_OFFERING_IMPORT_HEADER_ALIASES,
     )
     if header_errors:
@@ -9998,7 +10001,8 @@ async def _parse_subject_offerings_import_file(
     fieldnames = [field.strip() for field in reader.fieldnames or []]
     raw_to_canonical, _missing_optional_headers, header_errors = _resolve_import_headers(
         fieldnames=fieldnames,
-        required_headers=SUBJECT_OFFERING_IMPORT_HEADERS,
+        required_headers=SUBJECT_OFFERING_IMPORT_REQUIRED_HEADERS,
+        optional_headers=SUBJECT_OFFERING_IMPORT_OPTIONAL_HEADERS,
         header_aliases=SUBJECT_OFFERING_IMPORT_HEADER_ALIASES,
     )
     if header_errors:

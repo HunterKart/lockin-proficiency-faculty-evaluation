@@ -139,13 +139,6 @@ def test_run_detail_exposes_incomplete_result_warning_for_partial_runs() -> None
             'skipped': 0,
             'failed': 0,
         },
-        'fallback_counts': {
-            'response_gemini_count': 0,
-            'response_primary_fallback_count': 0,
-            'keyphrase_gemini_count': 0,
-            'keyphrase_primary_fallback_count': 0,
-            'total_fallback_count': 0,
-        },
         'error_count': 0,
         'error_summary': [],
         'issues': [],

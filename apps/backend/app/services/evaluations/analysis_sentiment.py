@@ -1,23 +1,12 @@
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from time import perf_counter
 from typing import Any, Protocol
 
 import yaml
-
-from app.core.timezone import ensure_timezone, now
-from app.services.evaluations.gemini_pool import (
-    GEMINI_POOL_SENTIMENT,
-    GeminiApiKeyPool,
-    GeminiCooldownStore,
-    classify_gemini_retry,
-)
 
 _BACKEND_ROOT = Path(__file__).resolve().parents[3]
 _REQUIRED_RELEASE_FILES = (
@@ -34,53 +23,8 @@ _REQUIRED_RELEASE_FILES = (
 _CANONICAL_LABELS = ('negative', 'neutral', 'positive')
 _PROBABILITY_OUTPUT_ORDER = ('positive', 'neutral', 'negative')
 _RUNTIME_MAX_LENGTH = 256
-_GEMINI_SENTIMENT_PROMPT_TEMPLATE = (
-    'You are a sentiment scoring function.\n'
-    'Analyze the input text and return only a JSON object with exactly three keys: '
-    '"positive", "neutral", and "negative".\n'
-    'Each value must be a float between 0.0 and 1.0.\n'
-    'The three values must sum to 1.0.\n'
-    'If the input text is empty or whitespace-only, return {"positive": 0.0, "neutral": 1.0, '
-    '"negative": 0.0}.\n'
-    'Do not return any other keys, text, explanation, markdown, or code fences.\n'
-    'Input text:\n'
-    '<<<INPUT_TEXT>>>\n'
-    'Output format:\n'
-    '{"positive": <float>, "neutral": <float>, "negative": <float>}'
-)
-_GEMINI_NEUTRAL_DISTRIBUTION = {
-    'positive': 0.0,
-    'neutral': 1.0,
-    'negative': 0.0,
-}
-_GEMINI_RESPONSE_JSON_SCHEMA = {
-    'type': 'object',
-    'properties': {
-        'positive': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
-        'neutral': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
-        'negative': {'type': 'number', 'minimum': 0.0, 'maximum': 1.0},
-    },
-    'required': ['positive', 'neutral', 'negative'],
-    'additionalProperties': False,
-}
-_PROBABILITY_SUM_TOLERANCE = 1e-6
 
-logger = logging.getLogger(__name__)
-
-
-def _build_gemini_client(*, api_key: str | None) -> Any:
-    from google import genai
-
-    return genai.Client(api_key=api_key)
-
-
-def _build_gemini_generate_content_config() -> Any:
-    from google.genai import types
-
-    return types.GenerateContentConfig(
-        response_mime_type='application/json',
-        response_json_schema=_GEMINI_RESPONSE_JSON_SCHEMA,
-    )
+_PRIMARY_SENTIMENT_SERVICE_CACHE: dict[Path, PrimarySentimentInferenceService] = {}
 
 
 def _load_auto_tokenizer() -> Any:
@@ -151,13 +95,6 @@ class PreparedPrimarySentimentText:
 
 
 @dataclass(frozen=True, slots=True)
-class GeminiSentimentInferenceResult:
-    sentiment_label: str
-    confidence_score: float
-    sentiment_distribution: dict[str, float]
-
-
-@dataclass(frozen=True, slots=True)
 class AuthoritativeSentimentResult:
     primary_sentiment_label: str
     primary_confidence_score: float
@@ -179,40 +116,7 @@ class AnalysisSentimentError(RuntimeError):
 
 
 class AnalysisSentimentReleaseError(AnalysisSentimentError):
-    """Raised when the staged release payload is missing or malformed."""
-
-
-class GeminiSentimentError(AnalysisSentimentError):
-    """Base error for Gemini fallback failures."""
-
-    def __init__(self, message: str, *, error_category: str) -> None:
-        super().__init__(message)
-        self.error_category = error_category
-
-
-class GeminiSentimentContractError(GeminiSentimentError):
-    """Raised when Gemini returns a payload outside the required JSON contract."""
-
-
-def build_gemini_sentiment_prompt(text: str) -> str:
-    return _GEMINI_SENTIMENT_PROMPT_TEMPLATE.replace('<<<INPUT_TEXT>>>', text)
-
-
-def neutral_gemini_sentiment_result() -> GeminiSentimentInferenceResult:
-    return GeminiSentimentInferenceResult(
-        sentiment_label='neutral',
-        confidence_score=_GEMINI_NEUTRAL_DISTRIBUTION['neutral'],
-        sentiment_distribution=dict(_GEMINI_NEUTRAL_DISTRIBUTION),
-    )
-
-
-def should_route_to_gemini_fallback(
-    *,
-    settings: Any,
-    primary_confidence_score: float,
-) -> bool:
-    threshold = float(settings.analysis_pipeline_primary_confidence_threshold)
-    return bool(settings.analysis_pipeline_gemini_enabled and primary_confidence_score < threshold)
+    """Raised when staged release payload is missing or malformed."""
 
 
 def resolve_model_release_path(*, settings: Any) -> Path:
@@ -419,18 +323,18 @@ class PrimarySentimentInferenceService:
                 release_path,
                 local_files_only=True,
             )
-        except Exception as exc:  # pragma: no cover - transformers error surface varies
+        except Exception as exc:  # pragma: no cover
             raise AnalysisSentimentReleaseError(
-                f'Failed to load the staged sentiment tokenizer from {release_path}.'
+                f'Failed to load staged sentiment tokenizer from {release_path}.'
             ) from exc
         try:
             self._model: _SequenceClassificationModel = self._model_loader(
                 release_path,
                 local_files_only=True,
             )
-        except Exception as exc:  # pragma: no cover - transformers error surface varies
+        except Exception as exc:  # pragma: no cover
             raise AnalysisSentimentReleaseError(
-                f'Failed to load the staged sentiment model from {release_path}.'
+                f'Failed to load staged sentiment model from {release_path}.'
             ) from exc
         model_num_labels = getattr(self._model.config, 'num_labels', None)
         if model_num_labels != len(self._metadata.label_order):
@@ -442,6 +346,15 @@ class PrimarySentimentInferenceService:
     @classmethod
     def from_settings(cls, *, settings: Any) -> PrimarySentimentInferenceService:
         return cls(release_path=resolve_model_release_path(settings=settings))
+
+    @classmethod
+    def cached_from_settings(cls, *, settings: Any) -> PrimarySentimentInferenceService:
+        release_path = resolve_model_release_path(settings=settings)
+        cached = _PRIMARY_SENTIMENT_SERVICE_CACHE.get(release_path)
+        if cached is None:
+            cached = cls(release_path=release_path)
+            _PRIMARY_SENTIMENT_SERVICE_CACHE[release_path] = cached
+        return cached
 
     def prepare_text(self, text: str) -> PreparedPrimarySentimentText:
         token_ids = self._tokenizer.encode(text, add_special_tokens=True)
@@ -473,7 +386,7 @@ class PrimarySentimentInferenceService:
             or logits.shape[1] != len(self._metadata.label_order)
         ):
             raise AnalysisSentimentReleaseError(
-                'Model logits shape does not match the primary sentiment contract.'
+                'Model logits shape does not match primary sentiment contract.'
             )
         probabilities_tensor = torch.nn.functional.softmax(logits, dim=-1)[0]
 
@@ -493,327 +406,22 @@ class PrimarySentimentInferenceService:
         )
 
 
-class GeminiSentimentFallbackService:
-    def __init__(
-        self,
-        *,
-        api_key: str | None,
-        api_keys: list[str] | tuple[str, ...] | None = None,
-        model_name: str,
-        pool_name: str = GEMINI_POOL_SENTIMENT,
-        client_factory: Any | None = None,
-        config_factory: Any | None = None,
-        cooldown_store: GeminiCooldownStore | None = None,
-    ) -> None:
-        self.model_name = model_name
-        self.pool_name = pool_name
-        self._client_factory = client_factory or _build_gemini_client
-        self._config_factory = config_factory or _build_gemini_generate_content_config
-        self._cooldown_store = cooldown_store or GeminiCooldownStore.default()
-        configured_api_keys = [
-            key.strip() for key in (api_keys or []) if isinstance(key, str) and key.strip()
-        ]
-        if not configured_api_keys and isinstance(api_key, str) and api_key.strip():
-            configured_api_keys = [api_key.strip()]
-        self._api_keys = tuple(configured_api_keys)
-        self._clients: dict[str, Any] = {}
-
-    @classmethod
-    def from_settings(cls, *, settings: Any) -> GeminiSentimentFallbackService:
-        pool = GeminiApiKeyPool.from_settings(
-            settings=settings,
-            pool_name=GEMINI_POOL_SENTIMENT,
-        )
-        return cls(
-            api_key=None,
-            api_keys=pool.api_keys,
-            model_name=settings.analysis_pipeline_gemini_model,
-            pool_name=pool.pool_name,
-            cooldown_store=GeminiCooldownStore.default(),
-        )
-
-    def infer(
-        self,
-        text: str,
-        *,
-        metadata: Mapping[str, object] | None = None,
-    ) -> GeminiSentimentInferenceResult:
-        if not text.strip():
-            return neutral_gemini_sentiment_result()
-        if not self._api_keys:
-            raise GeminiSentimentError(
-                'Gemini API key is not configured.',
-                error_category='missing_api_key',
-            )
-
-        reference_time = ensure_timezone(now())
-        available_keys = self._cooldown_store.available_api_keys(
-            pool_name=self.pool_name,
-            api_keys=self._api_keys,
-            reference_time=reference_time,
-        )
-        if not available_keys:
-            raise GeminiSentimentError(
-                'Gemini sentiment pool is cooling down.',
-                error_category='cooldown_active',
-            )
-
-        last_retryable_error: Exception | None = None
-        total_keys = len(available_keys)
-        for attempt_index, api_key in enumerate(available_keys, start=1):
-            started_at = perf_counter()
-            response: Any | None = None
-            try:
-                response = self._get_client(api_key=api_key).models.generate_content(
-                    model=self.model_name,
-                    contents=build_gemini_sentiment_prompt(text),
-                    config=self._config_factory(),
-                )
-                payload = self._extract_payload(response)
-                result = self._normalize_payload(payload)
-            except GeminiSentimentError as exc:
-                self._log_request(
-                    metadata=metadata,
-                    outcome='failed',
-                    latency_ms=self._latency_ms(started_at),
-                    response=response,
-                    error_category=exc.error_category,
-                    exception_type=type(exc).__name__,
-                    exception_message=str(exc),
-                    attempt_index=attempt_index,
-                    total_keys=total_keys,
-                )
-                raise
-            except Exception as exc:
-                directive = classify_gemini_retry(
-                    exc,
-                    reference_time=reference_time,
-                )
-                if directive.cooldown_until is not None:
-                    self._cooldown_store.set_key_cooldown(
-                        pool_name=self.pool_name,
-                        api_key=api_key,
-                        cooldown_until=directive.cooldown_until,
-                    )
-                if directive.pool_cooldown_until is not None:
-                    self._cooldown_store.set_pool_cooldown(
-                        pool_name=self.pool_name,
-                        cooldown_until=directive.pool_cooldown_until,
-                    )
-                self._log_request(
-                    metadata=metadata,
-                    outcome='failed',
-                    latency_ms=self._latency_ms(started_at),
-                    response=response,
-                    error_category=directive.error_category,
-                    exception_type=type(exc).__name__,
-                    exception_message=str(exc),
-                    attempt_index=attempt_index,
-                    total_keys=total_keys,
-                    retry_next_key=attempt_index < total_keys and directive.retry_next_key,
-                    cooldown_until=directive.cooldown_until or directive.pool_cooldown_until,
-                )
-                if directive.pool_cooldown_until is not None:
-                    raise GeminiSentimentError(
-                        'Gemini sentiment pool is cooling down.',
-                        error_category='cooldown_active',
-                    ) from exc
-                retry_next_key = attempt_index < total_keys and directive.retry_next_key
-                if retry_next_key:
-                    last_retryable_error = exc
-                    continue
-                raise GeminiSentimentError(
-                    'Gemini sentiment request failed.',
-                    error_category=directive.error_category,
-                ) from exc
-
-            self._log_request(
-                metadata=metadata,
-                outcome='success',
-                latency_ms=self._latency_ms(started_at),
-                response=response,
-                attempt_index=attempt_index,
-                total_keys=total_keys,
-            )
-            return result
-
-        raise GeminiSentimentError(
-            'Gemini sentiment request failed.',
-            error_category='client_error',
-        ) from last_retryable_error
-
-    def _get_client(self, *, api_key: str) -> Any:
-        client = self._clients.get(api_key)
-        if client is None:
-            try:
-                client = self._client_factory(api_key=api_key)
-            except Exception as exc:
-                raise GeminiSentimentError(
-                    'Gemini client initialization failed.',
-                    error_category='client_initialization_failed',
-                ) from exc
-            self._clients[api_key] = client
-        return client
-
-    def _extract_payload(self, response: Any) -> object:
-        if isinstance(response.parsed, dict):
-            return response.parsed
-        response_text = response.text
-        if not isinstance(response_text, str) or not response_text.strip():
-            raise GeminiSentimentContractError(
-                'Gemini response text is empty.',
-                error_category='empty_response',
-            )
-        try:
-            return json.loads(response_text)
-        except json.JSONDecodeError as exc:
-            raise GeminiSentimentContractError(
-                'Gemini response is not valid JSON.',
-                error_category='invalid_json',
-            ) from exc
-
-    def _normalize_payload(self, payload: object) -> GeminiSentimentInferenceResult:
-        if not isinstance(payload, dict):
-            raise GeminiSentimentContractError(
-                'Gemini payload must be a JSON object.',
-                error_category='non_object_payload',
-            )
-        if set(payload) != set(_PROBABILITY_OUTPUT_ORDER):
-            raise GeminiSentimentContractError(
-                'Gemini payload must contain exactly positive, neutral, and negative keys.',
-                error_category='invalid_keys',
-            )
-
-        normalized_distribution: dict[str, float] = {}
-        for label in _PROBABILITY_OUTPUT_ORDER:
-            value = payload[label]
-            if isinstance(value, bool) or not isinstance(value, int | float):
-                raise GeminiSentimentContractError(
-                    f'Gemini payload value for {label} must be numeric.',
-                    error_category='invalid_value_type',
-                )
-            numeric_value = float(value)
-            if not 0.0 <= numeric_value <= 1.0:
-                raise GeminiSentimentContractError(
-                    f'Gemini payload value for {label} must be between 0.0 and 1.0.',
-                    error_category='out_of_range_value',
-                )
-            normalized_distribution[label] = numeric_value
-
-        probability_sum = sum(normalized_distribution.values())
-        if abs(probability_sum - 1.0) > _PROBABILITY_SUM_TOLERANCE:
-            raise GeminiSentimentContractError(
-                'Gemini payload probabilities must sum to 1.0.',
-                error_category='invalid_probability_sum',
-            )
-
-        winning_label = max(
-            _PROBABILITY_OUTPUT_ORDER,
-            key=lambda label: normalized_distribution[label],
-        )
-        return GeminiSentimentInferenceResult(
-            sentiment_label=winning_label,
-            confidence_score=normalized_distribution[winning_label],
-            sentiment_distribution=normalized_distribution,
-        )
-
-    def _log_request(
-        self,
-        *,
-        metadata: Mapping[str, object] | None,
-        outcome: str,
-        latency_ms: int,
-        response: Any | None,
-        attempt_index: int,
-        total_keys: int,
-        error_category: str | None = None,
-        exception_type: str | None = None,
-        exception_message: str | None = None,
-        retry_next_key: bool = False,
-        cooldown_until: datetime | None = None,
-    ) -> None:
-        log_fields: dict[str, object] = {
-            'event': 'analysis_gemini_sentiment_fallback',
-            'pool_name': self.pool_name,
-            'model_name': self.model_name,
-            'attempt_count': attempt_index,
-            'key_count': total_keys,
-            'outcome': outcome,
-            'latency_ms': latency_ms,
-        }
-        if metadata:
-            log_fields.update(dict(metadata))
-        if response is not None:
-            if response.response_id:
-                log_fields['response_id'] = response.response_id
-            if response.model_version:
-                log_fields['model_version'] = response.model_version
-            if response.usage_metadata is not None:
-                usage_metadata = response.usage_metadata
-                for field_name, log_key in (
-                    ('prompt_token_count', 'prompt_token_count'),
-                    ('candidates_token_count', 'candidates_token_count'),
-                    ('total_token_count', 'total_token_count'),
-                ):
-                    value = getattr(usage_metadata, field_name, None)
-                    if value is not None:
-                        log_fields[log_key] = value
-        if error_category:
-            log_fields['error_category'] = error_category
-        if exception_type:
-            log_fields['exception_type'] = exception_type
-        if exception_message:
-            log_fields['exception_message'] = exception_message
-        if retry_next_key:
-            log_fields['retry_next_key'] = True
-        if cooldown_until is not None:
-            log_fields['cooldown_until'] = cooldown_until.isoformat()
-        log_method = logger.info if outcome == 'success' else logger.warning
-        analysis_target = 'response'
-        if metadata is not None:
-            raw_target = metadata.get('analysis_target')
-            if isinstance(raw_target, str) and raw_target.strip():
-                analysis_target = raw_target.strip()
-
-        message = f'Gemini sentiment fallback {outcome} ({analysis_target})'
-        if error_category:
-            message = f'{message}: {error_category}'
-        if exception_type:
-            message = f'{message} [{exception_type}]'
-        if exception_message:
-            message = f'{message} {exception_message.strip()}'
-        message = f'{message} (pool={self.pool_name} key={attempt_index}/{total_keys})'
-        if cooldown_until is not None:
-            message = f'{message} cooldown until {cooldown_until.isoformat()}'
-        if retry_next_key:
-            message = f'{message} retrying next key'
-        log_method(f'{message}.', extra=log_fields)
-
-    def _latency_ms(self, started_at: float) -> int:
-        return int((perf_counter() - started_at) * 1000)
-
-
 class AuthoritativeSentimentService:
     def __init__(
         self,
         *,
         settings: Any,
         primary_service: PrimarySentimentInferenceService,
-        gemini_service: GeminiSentimentFallbackService | None = None,
     ) -> None:
         self._settings = settings
         self._primary_service = primary_service
-        self._gemini_service = gemini_service
 
     @classmethod
     def from_settings(cls, *, settings: Any) -> AuthoritativeSentimentService:
         return cls(
             settings=settings,
-            primary_service=PrimarySentimentInferenceService.from_settings(settings=settings),
-            gemini_service=(
-                GeminiSentimentFallbackService.from_settings(settings=settings)
-                if settings.analysis_pipeline_gemini_enabled
-                else None
+            primary_service=PrimarySentimentInferenceService.cached_from_settings(
+                settings=settings
             ),
         )
 
@@ -826,86 +434,27 @@ class AuthoritativeSentimentService:
         *,
         metadata: Mapping[str, object] | None = None,
     ) -> AuthoritativeSentimentResult:
+        _ = metadata
         primary_result = self._primary_service.infer(text)
-        if not should_route_to_gemini_fallback(
-            settings=self._settings,
-            primary_confidence_score=primary_result.primary_confidence_score,
-        ):
-            return self._build_result(
-                primary=primary_result,
-                authoritative=GeminiSentimentInferenceResult(
-                    sentiment_label=primary_result.primary_sentiment_label,
-                    confidence_score=primary_result.primary_confidence_score,
-                    sentiment_distribution=primary_result.primary_sentiment_distribution,
-                ),
-                analysis_source='primary',
-                low_confidence=False,
-            )
-
-        if self._gemini_service is None:
-            return self._build_result(
-                primary=primary_result,
-                authoritative=GeminiSentimentInferenceResult(
-                    sentiment_label=primary_result.primary_sentiment_label,
-                    confidence_score=primary_result.primary_confidence_score,
-                    sentiment_distribution=primary_result.primary_sentiment_distribution,
-                ),
-                analysis_source='primary',
-                low_confidence=False,
-            )
-
-        try:
-            authoritative_result = self._gemini_service.infer(text, metadata=metadata)
-        except GeminiSentimentError:
-            return self._build_result(
-                primary=primary_result,
-                authoritative=GeminiSentimentInferenceResult(
-                    sentiment_label=primary_result.primary_sentiment_label,
-                    confidence_score=primary_result.primary_confidence_score,
-                    sentiment_distribution=primary_result.primary_sentiment_distribution,
-                ),
-                analysis_source='primary_fallback',
-                low_confidence=True,
-            )
-
-        return self._build_result(
-            primary=primary_result,
-            authoritative=authoritative_result,
-            analysis_source='gemini',
-            low_confidence=False,
-        )
-
-    def _build_result(
-        self,
-        *,
-        primary: PrimarySentimentInferenceResult,
-        authoritative: GeminiSentimentInferenceResult,
-        analysis_source: str,
-        low_confidence: bool,
-    ) -> AuthoritativeSentimentResult:
         return AuthoritativeSentimentResult(
-            primary_sentiment_label=primary.primary_sentiment_label,
-            primary_confidence_score=primary.primary_confidence_score,
-            primary_sentiment_distribution=primary.primary_sentiment_distribution,
-            sentiment_label=authoritative.sentiment_label,
-            confidence_score=authoritative.confidence_score,
-            sentiment_distribution=authoritative.sentiment_distribution,
-            analysis_source=analysis_source,
-            low_confidence=low_confidence,
+            primary_sentiment_label=primary_result.primary_sentiment_label,
+            primary_confidence_score=primary_result.primary_confidence_score,
+            primary_sentiment_distribution=primary_result.primary_sentiment_distribution,
+            sentiment_label=primary_result.primary_sentiment_label,
+            confidence_score=primary_result.primary_confidence_score,
+            sentiment_distribution=primary_result.primary_sentiment_distribution,
+            analysis_source='primary',
+            low_confidence=(
+                primary_result.primary_confidence_score
+                < float(self._settings.analysis_pipeline_primary_confidence_threshold)
+            ),
         )
 
 
 __all__ = [
     'AuthoritativeSentimentResult',
     'AuthoritativeSentimentService',
-    'GeminiSentimentContractError',
-    'GeminiSentimentError',
-    'GeminiSentimentFallbackService',
-    'GeminiSentimentInferenceResult',
     'PreparedPrimarySentimentText',
     'PrimarySentimentInferenceResult',
     'PrimarySentimentInferenceService',
-    'build_gemini_sentiment_prompt',
-    'neutral_gemini_sentiment_result',
-    'should_route_to_gemini_fallback',
 ]

@@ -70,14 +70,6 @@ export type AnalysisRunBatchSummary = {
   failed: number
 }
 
-export type AnalysisRunFallbackSummary = {
-  response_gemini_count: number
-  response_primary_fallback_count: number
-  keyphrase_gemini_count: number
-  keyphrase_primary_fallback_count: number
-  total_fallback_count: number
-}
-
 export type AnalysisRunIssue = {
   severity: 'low' | 'medium' | 'high' | string
   title: string
@@ -92,7 +84,6 @@ export type AnalysisRunDetail = AnalysisRunListItem & {
   no_responses: boolean
   has_incomplete_results_warning: boolean
   batch_summary: AnalysisRunBatchSummary
-  fallback_summary: AnalysisRunFallbackSummary
   error_count: number
   error_summary: Array<Record<string, unknown>>
   issues: AnalysisRunIssue[]
@@ -170,7 +161,7 @@ export type FacultyQualitativeResponseItem = {
   evaluator_role: 'student' | 'department_head'
   sentiment_label: AnalysisSentimentLabel | null
   qualitative_score: number | null
-  analysis_source: 'primary' | 'gemini' | 'primary_fallback'
+  analysis_source: 'primary'
   low_confidence: boolean
   truncated: boolean
   skipped: boolean
@@ -453,7 +444,7 @@ export type AnalysisTextResponseItem = {
   text: string
   sentiment_label: AnalysisSentimentLabel | null
   qualitative_score: number | null
-  analysis_source: 'primary' | 'gemini' | 'primary_fallback'
+  analysis_source: 'primary'
   low_confidence: boolean
   truncated: boolean
   skipped: boolean

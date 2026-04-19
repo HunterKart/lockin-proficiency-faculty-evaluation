@@ -9,7 +9,6 @@ from typing import Any
 from app.core.timezone import ensure_timezone, now
 from app.services.queue.core import get_rq_redis_connection
 
-GEMINI_POOL_SENTIMENT = 'sentiment'
 GEMINI_POOL_AI_SUGGESTIONS = 'ai_suggestions'
 _RETRY_DELAY_RE = re.compile(r'^\s*(?P<seconds>\d+(?:\.\d+)?)s\s*$')
 
@@ -21,18 +20,6 @@ class GeminiApiKeyPool:
 
     @classmethod
     def from_settings(cls, *, settings: Any, pool_name: str) -> GeminiApiKeyPool:
-        if pool_name == GEMINI_POOL_SENTIMENT:
-            configured_keys = [
-                key.strip()
-                for key in getattr(settings, 'gemini_api_keys_sentiment', [])
-                if isinstance(key, str) and key.strip()
-            ]
-            if not configured_keys and isinstance(getattr(settings, 'gemini_api_key', None), str):
-                fallback_key = settings.gemini_api_key.strip()
-                if fallback_key:
-                    configured_keys = [fallback_key]
-            return cls(pool_name=pool_name, api_keys=tuple(configured_keys))
-
         if pool_name == GEMINI_POOL_AI_SUGGESTIONS:
             configured_keys = [
                 key.strip()
@@ -281,7 +268,6 @@ def should_retry_with_next_gemini_key(error: Exception) -> bool:
 
 __all__ = [
     'GEMINI_POOL_AI_SUGGESTIONS',
-    'GEMINI_POOL_SENTIMENT',
     'GeminiApiKeyPool',
     'GeminiCooldownStore',
     'GeminiRetryDirective',

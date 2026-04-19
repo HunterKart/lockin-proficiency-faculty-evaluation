@@ -648,7 +648,7 @@ async def test_analyze_users_import_flags_invalid_department_and_program_rules(
     )
     assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
     rows_body = rows_response.json()
-    assert 'Unknown department alias "UNKNOWN".' in rows_body['rows'][0]['messages']
+    assert 'Unknown department code "UNKNOWN".' in rows_body['rows'][0]['messages']
     assert (
         'Program code must be blank for faculty and department heads.'
         in rows_body['rows'][1]['messages']

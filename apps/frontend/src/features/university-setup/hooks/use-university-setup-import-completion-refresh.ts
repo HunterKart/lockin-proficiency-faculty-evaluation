@@ -10,6 +10,8 @@ type ImportSessionStatusShape = {
   status: UniversitySetupImportStatus
 }
 
+const BACKGROUND_IMPORT_STATUS_POLL_INTERVAL_MS = 2000
+
 type UseUniversitySetupImportCompletionRefreshArgs<TSession extends ImportSessionStatusShape> = {
   sessionId: number | null
   sourceQueryKey: QueryKey
@@ -41,7 +43,9 @@ export function useUniversitySetupImportCompletionRefresh<
     refetchOnReconnect: true,
     refetchInterval: (query) => {
       const status = query.state.data?.status
-      return isUniversitySetupImportPending(status) ? 5000 : false
+      return isUniversitySetupImportPending(status)
+        ? BACKGROUND_IMPORT_STATUS_POLL_INTERVAL_MS
+        : false
     },
   })
 

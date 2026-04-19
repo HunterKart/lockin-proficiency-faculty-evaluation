@@ -54,7 +54,7 @@ Key notes:
   - `worker` serves `email default --with-scheduler` through `python scripts/run_rq_worker.py`
   - `import-worker` serves `imports --with-scheduler` for University Setup analyze/apply jobs and delayed cleanup through `python scripts/run_rq_worker.py`
   - `analysis-worker` serves `analysis --with-scheduler` through the same worker bootstrap path
-  - `analysis-ml-worker` serves `analysis-ml --with-scheduler` and verifies staged sentiment plus local keyphrase assets through `python scripts/run_rq_worker.py --verify-analysis-ml-assets`
+  - `analysis-ml-worker` serves `analysis-ml --with-scheduler` and verifies staged sentiment plus local spaCy keyphrase-runtime assets through `python scripts/run_rq_worker.py --verify-analysis-ml-assets`
 - `backend` and `import-worker` share the named `university_setup_import_staging` volume at `/app/var/university_setup_imports` so staged University Setup uploads can be analyzed and applied outside the request process.
 - Worker-only Redis hardening lives in `RQ_WORKER_*` env vars so long-lived RQ worker connections can be tuned separately from app-side Redis usage.
 

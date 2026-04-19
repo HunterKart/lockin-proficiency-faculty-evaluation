@@ -526,7 +526,7 @@ async def test_aggregation_materializes_exact_composite_results_and_subject_excl
                         'neutral': 0.4,
                         'negative': 0.1,
                     },
-                    analysis_source='primary_fallback',
+                    analysis_source='primary',
                     low_confidence=True,
                 )
             ),

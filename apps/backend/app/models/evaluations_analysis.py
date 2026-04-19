@@ -71,8 +71,6 @@ class AnalysisScoreComposition(str, Enum):
 
 class AnalysisSource(str, Enum):
     PRIMARY = 'primary'
-    GEMINI = 'gemini'
-    PRIMARY_FALLBACK = 'primary_fallback'
 
 
 class AnalysisSentimentLabel(str, Enum):
@@ -484,8 +482,7 @@ class EvaluationAnalysisQualitativeResponse(Base):
             name='uq_eval_analysis_responses_run_hist_question',
         ),
         CheckConstraint(
-            "(analysis_source = 'primary_fallback' AND low_confidence = 1) "
-            "OR (analysis_source IN ('primary', 'gemini') AND low_confidence = 0)",
+            "(analysis_source = 'primary' AND low_confidence IN (0, 1))",
             name='ck_eval_analysis_responses_low_confidence',
         ),
     )

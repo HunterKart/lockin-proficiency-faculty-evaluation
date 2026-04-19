@@ -32,7 +32,7 @@ env-bootstrap: ## Create/sync env files (.env / .env.docker) and backfill missin
 bootstrap-lfs: ## Initialize Git LFS and fetch staged model release assets
 	python3 scripts/bootstrap_git_lfs.py
 
-bootstrap-analysis-assets: ## Provision local KeyBERT/spaCy assets for analysis keyphrase runtime
+bootstrap-analysis-assets: ## Verify local analysis keyphrase runtime assets
 	cd apps/backend && .venv/bin/python scripts/bootstrap_analysis_keyphrase_assets.py
 
 bootstrap-backend: repo-sanity ## Create backend venv and install/sync Python dev dependencies

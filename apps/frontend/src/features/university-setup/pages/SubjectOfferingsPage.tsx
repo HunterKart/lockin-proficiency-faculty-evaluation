@@ -702,9 +702,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const offeringsBlockedReason =
     offeringsReadiness?.status === 'blocked' ? offeringsReadiness.message : null
   const recommendedTermFilter = normalizeSubjectOfferingsTermFilter(
-    offeringsResponse?.scopeMeta.recommendedDefaultTermFilter,
+    offeringsResponse?.scopeMeta?.recommendedDefaultTermFilter,
   )
-  const latestTermWithData = offeringsResponse?.scopeMeta.latestTermWithData ?? null
+  const latestTermWithData = offeringsResponse?.scopeMeta?.latestTermWithData ?? null
 
   const refreshOfferings = async (): Promise<void> => {
     await queryClient.refetchQueries({
@@ -837,8 +837,8 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const shouldShowCurrentTermFallbackEmptyState =
     termFilter === CURRENT_TERM_FILTER_VALUE &&
     hasManuallyChangedTermFilter &&
-    offeringsResponse?.scopeMeta.hasAnyRecords === true &&
-    offeringsResponse.scopeMeta.currentScopeHasRecords === false &&
+    offeringsResponse?.scopeMeta?.hasAnyRecords === true &&
+    offeringsResponse?.scopeMeta?.currentScopeHasRecords === false &&
     latestTermWithData != null
   const importSessionQuery = useQuery({
     queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],

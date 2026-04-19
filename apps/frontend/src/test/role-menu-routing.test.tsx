@@ -544,6 +544,15 @@ describe('Role menu routing & unauthorized view redirects', () => {
           { status: 200 },
         ),
       ),
+      http.get(`${API_BASE_URL}/api/v1/university-admin/university-setup/enrollments/terms`, () =>
+        HttpResponse.json(
+          {
+            terms: [],
+            pagination: { page: 1, pageSize: 5, totalItems: 0, totalPages: 1 },
+          },
+          { status: 200 },
+        ),
+      ),
       http.get(
         `${API_BASE_URL}/api/v1/university-admin/university-setup/enrollments/closed-term-archive-preview`,
         () =>

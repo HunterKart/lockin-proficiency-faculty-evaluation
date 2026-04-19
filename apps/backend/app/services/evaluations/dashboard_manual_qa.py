@@ -232,11 +232,6 @@ class DashboardManualQaPeriodSummary:
     pending_tasks_after_end: int
     has_incomplete_results_warning: bool
     response_sentiments: DashboardManualQaSentimentSummary
-    response_gemini_count: int
-    response_primary_fallback_count: int
-    keyphrase_gemini_count: int
-    keyphrase_primary_fallback_count: int
-    total_fallback_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -519,15 +514,6 @@ async def run_dashboard_manual_qa(
                 pending_tasks_after_end=int(pending_after_end_count or 0),
                 has_incomplete_results_warning=analysis_result.has_incomplete_results_warning,
                 response_sentiments=response_sentiments,
-                response_gemini_count=run_detail.fallback_counts.response_gemini_count,
-                response_primary_fallback_count=(
-                    run_detail.fallback_counts.response_primary_fallback_count
-                ),
-                keyphrase_gemini_count=run_detail.fallback_counts.keyphrase_gemini_count,
-                keyphrase_primary_fallback_count=(
-                    run_detail.fallback_counts.keyphrase_primary_fallback_count
-                ),
-                total_fallback_count=run_detail.fallback_counts.total_fallback_count,
             )
         )
         await session.commit()

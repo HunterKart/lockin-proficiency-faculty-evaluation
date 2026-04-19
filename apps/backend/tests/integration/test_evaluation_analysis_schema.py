@@ -137,9 +137,7 @@ def test_evaluation_analysis_migration_creates_expected_tables_and_constraints(t
     assert any('department_head' in sql for sql in criterion_constraint_sqls)
 
     response_constraint_sqls = _check_constraint_sqls(inspector, 'evaluation_analysis_responses')
-    assert any(
-        'primary_fallback' in sql and 'low_confidence' in sql for sql in response_constraint_sqls
-    )
+    assert any("'primary'" in sql and 'low_confidence' in sql for sql in response_constraint_sqls)
 
     keyphrase_constraint_sqls = _check_constraint_sqls(inspector, 'evaluation_analysis_keyphrases')
     assert any(

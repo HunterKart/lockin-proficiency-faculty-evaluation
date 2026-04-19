@@ -153,13 +153,6 @@ describe('analysis admin run management integration', () => {
             skipped: 0,
             failed: 0,
           },
-          fallback_summary: {
-            response_gemini_count: 0,
-            response_primary_fallback_count: 0,
-            keyphrase_gemini_count: 0,
-            keyphrase_primary_fallback_count: 0,
-            total_fallback_count: 0,
-          },
         }),
       },
     })

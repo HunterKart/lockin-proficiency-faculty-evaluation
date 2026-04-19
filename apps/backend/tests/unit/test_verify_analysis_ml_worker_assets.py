@@ -60,7 +60,7 @@ def test_verify_analysis_ml_worker_assets_wraps_keyphrase_runtime_errors() -> No
         _ = settings
         raise AnalysisKeyphraseAssetError('missing keyphrase assets')
 
-    with pytest.raises(RuntimeError, match='KeyBERT or spaCy assets are not ready'):
+    with pytest.raises(RuntimeError, match='keyphrase runtime assets are not ready'):
         verify_analysis_ml_worker_assets.verify_analysis_ml_worker_assets(
             Settings(_env_file=None),
             primary_service_factory=lambda *, settings: object(),

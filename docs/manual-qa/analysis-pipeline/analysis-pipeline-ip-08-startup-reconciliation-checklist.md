@@ -28,7 +28,7 @@ Latest direct execution: `2026-04-06` on the running Docker dev stack.
 ```bash
 cd apps/backend
 ./.venv/bin/python scripts/seed_evaluator_execution_qa.py --include-analysis
-ANALYSIS_PIPELINE_ENABLED=true ANALYSIS_PIPELINE_GEMINI_ENABLED=false ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
+ANALYSIS_PIPELINE_ENABLED=true ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
 ```
 
 Expected result:

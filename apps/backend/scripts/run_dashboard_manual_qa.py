@@ -81,14 +81,6 @@ def _print_summary(summary) -> None:
                 f'neutral:{period.response_sentiments.neutral},'
                 f'negative:{period.response_sentiments.negative}'
             ),
-            (
-                'fallback_counts='
-                f'response_gemini:{period.response_gemini_count},'
-                f'response_primary_fallback:{period.response_primary_fallback_count},'
-                f'keyphrase_gemini:{period.keyphrase_gemini_count},'
-                f'keyphrase_primary_fallback:{period.keyphrase_primary_fallback_count},'
-                f'total:{period.total_fallback_count}'
-            ),
         )
     print('')
     print('University admin:')

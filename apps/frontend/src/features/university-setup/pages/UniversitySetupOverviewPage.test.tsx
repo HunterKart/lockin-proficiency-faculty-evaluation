@@ -126,7 +126,9 @@ describe('UniversitySetupOverviewPage', () => {
           sections: [],
           openResponses: [],
           status: 'error',
-          messages: ['Row major department must match the selected major department "Basic Education".'],
+          messages: [
+            'Row major department must match the selected major department "Basic Education".',
+          ],
           matchedStudentId: null,
           matchedFacultyId: null,
           matchedSubjectOfferingId: null,

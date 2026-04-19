@@ -97,11 +97,41 @@ def _build_subject(*, run: EvaluationAnalysisRun) -> str:
     return 'Evaluation analysis run completed with partial results'
 
 
+def _run_university_id(*, run: EvaluationAnalysisRun) -> int:
+    if run.period is not None:
+        return int(run.period.university_id)
+    return int(run.timeframe.university_id)
+
+
+def _run_school_year_label(*, run: EvaluationAnalysisRun) -> str:
+    if run.period is not None:
+        return _format_school_year_label(run.period)
+    label = (run.timeframe.academic_year_label or '').strip()
+    if not label:
+        return 'Unknown school year'
+    if label.startswith('AY '):
+        return label
+    if len(label) == 9 and label[4] == '-':
+        return f'AY {label[:4]} - {label[5:]}'
+    return label
+
+
+def _run_semester_label(*, run: EvaluationAnalysisRun) -> str:
+    if run.period is not None:
+        return _format_semester(run.period)
+    return str(run.timeframe.term_label or 'Unknown semester')
+
+
+def _run_assessment_period_label(*, run: EvaluationAnalysisRun) -> str:
+    if run.period is not None:
+        return _assessment_period_label(run.period)
+    return 'Historical'
+
+
 def _build_content(*, run: EvaluationAnalysisRun) -> str:
-    period = run.period
-    school_year_label = _format_school_year_label(period)
-    semester = _format_semester(period)
-    assessment_period = _assessment_period_label(period)
+    school_year_label = _run_school_year_label(run=run)
+    semester = _run_semester_label(run=run)
+    assessment_period = _run_assessment_period_label(run=run)
     batch_failed_count = sum(
         1
         for batch in run.batches
@@ -126,21 +156,22 @@ def _build_results_available_subject() -> str:
 
 
 def _build_results_available_content(*, run: EvaluationAnalysisRun) -> str:
-    period = run.period
     return (
-        f'{_assessment_period_label(period)} evaluation results for '
-        f'{_format_school_year_label(period)} · {_format_semester(period)} are now available. '
+        f'{_run_assessment_period_label(run=run)} evaluation results for '
+        f'{_run_school_year_label(run=run)} · {_run_semester_label(run=run)} are now available. '
         'Open Evaluation Results to review the completed summaries.'
     )
 
 
 def _results_available_metadata(*, run: EvaluationAnalysisRun) -> dict[str, str]:
     completed_at = run.completed_at.isoformat() if run.completed_at is not None else f'run-{run.id}'
+    target_id = str(run.period_id) if run.period_id is not None else f'timeframe-{run.timeframe_id}'
     return {
-        'periodId': str(run.period_id),
+        'periodId': '' if run.period_id is None else str(run.period_id),
+        'timeframeId': str(run.timeframe_id),
         'runId': str(run.id),
         'completedAt': completed_at,
-        'eventKey': f'results_available:{run.period_id}:{completed_at}',
+        'eventKey': f'results_available:{target_id}:{completed_at}',
         'targetKind': 'analysis_results',
     }
 
@@ -233,7 +264,7 @@ class AnalysisRunAlertService(BaseEvaluationService):
                     .where(
                         EvaluationFacultyResult.run_id == run.id,
                         EvaluationFacultyResult.overall_score.is_not(None),
-                        User.university_id == run.period.university_id,
+                        User.university_id == _run_university_id(run=run),
                         User.is_active.is_(True),
                         User.status != UserStatus.INACTIVE,
                         Role.name == RoleName.FACULTY.value,
@@ -252,7 +283,7 @@ class AnalysisRunAlertService(BaseEvaluationService):
                 .join(UserRole, UserRole.user_id == User.id)
                 .join(Role, Role.id == UserRole.role_id)
                 .where(
-                    User.university_id == run.period.university_id,
+                    User.university_id == _run_university_id(run=run),
                     User.is_active.is_(True),
                     User.status != UserStatus.INACTIVE,
                     Role.name.in_(
@@ -339,7 +370,8 @@ class AnalysisRunAlertService(BaseEvaluationService):
             if run.status is AnalysisRunStatus.FAILED
             else ANALYSIS_RUN_COMPLETED_PARTIAL_NOTIFICATION
         )
-        recipients = await self._load_recipients(university_id=run.period.university_id)
+        university_id = _run_university_id(run=run)
+        recipients = await self._load_recipients(university_id=university_id)
         if not recipients:
             return AnalysisRunAlertDispatchResult(
                 action_type=action_type,
@@ -367,7 +399,7 @@ class AnalysisRunAlertService(BaseEvaluationService):
 
             self.session.add(
                 Notification(
-                    university_id=run.period.university_id,
+                    university_id=university_id,
                     recipient_id=recipient.id,
                     recipient_type='UniversityAdmin',
                     actor_id=actor_user_id,
@@ -449,7 +481,7 @@ class AnalysisRunAlertService(BaseEvaluationService):
 
             self.session.add(
                 Notification(
-                    university_id=run.period.university_id,
+                    university_id=_run_university_id(run=run),
                     recipient_id=recipient.user.id,
                     recipient_type=recipient.recipient_type,
                     actor_id=actor_user_id,

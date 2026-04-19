@@ -50,7 +50,6 @@ _LIKERT_SCALE_MAX = {
 }
 _LIKERT_SCALE_MIN = Decimal('1')
 _PERCENT_BASE = Decimal('100')
-_LOW_CONFIDENCE_SOURCE_VALUES = {'primary_fallback'}
 NUMERICAL_SCORE_WEIGHT = Decimal('0.60')
 QUALITATIVE_SCORE_WEIGHT = Decimal('0.40')
 
@@ -772,20 +771,7 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
             return None
 
         analyzed_rows = [row for row in qualitative_rows if not row.skipped]
-        low_confidence_response_count = sum(
-            1
-            for row in analyzed_rows
-            if bool(row.low_confidence)
-            or (
-                row.analysis_source is not None
-                and (
-                    row.analysis_source.value
-                    if hasattr(row.analysis_source, 'value')
-                    else str(row.analysis_source)
-                )
-                in _LOW_CONFIDENCE_SOURCE_VALUES
-            )
-        )
+        low_confidence_response_count = sum(1 for row in analyzed_rows if bool(row.low_confidence))
         if not analyzed_rows:
             qualitative_score = None
             dominant_sentiment = None

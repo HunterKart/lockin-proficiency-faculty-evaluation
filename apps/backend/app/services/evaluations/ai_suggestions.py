@@ -229,9 +229,7 @@ class GeminiAISuggestionsService:
             settings=settings,
             pool_name=GEMINI_POOL_AI_SUGGESTIONS,
         )
-        model_name = getattr(settings, 'gemini_default_model', None) or getattr(
-            settings, 'analysis_pipeline_gemini_model', 'gemini-2.5-flash-lite'
-        )
+        model_name = getattr(settings, 'gemini_default_model', None) or 'gemini-2.5-flash-lite'
         return cls(api_keys=pool.api_keys, model_name=model_name)
 
     def generate(

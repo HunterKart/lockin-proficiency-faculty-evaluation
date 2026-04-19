@@ -831,12 +831,6 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                         label="Score composition"
                         value={formatAnalysisScoreComposition(detailQuery.data.score_composition)}
                       />
-                      <DetailMetricCard
-                        label="Fallback total"
-                        value={formatAnalysisCount(
-                          detailQuery.data.fallback_summary.total_fallback_count,
-                        )}
-                      />
                     </div>
                   </section>
 
@@ -877,45 +871,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                     </div>
                   </section>
 
-                  <section className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
-                    <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
-                      <h3 className="text-sm font-semibold text-foreground">Fallback Summary</h3>
-                      <dl className="mt-4 space-y-3 text-sm">
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Response Gemini</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.response_gemini_count,
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Response primary fallback</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.response_primary_fallback_count,
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Keyphrase Gemini</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.keyphrase_gemini_count,
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Keyphrase primary fallback</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.keyphrase_primary_fallback_count,
-                            )}
-                          </dd>
-                        </div>
-                      </dl>
-                    </article>
-
+                  <section>
                     <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
                       <h3 className="text-sm font-semibold text-foreground">Warnings and Errors</h3>
                       {detailQuery.data.issues.length === 0 ? (

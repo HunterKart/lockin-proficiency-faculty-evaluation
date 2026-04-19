@@ -55,7 +55,7 @@ def verify_analysis_ml_worker_assets(
         keyphrase_runtime_validator(settings=settings)
     except AnalysisKeyphraseAssetError as exc:
         raise RuntimeError(
-            'The configured KeyBERT or spaCy assets are not ready for analysis-ml worker startup.'
+            'The configured keyphrase runtime assets are not ready for analysis-ml worker startup.'
         ) from exc
     except Exception as exc:  # pragma: no cover - dependency/runtime surface varies
         raise RuntimeError(
@@ -65,7 +65,6 @@ def verify_analysis_ml_worker_assets(
     print(
         'analysis-ml worker assets verified '
         f'(release={settings.analysis_pipeline_model_release_name}, '
-        f'keybert={settings.analysis_pipeline_keybert_model_name}, '
         f'spacy={settings.analysis_pipeline_spacy_model_name})'
     )
 

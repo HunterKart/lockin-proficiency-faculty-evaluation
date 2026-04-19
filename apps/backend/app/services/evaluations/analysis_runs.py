@@ -27,10 +27,8 @@ from app.models.evaluations_analysis import (
     AnalysisBatchStatus,
     AnalysisRunStatus,
     AnalysisScoreComposition,
-    AnalysisSource,
     AnalysisTimeframeSourceKind,
     EvaluationAnalysisBatch,
-    EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisRun,
     EvaluationAnalysisTimeframe,
@@ -108,7 +106,6 @@ class AnalysisRunDetail:
     no_responses: bool
     has_incomplete_results_warning: bool
     batch_counts: AnalysisRunBatchCounts
-    fallback_counts: AnalysisRunFallbackCounts
     error_count: int
     error_summary: tuple[dict[str, object], ...]
     issues: tuple[AnalysisAdminIssue, ...]
@@ -144,17 +141,6 @@ class AnalysisRunDetail:
                 'completed': self.batch_counts.completed,
                 'skipped': self.batch_counts.skipped,
                 'failed': self.batch_counts.failed,
-            },
-            'fallback_counts': {
-                'response_gemini_count': self.fallback_counts.response_gemini_count,
-                'response_primary_fallback_count': (
-                    self.fallback_counts.response_primary_fallback_count
-                ),
-                'keyphrase_gemini_count': self.fallback_counts.keyphrase_gemini_count,
-                'keyphrase_primary_fallback_count': (
-                    self.fallback_counts.keyphrase_primary_fallback_count
-                ),
-                'total_fallback_count': self.fallback_counts.total_fallback_count,
             },
             'error_count': self.error_count,
             'error_summary': list(self.error_summary),
@@ -207,23 +193,6 @@ class AnalysisRunBatchCounts:
     completed: int
     skipped: int
     failed: int
-
-
-@dataclass(frozen=True, slots=True)
-class AnalysisRunFallbackCounts:
-    response_gemini_count: int
-    response_primary_fallback_count: int
-    keyphrase_gemini_count: int
-    keyphrase_primary_fallback_count: int
-
-    @property
-    def total_fallback_count(self) -> int:
-        return (
-            self.response_gemini_count
-            + self.response_primary_fallback_count
-            + self.keyphrase_gemini_count
-            + self.keyphrase_primary_fallback_count
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1297,66 +1266,10 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         if run is None or int(run.timeframe.university_id) != int(university_id):
             return None
 
-        response_fallback_rows = (
-            await self.session.execute(
-                select(
-                    EvaluationAnalysisQualitativeResponse.analysis_source,
-                    func.count(EvaluationAnalysisQualitativeResponse.id),
-                )
-                .where(
-                    EvaluationAnalysisQualitativeResponse.run_id == run.id,
-                    EvaluationAnalysisQualitativeResponse.analysis_source.in_(
-                        (AnalysisSource.GEMINI, AnalysisSource.PRIMARY_FALLBACK)
-                    ),
-                )
-                .group_by(EvaluationAnalysisQualitativeResponse.analysis_source)
-            )
-        ).all()
-        keyphrase_fallback_rows = (
-            await self.session.execute(
-                select(
-                    EvaluationAnalysisKeyphrase.analysis_source,
-                    func.count(EvaluationAnalysisKeyphrase.id),
-                )
-                .join(
-                    EvaluationAnalysisQualitativeResponse,
-                    EvaluationAnalysisQualitativeResponse.id
-                    == EvaluationAnalysisKeyphrase.qualitative_response_id,
-                )
-                .where(
-                    EvaluationAnalysisQualitativeResponse.run_id == run.id,
-                    EvaluationAnalysisKeyphrase.analysis_source.in_(
-                        (AnalysisSource.GEMINI, AnalysisSource.PRIMARY_FALLBACK)
-                    ),
-                )
-                .group_by(EvaluationAnalysisKeyphrase.analysis_source)
-            )
-        ).all()
-
-        response_counts = {
-            AnalysisSource(source): int(count)
-            for source, count in response_fallback_rows
-            if source is not None
-        }
-        keyphrase_counts = {
-            AnalysisSource(source): int(count)
-            for source, count in keyphrase_fallback_rows
-            if source is not None
-        }
         run_volume_counts = await self._load_run_volume_counts(run_ids=[run.id], runs=[run])
         submission_count, qualitative_response_count = run_volume_counts.get(run.id, (0, 0))
         return self.build_run_detail(
             run=run,
-            fallback_counts=AnalysisRunFallbackCounts(
-                response_gemini_count=response_counts.get(AnalysisSource.GEMINI, 0),
-                response_primary_fallback_count=response_counts.get(
-                    AnalysisSource.PRIMARY_FALLBACK, 0
-                ),
-                keyphrase_gemini_count=keyphrase_counts.get(AnalysisSource.GEMINI, 0),
-                keyphrase_primary_fallback_count=keyphrase_counts.get(
-                    AnalysisSource.PRIMARY_FALLBACK, 0
-                ),
-            ),
             submission_count=submission_count,
             qualitative_response_count=qualitative_response_count,
         )
@@ -1756,7 +1669,10 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
         error_summary.append(summary)
         run.error_summary = error_summary
         await self.session.commit()
-        logger.warning('evaluation_analysis.batch_skipped', extra={'run_id': run.id, **summary})
+        log_extra = {'run_id': run.id, **summary}
+        if 'message' in log_extra:
+            log_extra['summary_message'] = log_extra.pop('message')
+        logger.warning('evaluation_analysis.batch_skipped', extra=log_extra)
         return summary
 
     def sync_batch_progress(self, *, run: EvaluationAnalysisRun) -> None:
@@ -1839,7 +1755,6 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
     def build_run_detail(
         *,
         run: EvaluationAnalysisRun,
-        fallback_counts: AnalysisRunFallbackCounts | None = None,
         submission_count: int = 0,
         qualitative_response_count: int = 0,
     ) -> AnalysisRunDetail:
@@ -1876,13 +1791,6 @@ class EvaluationAnalysisRunService(BaseEvaluationService):
             no_responses=bool(run.no_responses),
             has_incomplete_results_warning=run.status is AnalysisRunStatus.COMPLETED_PARTIAL,
             batch_counts=batch_counts,
-            fallback_counts=fallback_counts
-            or AnalysisRunFallbackCounts(
-                response_gemini_count=0,
-                response_primary_fallback_count=0,
-                keyphrase_gemini_count=0,
-                keyphrase_primary_fallback_count=0,
-            ),
             error_count=len(run.error_summary or []),
             error_summary=tuple(run.error_summary or ()),
             issues=tuple(
@@ -2109,7 +2017,6 @@ __all__ = [
     'AnalysisBatchProcessingError',
     'AnalysisFailureSeverity',
     'AnalysisFailureTier',
-    'AnalysisRunFallbackCounts',
     'AnalysisPermanentBatchError',
     'AnalysisPermanentBatchFailure',
     'AnalysisRunListItem',

@@ -90,7 +90,6 @@ _SEPARATE_SANITIZED_TEXT: Final = (
 _SEPARATE_SANITIZED_EXPECTED_TEXT: Final = (
     'The class had uneven support and confusing lessons.\nSecond line'
 )
-_SEPARATE_SANITIZED_EXPECTED_GEMINI_KEYPHRASE: Final = 'had uneven'
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +141,6 @@ class AnalysisQaPeriodExpectation:
     skipped_response_count: int
     truncated_response_count: int
     expected_sanitized_response_text: str | None = None
-    expected_gemini_keyphrase_text: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1212,7 +1210,6 @@ def _build_separate_expectation(
         skipped_response_count=1,
         truncated_response_count=1,
         expected_sanitized_response_text=_SEPARATE_SANITIZED_EXPECTED_TEXT,
-        expected_gemini_keyphrase_text=_SEPARATE_SANITIZED_EXPECTED_GEMINI_KEYPHRASE,
     )
 
 

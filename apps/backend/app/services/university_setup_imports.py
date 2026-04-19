@@ -406,8 +406,9 @@ class UniversitySetupImportSessionService:
         total_pages = max(1, (total_items + page_size - 1) // page_size) if total_items else 1
         safe_page = min(max(page, 1), total_pages)
 
-        result = await self._session.execute(
-            select(UniversitySetupImportSession, User)
+        page_session_ids = (
+            select(UniversitySetupImportSession.id)
+            .select_from(UniversitySetupImportSession)
             .outerjoin(User, User.id == UniversitySetupImportSession.created_by_user_id)
             .where(*filters)
             .order_by(
@@ -416,6 +417,17 @@ class UniversitySetupImportSessionService:
             )
             .offset((safe_page - 1) * page_size)
             .limit(page_size)
+            .subquery()
+        )
+
+        result = await self._session.execute(
+            select(UniversitySetupImportSession, User)
+            .outerjoin(User, User.id == UniversitySetupImportSession.created_by_user_id)
+            .join(page_session_ids, page_session_ids.c.id == UniversitySetupImportSession.id)
+            .order_by(
+                UniversitySetupImportSession.updated_at.desc(),
+                UniversitySetupImportSession.id.desc(),
+            )
         )
 
         items = [
