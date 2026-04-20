@@ -206,8 +206,6 @@ x-backend-build: &backend_build
   context: ../apps/backend
   dockerfile: Dockerfile
 
-x-backend-image: &backend_image proficiency-backend-dokploy:local
-
 x-frontend-build-args: &frontend_build_args
   VITE_API_BASE_URL: ${VITE_API_BASE_URL}
   VITE_APP_NAME: ${VITE_APP_NAME}
@@ -268,7 +266,6 @@ services:
       - dokploy-network
 
   backend:
-    image: *backend_image
     pull_policy: build
     build: *backend_build
     environment:
@@ -327,7 +324,6 @@ services:
       - dokploy-network
 
   worker:
-    image: *backend_image
     pull_policy: build
     build: *backend_build
     environment:
@@ -342,7 +338,6 @@ services:
       - dokploy-network
 
   import-worker:
-    image: *backend_image
     pull_policy: build
     build: *backend_build
     environment:
@@ -359,7 +354,6 @@ services:
       - dokploy-network
 
   analysis-worker:
-    image: *backend_image
     pull_policy: build
     build: *backend_build
     environment:
@@ -374,7 +368,6 @@ services:
       - dokploy-network
 
   analysis-ml-worker:
-    image: *backend_image
     pull_policy: build
     build: *backend_build
     environment:

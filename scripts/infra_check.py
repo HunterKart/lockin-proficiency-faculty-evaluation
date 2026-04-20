@@ -117,17 +117,6 @@ def service_block(compose_output: str, service_name: str) -> str | None:
     return None
 
 
-def image_for_service(compose_output: str, service_name: str) -> str | None:
-    body = service_block(compose_output, service_name)
-    if body is None:
-        return None
-
-    match = re.search(r'^    image: (.+)$', body, re.M)
-    if match is None:
-        return None
-    return match.group(1).strip()
-
-
 def validate_worker_topology(label: str, compose_output: str) -> list[str]:
     expected_service_patterns = {
         'worker': (r'run_rq_worker\.py.*--with-scheduler.*email default',),
@@ -152,8 +141,8 @@ def validate_worker_topology(label: str, compose_output: str) -> list[str]:
     return errors
 
 
-def validate_dokploy_backend_image_reuse(label: str, compose_output: str) -> list[str]:
-    shared_services = (
+def validate_dokploy_backend_build_wiring(label: str, compose_output: str) -> list[str]:
+    backend_services = (
         'backend',
         'worker',
         'import-worker',
@@ -162,42 +151,39 @@ def validate_dokploy_backend_image_reuse(label: str, compose_output: str) -> lis
     )
 
     errors: list[str] = []
-    images: dict[str, str] = {}
 
-    for service_name in shared_services:
+    expected_dockerfile = 'Dockerfile'
+
+    for service_name in backend_services:
         body = service_block(compose_output, service_name)
         if body is None:
             errors.append(f'{label}: missing required service `{service_name}` in rendered compose')
             continue
 
-        image = image_for_service(compose_output, service_name)
-        if image is None:
-            errors.append(f'{label}: service `{service_name}` must render a shared backend image')
-        else:
-            images[service_name] = image
-
-    for service_name in shared_services:
-        body = service_block(compose_output, service_name)
-        if body is None:
-            continue
         if re.search(r'^    build:\n', body, re.M) is None:
             errors.append(
-                f'{label}: service `{service_name}` must render the shared backend build block'
+                f'{label}: service `{service_name}` must render backend build block'
+            )
+        build_context_match = re.search(r'^      context: (.+)$', body, re.M)
+        if build_context_match is None or not build_context_match.group(1).endswith('/apps/backend'):
+            errors.append(
+                f'{label}: service `{service_name}` must build from backend app context'
+            )
+        if re.search(
+            rf'^      dockerfile: {re.escape(expected_dockerfile)}$',
+            body,
+            re.M,
+        ) is None:
+            errors.append(
+                f'{label}: service `{service_name}` must use backend Dockerfile `{expected_dockerfile}`'
             )
         if re.search(r'^    pull_policy: build$', body, re.M) is None:
             errors.append(
                 f'{label}: service `{service_name}` must force local builds with `pull_policy: build`'
             )
-
-    if len(images) == len(shared_services):
-        shared_image = images['backend']
-        mismatched = sorted(
-            service_name for service_name, image in images.items() if image != shared_image
-        )
-        if mismatched:
+        if re.search(r'^    image: ', body, re.M) is not None:
             errors.append(
-                f'{label}: backend and workers must reuse one shared backend image, mismatched services: '
-                + ', '.join(mismatched)
+                f'{label}: service `{service_name}` must not pin an explicit backend image tag'
             )
 
     import_worker_body = service_block(compose_output, 'import-worker')
@@ -381,7 +367,7 @@ def main() -> int:
                 )
             )
             errors.extend(
-                validate_dokploy_backend_image_reuse(
+                validate_dokploy_backend_build_wiring(
                     'infra/docker-compose.dokploy.yml (production)',
                     production_config,
                 )
@@ -403,7 +389,7 @@ def main() -> int:
                 )
             )
             errors.extend(
-                validate_dokploy_backend_image_reuse(
+                validate_dokploy_backend_build_wiring(
                     'infra/docker-compose.dokploy.yml (staging)',
                     staging_config,
                 )
