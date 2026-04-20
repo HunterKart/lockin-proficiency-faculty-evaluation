@@ -8438,7 +8438,6 @@ class UniversitySetupService:
         seen_keys: dict[tuple[str, str, str], list[int]] = {}
         preview_rows: list[HistoricalEvaluationsImportRowPreview] = []
         duplicate_candidates: list[HistoricalEvaluationsImportDuplicateCandidate] = []
-        historical_departments_by_faculty: dict[int, set[int]] = defaultdict(set)
         valid_rows = 0
         warning_count = 0
         error_count = len(global_errors)
@@ -8748,11 +8747,6 @@ class UniversitySetupService:
                     )
                     status = 'error'
 
-            if matched_faculty is not None and resolved_taxonomy.resolved_department_id is not None:
-                historical_departments_by_faculty[int(matched_faculty.id)].add(
-                    int(resolved_taxonomy.resolved_department_id)
-                )
-
             if status == 'valid':
                 valid_rows += 1
             elif status == 'warning':
@@ -8819,35 +8813,6 @@ class UniversitySetupService:
                     ),
                 )
             )
-
-        if historical_departments_by_faculty:
-            conflicting_faculty_ids = sorted(
-                faculty_id
-                for faculty_id, department_ids in historical_departments_by_faculty.items()
-                if len(department_ids) > 1
-            )
-            if conflicting_faculty_ids:
-                error_count += len(conflicting_faculty_ids)
-                valid_rows -= sum(
-                    1
-                    for preview in preview_rows
-                    if preview.matched_faculty_id in conflicting_faculty_ids
-                    and preview.status != 'error'
-                )
-                for preview in preview_rows:
-                    if preview.matched_faculty_id not in conflicting_faculty_ids:
-                        continue
-                    if (
-                        'Matched faculty appears under multiple historical departments '
-                        'in this import. Resolve department assignments before applying.'
-                        not in preview.messages
-                    ):
-                        preview.messages.append(
-                            'Matched faculty appears under multiple historical '
-                            'departments in this import. Resolve department assignments '
-                            'before applying.'
-                        )
-                    preview.status = 'error'
 
         valid_rows = sum(1 for preview in preview_rows if preview.status != 'error')
         warning_count = sum(1 for preview in preview_rows if preview.status == 'warning')

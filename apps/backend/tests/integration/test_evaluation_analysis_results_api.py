@@ -13,7 +13,9 @@ import pytest
 from app.main import app
 from app.models.academic import SchoolTerm, SchoolYear
 from app.models.evaluations import (
+    EvaluationPeriodTemplate,
     EvaluationSubmissionItem,
+    EvaluationTemplateVersion,
     IntendedEvaluator,
     LikertScale,
     QuestionType,
@@ -42,6 +44,10 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisSubjectQuantitativeAccumulator,
     EvaluationAnalysisTimeframe,
     EvaluationFacultyResult,
+)
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationSourceKind,
 )
 from app.models.role import Role, RoleName
 from app.models.university import University
@@ -110,6 +116,75 @@ async def _create_live_timeframe(
     db_session.add(timeframe)
     await db_session.flush()
     return timeframe
+
+
+async def _create_historical_timeframe_run(
+    db_session: AsyncSession,
+    *,
+    university_id: int,
+    template_period_id: int,
+    created_by_user_id: int,
+    archive_fingerprint: str,
+    academic_year_label: str = 'AY 2025 - 2026',
+    semester_label: str = '1st Semester',
+    assessment_period: str = 'Midterm',
+) -> EvaluationAnalysisRun:
+    template_binding = (
+        await db_session.execute(
+            select(
+                EvaluationPeriodTemplate.template_id,
+                EvaluationPeriodTemplate.template_version_id,
+                EvaluationTemplateVersion.version_number,
+            )
+            .join(
+                EvaluationTemplateVersion,
+                EvaluationTemplateVersion.id == EvaluationPeriodTemplate.template_version_id,
+            )
+            .where(EvaluationPeriodTemplate.period_id == template_period_id)
+            .limit(1)
+        )
+    ).one_or_none()
+    assert template_binding is not None
+    template_id, template_version_id, template_version_number = template_binding
+
+    archive = HistoricalEvaluationArchive(
+        university_id=university_id,
+        source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
+        source_label=f'{archive_fingerprint}.csv',
+        academic_year_label=academic_year_label,
+        semester_label=semester_label,
+        archive_fingerprint=archive_fingerprint,
+        template_id=template_id,
+        template_version_id=template_version_id,
+        template_version_number=int(template_version_number),
+        template_name_snapshot=f'Historical {archive_fingerprint}',
+        created_by_user_id=created_by_user_id,
+        row_count=0,
+        warning_count=0,
+        error_count=0,
+    )
+    db_session.add(archive)
+    await db_session.flush()
+
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=university_id,
+        source_kind=AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
+        source_archive_id=archive.id,
+        academic_year_label=academic_year_label,
+        term_label=semester_label,
+        assessment_period=assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+
+    run = EvaluationAnalysisRun(
+        timeframe_id=timeframe.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_size=1,
+    )
+    db_session.add(run)
+    await db_session.flush()
+    return run
 
 
 @dataclass(slots=True)
@@ -2071,6 +2146,37 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
         'sentiment_distribution': [],
         'keyword_summary': [],
     }
+
+
+@pytest.mark.asyncio
+async def test_university_records_handles_historical_rollups_without_async_lazy_loads(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await _create_historical_timeframe_run(
+        db_session,
+        university_id=analysis_result_seed.university.id,
+        template_period_id=analysis_result_seed.completed_period_id,
+        created_by_user_id=analysis_result_seed.admin_context.user.id,
+        archive_fingerprint='historical-rollup-a',
+    )
+    await _create_historical_timeframe_run(
+        db_session,
+        university_id=analysis_result_seed.university.id,
+        template_period_id=analysis_result_seed.completed_period_id,
+        created_by_user_id=analysis_result_seed.admin_context.user.id,
+        archive_fingerprint='historical-rollup-b',
+    )
+    await db_session.commit()
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    response = await api_client.get('/api/v1/evaluations/analysis/results/university/records')
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert list(body.keys()) == ['scope', 'empty_state', 'filters', 'pagination', 'records']
+    assert body['pagination']['total_items'] == 2
 
 
 @pytest.mark.asyncio

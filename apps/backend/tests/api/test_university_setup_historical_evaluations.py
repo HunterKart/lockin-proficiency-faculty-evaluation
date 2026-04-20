@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import csv
 from copy import deepcopy
 from datetime import timedelta
 from decimal import Decimal
 from enum import StrEnum
-from io import BytesIO
+from io import BytesIO, StringIO
 from zipfile import ZipFile
 
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
@@ -310,6 +311,44 @@ def _canonical_csv_payload(
     ]
     quoted = [f'"{value}"' if ',' in value or '"' in value else value for value in row]
     return ','.join(headers) + '\n' + ','.join(quoted) + '\n'
+
+
+def _canonical_csv_multirow_payload(
+    *,
+    row_overrides: list[dict[str, str]],
+    registered_on: str = '8/12/2024 16:40',
+    active_term: str = '2024-2025 1st sem',
+    major_department: str = 'College',
+    department: str = 'College of Nursing',
+    program: str = 'BSN',
+    class_section: str = 'BSN-1A',
+    subject_title: str = 'BRN CHEM 101',
+    open_responses: tuple[str, ...] = ('Respectful teacher',),
+    section_counts: tuple[int, ...] = PARTNER_SECTION_COUNTS,
+) -> str:
+    base_payload = _canonical_csv_payload(
+        registered_on=registered_on,
+        active_term=active_term,
+        major_department=major_department,
+        department=department,
+        program=program,
+        class_section=class_section,
+        subject_title=subject_title,
+        open_responses=open_responses,
+        section_counts=section_counts,
+    )
+    reader = csv.DictReader(StringIO(base_payload))
+    fieldnames = list(reader.fieldnames or [])
+    base_row = next(reader)
+
+    output = StringIO()
+    writer = csv.DictWriter(output, fieldnames=fieldnames, lineterminator='\n')
+    writer.writeheader()
+    for overrides in row_overrides:
+        next_row = dict(base_row)
+        next_row.update(overrides)
+        writer.writerow(next_row)
+    return output.getvalue()
 
 
 async def _run_historical_analysis_run(
@@ -674,6 +713,200 @@ async def test_analyze_historical_import_csv_matches_current_records(
         PARTNER_SECTION_COUNTS[0]
     )
     assert rows_body['rows'][0]['openResponses'][0]['responseText'] == 'Respectful teacher'
+
+
+@pytest.mark.asyncio
+async def test_analyze_historical_import_allows_exact_faculty_match_across_basic_ed_departments(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    basic_ed_major = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='Basic Education',
+        code='BE',
+    )
+    db_session.add(basic_ed_major)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Department(
+                university_id=admin_context.university.id,
+                major_department_id=basic_ed_major.id,
+                name='Basic Education Department',
+                short_name='BED',
+            ),
+            Department(
+                university_id=admin_context.university.id,
+                major_department_id=basic_ed_major.id,
+                name='Junior High School',
+                short_name='JHS',
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(
+            template=template,
+            major_department_id=int(basic_ed_major.id),
+        ),
+        files={
+            'file': (
+                'historical-basic-ed.csv',
+                _canonical_csv_multirow_payload(
+                    major_department='Basic Education',
+                    department='BED',
+                    program='Basic Ed',
+                    class_section='10-EMERALD',
+                    row_overrides=[
+                        {},
+                        {
+                            'department': 'JHS',
+                            'program': 'Junior High',
+                            'class_section': '9-SAPPHIRE',
+                            'registered_on': '8/13/2024 16:40',
+                        },
+                    ],
+                ),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'ready_for_apply'
+    assert session_body['rowsDetected'] == 2
+    assert session_body['validRows'] == 2
+    assert session_body['warningCount'] == 0
+    assert session_body['errorCount'] == 0
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows = rows_response.json()['rows']
+    assert {row['matchedFacultyId'] for row in rows} == {rows[0]['matchedFacultyId']}
+    assert {row['resolvedDepartmentLabel'] for row in rows} == {'BED', 'JHS'}
+    assert all(row['status'] == 'valid' for row in rows)
+    assert all(
+        'multiple historical departments' not in ' '.join(row['messages']).lower() for row in rows
+    )
+
+
+@pytest.mark.asyncio
+async def test_analyze_historical_import_allows_exact_faculty_match_across_college_departments(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    college_major = MajorDepartment(
+        university_id=admin_context.university.id,
+        name='College',
+        code='CL',
+    )
+    db_session.add(college_major)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Department(
+                university_id=admin_context.university.id,
+                major_department_id=college_major.id,
+                name='College of Business Administration',
+                short_name='CBA',
+            ),
+            Department(
+                university_id=admin_context.university.id,
+                major_department_id=college_major.id,
+                name='College of Computer Studies',
+                short_name='CCS',
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=_historical_import_metadata(
+            template=template,
+            major_department_id=int(college_major.id),
+        ),
+        files={
+            'file': (
+                'historical-college.csv',
+                _canonical_csv_multirow_payload(
+                    major_department='College',
+                    department='CBA',
+                    program='BSBA',
+                    class_section='BSBA-1A',
+                    row_overrides=[
+                        {},
+                        {
+                            'department': 'CCS',
+                            'program': 'BSCS',
+                            'class_section': 'BSCS-1A',
+                            'registered_on': '8/13/2024 16:40',
+                        },
+                    ],
+                ),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_historical_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'ready_for_apply'
+    assert session_body['rowsDetected'] == 2
+    assert session_body['validRows'] == 2
+    assert session_body['warningCount'] == 0
+    assert session_body['errorCount'] == 0
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows = rows_response.json()['rows']
+    assert {row['matchedFacultyId'] for row in rows} == {rows[0]['matchedFacultyId']}
+    assert {row['resolvedDepartmentLabel'] for row in rows} == {'CBA', 'CCS'}
+    assert all(row['status'] == 'valid' for row in rows)
+    assert all(
+        'multiple historical departments' not in ' '.join(row['messages']).lower() for row in rows
+    )
 
 
 @pytest.mark.asyncio

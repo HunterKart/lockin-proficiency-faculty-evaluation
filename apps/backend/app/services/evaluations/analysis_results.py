@@ -2251,6 +2251,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                         selectinload(EvaluationAnalysisRun.period)
                         .selectinload(EvaluationPeriod.term)
                         .selectinload(SchoolTerm.school_year),
+                        selectinload(EvaluationAnalysisRun.timeframe)
+                        .selectinload(EvaluationAnalysisTimeframe.source_archive)
+                        .selectinload(HistoricalEvaluationArchive.template_version),
+                        selectinload(EvaluationAnalysisRun.timeframe)
+                        .selectinload(EvaluationAnalysisTimeframe.source_archive)
+                        .selectinload(HistoricalEvaluationArchive.template),
                         selectinload(EvaluationAnalysisRun.timeframe).selectinload(
                             EvaluationAnalysisTimeframe.source_archive
                         ),

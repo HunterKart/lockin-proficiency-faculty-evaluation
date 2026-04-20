@@ -582,144 +582,148 @@ export default function UniversitySetupOverviewPage(): JSX.Element {
           <div className="min-h-0 overflow-y-auto px-6 py-5">
             {selectedItem ? (
               <div className="space-y-5">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
-                  <p className="text-xs font-semibold text-muted-foreground">IMPORT</p>
-                  <p className="mt-1 font-medium text-foreground">
-                    {formatImportType(selectedItem.importType)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
-                  <p className="text-xs font-semibold text-muted-foreground">STATUS</p>
-                  <p className="mt-1 font-medium text-foreground">
-                    {formatStatus(selectedItem.status)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-muted/10 px-4 py-4 xl:col-span-2">
-                  <p className="text-xs font-semibold text-muted-foreground">FILENAME</p>
-                  <p className="mt-1 font-medium text-foreground">{selectedItem.sourceFilename}</p>
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-4">
-                <div className="rounded-xl border border-border bg-background px-4 py-4">
-                  <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                  <p className="mt-1 text-lg font-semibold text-foreground">
-                    {selectedItem.rowsDetected}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-background px-4 py-4">
-                  <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                  <p className="mt-1 text-lg font-semibold text-foreground">
-                    {selectedItem.validRows}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-background px-4 py-4">
-                  <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                  <p className="mt-1 text-lg font-semibold text-foreground">
-                    {selectedItem.warningCount}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border bg-background px-4 py-4">
-                  <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                  <p className="mt-1 text-lg font-semibold text-foreground">
-                    {selectedItem.errorCount}
-                  </p>
-                </div>
-              </div>
-
-              {selectedItem.globalErrors.length > 0 ? (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-4 text-sm text-destructive">
-                  {selectedItem.globalErrors.map((message) => (
-                    <p key={message}>{message}</p>
-                  ))}
-                </div>
-              ) : null}
-
-              {selectedItem.importType === 'historical_evaluations' &&
-              selectedItem.hasStagedRows &&
-              (selectedItem.status === 'analysis_failed' ||
-                selectedItem.status === 'apply_failed') ? (
-                <div className="rounded-xl border border-border bg-background px-4 py-4">
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold text-foreground">Failed row preview</p>
-                    <p className="text-sm text-muted-foreground">
-                      Review retained failed rows here. This stays inside Overview and does not
-                      reopen the source page as a live review draft.
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
+                    <p className="text-xs font-semibold text-muted-foreground">IMPORT</p>
+                    <p className="mt-1 font-medium text-foreground">
+                      {formatImportType(selectedItem.importType)}
                     </p>
                   </div>
-                  {failedHistoricalRowsQuery.isLoading ? (
-                    <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
-                      <span className="inline-flex items-center gap-2">
-                        <Loader2 className="size-4 animate-spin" />
-                        Loading failed rows...
-                      </span>
-                    </div>
-                  ) : failedHistoricalRowsQuery.isError ? (
-                    <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                      Unable to load retained failed rows right now.
-                    </div>
-                  ) : (failedHistoricalRowsQuery.data?.rows.length ?? 0) === 0 ? (
-                    <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
-                      No retained failed rows are available for this session.
-                    </div>
-                  ) : (
-                    <div className="mt-4 space-y-3">
-                      {failedHistoricalRowsQuery.data?.rows.map((row) => (
-                        <div
-                          key={row.rowNumber}
-                          className="rounded-lg border border-border bg-muted/10 px-4 py-3"
-                        >
-                          <div className="flex items-center justify-between gap-3">
-                            <p className="font-medium text-foreground">Row {row.rowNumber}</p>
-                            <Badge
-                              variant="outline"
-                              className={statusTone(
-                                row.status === 'error' ? 'apply_failed' : 'ready_for_apply',
-                              )}
-                            >
-                              {row.status === 'error' ? 'Error' : 'Warning'}
-                            </Badge>
-                          </div>
-                          <p className="mt-2 text-sm font-medium text-foreground">
-                            {row.studentLastName}, {row.studentFirstName}
-                            {' · '}
-                            {row.subjectOfferingEdpCode ?? 'No offering code'}
-                          </p>
-                          <div className="mt-2 space-y-1 text-sm text-muted-foreground">
-                            {row.messages.map((message) => (
-                              <p key={`${row.rowNumber}-${message}`}>{message}</p>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                      {(failedHistoricalRowsQuery.data?.pagination.totalItems ?? 0) >
-                      (failedHistoricalRowsQuery.data?.rows.length ?? 0) ? (
-                        <p className="text-xs text-muted-foreground">
-                          Showing first {failedHistoricalRowsQuery.data?.rows.length ?? 0} failed
-                          row previews from this session.
-                        </p>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              ) : null}
-
-              {selectedItem.resultSummary ? (
-                <div className="rounded-xl border border-border bg-background px-4 py-4">
-                  <p className="text-sm font-semibold text-foreground">Result details</p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {Object.entries(selectedItem.resultSummary).map(([key, value]) => (
-                      <div key={key}>
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-                          {key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}
-                        </p>
-                        <p className="mt-1 text-sm font-medium text-foreground">{String(value)}</p>
-                      </div>
-                    ))}
+                  <div className="rounded-xl border border-border bg-muted/10 px-4 py-4">
+                    <p className="text-xs font-semibold text-muted-foreground">STATUS</p>
+                    <p className="mt-1 font-medium text-foreground">
+                      {formatStatus(selectedItem.status)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-muted/10 px-4 py-4 xl:col-span-2">
+                    <p className="text-xs font-semibold text-muted-foreground">FILENAME</p>
+                    <p className="mt-1 font-medium text-foreground">
+                      {selectedItem.sourceFilename}
+                    </p>
                   </div>
                 </div>
-              ) : null}
+
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border border-border bg-background px-4 py-4">
+                    <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {selectedItem.rowsDetected}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background px-4 py-4">
+                    <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {selectedItem.validRows}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background px-4 py-4">
+                    <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {selectedItem.warningCount}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background px-4 py-4">
+                    <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                    <p className="mt-1 text-lg font-semibold text-foreground">
+                      {selectedItem.errorCount}
+                    </p>
+                  </div>
+                </div>
+
+                {selectedItem.globalErrors.length > 0 ? (
+                  <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-4 text-sm text-destructive">
+                    {selectedItem.globalErrors.map((message) => (
+                      <p key={message}>{message}</p>
+                    ))}
+                  </div>
+                ) : null}
+
+                {selectedItem.importType === 'historical_evaluations' &&
+                selectedItem.hasStagedRows &&
+                (selectedItem.status === 'analysis_failed' ||
+                  selectedItem.status === 'apply_failed') ? (
+                  <div className="rounded-xl border border-border bg-background px-4 py-4">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-foreground">Failed row preview</p>
+                      <p className="text-sm text-muted-foreground">
+                        Review retained failed rows here. This stays inside Overview and does not
+                        reopen the source page as a live review draft.
+                      </p>
+                    </div>
+                    {failedHistoricalRowsQuery.isLoading ? (
+                      <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-6 text-sm text-muted-foreground">
+                        <span className="inline-flex items-center gap-2">
+                          <Loader2 className="size-4 animate-spin" />
+                          Loading failed rows...
+                        </span>
+                      </div>
+                    ) : failedHistoricalRowsQuery.isError ? (
+                      <div className="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                        Unable to load retained failed rows right now.
+                      </div>
+                    ) : (failedHistoricalRowsQuery.data?.rows.length ?? 0) === 0 ? (
+                      <div className="mt-4 rounded-lg border border-border bg-muted/10 px-4 py-3 text-sm text-muted-foreground">
+                        No retained failed rows are available for this session.
+                      </div>
+                    ) : (
+                      <div className="mt-4 space-y-3">
+                        {failedHistoricalRowsQuery.data?.rows.map((row) => (
+                          <div
+                            key={row.rowNumber}
+                            className="rounded-lg border border-border bg-muted/10 px-4 py-3"
+                          >
+                            <div className="flex items-center justify-between gap-3">
+                              <p className="font-medium text-foreground">Row {row.rowNumber}</p>
+                              <Badge
+                                variant="outline"
+                                className={statusTone(
+                                  row.status === 'error' ? 'apply_failed' : 'ready_for_apply',
+                                )}
+                              >
+                                {row.status === 'error' ? 'Error' : 'Warning'}
+                              </Badge>
+                            </div>
+                            <p className="mt-2 text-sm font-medium text-foreground">
+                              {row.studentLastName}, {row.studentFirstName}
+                              {' · '}
+                              {row.subjectOfferingEdpCode ?? 'No offering code'}
+                            </p>
+                            <div className="mt-2 space-y-1 text-sm text-muted-foreground">
+                              {row.messages.map((message) => (
+                                <p key={`${row.rowNumber}-${message}`}>{message}</p>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                        {(failedHistoricalRowsQuery.data?.pagination.totalItems ?? 0) >
+                        (failedHistoricalRowsQuery.data?.rows.length ?? 0) ? (
+                          <p className="text-xs text-muted-foreground">
+                            Showing first {failedHistoricalRowsQuery.data?.rows.length ?? 0} failed
+                            row previews from this session.
+                          </p>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {selectedItem.resultSummary ? (
+                  <div className="rounded-xl border border-border bg-background px-4 py-4">
+                    <p className="text-sm font-semibold text-foreground">Result details</p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                      {Object.entries(selectedItem.resultSummary).map(([key, value]) => (
+                        <div key={key}>
+                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                            {key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}
+                          </p>
+                          <p className="mt-1 text-sm font-medium text-foreground">
+                            {String(value)}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
